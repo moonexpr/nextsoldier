@@ -161,7 +161,7 @@ unsafe extern "C-unwind" fn register(l: L) -> c_int {
             i += 1;
         }
     }
-    let data = userdata::check::<RegistryData>(l, 1);
+    let mut data = userdata::check::<RegistryData>(l, 1);
     data.next_id += 1;
     let id = data.next_id;
     (api.getfenv)(l, 1);
@@ -344,8 +344,8 @@ unsafe extern "C-unwind" fn class(l: L) -> c_int {
 /// compiled:Behaviors(entry) -> the names of those it relies on, a fresh list.
 unsafe extern "C-unwind" fn behaviors(l: L) -> c_int {
     (api().settop)(l, 2);
-    let entry = userdata::check::<EntryData>(l, 2);
-    push_behaviors(l, entry);
+    let entry = userdata::get::<EntryData>(l, 2);
+    push_behaviors(l, &entry);
     1
 }
 
@@ -407,7 +407,7 @@ unsafe extern "C-unwind" fn entry_index(l: L) -> c_int {
             Some(monitor) => bytes(monitor),
             None => (api.pushnil)(l),
         },
-        b"behaviors" => push_behaviors(l, entry),
+        b"behaviors" => push_behaviors(l, &entry),
         b"active" => {
             (api.getfenv)(l, 1);
             (api.rawgeti)(l, -1, entry.place as c_int * 2 + 1);
