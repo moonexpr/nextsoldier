@@ -1,0 +1,924 @@
+// Rebel: the cart rules for the rebels' models: citizens, Alyx, the vortigaunts who fight with them.
+// A model answers by its affiliation first, whichever team it fights for:
+// each situation has a rule for the affiliation (placeholder lines, shown
+// with responserules_debug 1), and one for each voice with lines of its own,
+// which outscores it by its voice criterion. A new model of the Rebel
+// speaks by these rules as soon as foundation.npc.voices gives it its affiliation.
+// The criteria the cart's situations share are in response_rules.txt.
+
+criterion "IsRebel" "affiliation" "rebel" required
+criterion "IsMaleVoice" "voice" "male" required
+criterion "IsFemaleVoice" "voice" "female" required
+criterion "IsAlyxVoice" "voice" "alyx" required
+criterion "IsVortigauntVoice" "voice" "vortigaunt" required
+
+// CartMovingForwardOffense: the cart's moving: keep pushing
+response CartMovingForwardOffenseRebel
+{
+	print "Rebel: the cart's moving: keep pushing" defaultdelay
+}
+rule CartMovingForwardOffenseRebel
+{
+	criteria ConceptCartMovingForward IsOnOffense IsRebel NotSaidCartMovingForwardO 75PercentChance
+	ApplyContext "SaidCartMovingForwardO:1:10"
+	response CartMovingForwardOffenseRebel
+}
+response CartMovingForwardOffenseRebelMale
+{
+	speak "vo/npc/male01/letsgo01.wav" defaultdelay
+	speak "vo/npc/male01/letsgo02.wav" defaultdelay
+	speak "vo/npc/male01/okimready01.wav" defaultdelay
+}
+rule CartMovingForwardOffenseRebelMale
+{
+	criteria ConceptCartMovingForward IsOnOffense IsRebel NotSaidCartMovingForwardO 75PercentChance IsMaleVoice
+	ApplyContext "SaidCartMovingForwardO:1:10"
+	response CartMovingForwardOffenseRebelMale
+}
+response CartMovingForwardOffenseRebelFemale
+{
+	speak "vo/npc/female01/letsgo01.wav" defaultdelay
+	speak "vo/npc/female01/letsgo02.wav" defaultdelay
+}
+rule CartMovingForwardOffenseRebelFemale
+{
+	criteria ConceptCartMovingForward IsOnOffense IsRebel NotSaidCartMovingForwardO 75PercentChance IsFemaleVoice
+	ApplyContext "SaidCartMovingForwardO:1:10"
+	response CartMovingForwardOffenseRebelFemale
+}
+response CartMovingForwardOffenseRebelVortigaunt
+{
+	speak "vo/npc/vortigaunt/onward.wav" defaultdelay
+	speak "vo/npc/vortigaunt/forfreedom.wav" defaultdelay
+}
+rule CartMovingForwardOffenseRebelVortigaunt
+{
+	criteria ConceptCartMovingForward IsOnOffense IsRebel NotSaidCartMovingForwardO 75PercentChance IsVortigauntVoice
+	ApplyContext "SaidCartMovingForwardO:1:10"
+	response CartMovingForwardOffenseRebelVortigaunt
+}
+
+// CartMovingForwardDefense: they're moving the cart
+response CartMovingForwardDefenseRebel
+{
+	print "Rebel: they're moving the cart" defaultdelay
+}
+rule CartMovingForwardDefenseRebel
+{
+	criteria ConceptCartMovingForward IsOnDefense IsRebel NotSaidCartMovingForwardD 75PercentChance
+	ApplyContext "SaidCartMovingForwardD:1:10"
+	response CartMovingForwardDefenseRebel
+}
+response CartMovingForwardDefenseRebelMale
+{
+	speak "vo/npc/male01/uhoh.wav" defaultdelay
+	speak "vo/npc/male01/ohno.wav" defaultdelay
+}
+rule CartMovingForwardDefenseRebelMale
+{
+	criteria ConceptCartMovingForward IsOnDefense IsRebel NotSaidCartMovingForwardD 75PercentChance IsMaleVoice
+	ApplyContext "SaidCartMovingForwardD:1:10"
+	response CartMovingForwardDefenseRebelMale
+}
+response CartMovingForwardDefenseRebelFemale
+{
+	speak "vo/npc/female01/uhoh.wav" defaultdelay
+	speak "vo/npc/female01/ohno.wav" defaultdelay
+}
+rule CartMovingForwardDefenseRebelFemale
+{
+	criteria ConceptCartMovingForward IsOnDefense IsRebel NotSaidCartMovingForwardD 75PercentChance IsFemaleVoice
+	ApplyContext "SaidCartMovingForwardD:1:10"
+	response CartMovingForwardDefenseRebelFemale
+}
+response CartMovingForwardDefenseRebelAlyx
+{
+	speak "vo/npc/alyx/ohno_startle01.wav" defaultdelay
+}
+rule CartMovingForwardDefenseRebelAlyx
+{
+	criteria ConceptCartMovingForward IsOnDefense IsRebel NotSaidCartMovingForwardD 75PercentChance IsAlyxVoice
+	ApplyContext "SaidCartMovingForwardD:1:10"
+	response CartMovingForwardDefenseRebelAlyx
+}
+
+// CartMovingBackwardsOffense: the cart's rolling back
+response CartMovingBackwardsOffenseRebel
+{
+	print "Rebel: the cart's rolling back" defaultdelay
+}
+rule CartMovingBackwardsOffenseRebel
+{
+	criteria ConceptCartMovingBackward IsOnOffense IsRebel NotSaidCartMovingBackwardO 75PercentChance
+	ApplyContext "SaidCartMovingBackwardO:1:10"
+	response CartMovingBackwardsOffenseRebel
+}
+response CartMovingBackwardsOffenseRebelMale
+{
+	speak "vo/npc/male01/ohno.wav" defaultdelay
+	speak "vo/npc/male01/goodgod.wav" defaultdelay
+}
+rule CartMovingBackwardsOffenseRebelMale
+{
+	criteria ConceptCartMovingBackward IsOnOffense IsRebel NotSaidCartMovingBackwardO 75PercentChance IsMaleVoice
+	ApplyContext "SaidCartMovingBackwardO:1:10"
+	response CartMovingBackwardsOffenseRebelMale
+}
+response CartMovingBackwardsOffenseRebelFemale
+{
+	speak "vo/npc/female01/ohno.wav" defaultdelay
+}
+rule CartMovingBackwardsOffenseRebelFemale
+{
+	criteria ConceptCartMovingBackward IsOnOffense IsRebel NotSaidCartMovingBackwardO 75PercentChance IsFemaleVoice
+	ApplyContext "SaidCartMovingBackwardO:1:10"
+	response CartMovingBackwardsOffenseRebelFemale
+}
+response CartMovingBackwardsOffenseRebelAlyx
+{
+	speak "vo/npc/alyx/ohno_startle01.wav" defaultdelay
+}
+rule CartMovingBackwardsOffenseRebelAlyx
+{
+	criteria ConceptCartMovingBackward IsOnOffense IsRebel NotSaidCartMovingBackwardO 75PercentChance IsAlyxVoice
+	ApplyContext "SaidCartMovingBackwardO:1:10"
+	response CartMovingBackwardsOffenseRebelAlyx
+}
+
+// CartMovingBackwardsDefense: their cart's rolling back
+response CartMovingBackwardsDefenseRebel
+{
+	print "Rebel: their cart's rolling back" defaultdelay
+}
+rule CartMovingBackwardsDefenseRebel
+{
+	criteria ConceptCartMovingBackward IsOnDefense IsRebel NotSaidCartMovingBackwardD 75PercentChance
+	ApplyContext "SaidCartMovingBackwardD:1:10"
+	response CartMovingBackwardsDefenseRebel
+}
+response CartMovingBackwardsDefenseRebelMale
+{
+	speak "vo/npc/male01/nice.wav" defaultdelay
+	speak "vo/npc/male01/yeah02.wav" defaultdelay
+	speak "vo/npc/male01/finally.wav" defaultdelay
+}
+rule CartMovingBackwardsDefenseRebelMale
+{
+	criteria ConceptCartMovingBackward IsOnDefense IsRebel NotSaidCartMovingBackwardD 75PercentChance IsMaleVoice
+	ApplyContext "SaidCartMovingBackwardD:1:10"
+	response CartMovingBackwardsDefenseRebelMale
+}
+response CartMovingBackwardsDefenseRebelFemale
+{
+	speak "vo/npc/female01/nice01.wav" defaultdelay
+	speak "vo/npc/female01/yeah02.wav" defaultdelay
+	speak "vo/npc/female01/finally.wav" defaultdelay
+}
+rule CartMovingBackwardsDefenseRebelFemale
+{
+	criteria ConceptCartMovingBackward IsOnDefense IsRebel NotSaidCartMovingBackwardD 75PercentChance IsFemaleVoice
+	ApplyContext "SaidCartMovingBackwardD:1:10"
+	response CartMovingBackwardsDefenseRebelFemale
+}
+response CartMovingBackwardsDefenseRebelVortigaunt
+{
+	speak "vo/npc/vortigaunt/vortigese02.wav" defaultdelay
+}
+rule CartMovingBackwardsDefenseRebelVortigaunt
+{
+	criteria ConceptCartMovingBackward IsOnDefense IsRebel NotSaidCartMovingBackwardD 75PercentChance IsVortigauntVoice
+	ApplyContext "SaidCartMovingBackwardD:1:10"
+	response CartMovingBackwardsDefenseRebelVortigaunt
+}
+
+// CartMovingStoppedOffense: the cart's stopped: back on it
+response CartMovingStoppedOffenseRebel
+{
+	print "Rebel: the cart's stopped: back on it" defaultdelay
+}
+rule CartMovingStoppedOffenseRebel
+{
+	criteria ConceptCartMovingStopped IsOnOffense IsRebel NotSaidCartMovingStoppedO 75PercentChance
+	ApplyContext "SaidCartMovingStoppedO:1:10"
+	response CartMovingStoppedOffenseRebel
+}
+
+// CartMovingStoppedDefense: we've stopped the cart
+response CartMovingStoppedDefenseRebel
+{
+	print "Rebel: we've stopped the cart" defaultdelay
+}
+rule CartMovingStoppedDefenseRebel
+{
+	criteria ConceptCartMovingStopped IsOnDefense IsRebel NotSaidCartMovingStoppedD 75PercentChance
+	ApplyContext "SaidCartMovingStoppedD:1:10"
+	response CartMovingStoppedDefenseRebel
+}
+response CartMovingStoppedDefenseRebelMale
+{
+	speak "vo/npc/male01/nice.wav" defaultdelay
+}
+rule CartMovingStoppedDefenseRebelMale
+{
+	criteria ConceptCartMovingStopped IsOnDefense IsRebel NotSaidCartMovingStoppedD 75PercentChance IsMaleVoice
+	ApplyContext "SaidCartMovingStoppedD:1:10"
+	response CartMovingStoppedDefenseRebelMale
+}
+response CartMovingStoppedDefenseRebelFemale
+{
+	speak "vo/npc/female01/nice01.wav" defaultdelay
+}
+rule CartMovingStoppedDefenseRebelFemale
+{
+	criteria ConceptCartMovingStopped IsOnDefense IsRebel NotSaidCartMovingStoppedD 75PercentChance IsFemaleVoice
+	ApplyContext "SaidCartMovingStoppedD:1:10"
+	response CartMovingStoppedDefenseRebelFemale
+}
+
+// CartBlockedOffense: they've cut the cart off
+response CartBlockedOffenseRebel
+{
+	print "Rebel: they've cut the cart off" defaultdelay
+}
+rule CartBlockedOffenseRebel
+{
+	criteria ConceptCartMovingStopped IsOnOffense IsRebel NotSaidCartMovingStoppedO 75PercentChance CartBlocked
+	ApplyContext "SaidCartMovingStoppedO:1:10"
+	response CartBlockedOffenseRebel
+}
+response CartBlockedOffenseRebelMale
+{
+	speak "vo/npc/male01/combine01.wav" defaultdelay
+	speak "vo/npc/male01/headsup01.wav" defaultdelay
+	speak "vo/npc/male01/watchout.wav" defaultdelay
+}
+rule CartBlockedOffenseRebelMale
+{
+	criteria ConceptCartMovingStopped IsOnOffense IsRebel NotSaidCartMovingStoppedO 75PercentChance CartBlocked IsMaleVoice
+	ApplyContext "SaidCartMovingStoppedO:1:10"
+	response CartBlockedOffenseRebelMale
+}
+response CartBlockedOffenseRebelFemale
+{
+	speak "vo/npc/female01/combine01.wav" defaultdelay
+	speak "vo/npc/female01/headsup01.wav" defaultdelay
+	speak "vo/npc/female01/watchout.wav" defaultdelay
+}
+rule CartBlockedOffenseRebelFemale
+{
+	criteria ConceptCartMovingStopped IsOnOffense IsRebel NotSaidCartMovingStoppedO 75PercentChance CartBlocked IsFemaleVoice
+	ApplyContext "SaidCartMovingStoppedO:1:10"
+	response CartBlockedOffenseRebelFemale
+}
+response CartBlockedOffenseRebelAlyx
+{
+	speak "vo/npc/alyx/watchout01.wav" defaultdelay
+}
+rule CartBlockedOffenseRebelAlyx
+{
+	criteria ConceptCartMovingStopped IsOnOffense IsRebel NotSaidCartMovingStoppedO 75PercentChance CartBlocked IsAlyxVoice
+	ApplyContext "SaidCartMovingStoppedO:1:10"
+	response CartBlockedOffenseRebelAlyx
+}
+
+// CartBlockedDefense: we're holding their cart
+response CartBlockedDefenseRebel
+{
+	print "Rebel: we're holding their cart" defaultdelay
+}
+rule CartBlockedDefenseRebel
+{
+	criteria ConceptCartMovingStopped IsOnDefense IsRebel NotSaidCartMovingStoppedD 75PercentChance CartBlocked
+	ApplyContext "SaidCartMovingStoppedD:1:10"
+	response CartBlockedDefenseRebel
+}
+response CartBlockedDefenseRebelMale
+{
+	speak "vo/npc/male01/yeah02.wav" defaultdelay
+	speak "vo/npc/male01/gethellout.wav" defaultdelay
+}
+rule CartBlockedDefenseRebelMale
+{
+	criteria ConceptCartMovingStopped IsOnDefense IsRebel NotSaidCartMovingStoppedD 75PercentChance CartBlocked IsMaleVoice
+	ApplyContext "SaidCartMovingStoppedD:1:10"
+	response CartBlockedDefenseRebelMale
+}
+response CartBlockedDefenseRebelFemale
+{
+	speak "vo/npc/female01/yeah02.wav" defaultdelay
+}
+rule CartBlockedDefenseRebelFemale
+{
+	criteria ConceptCartMovingStopped IsOnDefense IsRebel NotSaidCartMovingStoppedD 75PercentChance CartBlocked IsFemaleVoice
+	ApplyContext "SaidCartMovingStoppedD:1:10"
+	response CartBlockedDefenseRebelFemale
+}
+
+// BattleStance: settled into its stance where it rests in setup: ready
+response BattleStanceRebel
+{
+	print "Rebel: ready when you are" defaultdelay
+}
+rule BattleStanceRebel
+{
+	criteria ConceptBattleStance IsRebel NotSaidBattleStance 75PercentChance
+	ApplyContext "SaidBattleStance:1:15"
+	response BattleStanceRebel
+}
+response BattleStanceRebelMale
+{
+	speak "vo/npc/male01/okimready01.wav" defaultdelay
+	speak "vo/npc/male01/okimready02.wav" defaultdelay
+	speak "vo/npc/male01/okimready03.wav" defaultdelay
+	speak "vo/npc/male01/readywhenyouare01.wav" defaultdelay
+	speak "vo/npc/male01/readywhenyouare02.wav" defaultdelay
+	speak "vo/npc/male01/letsgo01.wav" defaultdelay
+}
+rule BattleStanceRebelMale
+{
+	criteria ConceptBattleStance IsRebel NotSaidBattleStance 75PercentChance IsMaleVoice
+	ApplyContext "SaidBattleStance:1:15"
+	response BattleStanceRebelMale
+}
+response BattleStanceRebelFemale
+{
+	speak "vo/npc/female01/okimready01.wav" defaultdelay
+	speak "vo/npc/female01/okimready02.wav" defaultdelay
+	speak "vo/npc/female01/okimready03.wav" defaultdelay
+	speak "vo/npc/female01/readywhenyouare01.wav" defaultdelay
+	speak "vo/npc/female01/readywhenyouare02.wav" defaultdelay
+	speak "vo/npc/female01/letsgo01.wav" defaultdelay
+}
+rule BattleStanceRebelFemale
+{
+	criteria ConceptBattleStance IsRebel NotSaidBattleStance 75PercentChance IsFemaleVoice
+	ApplyContext "SaidBattleStance:1:15"
+	response BattleStanceRebelFemale
+}
+response BattleStanceRebelVortigaunt
+{
+	speak "vo/npc/vortigaunt/itishonor.wav" defaultdelay
+	speak "vo/npc/vortigaunt/ourhonor.wav" defaultdelay
+	speak "vo/npc/vortigaunt/wehonored.wav" defaultdelay
+}
+rule BattleStanceRebelVortigaunt
+{
+	criteria ConceptBattleStance IsRebel NotSaidBattleStance 75PercentChance IsVortigauntVoice
+	ApplyContext "SaidBattleStance:1:15"
+	response BattleStanceRebelVortigaunt
+}
+
+// PlayerPassing: a teammate player walks past: a greeting, to that player
+
+response PlayerPassingRebel
+{
+	print "Rebel: greets a passing teammate" defaultdelay
+}
+rule PlayerPassingRebel
+{
+	criteria ConceptPlayerPassing IsRebel NotSaidPlayerPassing 75PercentChance
+	ApplyContext "SaidPlayerPassing:1:20"
+	response PlayerPassingRebel
+}
+
+response PlayerPassingRebelMale
+{
+	speak "vo/npc/male01/hi01.wav" defaultdelay
+	speak "vo/npc/male01/hi02.wav" defaultdelay
+	speak "vo/npc/male01/squad_greet01.wav" defaultdelay
+	speak "vo/npc/male01/squad_greet02.wav" defaultdelay
+	speak "vo/npc/male01/squad_greet04.wav" defaultdelay
+}
+rule PlayerPassingRebelMale
+{
+	criteria ConceptPlayerPassing IsRebel NotSaidPlayerPassing 75PercentChance IsMaleVoice
+	ApplyContext "SaidPlayerPassing:1:20"
+	response PlayerPassingRebelMale
+}
+
+response PlayerPassingRebelFemale
+{
+	speak "vo/npc/female01/hi01.wav" defaultdelay
+	speak "vo/npc/female01/hi02.wav" defaultdelay
+	speak "vo/npc/female01/squad_greet01.wav" defaultdelay
+	speak "vo/npc/female01/squad_greet02.wav" defaultdelay
+	speak "vo/npc/female01/squad_greet04.wav" defaultdelay
+}
+rule PlayerPassingRebelFemale
+{
+	criteria ConceptPlayerPassing IsRebel NotSaidPlayerPassing 75PercentChance IsFemaleVoice
+	ApplyContext "SaidPlayerPassing:1:20"
+	response PlayerPassingRebelFemale
+}
+
+// EnemySpotted: a new enemy in sight: a callout, to all near
+
+response EnemySpottedRebel
+{
+	print "Rebel: heads up" defaultdelay
+}
+rule EnemySpottedRebel
+{
+	criteria ConceptEnemySpotted IsRebel NotSaidEnemySpotted
+	ApplyContext "SaidEnemySpotted:1:5"
+	response EnemySpottedRebel
+}
+
+response EnemySpottedRebelMale
+{
+	speak "vo/npc/male01/headsup01.wav" defaultdelay
+	speak "vo/npc/male01/headsup02.wav" defaultdelay
+	speak "vo/npc/male01/incoming02.wav" defaultdelay
+	speak "vo/npc/male01/overthere01.wav" defaultdelay
+	speak "vo/npc/male01/overthere02.wav" defaultdelay
+	speak "vo/npc/male01/watchout.wav" defaultdelay
+}
+rule EnemySpottedRebelMale
+{
+	criteria ConceptEnemySpotted IsRebel NotSaidEnemySpotted IsMaleVoice
+	ApplyContext "SaidEnemySpotted:1:5"
+	response EnemySpottedRebelMale
+}
+
+response EnemySpottedRebelFemale
+{
+	speak "vo/npc/female01/headsup01.wav" defaultdelay
+	speak "vo/npc/female01/headsup02.wav" defaultdelay
+	speak "vo/npc/female01/incoming02.wav" defaultdelay
+	speak "vo/npc/female01/overthere01.wav" defaultdelay
+	speak "vo/npc/female01/overthere02.wav" defaultdelay
+	speak "vo/npc/female01/watchout.wav" defaultdelay
+}
+rule EnemySpottedRebelFemale
+{
+	criteria ConceptEnemySpotted IsRebel NotSaidEnemySpotted IsFemaleVoice
+	ApplyContext "SaidEnemySpotted:1:5"
+	response EnemySpottedRebelFemale
+}
+
+response EnemySpottedRebelAlyx
+{
+	speak "vo/npc/alyx/watchout01.wav" defaultdelay
+	speak "vo/npc/alyx/watchout02.wav" defaultdelay
+	speak "vo/npc/alyx/lookout01.wav" defaultdelay
+	speak "vo/npc/alyx/lookout03.wav" defaultdelay
+}
+rule EnemySpottedRebelAlyx
+{
+	criteria ConceptEnemySpotted IsRebel NotSaidEnemySpotted IsAlyxVoice
+	ApplyContext "SaidEnemySpotted:1:5"
+	response EnemySpottedRebelAlyx
+}
+
+// CallMedic: hurt: a call for a medic, to all near
+
+response CallMedicRebel
+{
+	print "Rebel: medic!" defaultdelay
+}
+rule CallMedicRebel
+{
+	criteria ConceptCallMedic IsRebel NotSaidCallMedic
+	ApplyContext "SaidCallMedic:1:10"
+	response CallMedicRebel
+}
+
+response CallMedicRebelMale
+{
+	speak "vo/npc/male01/imhurt01.wav" defaultdelay
+	speak "vo/npc/male01/imhurt02.wav" defaultdelay
+	speak "vo/npc/male01/help01.wav" defaultdelay
+}
+rule CallMedicRebelMale
+{
+	criteria ConceptCallMedic IsRebel NotSaidCallMedic IsMaleVoice
+	ApplyContext "SaidCallMedic:1:10"
+	response CallMedicRebelMale
+}
+
+response CallMedicRebelFemale
+{
+	speak "vo/npc/female01/imhurt01.wav" defaultdelay
+	speak "vo/npc/female01/imhurt02.wav" defaultdelay
+	speak "vo/npc/female01/help01.wav" defaultdelay
+}
+rule CallMedicRebelFemale
+{
+	criteria ConceptCallMedic IsRebel NotSaidCallMedic IsFemaleVoice
+	ApplyContext "SaidCallMedic:1:10"
+	response CallMedicRebelFemale
+}
+
+// RetreatToCover: hurt: falling back to cover, to all near
+
+response RetreatToCoverRebel
+{
+	print "Rebel: falling back" defaultdelay
+}
+rule RetreatToCoverRebel
+{
+	criteria ConceptRetreatToCover IsRebel NotSaidRetreatToCover
+	ApplyContext "SaidRetreatToCover:1:10"
+	response RetreatToCoverRebel
+}
+
+response RetreatToCoverRebelMale
+{
+	speak "vo/npc/male01/takecover02.wav" defaultdelay
+	speak "vo/npc/male01/gethellout.wav" defaultdelay
+	speak "vo/npc/male01/runforyourlife01.wav" defaultdelay
+}
+rule RetreatToCoverRebelMale
+{
+	criteria ConceptRetreatToCover IsRebel NotSaidRetreatToCover IsMaleVoice
+	ApplyContext "SaidRetreatToCover:1:10"
+	response RetreatToCoverRebelMale
+}
+
+response RetreatToCoverRebelFemale
+{
+	speak "vo/npc/female01/takecover02.wav" defaultdelay
+	speak "vo/npc/female01/gethellout.wav" defaultdelay
+	speak "vo/npc/female01/runforyourlife01.wav" defaultdelay
+}
+rule RetreatToCoverRebelFemale
+{
+	criteria ConceptRetreatToCover IsRebel NotSaidRetreatToCover IsFemaleVoice
+	ApplyContext "SaidRetreatToCover:1:10"
+	response RetreatToCoverRebelFemale
+}
+
+// GetHealth: hurt: leaving for a health kit, to all near
+
+response GetHealthRebel
+{
+	print "Rebel: need health" defaultdelay
+}
+rule GetHealthRebel
+{
+	criteria ConceptGetHealth IsRebel NotSaidGetHealth
+	ApplyContext "SaidGetHealth:1:10"
+	response GetHealthRebel
+}
+
+response GetHealthRebelMale
+{
+	speak "vo/npc/male01/myarm01.wav" defaultdelay
+	speak "vo/npc/male01/myleg01.wav" defaultdelay
+	speak "vo/npc/male01/hitingut01.wav" defaultdelay
+}
+rule GetHealthRebelMale
+{
+	criteria ConceptGetHealth IsRebel NotSaidGetHealth IsMaleVoice
+	ApplyContext "SaidGetHealth:1:10"
+	response GetHealthRebelMale
+}
+
+response GetHealthRebelFemale
+{
+	speak "vo/npc/female01/myarm01.wav" defaultdelay
+	speak "vo/npc/female01/myleg01.wav" defaultdelay
+	speak "vo/npc/female01/hitingut01.wav" defaultdelay
+}
+rule GetHealthRebelFemale
+{
+	criteria ConceptGetHealth IsRebel NotSaidGetHealth IsFemaleVoice
+	ApplyContext "SaidGetHealth:1:10"
+	response GetHealthRebelFemale
+}
+
+// EnemyKilled: it killed an enemy: target down, to all near
+response EnemyKilledRebel
+{
+	print "Rebel: got one" defaultdelay
+}
+rule EnemyKilledRebel
+{
+	criteria ConceptEnemyKilled IsRebel NotSaidEnemyKilled 75PercentChance
+	ApplyContext "SaidEnemyKilled:1:6"
+	response EnemyKilledRebel
+}
+response EnemyKilledRebelMale
+{
+	speak "vo/npc/male01/gotone01.wav" defaultdelay
+	speak "vo/npc/male01/gotone02.wav" defaultdelay
+	speak "vo/npc/male01/likethat.wav" defaultdelay
+	speak "vo/npc/male01/nice.wav" defaultdelay
+}
+rule EnemyKilledRebelMale
+{
+	criteria ConceptEnemyKilled IsRebel NotSaidEnemyKilled 75PercentChance IsMaleVoice
+	ApplyContext "SaidEnemyKilled:1:6"
+	response EnemyKilledRebelMale
+}
+response EnemyKilledRebelFemale
+{
+	speak "vo/npc/female01/gotone01.wav" defaultdelay
+	speak "vo/npc/female01/gotone02.wav" defaultdelay
+	speak "vo/npc/female01/likethat.wav" defaultdelay
+	speak "vo/npc/female01/nice01.wav" defaultdelay
+	speak "vo/npc/female01/nice02.wav" defaultdelay
+}
+rule EnemyKilledRebelFemale
+{
+	criteria ConceptEnemyKilled IsRebel NotSaidEnemyKilled 75PercentChance IsFemaleVoice
+	ApplyContext "SaidEnemyKilled:1:6"
+	response EnemyKilledRebelFemale
+}
+response EnemyKilledRebelVortigaunt
+{
+	speak "vo/npc/vortigaunt/done.wav" defaultdelay
+	speak "vo/npc/vortigaunt/satisfaction.wav" defaultdelay
+	speak "vo/npc/vortigaunt/gloriousend.wav" defaultdelay
+}
+rule EnemyKilledRebelVortigaunt
+{
+	criteria ConceptEnemyKilled IsRebel NotSaidEnemyKilled 75PercentChance IsVortigauntVoice
+	ApplyContext "SaidEnemyKilled:1:6"
+	response EnemyKilledRebelVortigaunt
+}
+
+// AllyDown: a teammate fell near it: man down, to all near
+response AllyDownRebel
+{
+	print "Rebel: we lost one" defaultdelay
+}
+rule AllyDownRebel
+{
+	criteria ConceptAllyDown IsRebel NotSaidAllyDown
+	ApplyContext "SaidAllyDown:1:6"
+	response AllyDownRebel
+}
+response AllyDownRebelMale
+{
+	speak "vo/npc/male01/ohno.wav" defaultdelay
+	speak "vo/npc/male01/goodgod.wav" defaultdelay
+}
+rule AllyDownRebelMale
+{
+	criteria ConceptAllyDown IsRebel NotSaidAllyDown IsMaleVoice
+	ApplyContext "SaidAllyDown:1:6"
+	response AllyDownRebelMale
+}
+response AllyDownRebelFemale
+{
+	speak "vo/npc/female01/ohno.wav" defaultdelay
+	speak "vo/npc/female01/goodgod.wav" defaultdelay
+}
+rule AllyDownRebelFemale
+{
+	criteria ConceptAllyDown IsRebel NotSaidAllyDown IsFemaleVoice
+	ApplyContext "SaidAllyDown:1:6"
+	response AllyDownRebelFemale
+}
+response AllyDownRebelAlyx
+{
+	speak "vo/npc/alyx/ohgod01.wav" defaultdelay
+	speak "vo/npc/alyx/no02.wav" defaultdelay
+	speak "vo/npc/alyx/no03.wav" defaultdelay
+}
+rule AllyDownRebelAlyx
+{
+	criteria ConceptAllyDown IsRebel NotSaidAllyDown IsAlyxVoice
+	ApplyContext "SaidAllyDown:1:6"
+	response AllyDownRebelAlyx
+}
+response AllyDownRebelVortigaunt
+{
+	speak "vo/npc/vortigaunt/regrettable.wav" defaultdelay
+	speak "vo/npc/vortigaunt/tothevoid.wav" defaultdelay
+	speak "vo/npc/vortigaunt/returnvoid.wav" defaultdelay
+}
+rule AllyDownRebelVortigaunt
+{
+	criteria ConceptAllyDown IsRebel NotSaidAllyDown IsVortigauntVoice
+	ApplyContext "SaidAllyDown:1:6"
+	response AllyDownRebelVortigaunt
+}
+
+// ContactLost: its enemy slipped out of sight: lost contact, to all near
+response ContactLostRebel
+{
+	print "Rebel: where'd they go?" defaultdelay
+}
+rule ContactLostRebel
+{
+	criteria ConceptContactLost IsRebel NotSaidContactLost 75PercentChance
+	ApplyContext "SaidContactLost:1:15"
+	response ContactLostRebel
+}
+
+// Idle: between fights, on the radio: all clear, to all near
+response IdleRebel
+{
+	print "Rebel: small talk" defaultdelay
+}
+rule IdleRebel
+{
+	criteria ConceptIdle IsRebel NotSaidIdle 50PercentChance
+	ApplyContext "SaidIdle:1:30"
+	response IdleRebel
+}
+response IdleRebelMale
+{
+	speak "vo/npc/male01/question01.wav" defaultdelay
+	speak "vo/npc/male01/question02.wav" defaultdelay
+	speak "vo/npc/male01/question03.wav" defaultdelay
+	speak "vo/npc/male01/question04.wav" defaultdelay
+	speak "vo/npc/male01/question05.wav" defaultdelay
+	speak "vo/npc/male01/question06.wav" defaultdelay
+	speak "vo/npc/male01/question07.wav" defaultdelay
+	speak "vo/npc/male01/question08.wav" defaultdelay
+	speak "vo/npc/male01/question09.wav" defaultdelay
+	speak "vo/npc/male01/question10.wav" defaultdelay
+	speak "vo/npc/male01/question11.wav" defaultdelay
+	speak "vo/npc/male01/question12.wav" defaultdelay
+	speak "vo/npc/male01/question13.wav" defaultdelay
+	speak "vo/npc/male01/question14.wav" defaultdelay
+	speak "vo/npc/male01/question15.wav" defaultdelay
+	speak "vo/npc/male01/question16.wav" defaultdelay
+	speak "vo/npc/male01/question17.wav" defaultdelay
+	speak "vo/npc/male01/question18.wav" defaultdelay
+	speak "vo/npc/male01/question19.wav" defaultdelay
+	speak "vo/npc/male01/question20.wav" defaultdelay
+	speak "vo/npc/male01/question21.wav" defaultdelay
+	speak "vo/npc/male01/question22.wav" defaultdelay
+	speak "vo/npc/male01/question23.wav" defaultdelay
+	speak "vo/npc/male01/question25.wav" defaultdelay
+	speak "vo/npc/male01/question26.wav" defaultdelay
+	speak "vo/npc/male01/question27.wav" defaultdelay
+	speak "vo/npc/male01/question28.wav" defaultdelay
+	speak "vo/npc/male01/question29.wav" defaultdelay
+	speak "vo/npc/male01/question30.wav" defaultdelay
+	speak "vo/npc/male01/question31.wav" defaultdelay
+}
+rule IdleRebelMale
+{
+	criteria ConceptIdle IsRebel NotSaidIdle 50PercentChance IsMaleVoice
+	ApplyContext "SaidIdle:1:30"
+	response IdleRebelMale
+}
+response IdleRebelFemale
+{
+	speak "vo/npc/female01/question01.wav" defaultdelay
+	speak "vo/npc/female01/question02.wav" defaultdelay
+	speak "vo/npc/female01/question03.wav" defaultdelay
+	speak "vo/npc/female01/question04.wav" defaultdelay
+	speak "vo/npc/female01/question05.wav" defaultdelay
+	speak "vo/npc/female01/question06.wav" defaultdelay
+	speak "vo/npc/female01/question07.wav" defaultdelay
+	speak "vo/npc/female01/question08.wav" defaultdelay
+	speak "vo/npc/female01/question09.wav" defaultdelay
+	speak "vo/npc/female01/question10.wav" defaultdelay
+	speak "vo/npc/female01/question11.wav" defaultdelay
+	speak "vo/npc/female01/question12.wav" defaultdelay
+	speak "vo/npc/female01/question13.wav" defaultdelay
+	speak "vo/npc/female01/question14.wav" defaultdelay
+	speak "vo/npc/female01/question15.wav" defaultdelay
+	speak "vo/npc/female01/question16.wav" defaultdelay
+	speak "vo/npc/female01/question17.wav" defaultdelay
+	speak "vo/npc/female01/question18.wav" defaultdelay
+	speak "vo/npc/female01/question19.wav" defaultdelay
+	speak "vo/npc/female01/question20.wav" defaultdelay
+	speak "vo/npc/female01/question21.wav" defaultdelay
+	speak "vo/npc/female01/question22.wav" defaultdelay
+	speak "vo/npc/female01/question23.wav" defaultdelay
+	speak "vo/npc/female01/question25.wav" defaultdelay
+	speak "vo/npc/female01/question26.wav" defaultdelay
+	speak "vo/npc/female01/question27.wav" defaultdelay
+	speak "vo/npc/female01/question28.wav" defaultdelay
+	speak "vo/npc/female01/question29.wav" defaultdelay
+	speak "vo/npc/female01/question30.wav" defaultdelay
+	speak "vo/npc/female01/question31.wav" defaultdelay
+}
+rule IdleRebelFemale
+{
+	criteria ConceptIdle IsRebel NotSaidIdle 50PercentChance IsFemaleVoice
+	ApplyContext "SaidIdle:1:30"
+	response IdleRebelFemale
+}
+response IdleRebelVortigaunt
+{
+	speak "vo/npc/vortigaunt/vques01.wav" defaultdelay
+	speak "vo/npc/vortigaunt/vques02.wav" defaultdelay
+	speak "vo/npc/vortigaunt/vques03.wav" defaultdelay
+	speak "vo/npc/vortigaunt/vques04.wav" defaultdelay
+	speak "vo/npc/vortigaunt/vques05.wav" defaultdelay
+	speak "vo/npc/vortigaunt/vques06.wav" defaultdelay
+	speak "vo/npc/vortigaunt/vques07.wav" defaultdelay
+	speak "vo/npc/vortigaunt/vques08.wav" defaultdelay
+	speak "vo/npc/vortigaunt/vques09.wav" defaultdelay
+	speak "vo/npc/vortigaunt/vques10.wav" defaultdelay
+}
+rule IdleRebelVortigaunt
+{
+	criteria ConceptIdle IsRebel NotSaidIdle 50PercentChance IsVortigauntVoice
+	ApplyContext "SaidIdle:1:30"
+	response IdleRebelVortigaunt
+}
+
+// MoveOut: a squad leader calls its squad out on its mission, to all near
+response MoveOutRebel
+{
+	print "Rebel: let's go" defaultdelay
+}
+rule MoveOutRebel
+{
+	criteria ConceptMoveOut IsRebel NotSaidMoveOut
+	ApplyContext "SaidMoveOut:1:10"
+	response MoveOutRebel
+}
+response MoveOutRebelMale
+{
+	speak "vo/npc/male01/letsgo01.wav" defaultdelay
+	speak "vo/npc/male01/letsgo02.wav" defaultdelay
+	speak "vo/npc/male01/squad_away01.wav" defaultdelay
+}
+rule MoveOutRebelMale
+{
+	criteria ConceptMoveOut IsRebel NotSaidMoveOut IsMaleVoice
+	ApplyContext "SaidMoveOut:1:10"
+	response MoveOutRebelMale
+}
+response MoveOutRebelFemale
+{
+	speak "vo/npc/female01/letsgo01.wav" defaultdelay
+	speak "vo/npc/female01/letsgo02.wav" defaultdelay
+}
+rule MoveOutRebelFemale
+{
+	criteria ConceptMoveOut IsRebel NotSaidMoveOut IsFemaleVoice
+	ApplyContext "SaidMoveOut:1:10"
+	response MoveOutRebelFemale
+}
+
+// Regroup: a squad leader calls its squad together to a hiding spot, to all near
+response RegroupRebel
+{
+	print "Rebel: over here, regroup" defaultdelay
+}
+rule RegroupRebel
+{
+	criteria ConceptRegroup IsRebel NotSaidRegroup
+	ApplyContext "SaidRegroup:1:10"
+	response RegroupRebel
+}
+response RegroupRebelMale
+{
+	speak "vo/npc/male01/overhere01.wav" defaultdelay
+	speak "vo/npc/male01/squad_follow02.wav" defaultdelay
+	speak "vo/npc/male01/takecover02.wav" defaultdelay
+}
+rule RegroupRebelMale
+{
+	criteria ConceptRegroup IsRebel NotSaidRegroup IsMaleVoice
+	ApplyContext "SaidRegroup:1:10"
+	response RegroupRebelMale
+}
+response RegroupRebelFemale
+{
+	speak "vo/npc/female01/overhere01.wav" defaultdelay
+	speak "vo/npc/female01/squad_follow02.wav" defaultdelay
+	speak "vo/npc/female01/takecover02.wav" defaultdelay
+}
+rule RegroupRebelFemale
+{
+	criteria ConceptRegroup IsRebel NotSaidRegroup IsFemaleVoice
+	ApplyContext "SaidRegroup:1:10"
+	response RegroupRebelFemale
+}
+
+// Taunt: a soldier taunting says a long line with it, to all near
+response TauntRebel
+{
+	print "Rebel: one for me" defaultdelay
+}
+rule TauntRebel
+{
+	criteria ConceptTaunt IsRebel NotSaidTaunt
+	ApplyContext "SaidTaunt:1:20"
+	response TauntRebel
+}
+response TauntRebelMale
+{
+	speak "vo/npc/male01/oneforme.wav" defaultdelay
+	speak "vo/npc/male01/fantastic01.wav" defaultdelay
+}
+rule TauntRebelMale
+{
+	criteria ConceptTaunt IsRebel NotSaidTaunt IsMaleVoice
+	ApplyContext "SaidTaunt:1:20"
+	response TauntRebelMale
+}
+response TauntRebelFemale
+{
+	speak "vo/npc/female01/fantastic01.wav" defaultdelay
+	speak "vo/npc/female01/likethat.wav" defaultdelay
+	speak "vo/npc/female01/yeah02.wav" defaultdelay
+}
+rule TauntRebelFemale
+{
+	criteria ConceptTaunt IsRebel NotSaidTaunt IsFemaleVoice
+	ApplyContext "SaidTaunt:1:20"
+	response TauntRebelFemale
+}

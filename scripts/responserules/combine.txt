@@ -1,0 +1,798 @@
+// Combine: the cart rules for the Combine's models: its soldiers, its metrocops.
+// A model answers by its affiliation first, whichever team it fights for:
+// each situation has a rule for the affiliation (placeholder lines, shown
+// with responserules_debug 1), and one for each voice with lines of its own,
+// which outscores it by its voice criterion. A new model of the Combine
+// speaks by these rules as soon as foundation.npc.voices gives it its affiliation.
+// The criteria the cart's situations share are in response_rules.txt.
+
+criterion "IsCombine" "affiliation" "combine" required
+criterion "IsSoldierVoice" "voice" "combine" required
+criterion "IsMetrocopVoice" "voice" "metrocop" required
+criterion "IsWave" "gesture" "wave" required
+criterion "IsSalute" "gesture" "salute" required
+
+
+// Wave to the player
+response PlayerGreetingsCombine
+{
+	speak "npc/combine_soldier/vo/stayalertreportsightlines.wav" nodelay
+	speak "npc/combine_soldier/vo/weaponsoffsafeprepforcontact.wav" nodelay
+	speak "npc/combine_soldier/vo/weaponsoffsafeprepforcontact.wav" nodelay
+}
+rule PlayerGreetingsCombine
+{
+	criteria ConceptGesture IsWave IsCombine
+	criteria ConceptGesture IsSalute IsCombine
+	response GestureDance
+}
+
+// CartMovingForwardOffense: the cart's moving: keep pushing
+response CartMovingForwardOffenseCombine
+{
+	print "Combine: the cart's moving: keep pushing" defaultdelay
+}
+rule CartMovingForwardOffenseCombine
+{
+	criteria ConceptCartMovingForward IsOnOffense IsCombine NotSaidCartMovingForwardO 75PercentChance
+	ApplyContext "SaidCartMovingForwardO:1:10"
+	response CartMovingForwardOffenseCombine
+}
+response CartMovingForwardOffenseCombineSoldier
+{
+	speak "npc/combine_soldier/vo/movein.wav" defaultdelay
+	speak "npc/combine_soldier/vo/sweepingin.wav" defaultdelay
+	speak "npc/combine_soldier/vo/closing.wav" defaultdelay
+}
+rule CartMovingForwardOffenseCombineSoldier
+{
+	criteria ConceptCartMovingForward IsOnOffense IsCombine NotSaidCartMovingForwardO 75PercentChance IsSoldierVoice
+	ApplyContext "SaidCartMovingForwardO:1:10"
+	response CartMovingForwardOffenseCombineSoldier
+}
+response CartMovingForwardOffenseCombineMetrocop
+{
+	speak "npc/metropolice/vo/moveit.wav" defaultdelay
+	speak "npc/metropolice/vo/allunitsmovein.wav" defaultdelay
+}
+rule CartMovingForwardOffenseCombineMetrocop
+{
+	criteria ConceptCartMovingForward IsOnOffense IsCombine NotSaidCartMovingForwardO 75PercentChance IsMetrocopVoice
+	ApplyContext "SaidCartMovingForwardO:1:10"
+	response CartMovingForwardOffenseCombineMetrocop
+}
+
+// CartMovingForwardDefense: they're moving the cart
+response CartMovingForwardDefenseCombine
+{
+	print "Combine: they're moving the cart" defaultdelay
+}
+rule CartMovingForwardDefenseCombine
+{
+	criteria ConceptCartMovingForward IsOnDefense IsCombine NotSaidCartMovingForwardD 75PercentChance
+	ApplyContext "SaidCartMovingForwardD:1:10"
+	response CartMovingForwardDefenseCombine
+}
+response CartMovingForwardDefenseCombineSoldier
+{
+	speak "npc/combine_soldier/vo/contact.wav" defaultdelay
+	speak "npc/combine_soldier/vo/engaging.wav" defaultdelay
+}
+rule CartMovingForwardDefenseCombineSoldier
+{
+	criteria ConceptCartMovingForward IsOnDefense IsCombine NotSaidCartMovingForwardD 75PercentChance IsSoldierVoice
+	ApplyContext "SaidCartMovingForwardD:1:10"
+	response CartMovingForwardDefenseCombineSoldier
+}
+response CartMovingForwardDefenseCombineMetrocop
+{
+	speak "npc/metropolice/vo/lookout.wav" defaultdelay
+	speak "npc/metropolice/vo/backup.wav" defaultdelay
+}
+rule CartMovingForwardDefenseCombineMetrocop
+{
+	criteria ConceptCartMovingForward IsOnDefense IsCombine NotSaidCartMovingForwardD 75PercentChance IsMetrocopVoice
+	ApplyContext "SaidCartMovingForwardD:1:10"
+	response CartMovingForwardDefenseCombineMetrocop
+}
+
+// CartMovingBackwardsOffense: the cart's rolling back
+response CartMovingBackwardsOffenseCombine
+{
+	print "Combine: the cart's rolling back" defaultdelay
+}
+rule CartMovingBackwardsOffenseCombine
+{
+	criteria ConceptCartMovingBackward IsOnOffense IsCombine NotSaidCartMovingBackwardO 75PercentChance
+	ApplyContext "SaidCartMovingBackwardO:1:10"
+	response CartMovingBackwardsOffenseCombine
+}
+response CartMovingBackwardsOffenseCombineSoldier
+{
+	speak "npc/combine_soldier/vo/heavyresistance.wav" defaultdelay
+	speak "npc/combine_soldier/vo/coverhurt.wav" defaultdelay
+}
+rule CartMovingBackwardsOffenseCombineSoldier
+{
+	criteria ConceptCartMovingBackward IsOnOffense IsCombine NotSaidCartMovingBackwardO 75PercentChance IsSoldierVoice
+	ApplyContext "SaidCartMovingBackwardO:1:10"
+	response CartMovingBackwardsOffenseCombineSoldier
+}
+response CartMovingBackwardsOffenseCombineMetrocop
+{
+	speak "npc/metropolice/vo/officerneedsassistance.wav" defaultdelay
+	speak "npc/metropolice/vo/takecover.wav" defaultdelay
+}
+rule CartMovingBackwardsOffenseCombineMetrocop
+{
+	criteria ConceptCartMovingBackward IsOnOffense IsCombine NotSaidCartMovingBackwardO 75PercentChance IsMetrocopVoice
+	ApplyContext "SaidCartMovingBackwardO:1:10"
+	response CartMovingBackwardsOffenseCombineMetrocop
+}
+
+// CartMovingBackwardsDefense: their cart's rolling back
+response CartMovingBackwardsDefenseCombine
+{
+	print "Combine: their cart's rolling back" defaultdelay
+}
+rule CartMovingBackwardsDefenseCombine
+{
+	criteria ConceptCartMovingBackward IsOnDefense IsCombine NotSaidCartMovingBackwardD 75PercentChance
+	ApplyContext "SaidCartMovingBackwardD:1:10"
+	response CartMovingBackwardsDefenseCombine
+}
+response CartMovingBackwardsDefenseCombineSoldier
+{
+	speak "npc/combine_soldier/vo/affirmative.wav" defaultdelay
+	speak "npc/combine_soldier/vo/containmentproceeding.wav" defaultdelay
+}
+rule CartMovingBackwardsDefenseCombineSoldier
+{
+	criteria ConceptCartMovingBackward IsOnDefense IsCombine NotSaidCartMovingBackwardD 75PercentChance IsSoldierVoice
+	ApplyContext "SaidCartMovingBackwardD:1:10"
+	response CartMovingBackwardsDefenseCombineSoldier
+}
+response CartMovingBackwardsDefenseCombineMetrocop
+{
+	speak "npc/metropolice/vo/affirmative.wav" defaultdelay
+	speak "npc/metropolice/vo/movealong.wav" defaultdelay
+}
+rule CartMovingBackwardsDefenseCombineMetrocop
+{
+	criteria ConceptCartMovingBackward IsOnDefense IsCombine NotSaidCartMovingBackwardD 75PercentChance IsMetrocopVoice
+	ApplyContext "SaidCartMovingBackwardD:1:10"
+	response CartMovingBackwardsDefenseCombineMetrocop
+}
+
+// CartMovingStoppedOffense: the cart's stopped: back on it
+response CartMovingStoppedOffenseCombine
+{
+	print "Combine: the cart's stopped: back on it" defaultdelay
+}
+rule CartMovingStoppedOffenseCombine
+{
+	criteria ConceptCartMovingStopped IsOnOffense IsCombine NotSaidCartMovingStoppedO 75PercentChance
+	ApplyContext "SaidCartMovingStoppedO:1:10"
+	response CartMovingStoppedOffenseCombine
+}
+response CartMovingStoppedOffenseCombineSoldier
+{
+	speak "npc/combine_soldier/vo/stayalert.wav" defaultdelay
+	speak "npc/combine_soldier/vo/gosharp.wav" defaultdelay
+}
+rule CartMovingStoppedOffenseCombineSoldier
+{
+	criteria ConceptCartMovingStopped IsOnOffense IsCombine NotSaidCartMovingStoppedO 75PercentChance IsSoldierVoice
+	ApplyContext "SaidCartMovingStoppedO:1:10"
+	response CartMovingStoppedOffenseCombineSoldier
+}
+
+// CartMovingStoppedDefense: we've stopped the cart
+response CartMovingStoppedDefenseCombine
+{
+	print "Combine: we've stopped the cart" defaultdelay
+}
+rule CartMovingStoppedDefenseCombine
+{
+	criteria ConceptCartMovingStopped IsOnDefense IsCombine NotSaidCartMovingStoppedD 75PercentChance
+	ApplyContext "SaidCartMovingStoppedD:1:10"
+	response CartMovingStoppedDefenseCombine
+}
+response CartMovingStoppedDefenseCombineSoldier
+{
+	speak "npc/combine_soldier/vo/copy.wav" defaultdelay
+}
+rule CartMovingStoppedDefenseCombineSoldier
+{
+	criteria ConceptCartMovingStopped IsOnDefense IsCombine NotSaidCartMovingStoppedD 75PercentChance IsSoldierVoice
+	ApplyContext "SaidCartMovingStoppedD:1:10"
+	response CartMovingStoppedDefenseCombineSoldier
+}
+response CartMovingStoppedDefenseCombineMetrocop
+{
+	speak "npc/metropolice/vo/holdit.wav" defaultdelay
+}
+rule CartMovingStoppedDefenseCombineMetrocop
+{
+	criteria ConceptCartMovingStopped IsOnDefense IsCombine NotSaidCartMovingStoppedD 75PercentChance IsMetrocopVoice
+	ApplyContext "SaidCartMovingStoppedD:1:10"
+	response CartMovingStoppedDefenseCombineMetrocop
+}
+
+// CartBlockedOffense: they've cut the cart off
+response CartBlockedOffenseCombine
+{
+	print "Combine: they've cut the cart off" defaultdelay
+}
+rule CartBlockedOffenseCombine
+{
+	criteria ConceptCartMovingStopped IsOnOffense IsCombine NotSaidCartMovingStoppedO 75PercentChance CartBlocked
+	ApplyContext "SaidCartMovingStoppedO:1:10"
+	response CartBlockedOffenseCombine
+}
+response CartBlockedOffenseCombineSoldier
+{
+	speak "npc/combine_soldier/vo/contact.wav" defaultdelay
+	speak "npc/combine_soldier/vo/suppressing.wav" defaultdelay
+	speak "npc/combine_soldier/vo/flush.wav" defaultdelay
+}
+rule CartBlockedOffenseCombineSoldier
+{
+	criteria ConceptCartMovingStopped IsOnOffense IsCombine NotSaidCartMovingStoppedO 75PercentChance CartBlocked IsSoldierVoice
+	ApplyContext "SaidCartMovingStoppedO:1:10"
+	response CartBlockedOffenseCombineSoldier
+}
+response CartBlockedOffenseCombineMetrocop
+{
+	speak "npc/metropolice/vo/getdown.wav" defaultdelay
+	speak "npc/metropolice/vo/backup.wav" defaultdelay
+}
+rule CartBlockedOffenseCombineMetrocop
+{
+	criteria ConceptCartMovingStopped IsOnOffense IsCombine NotSaidCartMovingStoppedO 75PercentChance CartBlocked IsMetrocopVoice
+	ApplyContext "SaidCartMovingStoppedO:1:10"
+	response CartBlockedOffenseCombineMetrocop
+}
+
+// CartBlockedDefense: we're holding their cart
+response CartBlockedDefenseCombine
+{
+	print "Combine: we're holding their cart" defaultdelay
+}
+rule CartBlockedDefenseCombine
+{
+	criteria ConceptCartMovingStopped IsOnDefense IsCombine NotSaidCartMovingStoppedD 75PercentChance CartBlocked
+	ApplyContext "SaidCartMovingStoppedD:1:10"
+	response CartBlockedDefenseCombine
+}
+response CartBlockedDefenseCombineSoldier
+{
+	speak "npc/combine_soldier/vo/containmentproceeding.wav" defaultdelay
+}
+rule CartBlockedDefenseCombineSoldier
+{
+	criteria ConceptCartMovingStopped IsOnDefense IsCombine NotSaidCartMovingStoppedD 75PercentChance CartBlocked IsSoldierVoice
+	ApplyContext "SaidCartMovingStoppedD:1:10"
+	response CartBlockedDefenseCombineSoldier
+}
+response CartBlockedDefenseCombineMetrocop
+{
+	speak "npc/metropolice/vo/holdit.wav" defaultdelay
+}
+rule CartBlockedDefenseCombineMetrocop
+{
+	criteria ConceptCartMovingStopped IsOnDefense IsCombine NotSaidCartMovingStoppedD 75PercentChance CartBlocked IsMetrocopVoice
+	ApplyContext "SaidCartMovingStoppedD:1:10"
+	response CartBlockedDefenseCombineMetrocop
+}
+
+// BattleStance: settled into its stance where it rests in setup: ready
+response BattleStanceCombine
+{
+	print "Combine: in position, ready" defaultdelay
+}
+rule BattleStanceCombine
+{
+	criteria ConceptBattleStance IsCombine NotSaidBattleStance 75PercentChance
+	ApplyContext "SaidBattleStance:1:15"
+	response BattleStanceCombine
+}
+response BattleStanceCombineSoldier
+{
+	speak "npc/combine_soldier/vo/readyweapons.wav" defaultdelay
+	speak "npc/combine_soldier/vo/readyweaponshostilesinbound.wav" defaultdelay
+	speak "npc/combine_soldier/vo/hardenthatposition.wav" defaultdelay
+	speak "npc/combine_soldier/vo/stayalert.wav" defaultdelay
+	speak "npc/combine_soldier/vo/gosharp.wav" defaultdelay
+}
+rule BattleStanceCombineSoldier
+{
+	criteria ConceptBattleStance IsCombine NotSaidBattleStance 75PercentChance IsSoldierVoice
+	ApplyContext "SaidBattleStance:1:15"
+	response BattleStanceCombineSoldier
+}
+response BattleStanceCombineMetrocop
+{
+	speak "npc/metropolice/vo/inposition.wav" defaultdelay
+	speak "npc/metropolice/vo/isreadytogo.wav" defaultdelay
+	speak "npc/metropolice/vo/readytoprosecute.wav" defaultdelay
+	speak "npc/metropolice/vo/readytojudge.wav" defaultdelay
+	speak "npc/metropolice/vo/unitis10-8standingby.wav" defaultdelay
+}
+rule BattleStanceCombineMetrocop
+{
+	criteria ConceptBattleStance IsCombine NotSaidBattleStance 75PercentChance IsMetrocopVoice
+	ApplyContext "SaidBattleStance:1:15"
+	response BattleStanceCombineMetrocop
+}
+
+// PlayerPassing: a teammate player walks past: an acknowledgement, to that player
+
+response PlayerPassingCombine
+{
+	print "Combine: acknowledges a passing teammate" defaultdelay
+}
+rule PlayerPassingCombine
+{
+	criteria ConceptPlayerPassing IsCombine NotSaidPlayerPassing 75PercentChance
+	ApplyContext "SaidPlayerPassing:1:20"
+	response PlayerPassingCombine
+}
+
+response PlayerPassingCombineSoldier
+{
+	speak "npc/combine_soldier/vo/copy.wav" defaultdelay
+	speak "npc/combine_soldier/vo/copythat.wav" defaultdelay
+	speak "npc/combine_soldier/vo/affirmative.wav" defaultdelay
+	speak "npc/combine_soldier/vo/affirmative2.wav" defaultdelay
+}
+rule PlayerPassingCombineSoldier
+{
+	criteria ConceptPlayerPassing IsCombine NotSaidPlayerPassing 75PercentChance IsSoldierVoice
+	ApplyContext "SaidPlayerPassing:1:20"
+	response PlayerPassingCombineSoldier
+}
+
+response PlayerPassingCombineMetrocop
+{
+	speak "npc/metropolice/vo/rodgerthat.wav" defaultdelay
+	speak "npc/metropolice/vo/copy.wav" defaultdelay
+	speak "npc/metropolice/vo/affirmative2.wav" defaultdelay
+}
+rule PlayerPassingCombineMetrocop
+{
+	criteria ConceptPlayerPassing IsCombine NotSaidPlayerPassing 75PercentChance IsMetrocopVoice
+	ApplyContext "SaidPlayerPassing:1:20"
+	response PlayerPassingCombineMetrocop
+}
+
+// EnemySpotted: a new enemy in sight: a callout, to all near
+
+response EnemySpottedCombine
+{
+	print "Combine: contact" defaultdelay
+}
+rule EnemySpottedCombine
+{
+	criteria ConceptEnemySpotted IsCombine NotSaidEnemySpotted
+	ApplyContext "SaidEnemySpotted:1:5"
+	response EnemySpottedCombine
+}
+
+response EnemySpottedCombineSoldier
+{
+	speak "npc/combine_soldier/vo/contact.wav" defaultdelay
+	speak "npc/combine_soldier/vo/contactconfim.wav" defaultdelay
+	speak "npc/combine_soldier/vo/target.wav" defaultdelay
+	speak "npc/combine_soldier/vo/targetmyradial.wav" defaultdelay
+	speak "npc/combine_soldier/vo/callcontacttarget1.wav" defaultdelay
+}
+rule EnemySpottedCombineSoldier
+{
+	criteria ConceptEnemySpotted IsCombine NotSaidEnemySpotted IsSoldierVoice
+	ApplyContext "SaidEnemySpotted:1:5"
+	response EnemySpottedCombineSoldier
+}
+
+response EnemySpottedCombineMetrocop
+{
+	speak "npc/metropolice/vo/lookout.wav" defaultdelay
+	speak "npc/metropolice/vo/contactwithpriority2.wav" defaultdelay
+	speak "npc/metropolice/vo/holdit.wav" defaultdelay
+}
+rule EnemySpottedCombineMetrocop
+{
+	criteria ConceptEnemySpotted IsCombine NotSaidEnemySpotted IsMetrocopVoice
+	ApplyContext "SaidEnemySpotted:1:5"
+	response EnemySpottedCombineMetrocop
+}
+
+// CallMedic: hurt: a call for a medic, to all near
+
+response CallMedicCombine
+{
+	print "Combine: medic!" defaultdelay
+}
+rule CallMedicCombine
+{
+	criteria ConceptCallMedic IsCombine NotSaidCallMedic
+	ApplyContext "SaidCallMedic:1:10"
+	response CallMedicCombine
+}
+
+response CallMedicCombineSoldier
+{
+	speak "npc/combine_soldier/vo/coverhurt.wav" defaultdelay
+	speak "npc/combine_soldier/vo/coverme.wav" defaultdelay
+}
+rule CallMedicCombineSoldier
+{
+	criteria ConceptCallMedic IsCombine NotSaidCallMedic IsSoldierVoice
+	ApplyContext "SaidCallMedic:1:10"
+	response CallMedicCombineSoldier
+}
+
+response CallMedicCombineMetrocop
+{
+	speak "npc/metropolice/vo/officerneedshelp.wav" defaultdelay
+	speak "npc/metropolice/vo/officerneedsassistance.wav" defaultdelay
+	speak "npc/metropolice/vo/help.wav" defaultdelay
+}
+rule CallMedicCombineMetrocop
+{
+	criteria ConceptCallMedic IsCombine NotSaidCallMedic IsMetrocopVoice
+	ApplyContext "SaidCallMedic:1:10"
+	response CallMedicCombineMetrocop
+}
+
+// RetreatToCover: hurt: falling back to cover, to all near
+
+response RetreatToCoverCombine
+{
+	print "Combine: falling back" defaultdelay
+}
+rule RetreatToCoverCombine
+{
+	criteria ConceptRetreatToCover IsCombine NotSaidRetreatToCover
+	ApplyContext "SaidRetreatToCover:1:10"
+	response RetreatToCoverCombine
+}
+
+response RetreatToCoverCombineSoldier
+{
+	speak "npc/combine_soldier/vo/displace.wav" defaultdelay
+	speak "npc/combine_soldier/vo/displace2.wav" defaultdelay
+	speak "npc/combine_soldier/vo/cover.wav" defaultdelay
+	speak "npc/combine_soldier/vo/ripcordripcord.wav" defaultdelay
+}
+rule RetreatToCoverCombineSoldier
+{
+	criteria ConceptRetreatToCover IsCombine NotSaidRetreatToCover IsSoldierVoice
+	ApplyContext "SaidRetreatToCover:1:10"
+	response RetreatToCoverCombineSoldier
+}
+
+response RetreatToCoverCombineMetrocop
+{
+	speak "npc/metropolice/vo/movingtocover.wav" defaultdelay
+	speak "npc/metropolice/vo/officerunderfiretakingcover.wav" defaultdelay
+	speak "npc/metropolice/vo/takecover.wav" defaultdelay
+}
+rule RetreatToCoverCombineMetrocop
+{
+	criteria ConceptRetreatToCover IsCombine NotSaidRetreatToCover IsMetrocopVoice
+	ApplyContext "SaidRetreatToCover:1:10"
+	response RetreatToCoverCombineMetrocop
+}
+
+// GetHealth: hurt: leaving for a health kit, to all near
+
+response GetHealthCombine
+{
+	print "Combine: need a stim" defaultdelay
+}
+rule GetHealthCombine
+{
+	criteria ConceptGetHealth IsCombine NotSaidGetHealth
+	ApplyContext "SaidGetHealth:1:10"
+	response GetHealthCombine
+}
+
+response GetHealthCombineSoldier
+{
+	speak "npc/combine_soldier/vo/requestmedical.wav" defaultdelay
+	speak "npc/combine_soldier/vo/requeststimdose.wav" defaultdelay
+	speak "npc/combine_soldier/vo/ovewatchorders3ccstimboost.wav" defaultdelay
+}
+rule GetHealthCombineSoldier
+{
+	criteria ConceptGetHealth IsCombine NotSaidGetHealth IsSoldierVoice
+	ApplyContext "SaidGetHealth:1:10"
+	response GetHealthCombineSoldier
+}
+
+response GetHealthCombineMetrocop
+{
+	speak "npc/metropolice/vo/11-99officerneedsassistance.wav" defaultdelay
+	speak "npc/metropolice/vo/dispatchineed10-78.wav" defaultdelay
+}
+rule GetHealthCombineMetrocop
+{
+	criteria ConceptGetHealth IsCombine NotSaidGetHealth IsMetrocopVoice
+	ApplyContext "SaidGetHealth:1:10"
+	response GetHealthCombineMetrocop
+}
+
+// EnemyKilled: it killed an enemy: target down, to all near
+response EnemyKilledCombine
+{
+	print "Combine: target down" defaultdelay
+}
+rule EnemyKilledCombine
+{
+	criteria ConceptEnemyKilled IsCombine NotSaidEnemyKilled 75PercentChance
+	ApplyContext "SaidEnemyKilled:1:6"
+	response EnemyKilledCombine
+}
+response EnemyKilledCombineSoldier
+{
+	speak "npc/combine_soldier/vo/affirmativewegothimnow.wav" defaultdelay
+	speak "npc/combine_soldier/vo/cleaned.wav" defaultdelay
+	speak "npc/combine_soldier/vo/contained.wav" defaultdelay
+	speak "npc/combine_soldier/vo/overwatchtargetcontained.wav" defaultdelay
+	speak "npc/combine_soldier/vo/overwatchtarget1sterilized.wav" defaultdelay
+	speak "npc/combine_soldier/vo/thatsitwrapitup.wav" defaultdelay
+	speak "npc/combine_soldier/vo/delivered.wav" defaultdelay
+}
+rule EnemyKilledCombineSoldier
+{
+	criteria ConceptEnemyKilled IsCombine NotSaidEnemyKilled 75PercentChance IsSoldierVoice
+	ApplyContext "SaidEnemyKilled:1:6"
+	response EnemyKilledCombineSoldier
+}
+response EnemyKilledCombineMetrocop
+{
+	speak "npc/metropolice/vo/protectioncomplete.wav" defaultdelay
+	speak "npc/metropolice/vo/sentencedelivered.wav" defaultdelay
+	speak "npc/metropolice/vo/finalverdictadministered.wav" defaultdelay
+	speak "npc/metropolice/vo/chuckle.wav" defaultdelay
+}
+rule EnemyKilledCombineMetrocop
+{
+	criteria ConceptEnemyKilled IsCombine NotSaidEnemyKilled 75PercentChance IsMetrocopVoice
+	ApplyContext "SaidEnemyKilled:1:6"
+	response EnemyKilledCombineMetrocop
+}
+
+// AllyDown: a teammate fell near it: man down, to all near
+response AllyDownCombine
+{
+	print "Combine: man down" defaultdelay
+}
+rule AllyDownCombine
+{
+	criteria ConceptAllyDown IsCombine NotSaidAllyDown
+	ApplyContext "SaidAllyDown:1:6"
+	response AllyDownCombine
+}
+response AllyDownCombineSoldier
+{
+	speak "npc/combine_soldier/vo/onedown.wav" defaultdelay
+	speak "npc/combine_soldier/vo/onedutyvacated.wav" defaultdelay
+	speak "npc/combine_soldier/vo/overwatchrequestreinforcement.wav" defaultdelay
+	speak "npc/combine_soldier/vo/heavyresistance.wav" defaultdelay
+}
+rule AllyDownCombineSoldier
+{
+	criteria ConceptAllyDown IsCombine NotSaidAllyDown IsSoldierVoice
+	ApplyContext "SaidAllyDown:1:6"
+	response AllyDownCombineSoldier
+}
+response AllyDownCombineMetrocop
+{
+	speak "npc/metropolice/vo/isdown.wav" defaultdelay
+	speak "npc/metropolice/vo/officerdowniam10-99.wav" defaultdelay
+	speak "npc/metropolice/vo/officerdowncode3tomy10-20.wav" defaultdelay
+	speak "npc/metropolice/vo/reinforcementteamscode3.wav" defaultdelay
+}
+rule AllyDownCombineMetrocop
+{
+	criteria ConceptAllyDown IsCombine NotSaidAllyDown IsMetrocopVoice
+	ApplyContext "SaidAllyDown:1:6"
+	response AllyDownCombineMetrocop
+}
+
+// ContactLost: its enemy slipped out of sight: lost contact, to all near
+response ContactLostCombine
+{
+	print "Combine: lost contact" defaultdelay
+}
+rule ContactLostCombine
+{
+	criteria ConceptContactLost IsCombine NotSaidContactLost 75PercentChance
+	ApplyContext "SaidContactLost:1:15"
+	response ContactLostCombine
+}
+response ContactLostCombineSoldier
+{
+	speak "npc/combine_soldier/vo/lostcontact.wav" defaultdelay
+	speak "npc/combine_soldier/vo/motioncheckallradials.wav" defaultdelay
+	speak "npc/combine_soldier/vo/skyshieldreportslostcontact.wav" defaultdelay
+	speak "npc/combine_soldier/vo/stayalertreportsightlines.wav" defaultdelay
+}
+rule ContactLostCombineSoldier
+{
+	criteria ConceptContactLost IsCombine NotSaidContactLost 75PercentChance IsSoldierVoice
+	ApplyContext "SaidContactLost:1:15"
+	response ContactLostCombineSoldier
+}
+response ContactLostCombineMetrocop
+{
+	speak "npc/metropolice/vo/nocontact.wav" defaultdelay
+	speak "npc/metropolice/vo/suspectlocationunknown.wav" defaultdelay
+	speak "npc/metropolice/vo/hidinglastseenatrange.wav" defaultdelay
+	speak "npc/metropolice/vo/searchingforsuspect.wav" defaultdelay
+}
+rule ContactLostCombineMetrocop
+{
+	criteria ConceptContactLost IsCombine NotSaidContactLost 75PercentChance IsMetrocopVoice
+	ApplyContext "SaidContactLost:1:15"
+	response ContactLostCombineMetrocop
+}
+
+// Idle: between fights, on the radio: all clear, to all near
+response IdleCombine
+{
+	print "Combine: all clear, holding" defaultdelay
+}
+rule IdleCombine
+{
+	criteria ConceptIdle IsCombine NotSaidIdle 50PercentChance
+	ApplyContext "SaidIdle:1:30"
+	response IdleCombine
+}
+response IdleCombineSoldier
+{
+	speak "npc/combine_soldier/vo/reportallpositionsclear.wav" defaultdelay
+	speak "npc/combine_soldier/vo/reportallradialsfree.wav" defaultdelay
+	speak "npc/combine_soldier/vo/reportingclear.wav" defaultdelay
+	speak "npc/combine_soldier/vo/sightlineisclear.wav" defaultdelay
+	speak "npc/combine_soldier/vo/sectorissecurenovison.wav" defaultdelay
+	speak "npc/combine_soldier/vo/stabilizationteamholding.wav" defaultdelay
+	speak "npc/combine_soldier/vo/teamdeployedandscanning.wav" defaultdelay
+	speak "npc/combine_soldier/vo/isholdingatcode.wav" defaultdelay
+	speak "npc/combine_soldier/vo/secure.wav" defaultdelay
+	speak "npc/combine_soldier/vo/overwatchreportspossiblehostiles.wav" defaultdelay
+}
+rule IdleCombineSoldier
+{
+	criteria ConceptIdle IsCombine NotSaidIdle 50PercentChance IsSoldierVoice
+	ApplyContext "SaidIdle:1:30"
+	response IdleCombineSoldier
+}
+response IdleCombineMetrocop
+{
+	speak "npc/metropolice/vo/patrol.wav" defaultdelay
+	speak "npc/metropolice/vo/holdingon10-14duty.wav" defaultdelay
+	speak "npc/metropolice/vo/unitisonduty10-8.wav" defaultdelay
+	speak "npc/metropolice/vo/ten8standingby.wav" defaultdelay
+	speak "npc/metropolice/vo/localcptreportstatus.wav" defaultdelay
+	speak "npc/metropolice/vo/wearesociostablethislocation.wav" defaultdelay
+	speak "npc/metropolice/vo/blockisholdingcohesive.wav" defaultdelay
+	speak "npc/metropolice/vo/cprequestsallunitsreportin.wav" defaultdelay
+}
+rule IdleCombineMetrocop
+{
+	criteria ConceptIdle IsCombine NotSaidIdle 50PercentChance IsMetrocopVoice
+	ApplyContext "SaidIdle:1:30"
+	response IdleCombineMetrocop
+}
+
+// MoveOut: a squad leader calls its squad out on its mission, to all near
+response MoveOutCombine
+{
+	print "Combine: move in" defaultdelay
+}
+rule MoveOutCombine
+{
+	criteria ConceptMoveOut IsCombine NotSaidMoveOut
+	ApplyContext "SaidMoveOut:1:10"
+	response MoveOutCombine
+}
+response MoveOutCombineSoldier
+{
+	speak "npc/combine_soldier/vo/movein.wav" defaultdelay
+	speak "npc/combine_soldier/vo/sweepingin.wav" defaultdelay
+	speak "npc/combine_soldier/vo/gosharpgosharp.wav" defaultdelay
+}
+rule MoveOutCombineSoldier
+{
+	criteria ConceptMoveOut IsCombine NotSaidMoveOut IsSoldierVoice
+	ApplyContext "SaidMoveOut:1:10"
+	response MoveOutCombineSoldier
+}
+response MoveOutCombineMetrocop
+{
+	speak "npc/metropolice/vo/allunitsmovein.wav" defaultdelay
+	speak "npc/metropolice/vo/moveit.wav" defaultdelay
+	speak "npc/metropolice/vo/movetoarrestpositions.wav" defaultdelay
+}
+rule MoveOutCombineMetrocop
+{
+	criteria ConceptMoveOut IsCombine NotSaidMoveOut IsMetrocopVoice
+	ApplyContext "SaidMoveOut:1:10"
+	response MoveOutCombineMetrocop
+}
+
+// Regroup: a squad leader calls its squad together to a hiding spot, to all near
+response RegroupCombine
+{
+	print "Combine: regroup" defaultdelay
+}
+rule RegroupCombine
+{
+	criteria ConceptRegroup IsCombine NotSaidRegroup
+	ApplyContext "SaidRegroup:1:10"
+	response RegroupCombine
+}
+response RegroupCombineSoldier
+{
+	speak "npc/combine_soldier/vo/cover.wav" defaultdelay
+	speak "npc/combine_soldier/vo/coverme.wav" defaultdelay
+	speak "npc/combine_soldier/vo/coverhurt.wav" defaultdelay
+}
+rule RegroupCombineSoldier
+{
+	criteria ConceptRegroup IsCombine NotSaidRegroup IsSoldierVoice
+	ApplyContext "SaidRegroup:1:10"
+	response RegroupCombineSoldier
+}
+response RegroupCombineMetrocop
+{
+	speak "npc/metropolice/vo/movingtocover.wav" defaultdelay
+	speak "npc/metropolice/vo/takecover.wav" defaultdelay
+	speak "npc/metropolice/vo/backup.wav" defaultdelay
+}
+rule RegroupCombineMetrocop
+{
+	criteria ConceptRegroup IsCombine NotSaidRegroup IsMetrocopVoice
+	ApplyContext "SaidRegroup:1:10"
+	response RegroupCombineMetrocop
+}
+
+// Taunt: a soldier taunting says a long line with it, to all near
+response TauntCombine
+{
+	print "Combine: target contained" defaultdelay
+}
+rule TauntCombine
+{
+	criteria ConceptTaunt IsCombine NotSaidTaunt
+	ApplyContext "SaidTaunt:1:20"
+	response TauntCombine
+}
+response TauntCombineSoldier
+{
+	speak "npc/combine_soldier/vo/overwatchconfirmhvtcontained.wav" defaultdelay
+	speak "npc/combine_soldier/vo/overwatchtarget1sterilized.wav" defaultdelay
+	speak "npc/combine_soldier/vo/overwatchtargetcontained.wav" defaultdelay
+}
+rule TauntCombineSoldier
+{
+	criteria ConceptTaunt IsCombine NotSaidTaunt IsSoldierVoice
+	ApplyContext "SaidTaunt:1:20"
+	response TauntCombineSoldier
+}
+response TauntCombineMetrocop
+{
+	speak "npc/metropolice/vo/putitinthetrash1.wav" defaultdelay
+	speak "npc/metropolice/vo/putitinthetrash2.wav" defaultdelay
+	speak "npc/metropolice/vo/pickupthecan2.wav" defaultdelay
+	speak "npc/metropolice/vo/youwantamalcomplianceverdict.wav" defaultdelay
+}
+rule TauntCombineMetrocop
+{
+	criteria ConceptTaunt IsCombine NotSaidTaunt IsMetrocopVoice
+	ApplyContext "SaidTaunt:1:20"
+	response TauntCombineMetrocop
+}

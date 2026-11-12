@@ -1,0 +1,117 @@
+// The response rules' root file, loaded by the addon's autorun
+// (lua/autorun/server/responserules.lua) from scripts/responserules/ on the
+// GAME path, in the grammar of TF2's scripts/talker/response_rules.txt,
+// which documents it. The criteria the rules share are here, as in TF2's;
+// the rules themselves are by the speaker model's affiliation (HL2's sides),
+// one file each, included below (paths relative to scripts/).
+//
+// Not played here, and refused when loaded: scene and sentence lines,
+// predelay, weapondelay, stop_on_nonidle, displayfirst, displaylast,
+// applyContextToWorld.
+//
+// A speaker's criteria set, as Sandcastle's AI war gives it
+// (features/aiwar/sv_responserules.lua, foundation.aiwar.speech):
+//   affiliation  combine, rebel (foundation.npc.voices)
+//   voice        combine, metrocop, male, female, alyx, vortigaunt
+//   teamrole     offense (the cart's own team), defense
+//   randomnum    0..100
+//   cartblocked  1 while the enemy holds the cart
+//   gesture      the gesture a soldier plays (dance, muscle, zombie, ...),
+//                for TLK_NS_GESTURE alone
+// plus the contexts its rules applied.
+
+// Concepts ---------------------------------------------------------------
+
+// the payload cart (team_train_watcher, as TF2's raises them)
+criterion "ConceptCartMovingForward" "Concept" "TLK_CART_MOVING_FORWARD" required
+criterion "ConceptCartMovingStopped" "Concept" "TLK_CART_STOP" required
+criterion "ConceptCartMovingBackward" "Concept" "TLK_CART_MOVING_BACKWARD" required
+
+// a soldier settling into its battle stance where it rests in setup
+// (NextSoldier's own concept, foundation.aiwar.speech)
+criterion "ConceptBattleStance" "Concept" "TLK_NS_BATTLE_STANCE" required
+// a teammate player passing the soldier, and an enemy it has just spotted
+criterion "ConceptPlayerPassing" "Concept" "TLK_NS_PLAYER_PASSING" required
+criterion "ConceptEnemySpotted" "Concept" "TLK_NS_ENEMY_SPOTTED" required
+// a hurt soldier calling for a medic
+criterion "ConceptCallMedic" "Concept" "TLK_NS_CALL_MEDIC" required
+// a hurt soldier falling back to cover, and leaving for a health kit
+criterion "ConceptRetreatToCover" "Concept" "TLK_NS_RETREAT_TO_COVER" required
+criterion "ConceptGetHealth" "Concept" "TLK_NS_GET_HEALTH" required
+// squad chatter: a kill, a teammate down near it, an enemy slipped out of
+// sight, and the radio between fights
+criterion "ConceptEnemyKilled" "Concept" "TLK_NS_ENEMY_KILLED" required
+criterion "ConceptAllyDown" "Concept" "TLK_NS_ALLY_DOWN" required
+criterion "ConceptContactLost" "Concept" "TLK_NS_CONTACT_LOST" required
+criterion "ConceptIdle" "Concept" "TLK_NS_IDLE" required
+// a squad leader calling its squad out on its mission
+criterion "ConceptMoveOut" "Concept" "TLK_NS_MOVE_OUT" required
+// a squad leader calling its squad together to a hiding spot, its mission gone wrong
+criterion "ConceptRegroup" "Concept" "TLK_NS_REGROUP" required
+// a soldier taunting, a long line to go with the taunt
+criterion "ConceptTaunt" "Concept" "TLK_NS_TAUNT" required
+// a soldier gesturing, the gesture's sound (gestures.txt)
+criterion "ConceptGesture" "Concept" "TLK_NS_GESTURE" required
+
+// Chances (randomnum, 0..100) ------------------------------------------------
+
+criterion "10PercentChance" "randomnum" ">90" required
+criterion "25PercentChance" "randomnum" ">75" required
+criterion "50PercentChance" "randomnum" ">50" required
+criterion "75PercentChance" "randomnum" ">25" required
+
+// The cart -------------------------------------------------------------------
+
+criterion "IsOnOffense" "teamrole" "offense" required
+criterion "IsOnDefense" "teamrole" "defense" required
+// TF2 says only "stop" when the enemy cuts the cart off; here that has rules
+// of its own, weighted past a voice's own plain stop
+criterion "CartBlocked" "cartblocked" "1" required weight 2
+
+// said in this role within 10 s (each rule's ApplyContext)
+criterion "NotSaidCartMovingForwardO" "SaidCartMovingForwardO" "!=1" required weight 0
+criterion "NotSaidCartMovingForwardD" "SaidCartMovingForwardD" "!=1" required weight 0
+criterion "NotSaidCartMovingBackwardO" "SaidCartMovingBackwardO" "!=1" required weight 0
+criterion "NotSaidCartMovingBackwardD" "SaidCartMovingBackwardD" "!=1" required weight 0
+criterion "NotSaidCartMovingStoppedO" "SaidCartMovingStoppedO" "!=1" required weight 0
+criterion "NotSaidCartMovingStoppedD" "SaidCartMovingStoppedD" "!=1" required weight 0
+
+// Battle stances --------------------------------------------------------------
+
+// said on taking a stance within 15 s: a soldier rests often in setup
+criterion "NotSaidBattleStance" "SaidBattleStance" "!=1" required weight 0
+
+// Greetings and contacts -----------------------------------------------------
+
+// greeted a player within 20 s; called out a contact within 5 s
+criterion "NotSaidPlayerPassing" "SaidPlayerPassing" "!=1" required weight 0
+criterion "NotSaidEnemySpotted" "SaidEnemySpotted" "!=1" required weight 0
+// called for a medic within 10 s (the orders' CALL_MEDIC_COOLDOWN)
+criterion "NotSaidCallMedic" "SaidCallMedic" "!=1" required weight 0
+// fell back, or went for health, within 10 s (past the orders' RETREAT_COOLDOWN)
+criterion "NotSaidRetreatToCover" "SaidRetreatToCover" "!=1" required weight 0
+criterion "NotSaidGetHealth" "SaidGetHealth" "!=1" required weight 0
+
+// Squad chatter ------------------------------------------------------------
+
+// said a kill or a teammate down within 6 s, a lost contact within 15, and
+// talked on the radio within 30
+criterion "NotSaidEnemyKilled" "SaidEnemyKilled" "!=1" required weight 0
+criterion "NotSaidAllyDown" "SaidAllyDown" "!=1" required weight 0
+criterion "NotSaidContactLost" "SaidContactLost" "!=1" required weight 0
+criterion "NotSaidIdle" "SaidIdle" "!=1" required weight 0
+// called its squad out within 10 s
+criterion "NotSaidMoveOut" "SaidMoveOut" "!=1" required weight 0
+// called a regroup within 10 s
+criterion "NotSaidRegroup" "SaidRegroup" "!=1" required weight 0
+// taunted within 20 s
+criterion "NotSaidTaunt" "SaidTaunt" "!=1" required weight 0
+
+// Speakers, by affiliation -------------------------------------------------------
+
+#include "responserules/combine.txt"
+#include "responserules/rebel.txt"
+
+// Gestures, whoever plays them ---------------------------------------------------
+
+#include "responserules/gestures.txt"

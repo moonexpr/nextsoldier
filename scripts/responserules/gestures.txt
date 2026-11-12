@@ -1,0 +1,154 @@
+// Gestures: the sound a soldier's gesture plays (TLK_NS_GESTURE, the gesture
+// criterion nextsoldier.gestures' Name gives), TF2's, whoever the speaker:
+// a body's sound, not a voice, played beside its lines (features/aiwar/
+// sv_gestures.lua). A gesture with no rule here plays nothing.
+
+criterion "IsDance" "gesture" "dance" required
+criterion "IsMuscle" "gesture" "muscle" required
+criterion "IsZombie" "gesture" "zombie" required
+criterion "IsRobot" "gesture" "robot" required
+criterion "IsLaugh" "gesture" "laugh" required
+
+// The dance: the Halloween dance's howl, or Demo shaking it
+response GestureDance
+{
+	speak "scout.boombox" nodelay
+}
+rule GestureDance
+{
+	criteria ConceptGesture IsDance
+	response GestureDance
+}
+
+// Flexing: a chest thump, a strongman's rep, the yeti's chest hit
+response GestureMuscle
+{
+	speak "scout.boombox"
+}
+rule GestureMuscle
+{
+	criteria ConceptGesture IsMuscle
+	response GestureMuscle
+}
+
+// The zombie: a Halloween skeleton's laugh
+response GestureZombie
+{
+	speak "Soldier.Robot29" nodelay
+}
+rule GestureZombie
+{
+	criteria ConceptGesture IsZombie
+	response GestureZombie
+}
+
+// The robot: Mann vs. Machine's tiny robot
+response GestureRobot
+{
+	speak "Robot.Greeting" nodelay
+}
+rule GestureRobot
+{
+	criteria ConceptGesture IsRobot
+	response GestureRobot
+}
+
+// Laughing: Halloween's crazy laugh
+response GestureLaugh
+{
+	speak "Halloween.CrazyLaugh" nodelay
+}
+rule GestureLaugh
+{
+	criteria ConceptGesture IsLaugh
+	response GestureLaugh
+}
+
+// A taunt danced or flexed to the boombox (TLK_NS_TAUNT with the gesture,
+// features/aiwar/sv_gestures.lua): the soldier cheers along in its own
+// voice, in place of its long taunt. One rule a gesture, as a criterion
+// matches one value; each outranks the voice's taunt by its gesture.
+response CheerRebelMale
+{
+	speak "vo/npc/male01/yeah02.wav" defaultdelay
+	speak "vo/npc/male01/nice.wav" defaultdelay
+}
+rule CheerRebelMale
+{
+	criteria ConceptTaunt IsRebel NotSaidTaunt IsMaleVoice IsDance
+	ApplyContext "SaidTaunt:1:20"
+	response CheerRebelMale
+}
+rule CheerRebelMaleFlexing
+{
+	criteria ConceptTaunt IsRebel NotSaidTaunt IsMaleVoice IsMuscle
+	ApplyContext "SaidTaunt:1:20"
+	response CheerRebelMale
+}
+response CheerRebelFemale
+{
+	speak "vo/npc/female01/yeah02.wav" defaultdelay
+	speak "vo/npc/female01/nice01.wav" defaultdelay
+}
+rule CheerRebelFemale
+{
+	criteria ConceptTaunt IsRebel NotSaidTaunt IsFemaleVoice IsDance
+	ApplyContext "SaidTaunt:1:20"
+	response CheerRebelFemale
+}
+rule CheerRebelFemaleFlexing
+{
+	criteria ConceptTaunt IsRebel NotSaidTaunt IsFemaleVoice IsMuscle
+	ApplyContext "SaidTaunt:1:20"
+	response CheerRebelFemale
+}
+response CheerRebelVortigaunt
+{
+	speak "vo/npc/vortigaunt/yes.wav" defaultdelay
+}
+rule CheerRebelVortigaunt
+{
+	criteria ConceptTaunt IsRebel NotSaidTaunt IsVortigauntVoice IsDance
+	ApplyContext "SaidTaunt:1:20"
+	response CheerRebelVortigaunt
+}
+rule CheerRebelVortigauntFlexing
+{
+	criteria ConceptTaunt IsRebel NotSaidTaunt IsVortigauntVoice IsMuscle
+	ApplyContext "SaidTaunt:1:20"
+	response CheerRebelVortigaunt
+}
+response CheerCombineSoldier
+{
+	speak "npc/combine_soldier/vo/affirmative.wav" defaultdelay
+	speak "npc/combine_soldier/vo/affirmative2.wav" defaultdelay
+}
+rule CheerCombineSoldier
+{
+	criteria ConceptTaunt IsCombine NotSaidTaunt IsSoldierVoice IsDance
+	ApplyContext "SaidTaunt:1:20"
+	response CheerCombineSoldier
+}
+rule CheerCombineSoldierFlexing
+{
+	criteria ConceptTaunt IsCombine NotSaidTaunt IsSoldierVoice IsMuscle
+	ApplyContext "SaidTaunt:1:20"
+	response CheerCombineSoldier
+}
+response CheerCombineMetrocop
+{
+	speak "npc/metropolice/vo/affirmative.wav" defaultdelay
+	speak "npc/metropolice/vo/affirmative2.wav" defaultdelay
+}
+rule CheerCombineMetrocop
+{
+	criteria ConceptTaunt IsCombine NotSaidTaunt IsMetrocopVoice IsDance
+	ApplyContext "SaidTaunt:1:20"
+	response CheerCombineMetrocop
+}
+rule CheerCombineMetrocopFlexing
+{
+	criteria ConceptTaunt IsCombine NotSaidTaunt IsMetrocopVoice IsMuscle
+	ApplyContext "SaidTaunt:1:20"
+	response CheerCombineMetrocop
+}
