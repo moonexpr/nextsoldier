@@ -25,7 +25,7 @@ pub(crate) mod engine;
 /// Called by Lua with a live state.
 #[no_mangle]
 pub unsafe extern "C-unwind" fn luaopen_nextsoldier(l: foundation::lua::L) -> std::ffi::c_int {
-    if foundation::lua::open().is_err() {
+    if foundation::lua::open_or_raise(l).is_none() {
         return 0;
     }
     let api = foundation::lua::api();

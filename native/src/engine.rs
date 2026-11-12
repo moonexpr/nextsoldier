@@ -1581,7 +1581,7 @@ unsafe fn bind(l: L) -> Result<Binding, String> {
 /// bind, leaving the engine as it was.
 #[no_mangle]
 pub unsafe extern "C-unwind" fn gmod13_open(l: L) -> c_int {
-    if foundation::lua::open().is_err() {
+    if foundation::lua::open_or_raise(l).is_none() {
         return 0;
     }
     let api = api();
