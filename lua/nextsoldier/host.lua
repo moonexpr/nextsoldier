@@ -7,7 +7,11 @@
 --     navigation's: whether the body fits each area and opening)
 --   PathDebug() -> what records a watched path search: NewCostRecorder(),
 --     NewPathReport(report)
---   GazeUpdate(ent, facing, fighting, hint, team, urgent): turn a head (client)
+--   GazeUpdate(ent, facing, fighting, hint, team, urgent, enemy): turn a head
+--     (client); enemy, where the one it fights is, or nil
+--   Marksmanship() -> { track, pan }: how a soldier's eyes read where an enemy
+--     is going (nextsoldier.senses.vision's track) and how its hand pans its
+--     aim onto it (nextsoldier.body.player_body's Pan)
 --   SolidMask() -> what a body collides with on this map, player clips or not
 local Port = core.port
 module ("nextsoldier.host")
@@ -20,6 +24,7 @@ PORT = Port.New ("NextSoldier host",
 		"PathClearance",
 		"PathDebug",
 		"GazeUpdate",
+		"Marksmanship",
 		"SolidMask"
 	}
 )

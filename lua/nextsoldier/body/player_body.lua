@@ -5,9 +5,16 @@
 -- walks one way (the command's move angles) and looks another (its eyes),
 -- turning no faster than TURN_RATE.
 --
+-- Its aim at an enemy pans as a hand does (Pan): a spring and damper
+-- pulling it onto where it believes the enemy is (its vision's estimate),
+-- matching the enemy's own sweep across its view by its pursuit gain. A
+-- quick hand (damping under 1) overshoots and settles; pursuit under 1
+-- trails a crossing enemy; a slow one (low frequency) is late onto it. Its
+-- gun fires where it points: every miss is its aim's, not the gun's.
+--
 -- Angles are Source's, in degrees: yaw 0 along +x, 90 along +y; pitch
 -- positive looking down.
-local abs, atan2, deg, sqrt = math.abs, math.atan2, math.deg, math.sqrt
+local abs, atan2, deg, pi, sqrt = math.abs, math.atan2, math.deg, math.pi, math.sqrt
 local setmetatable = setmetatable
 local Distance2D = math.geometry.Distance2D
 module ("nextsoldier.body.player_body")
@@ -48,6 +55,7 @@ function New ()
 			jumped = false, -- it pressed jump last tick: the key is let go before another
 			attacked = false, -- it pressed attack last tick
 			usedAt = nil, -- when it last used a door
+			hand = Hand (), -- its aim's pan (Pan)
 			inJumpArea = false
 		}, Body)
 end
@@ -79,22 +87,72 @@ local function Turn (pitch, yaw, toPitch, toYaw, step)
 	return pitch + dp * scale, Normal (yaw + dy * scale)
 end
 
--- Whether a weapon at the eye's (pitch, yaw) would hit the enemy at aim,
--- radius wide (a melee weapon: and within its reach).
-local function OnTarget (sense, pitch, yaw)
-	local weapon = sense.weapon
-	local toPitch, toYaw = AnglesTo (sense.eyePos, sense.aim)
+-- A hand at rest: its pan's rates, degrees a second.
+function Hand ()
+	return { pitch = 0, yaw = 0 }
+end
+
+-- How fast the eye angles toward at sweep, degrees a second, as at moves at
+-- velocity (relative to the eye): pitchRate, yawRate. Straight above or
+-- below, there is no yaw to follow.
+function AngularRate (eyePos, at, velocity)
+	local dx, dy, dz = at.x - eyePos.x, at.y - eyePos.y, at.z - eyePos.z
+	local flatSquared = dx * dx + dy * dy
+	if flatSquared == 0 then return 0, 0 end
+	local flat = sqrt (flatSquared)
+	local yawRate = (dx * velocity.y - dy * velocity.x) / flatSquared
+	local flatRate = (dx * velocity.x + dy * velocity.y) / flat
+	local pitchRate = -(flat * velocity.z - dz * flatRate) / (flatSquared + dz * dz)
+	return deg (pitchRate), deg (yawRate)
+end
+
+-- One tick's pan of the eye at (pitch, yaw) toward (toPitch, toYaw), which
+-- sweeps at (pitchRate, yawRate): hand's rates pulled by a spring of
+-- pan.frequency (hertz) and damped by pan.damping (1: critically) toward
+-- pan.pursuit's share of the sweep, held together to TURN_RATE. The eye's
+-- new pitch, yaw; hand keeps its rates.
+function Pan (hand, pitch, yaw, toPitch, toYaw, pitchRate, yawRate, dt, pan)
+	local omega = 2 * pi * pan.frequency
+	local stiffness, damping = omega * omega, 2 * pan.damping * omega
+	local pitchSpeed = hand.pitch + (stiffness * (toPitch - pitch) - damping * (hand.pitch - pan.pursuit * pitchRate)) * dt
+	local yawSpeed = hand.yaw + (stiffness * Normal (toYaw - yaw) - damping * (hand.yaw - pan.pursuit * yawRate)) * dt
+	local largest = abs (pitchSpeed) > abs (yawSpeed) and abs (pitchSpeed) or abs (yawSpeed)
+	if largest > TURN_RATE then
+		local scale = TURN_RATE / largest
+		pitchSpeed, yawSpeed = pitchSpeed * scale, yawSpeed * scale
+	end
+	hand.pitch, hand.yaw = pitchSpeed, yawSpeed
+	return pitch + pitchSpeed * dt, Normal (yaw + yawSpeed * dt)
+end
+
+-- How far the eye at (pitch, yaw) is off the line from eyePos to at, on its
+-- worse axis, degrees.
+local function Off (eyePos, at, pitch, yaw)
+	local toPitch, toYaw = AnglesTo (eyePos, at)
 	local off = abs (toPitch - pitch)
 	local offYaw = abs (Normal (toYaw - yaw))
-	if offYaw > off then off = offYaw end
-	local distance = Distance2D (sense.eyePos, sense.aim)
-	if weapon.melee then
-		local dz = sense.aim.z - sense.eyePos.z
-		return sqrt (distance * distance + dz * dz) <= weapon.reach and off <= MELEE_CONE
-	end
-	local cone = deg (atan2 (sense.aimRadius or 0, distance))
+	return offYaw > off and offYaw or off
+end
+
+-- Whether a gun at the eye's (pitch, yaw) from eyePos is on an enemy at at,
+-- radius wide: within its width at its range, or FIRE_CONE degrees,
+-- whichever is wider.
+function Aimed (eyePos, at, radius, pitch, yaw)
+	local cone = deg (atan2 (radius, Distance2D (eyePos, at)))
 	if cone < FIRE_CONE then cone = FIRE_CONE end
-	return off <= cone
+	return Off (eyePos, at, pitch, yaw) <= cone
+end
+
+-- Whether its weapon at the eye's (pitch, yaw) would hit the enemy at aim
+-- (a melee weapon: within its reach and MELEE_CONE).
+local function OnTarget (sense, pitch, yaw)
+	local weapon = sense.weapon
+	if weapon.melee then
+		local distance = Distance2D (sense.eyePos, sense.aim)
+		local dz = sense.aim.z - sense.eyePos.z
+		return sqrt (distance * distance + dz * dz) <= weapon.reach and Off (sense.eyePos, sense.aim, pitch, yaw) <= MELEE_CONE
+	end
+	return Aimed (sense.eyePos, sense.aim, sense.aimRadius or 0, pitch, yaw)
 end
 
 local function LookingAt (sense, pitch, yaw, target)
@@ -134,8 +192,9 @@ end
 -- hop (its orders ask a jump), lowBlocked, headBlocked (something ahead at
 -- its knees, at its head), doorAhead, look (where to face, or nil),
 -- lookPriority (hold that look over an enemy's aim), aim
--- (its enemy's centre while it is recognized and in sight, or nil),
--- aimRadius, chase, avoid (its weapon's ranges, or nil), fire (it may
+-- (where it believes its enemy's centre is while it is recognized and in
+-- sight, or nil), aimVelocity (how fast that moves, relative to the eye),
+-- pan (its hand: { frequency, damping, pursuit }, Pan), aimRadius, chase, avoid (its weapon's ranges, or nil), fire (it may
 -- shoot), weapon = { automatic, melee, reach, clip (-1: none), reserve } or
 -- nil }. Returns { moveYaw (nil: stand), walk, duck, jump, use, attack,
 -- reload, pitch, yaw }.
@@ -183,16 +242,26 @@ function Body:Command (now, dt, sense)
 
 	-- A priority look wins over combat aim while the bot uses a door.
 	local toPitch, toYaw = eye.pitch, eye.yaw
+	local aiming = false
 	if sense.lookPriority and sense.look then
 		toPitch, toYaw = AnglesTo (sense.eyePos, sense.look)
 	elseif sense.aim then
 		toPitch, toYaw = AnglesTo (sense.eyePos, sense.aim)
+		aiming = true
 	elseif sense.look then
 		toPitch, toYaw = AnglesTo (sense.eyePos, sense.look)
 	elseif moveYaw then
 		toPitch, toYaw = 0, moveYaw
 	end
-	local pitch, yaw = Turn (eye.pitch, eye.yaw, toPitch, toYaw, TURN_RATE * dt)
+	local pitch, yaw
+	local hand = self.hand
+	if aiming then
+		local pitchRate, yawRate = AngularRate (sense.eyePos, sense.aim, sense.aimVelocity)
+		pitch, yaw = Pan (hand, eye.pitch, eye.yaw, toPitch, toYaw, pitchRate, yawRate, dt, sense.pan)
+	else
+		hand.pitch, hand.yaw = 0, 0
+		pitch, yaw = Turn (eye.pitch, eye.yaw, toPitch, toYaw, TURN_RATE * dt)
+	end
 
 	local attack, reload = false, false
 	local weapon = sense.weapon

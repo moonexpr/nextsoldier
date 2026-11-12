@@ -8,8 +8,10 @@
 -- Toward(eye, facing, target) -> the yaw of target from the way the body
 --   aims (facing, its yaw) and its pitch, held to PITCH_LIMIT; nil when the
 --   yaw is past YAW_LIMIT, which a head does not turn to
--- Goal{ fighting, eye, facing, hint, people } -> yaw, pitch the head turns to:
---   in a fight, along the aim; else the hint (a point, or nil) if the head
+-- Goal{ fighting, enemy, eye, facing, hint, people } -> yaw, pitch the head
+--   turns to: in a fight, at the enemy (a point, where it really is: the eyes
+--   lead, the aim pans after them) if the head turns to it, else along the
+--   aim; else the hint (a point, or nil) if the head
 --   turns to it; else the nearest of people (points) within LOOK_RANGE it
 --   turns to; else ahead
 -- Step(seconds, urgent) -> how far the head turns in seconds: TURN_RATE's
@@ -47,8 +49,13 @@ local function DistanceSquared (a, b)
 end
 
 function Goal (view)
-	if view.fighting then return 0, 0 end
 	local eye, facing = view.eye, view.facing
+	if view.fighting then
+		if not view.enemy then return 0, 0 end
+		local yaw, pitch = Toward (eye, facing, view.enemy)
+		if yaw then return yaw, pitch end
+		return 0, 0
+	end
 	if view.hint then
 		local yaw, pitch = Toward (eye, facing, view.hint)
 		if yaw then return yaw, pitch end

@@ -74,12 +74,22 @@ if CLIENT then
 	-- whether it fights (NSFighting) and where it was told to look, until
 	-- when, and whether at once (NSGaze, NSGazeUntil, NSGazeUrgent: LookAt).
 	-- Teammate players are looked at. Fighting, or told urgently, the head
-	-- snaps.
+	-- snaps; fighting, onto its enemy where it really is (NSEnemy), from its
+	-- upper body as it aims (aim_yaw, which reads 0 to 1 on a client), so its
+	-- eyes lead while its aim pans after them.
 	function ENT:Draw()
 		local hint = self:GetNW2Float("NSGazeUntil", 0) > CurTime() and self:GetNW2Vector("NSGaze") or nil
 		local fighting = self:GetNW2Bool("NSFighting")
 		local urgent = fighting or (hint ~= nil and self:GetNW2Bool("NSGazeUrgent"))
-		Host.current:GazeUpdate(self, self:GetAngles().y, fighting, hint, self:GetNW2Int("ws_team", TEAM_UNASSIGNED), urgent)
+		local enemy = fighting and self:GetNW2Entity("NSEnemy") or NULL
+		local facing = self:GetAngles().y
+		local pose = self:LookupPoseParameter("aim_yaw")
+		if pose >= 0 then
+			local low, high = self:GetPoseParameterRange(pose)
+			facing = facing + math.Remap(self:GetPoseParameter("aim_yaw"), 0, 1, low, high)
+		end
+		Host.current:GazeUpdate(self, facing, fighting, hint, self:GetNW2Int("ws_team", TEAM_UNASSIGNED), urgent,
+			IsValid(enemy) and enemy:WorldSpaceCenter() or nil)
 		self:DrawModel()
 	end
 	return
@@ -100,6 +110,7 @@ local Bots = nextsoldier.bots
 local Vision = nextsoldier.senses.vision
 local Intention = nextsoldier.behavior.intention
 local Weapons = nextsoldier.body.weapons
+local PlayerBody = nextsoldier.body.player_body
 
 -- Its sight: how far, how wide (the whole cone), and how often it looks
 -- (TF2's IVision update), how soon it recognizes what it sees and how long
@@ -131,6 +142,14 @@ local LOOK_INTERVAL = 0.2
 -- remembers one for DrGBase's SpotDuration, which the war's orders were
 -- tuned against.
 local VISION = { reaction = 0.1, memory = 30, unseen = true }
+-- Its sight with its host's marksmanship: how its eyes read where an enemy is
+-- going (nextsoldier.senses.vision's track).
+local function Sight()
+	return Vision.New({ reaction = VISION.reaction, memory = VISION.memory, unseen = VISION.unseen,
+		track = Host.current:Marksmanship().track })
+end
+-- An enemy's half width its gun must be within to fire (a player's hull).
+local AIM_RADIUS = 16
 -- A melee weapon's hold types.
 local MELEE_HOLDS = { melee = true, melee2 = true, knife = true, fist = true }
 -- A player model's acts for a hold type are named ACT_HL2MP_<MOVE>_<HOLD>,
@@ -190,7 +209,11 @@ function ENT:Initialize()
 		local enemy = Host.current:FactionEnemy(faction)
 		if enemy then self.nsRelations:SetFaction(enemy, D_HT) end
 	end
-	self.nsVision = Vision.New(VISION)
+	self.nsVision = Sight()
+	-- where its gun points, panned by its hand (AimUpdate): world angles,
+	-- and the point it believes it aims at (nil, aiming at nothing)
+	self.nsAim = { pitch = 0, yaw = self:GetAngles().y, at = nil }
+	self.nsHand = PlayerBody.Hand()
 	self.nsBetter = function(a, b) return self:IsMoreDangerous(a, b) end
 	self.nsNextLook = 0
 	self.nsWeapons = {}
@@ -258,7 +281,7 @@ function ENT:Reset()
 	self.nsAlive = true
 	self.nsEnemy, self.nsScramble, self.nsPath, self.nsAttacker = nil, nil, nil, nil
 	self.nsDeathSequence = nil
-	self.nsVision = Vision.New(VISION)
+	self.nsVision = Sight()
 	self.nsNextLook = 0
 end
 function ENT:IsDead() return not self:IsAlive() end
@@ -965,24 +988,58 @@ function ENT:BodyUpdate()
 	if self:IsMoving() then self:BodyMoveXY() else self:FrameAdvance() end
 end
 
--- Its upper body aims at the enemy in sight (the model's aim_yaw and
--- aim_pitch, which hold them to their ranges) while it turns to it, as
--- TF2's body aims its head apart from its legs; with none, straight ahead.
+-- A NextSoldier gun's projectile stats, or nil (a gun of bullets, or none).
+function ENT:ProjectileOf(weapon)
+	local magazine = IsValid(weapon) and self.nsMagazines[weapon]
+	return magazine and Weapons.Stat(magazine.stats, "projectile") or nil
+end
+
+-- Its upper body aims as a hand does (nextsoldier.body.player_body's Pan,
+-- its host's marksmanship): at the enemy in sight, panned onto where it
+-- believes the enemy's centre is (its vision's estimate; a projectile's
+-- meeting point, Weapons.Lead), shown apart from its legs by the model's
+-- aim_yaw and aim_pitch (held to their ranges); with none, straight ahead,
+-- its hand at rest. Its gun fires along it (RangeAttack). The clients turn
+-- its head to the enemy where it really is (NSEnemy).
 function ENT:AimUpdate()
 	local enemy = self:GetEnemy()
-	local yaw, pitch = 0, 0
 	local fighting = enemy ~= nil and self.nsVision:Visible(enemy)
+	local facing = self:GetAngles().y
+	local aim, hand = self.nsAim, self.nsHand
 	if fighting then
-		local aim = (enemy:WorldSpaceCenter() - self:GetEyePosition()):Angle()
-		yaw = math.NormalizeAngle(aim.y - self:GetAngles().y)
-		pitch = math.NormalizeAngle(aim.p)
+		local eye = self:GetEyePosition()
+		local at, moving = self.nsVision:Estimate(enemy, CurTime())
+		local center = enemy:WorldSpaceCenter() - enemy:GetPos()
+		local point = { x = at.x + center.x, y = at.y + center.y, z = at.z + center.z }
+		local projectile = self:ProjectileOf(self:GetActiveWeapon())
+		if projectile then point = Weapons.Lead(eye, point, moving, projectile.speed) end
+		local own = self.loco:GetVelocity()
+		local relative = { x = moving.x - own.x, y = moving.y - own.y, z = moving.z - own.z }
+		local to = (Vector(point.x, point.y, point.z) - eye):Angle()
+		local pitchRate, yawRate = PlayerBody.AngularRate(eye, point, relative)
+		aim.pitch, aim.yaw = PlayerBody.Pan(hand, aim.pitch, aim.yaw, math.NormalizeAngle(to.p), to.y, pitchRate, yawRate,
+			engine.TickInterval(), Host.current:Marksmanship().pan)
+		aim.at = point
+	else
+		hand.pitch, hand.yaw = 0, 0
+		aim.pitch, aim.yaw, aim.at = 0, facing, nil
 	end
-	self:SetPoseParameter("aim_yaw", yaw)
-	self:SetPoseParameter("aim_pitch", pitch)
+	self:SetPoseParameter("aim_yaw", math.NormalizeAngle(aim.yaw - facing))
+	self:SetPoseParameter("aim_pitch", aim.pitch)
 	if fighting ~= self.nsFighting then
 		self.nsFighting = fighting
 		self:SetNW2Bool("NSFighting", fighting)
 	end
+	self:SetNW2Entity("NSEnemy", fighting and enemy or NULL)
+end
+
+-- Where its gun, at src, points: at the point its eyes aim at, at the range
+-- it believes the enemy is.
+function ENT:AimedFrom(src)
+	local aim = self.nsAim
+	local eye = self:GetEyePosition()
+	local reach = eye:Distance(Vector(aim.at.x, aim.at.y, aim.at.z))
+	return (eye + Angle(aim.pitch, aim.yaw, 0):Forward() * reach - src):GetNormalized()
 end
 
 -- Its head looks at pos for seconds unless it fights (the clients turn it:
@@ -1178,6 +1235,9 @@ function ENT:RangeAttack(enemy, weapon)
 	local now = CurTime()
 	if not magazine:Ready(now) then return end
 	self:FaceTowards(enemy)
+	-- it fires once its aim is on the enemy, as a player does
+	local aim = self.nsAim
+	if not (aim.at and PlayerBody.Aimed(self:GetEyePosition(), aim.at, AIM_RADIUS, aim.pitch, aim.yaw)) then return end
 	local muzzle = weapon:LookupAttachment("muzzle")
 	local src = muzzle and muzzle > 0 and weapon:GetAttachment(muzzle).Pos or self:GetEyePosition()
 	if not self:LineOfFire(src, enemy, weapon) then return end
@@ -1205,18 +1265,12 @@ function ENT:LineOfFire(src, enemy, weapon)
 	return tr.Entity == enemy
 end
 
--- How fast something moves: a NextBot's locomotion's, else its own.
-local function VelocityOf(ent)
-	if ent.loco then return ent.loco:GetVelocity() end
-	return ent:GetVelocity()
-end
-
--- A gun's projectile (HL2's crossbow's bolt), aimed where the enemy will be
--- (Weapons.Lead), owned by the soldier so the hit is its.
+-- A gun's projectile (HL2's crossbow's bolt), along its aim (led where it
+-- believes the enemy will be: AimUpdate), owned by the soldier so the hit is
+-- its.
 function ENT:Throw(stats, src, enemy)
 	local projectile = Weapons.Stat(stats, "projectile")
-	local aim = Weapons.Lead(src, enemy:WorldSpaceCenter(), VelocityOf(enemy), projectile.speed)
-	local dir = (Vector(aim.x, aim.y, aim.z) - src):GetNormalized()
+	local dir = self:AimedFrom(src)
 	local thrown = ents.Create(projectile.class)
 	thrown:SetPos(src)
 	thrown:SetAngles(dir:Angle())
@@ -1226,7 +1280,7 @@ function ENT:Throw(stats, src, enemy)
 	thrown:SetVelocity(dir * projectile.speed)
 end
 
--- A gun's bullets at the enemy's centre within its spread.
+-- A gun's bullets along its aim within its spread.
 function ENT:Shoot(stats, src, enemy, weapon)
 	local spread = math.tan(math.rad(Weapons.Stat(stats, "spread") / 2))
 	self:FireBullets({
@@ -1234,7 +1288,7 @@ function ENT:Shoot(stats, src, enemy, weapon)
 		Damage = Weapons.Stat(stats, "damage"),
 		Num = Weapons.Stat(stats, "bullets"),
 		Src = src,
-		Dir = (enemy:WorldSpaceCenter() - src):GetNormalized(),
+		Dir = self:AimedFrom(src),
 		Spread = Vector(spread, spread, 0),
 		Tracer = 1,
 		TracerName = Weapons.Stat(stats, "tracer"),

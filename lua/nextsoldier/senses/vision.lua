@@ -8,9 +8,17 @@
 -- (TF2's GetPrimaryKnownThreat with onlyVisibleThreats false) takes the most
 -- dangerous it remembers when none is in sight.
 --
+-- Each look also reads where an enemy in sight is going, as an eye does: an
+-- alpha-beta-gamma filter (a steady-state Kalman filter of position,
+-- velocity and acceleration) over its looks, its gains the soldier's
+-- (tuning.track: alpha, beta, gamma; lower, slower to read a change of
+-- course; gamma 0, blind to acceleration). An enemy first seen, back in
+-- sight or heard is read afresh, standing still. Estimate(handle, at) is
+-- where the soldier believes it is at a time, and how fast it goes.
+--
 -- Its events are the orders' (features.aiwar.ns_behaviors): the caller tells the
 -- soldier's behaviour each one, with the enemy's handle.
-local pairs = pairs
+local ipairs, pairs = ipairs, pairs
 local setmetatable = setmetatable
 module ("nextsoldier.senses.vision")
 
@@ -20,14 +28,21 @@ CONTACT, CONTACT_LOST = "OnContact", "OnContactLost"
 local Vision = {}
 Vision.__index = Vision
 
--- tuning: { reaction, memory (in seconds), unseen (pursues the remembered) }.
+-- tuning: { reaction, memory (in seconds), unseen (pursues the remembered),
+-- track = { alpha, beta, gamma } }.
 function New (tuning)
+	local track = tuning.track
 	return setmetatable (
 		{
 			reaction = tuning.reaction,
 			memory = tuning.memory,
 			unseen = tuning.unseen == true,
-			known = {}, -- handle -> { pos, seenAt, since (in sight from, nil out of it), recognized }
+			alpha = track.alpha,
+			beta = track.beta,
+			gamma = track.gamma,
+			-- handle -> { pos, seenAt, since (in sight from, nil out of it), recognized,
+			-- at, velocity, acceleration (its motion as read, at seenAt) }
+			known = {},
 			contact = nil
 		}, Vision)
 end
@@ -56,6 +71,18 @@ function Vision:LastKnown (handle)
 	local entry = self.known [handle]
 	if not entry then return nil end
 	return entry.pos, entry.seenAt
+end
+
+-- Where the soldier believes handle is at, and its velocity then: its
+-- motion as last read, carried on from its last look.
+function Vision:Estimate (handle, at)
+	local entry = self.known [handle]
+	local t = at - entry.seenAt
+	local half = 0.5 * t * t
+	local p, v, a = entry.at, entry.velocity, entry.acceleration
+	return
+	{ x = p.x + v.x * t + a.x * half, y = p.y + v.y * t + a.y * half, z = p.z + v.z * t + a.z * half },
+	{ x = v.x + a.x * t, y = v.y + a.y * t, z = v.z + a.z * t }
 end
 
 function Vision:Contact ()
@@ -94,6 +121,30 @@ local function SetContact (self, contact, events)
 	end
 end
 
+-- Read afresh at pos: there, standing still.
+local function Fresh (entry, pos)
+	entry.at = { x = pos.x, y = pos.y, z = pos.z }
+	entry.velocity = { x = 0, y = 0, z = 0 }
+	entry.acceleration = { x = 0, y = 0, z = 0 }
+end
+
+local AXES = { "x", "y", "z" }
+
+-- One look's reading of entry's motion, dt after the last, seen at pos:
+-- the motion as read carried on to now, then corrected by the gains'
+-- shares of the surprise.
+local function Track (self, entry, pos, dt)
+	local at, velocity, acceleration = entry.at, entry.velocity, entry.acceleration
+	local half = 0.5 * dt * dt
+	for _, k in ipairs (AXES) do
+		local predicted = at [k] + velocity [k] * dt + acceleration [k] * half
+		local surprise = pos [k] - predicted
+		at [k] = predicted + self.alpha * surprise
+		velocity [k] = velocity [k] + acceleration [k] * dt + self.beta * surprise / dt
+		acceleration [k] = acceleration [k] + self.gamma * surprise / half
+	end
+end
+
 -- A look at now: seen = handle -> its position, for every enemy in sight.
 -- Returns the events, in the order they happened.
 function Vision:Update (now, seen, better)
@@ -107,6 +158,10 @@ function Vision:Update (now, seen, better)
 		if not entry.since then
 			entry.since = now
 			Add (events, SIGHT, handle)
+			Fresh (entry, pos)
+		elseif now > entry.seenAt then
+			-- two looks at once tell nothing of its motion
+			Track (self, entry, pos, now - entry.seenAt)
 		end
 		entry.pos, entry.seenAt = pos, now
 		if not entry.recognized and now - entry.since >= self.reaction then entry.recognized = true end
@@ -136,6 +191,7 @@ function Vision:Hear (now, handle, pos, better)
 		self.known [handle] = entry
 	end
 	entry.pos, entry.seenAt, entry.recognized = pos, now, true
+	Fresh (entry, pos)
 	SetContact (self, PickContact (self, better), events)
 	return events
 end
