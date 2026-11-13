@@ -9,7 +9,7 @@ publish = false
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-foundation = { path = "../../../native/foundation", default-features = false }
+foundation = { path = "../../foundation/native", default-features = false }
 
 [profile.release]
 panic = "unwind"
