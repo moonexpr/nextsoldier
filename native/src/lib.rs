@@ -1,4 +1,5 @@
-//! `gmsv_nextsoldier_win64.dll`: NextSoldier on the engine's own NextBot system.
+//! `gmsv_nextsoldier_win64.dll`: NextSoldier on the engine's own NextBot system (other
+//! builds load without the binding: `unbound`).
 //! A CLuaNextBot already runs IIntention > Behavior > Action, with one Action on
 //! it, CLuaBehaviour, which only calls Lua. This binary builds more Action objects,
 //! whose hooks are Lua tables' methods, and links them under it: the engine then
@@ -17,6 +18,9 @@ pub mod vision;
 
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub(crate) mod engine;
+
+#[cfg(not(all(windows, target_arch = "x86_64")))]
+pub mod unbound;
 
 /// Stock Lua's entry point (`package.loadlib`), for the LuaJIT tests: the module's
 /// table laid out as the globals, installing nothing.
