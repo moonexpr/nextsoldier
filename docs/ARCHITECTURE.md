@@ -480,13 +480,94 @@ slower) applies to every Lua surface listed here
 | Path search | engine A* (`PathFollower:Compute`), synchronous, with a **Lua cost callback per expanded edge** plus host hull clearance | the same API; the cost callback is optional ([Wiki](https://wiki.facepunch.com/gmod/PathFollower:Compute)) | the same `NavAreaBuildPath`, synchronous, with a **C++** `CTFBotPathCost` ([SDK tf_bot.h L905](https://github.com/ValveSoftware/source-sdk-2013/blob/e1f1fd42271805072f052051c26c21caa2c87b04/src/game/server/tf/bot/tf_bot.h#L905)); path stored inline, at most 256 segments ([NextBotPath.h L591-L592](https://github.com/ValveSoftware/source-sdk-2013/blob/e1f1fd42271805072f052051c26c21caa2c87b04/src/game/server/NextBot/Path/NextBotPath.h#L591-L592)) |
 | Repath policy | three modes (chase 32 u / 0.5 s, follow 64 u / 2 s, precise 8 u / never). **No minimum interval and no failure back-off** (§5.3) | whatever the script does | `ChasePath`: 0.5 s minimum, tolerance `0.33 × distance`, failure back-off `0.005 × range` ([SDK NextBotChasePath.h L115-L250](https://github.com/ValveSoftware/source-sdk-2013/blob/e1f1fd42271805072f052051c26c21caa2c87b04/src/game/server/NextBot/Path/NextBotChasePath.h#L115-L250)) |
 | Group movement | boids separation in Rust (`GroupPush`), squad orders and rooms in NextLegs ([locomotion.rs](../native/src/locomotion.rs#L13-L41)) | — | squads and formation waits in the tactical monitor ([SDK … L364](https://github.com/ValveSoftware/source-sdk-2013/blob/e1f1fd42271805072f052051c26c21caa2c87b04/src/game/server/tf/bot/behavior/tf_bot_tactical_monitor.cpp#L364)) |
-| Vision | Lua, every 0.2 s, over all combatants with up to 2 traces each. Recognition 0.1 s, memory 30 s ([sv_vision.lua L52-L60](../lua/entities/base_nextsoldier/sv_vision.lua#L52-L60)) | none built in (scripts search themselves) | `IVision::Update` every `0.5 × MinRecognizeTime`; `CTFBotVision` rescans every 0.9 to 1.1 s and refreshes its NPC list every 3 to 4 s ([SDK NextBotVisionInterface.cpp L547-L561](https://github.com/ValveSoftware/source-sdk-2013/blob/e1f1fd42271805072f052051c26c21caa2c87b04/src/game/server/NextBot/NextBotVisionInterface.cpp#L547-L561), [tf_bot_vision.cpp L26-L31, L104-L108](https://github.com/ValveSoftware/source-sdk-2013/blob/e1f1fd42271805072f052051c26c21caa2c87b04/src/game/server/tf/bot/tf_bot_vision.cpp#L26-L31)) |
-| Head aim | bot players: `PlayerBody::AimHeadTowards` priority rules ported to Rust and run every tick from `Upkeep`, with no Lua involved. NPCs: attention picks the focus and clients turn the head ([look.rs L1-L4](../native/src/body/look.rs#L1-L4); [sv_vision.lua L5-L9](../lua/entities/base_nextsoldier/sv_vision.lua#L5-L9)) | none | `PlayerBody::AimHeadTowards` with BORING…CRITICAL priorities and settle/steady convars ([SDK NextBotPlayerBody.cpp L18-L21, L375](https://github.com/ValveSoftware/source-sdk-2013/blob/e1f1fd42271805072f052051c26c21caa2c87b04/src/game/server/NextBot/Player/NextBotPlayerBody.cpp#L375)) |
+| Vision | Lua, every 0.2 s, over all combatants with up to 2 traces each. Recognition 0.1 s, memory 30 s ([sv_vision.lua L52-L60](../lua/entities/base_nextsoldier/sv_vision.lua#L52-L60)) | no Lua object. Four `NextBot` methods (`IsAbleToSee`, `Get`/`SetFOV`, `Get`/`SetMaxVisionRange`) and two hooks (`OnEntitySight`, `OnEntitySightLost`); the first vision call creates the vision interface, which the wiki warns is a significant performance hit (§6.1) | `IVision::Update` every `0.5 × MinRecognizeTime`; `CTFBotVision` rescans every 0.9 to 1.1 s and refreshes its NPC list every 3 to 4 s ([SDK NextBotVisionInterface.cpp L547-L561](https://github.com/ValveSoftware/source-sdk-2013/blob/e1f1fd42271805072f052051c26c21caa2c87b04/src/game/server/NextBot/NextBotVisionInterface.cpp#L547-L561), [tf_bot_vision.cpp L26-L31, L104-L108](https://github.com/ValveSoftware/source-sdk-2013/blob/e1f1fd42271805072f052051c26c21caa2c87b04/src/game/server/tf/bot/tf_bot_vision.cpp#L26-L31)) |
+| Head aim | bot players: `PlayerBody::AimHeadTowards` priority rules ported to Rust and run every tick from `Upkeep`, with no Lua involved. NPCs: attention picks the focus and clients turn the head ([look.rs L1-L4](../native/src/body/look.rs#L1-L4); [sv_vision.lua L5-L9](../lua/entities/base_nextsoldier/sv_vision.lua#L5-L9)) | none: no Lua body object, so no `AimHeadTowards` (§6.1) | `PlayerBody::AimHeadTowards` with BORING…CRITICAL priorities and settle/steady convars ([SDK NextBotPlayerBody.cpp L18-L21, L375](https://github.com/ValveSoftware/source-sdk-2013/blob/e1f1fd42271805072f052051c26c21caa2c87b04/src/game/server/NextBot/Player/NextBotPlayerBody.cpp#L375)) |
 | Update scheduling | the engine's manager for engine trees, or Lua-paced (`engine.Pace`). Lua `Think`/`BodyUpdate` every tick | the engine's manager calls `BehaveUpdate`; `Think` is up to the script | `NextBotManager`: `Upkeep` every tick, `Update` round-robin at `nb_update_frequency` within a frame budget ([SDK NextBotManager.cpp L308-L456](https://github.com/ValveSoftware/source-sdk-2013/blob/e1f1fd42271805072f052051c26c21caa2c87b04/src/game/server/NextBot/NextBotManager.cpp#L308-L456)) |
 | Debugging | the engine's own stack (`engine.Stack`), `LOOK_AT` lines in the engine's format, path reports when watched | `nb_debug` on engine parts | `nb_debug` categories, `DevMsg` on repath and fail |
 | Platforms | binding: win64 only. Linux loads unbound, so the Lua chart is the fallback ([unbound.rs L1-L7](../native/src/unbound.rs#L1-L7)) | all GMod servers | compiled in |
 | Robustness to engine updates | checks RTTI, slot counts and code bytes at bind; refuses rather than corrupts ([engine.rs L1438-L1505](../native/src/engine.rs#L1438-L1505)) | n/a | n/a |
 | Tests | Rust unit tests for each model and layout; the binary-reading tests are opt-in, and the LuaJIT harness lives in the host repo | — | — |
+
+### 6.1 GMod's Lua surface: `CLuaLocomotion`, and no body or vision object
+
+A NextBot in the SDK is four components behind `INextBot`: `ILocomotion`,
+`IBody`, `IVision` and `IIntention`
+([SDK NextBotInterface.h](https://github.com/ValveSoftware/source-sdk-2013/blob/e1f1fd42271805072f052051c26c21caa2c87b04/src/game/server/NextBot/NextBotInterface.h)).
+GMod's `server.dll` implements all four for `CLuaNextBot` (`CLuaLocomotion`,
+`CLuaNextBotBody`, `CLuaNextBotVision`, `CLuaNextBotIntention`, all read
+from its RTTI: [JM nextsoldier-engine-behaviors.md L268-L272](https://github.com/moonexpr/jaycemod/blob/e68ff5fd8128463b0f61543972d2b1dd021bb76e/docs/nextsoldier-engine-behaviors.md#L268-L272);
+[layout.rs L12](../native/src/layout.rs#L12)).
+Lua sees them unevenly. The wiki pages cited here are not versioned, so they
+are as read on 2026-11-17.
+
+| Component | What Lua gets | Source |
+|---|---|---|
+| `ILocomotion` | **an object**, `CLuaLocomotion`, as `self.loco`: 40 methods | [Wiki CLuaLocomotion](https://wiki.facepunch.com/gmod/CLuaLocomotion) |
+| `IBody` | **no object**. `NextBot:StartActivity`, `GetActivity`, `BodyMoveXY`, `Get`/`SetSolidMask`, and the `BodyUpdate` hook, all on the entity | [Wiki NextBot](https://wiki.facepunch.com/gmod/NextBot), [NEXTBOT:BodyUpdate](https://wiki.facepunch.com/gmod/NEXTBOT:BodyUpdate) |
+| `IVision` | **no object**. `NextBot:IsAbleToSee`, `Get`/`SetFOV`, `Get`/`SetMaxVisionRange`, and the `OnEntitySight` / `OnEntitySightLost` hooks, all added in 2020.08.12. The interface is created on first use: "Using this function creates the nextbot vision interface which will cause a significant performance hit!" The hooks fire only after a vision function has been called | [Wiki NextBot:IsAbleToSee](https://wiki.facepunch.com/gmod/NextBot:IsAbleToSee), [NEXTBOT:OnEntitySight](https://wiki.facepunch.com/gmod/NEXTBOT:OnEntitySight) |
+| `IIntention` | **no object**. One placeholder action, `CLuaBehaviour`, calls the `BehaveStart`/`BehaveUpdate` hooks and turns engine events into `NEXTBOT:On*` hooks | §1; [Wiki NEXTBOT:BehaveUpdate](https://wiki.facepunch.com/gmod/NEXTBOT:BehaveUpdate) |
+
+So, yes: **GMod has no `CLuaBody` or `CLuaVision`**. The C++ classes are
+in the binary, but only a handful of their methods reach Lua, flattened onto
+the entity. What a Lua NextBot cannot reach at all:
+
+- **From `IBody`** ([SDK NextBotBodyInterface.h L37-L130](https://github.com/ValveSoftware/source-sdk-2013/blob/e1f1fd42271805072f052051c26c21caa2c87b04/src/game/server/NextBot/NextBotBodyInterface.h#L37-L130)):
+  head aim (`AimHeadTowards`, `IsHeadAimingOnTarget`, `IsHeadSteady`), eye
+  position and view vector as the body defines them, posture (`SetDesiredPosture`,
+  `IsPostureMobile`), arousal, and the hull queries (`GetHullWidth`,
+  `GetCrouchHullHeight`, …).
+- **From `IVision`** ([SDK NextBotVisionInterface.h L43-L109](https://github.com/ValveSoftware/source-sdk-2013/blob/e1f1fd42271805072f052051c26c21caa2c87b04/src/game/server/NextBot/NextBotVisionInterface.h#L43-L109)):
+  the known-entity set (`CKnownEntity`, `GetPrimaryKnownThreat`, `GetKnown`,
+  `GetClosestKnown`, `GetKnownCount`, `AddKnownEntity`, `ForgetEntity`), the
+  recognize time, `IsLineOfSightClear`, `IsLookingAt`, `IsIgnored`, and
+  `IsVisibleEntityNoticed`. `IsAbleToSee` answers yes or no for one entity,
+  with no memory of what was seen before.
+
+NextSoldier does not use any of GMod's vision surface (no calls to
+`IsAbleToSee`, `SetFOV` or the sight hooks in `lua/`). It builds each
+missing component itself:
+
+| Missing in GMod | NextSoldier's own | Source |
+|---|---|---|
+| `IVision` with known entities | `nextsoldier.senses.vision`: seen or heard, recognized after a reaction time, remembered, and ranked by danger; the contact pursued out of sight. `ENT:VisionUpdate` traces for it | [sv_vision.lua L1-L3, L216-L237](../lua/entities/base_nextsoldier/sv_vision.lua#L216-L237) |
+| `IVision::GetClosestKnown` | `vision::closest_known` (Rust) | [vision.rs L5-L20](../native/src/vision.rs#L5-L20) |
+| `IBody::AimHeadTowards` | `body/look.rs` for bot players, run from `Upkeep`; `nextsoldier.body.attention` plus a client-side gaze for NPCs | [look.rs L1-L4](../native/src/body/look.rs#L1-L4), [sv_vision.lua L5-L17](../lua/entities/base_nextsoldier/sv_vision.lua#L5-L17) |
+| `IBody` posture, aim and activity | `sv_body.lua`: hull, posture, animation, the upper body's aim | [init.lua L6](../lua/entities/base_nextsoldier/init.lua#L6), [sv_body.lua L104-L124](../lua/entities/base_nextsoldier/sv_body.lua#L104-L124) |
+| `IIntention` statechart | the engine's own `Behavior`, through the binding (§1), or the Lua chart | [engine.rs L1-L7](../native/src/engine.rs#L1-L7) |
+
+Building vision in Lua avoids the lazily created interface, but the cost
+moves to Lua traces instead (§5.2). A known-entity set read from
+`CLuaNextBotVision` through the binding is the native alternative; it is not
+built.
+
+**`CLuaLocomotion` against `ILocomotion`.** Comparing the wiki's method list
+with the SDK interface
+([SDK NextBotLocomotionInterface.h L45-L215](https://github.com/ValveSoftware/source-sdk-2013/blob/e1f1fd42271805072f052051c26c21caa2c87b04/src/game/server/NextBot/NextBotLocomotionInterface.h#L45-L215)):
+
+| | Methods |
+|---|---|
+| Exposed and used by NextSoldier | `SetStepHeight`, `SetJumpHeight`, `SetDeathDropHeight`, `SetGravity`, `SetDesiredSpeed`, `SetAcceleration`, `SetDeceleration`, `SetMaxYawRate` (all once, at spawn: [sv_locomotion.lua L46-L58](../lua/entities/base_nextsoldier/sv_locomotion.lua#L46-L58)); `Approach` ([L96](../lua/entities/base_nextsoldier/sv_locomotion.lua#L96)); `FaceTowards` ([L101](../lua/entities/base_nextsoldier/sv_locomotion.lua#L101)); `SetVelocity` (stopping its momentum during a scramble, [L110](../lua/entities/base_nextsoldier/sv_locomotion.lua#L110)); `IsStuck` / `ClearStuck` ([L217-L221](../lua/entities/base_nextsoldier/sv_locomotion.lua#L217-L221)); `Jump`, `GetGravity` (a hop, [sv_jumps.lua L223-L225](../lua/entities/base_nextsoldier/sv_jumps.lua#L223-L225)); `IsOnGround`, `GetVelocity` ([sv_body.lua L89, L151, L270](../lua/entities/base_nextsoldier/sv_body.lua#L89)) |
+| Exposed, not used | `JumpAcrossGap` (needs `ACT_JUMP` on the model: [Wiki](https://wiki.facepunch.com/gmod/CLuaLocomotion:JumpAcrossGap)); `IsUsingLadder`; `IsClimbingOrJumping`; `Set`/`GetClimbAllowed`, `Set`/`GetJumpGapsAllowed`, `Set`/`GetAvoidAllowed` (path-generation switches: [Wiki SetClimbAllowed](https://wiki.facepunch.com/gmod/CLuaLocomotion:SetClimbAllowed)); `IsAreaTraversable`; `GetGroundMotionVector`, `GetGroundNormal`, `GetCurrentAcceleration`, `IsAttemptingToMove`, `GetNextBot` |
+| In `ILocomotion`, not exposed | `DriveTo`; `ClimbUpToLedge`, `IsClimbingUpToLedge`, `IsJumpingAcrossGap`, `IsScrambling`; `ClimbLadder`, `DescendLadder`, `IsAscendingOrDescendingLadder`; `Run`, `Walk`, `Stop`, `IsRunning`, `GetRunSpeed`, `GetWalkSpeed`, `SetSpeedLimit`; `GetGround`, `GetGroundSpeed`, `GetSpeed`, `GetMotionVector`, `GetFeet`; `SetDesiredLean`; `IsPotentiallyTraversable`, `HasPotentialGap`, `IsGap`, `IsEntityTraversable`, `GetTraversableSlopeLimit`; `GetStuckDuration`; `ShouldCollideWith`; the `OnLeaveGround` / `OnLandOnGround` callbacks as methods (GMod exposes them as `NEXTBOT` hooks) |
+
+NextSoldier fills these gaps in Lua:
+
+- **Ledges, gaps and ladders.** It runs them as **scrambles**: parametric
+  motions advanced on each `Think`, with velocity zeroed. They stand in for
+  `ClimbUpToLedge` / `JumpAcrossGap`
+  ([sv_locomotion.lua L280-L295](../lua/entities/base_nextsoldier/sv_locomotion.lua#L280-L295)).
+  For ladders, GMod's locomotion "takes hold of a ladder a PathFollower
+  reaches, and never moves up it", so NextSoldier climbs them itself
+  ([ladder.lua L1-L5](../lua/nextsoldier/locomotion/ladder.lua#L1-L5)).
+- **Traversability and gaps.** It answers these through the host's clearance
+  traces in the path cost, not through `IsPotentiallyTraversable`
+  ([sv_locomotion.lua L371-L402](../lua/entities/base_nextsoldier/sv_locomotion.lua#L371-L402)).
+- **Run and walk.** It sets the speed itself each update (`CalcDesiredSpeed`,
+  with the slowdown after a hard landing) rather than calling `Run` / `Walk`
+  ([init.lua L170-L172](../lua/entities/base_nextsoldier/init.lua#L170-L172)).
+- **Bot players** get no `CLuaLocomotion` at all, because GMod has no
+  `PlayerLocomotion`. Their feet are keys sent through `StartCommand` (§6
+  table).
 
 ### What NextSoldier does that neither does
 
