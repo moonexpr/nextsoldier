@@ -14,7 +14,8 @@ pub const REFUSAL: &str =
     "nextsoldier.engine binds only win64's server.dll (its MSVC classes and vtables); \
      this build has no binding for the server it runs in";
 
-/// GMod's entry point: `nextsoldier.engine` refused, and `wartactics.scenarios`.
+/// GMod's entry point: `nextsoldier.engine` refused, `wartactics.scenarios` and
+/// `nextsoldier.body.attention`.
 ///
 /// # Safety
 /// Called by GMod with a live state.
@@ -30,6 +31,7 @@ pub unsafe extern "C-unwind" fn gmod13_open(l: L) -> c_int {
     foundation::module::provide(l, Some(c"nextsoldier"), c"engine");
     crate::scenarios_bind::push_module(l);
     foundation::module::provide(l, Some(c"wartactics"), c"scenarios");
+    crate::body::attention_bind::provide(l);
     0
 }
 

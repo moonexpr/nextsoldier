@@ -38,5 +38,7 @@ pub unsafe extern "C-unwind" fn luaopen_nextsoldier(l: foundation::lua::L) -> st
     scenarios_bind::push_module(l);
     (api.setfield)(l, -2, c"scenarios".as_ptr());
     (api.setfield)(l, -2, c"wartactics".as_ptr());
+    // nextsoldier.body.attention, at its global, as a server has it
+    body::attention_bind::provide(l);
     1
 }

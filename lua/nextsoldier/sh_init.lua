@@ -33,6 +33,16 @@ Load("nextsoldier/world/portal.lua")
 Load("nextsoldier/world/nav_gaps.lua")
 Load("nextsoldier/world/nav_stairs.lua")
 
+-- What a head attends to: native where the binary put it at its global (it keeps
+-- the twin's contract), else its Lua twin; clients are sent the twin either way.
+do
+	local ATTENTION = "nextsoldier/body/attention.lua"
+	if nextsoldier.body and nextsoldier.body.attention then
+		if SERVER then AddCSLuaFile(ATTENTION) end
+	else
+		Load(ATTENTION)
+	end
+end
 Load("nextsoldier/body/gaze.lua")
 Load("nextsoldier/body/gestures.lua")
 Load("nextsoldier/body/jump.lua")
