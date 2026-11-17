@@ -1,0 +1,241 @@
+-- Locomotion's jumps: onto a ledge, across a gap, over a rail and a plain
+-- hop, on its path's asking or on a command (NSHop). Each is a scramble
+-- (sv_locomotion); the retry and the hop asked for are self.NS.loco's.
+
+local Leap = nextsoldier.locomotion.leap
+local Host = nextsoldier.host
+
+-- A path segment's type (GMod's PathFollower goals, NextBot's SegmentType).
+local CLIMB_UP, JUMP_OVER_GAP = 2, 3
+-- A climb begins this near the ledge's foot.
+local CLIMB_REACH = 48
+-- A ledge jump (CustomClimbing): how far in from its hull a soldier checks
+-- the way up and the landing, so the wall it stands against is not in the
+-- way; how long after a jump it found no way for it does not try another.
+local LEAP_INSET, LEAP_RETRY = 2, 1
+-- A vault (NSVault) over what it cannot stand on, a railing: how far ahead
+-- it looks for the obstacle; past its face, how far it looks for the floor
+-- beyond, in steps of how much; and how far onto that floor it lands.
+local VAULT_REACH, VAULT_SCAN, VAULT_SCAN_STEP, VAULT_LAND_IN = 48, 64, 8, 8
+-- An obstacle's top is looked for along this far past where the hull met it,
+-- this often: a rail a few units thick stands between lines farther apart.
+local TOP_SCAN, TOP_SCAN_STEP = 16, 2
+-- A plain hop when no vault fits: this fast the way it heads, up as high as
+-- it climbs.
+local HOP_SPEED = 200
+
+-- A model's point (x, y, z) as an engine Vector.
+local function V(p) return Vector(p.x, p.y, p.z) end
+
+-- Its hull drawn in by LEAP_INSET, from step height up: a sloped floor is
+-- no wall, nor the wall it stands against.
+local function InsetHull(bot)
+	local mins, maxs = bot:GetCollisionBounds()
+	return {
+		mins = Vector(mins.x + LEAP_INSET, mins.y + LEAP_INSET, bot.loco:GetStepHeight()),
+		maxs = maxs - Vector(LEAP_INSET, LEAP_INSET, LEAP_INSET),
+	}
+end
+
+-- A motion along at(t) (t from 0 to 1 over duration seconds), facing
+-- toward: a scramble that plays its jump, its path planned again from where
+-- it lands.
+local function Move(bot, duration, at, toward)
+	bot:FaceTowards(toward)
+	bot:Scramble({
+		duration = duration,
+		at = at,
+		jumps = true,
+		done = function() bot.NS.loco:Repath() end,
+	})
+end
+
+-- A jump its path's next goal asks for, when the class jumps ledges (ClimbLedges),
+-- asks to (OnStartClimbing) and begins one (CustomClimbing): up a ledge, or over a
+-- gap to the goal after, as the engine's follower jumps it (JumpOverGaps). Whether
+-- it did.
+function ENT:ClimbPathGoal(path)
+	local locomotion = self.LocomotionDefaults
+	if not locomotion.ClimbLedges then return false end
+	local goal = path:GetCurrentGoal()
+	if not goal or (goal.type ~= CLIMB_UP and goal.type ~= JUMP_OVER_GAP) then return false end
+	local pos = self:GetPos()
+	if (pos - goal.pos):Length2D() > CLIMB_REACH then return false end
+	local after = path:NextSegment(goal)
+	if not after then return false end
+	local onto = Leap.Landing(after, pos, goal.type == CLIMB_UP)
+	local height = onto.z - pos.z
+	if height > locomotion.ClimbLedgesMaxHeight or not self:OnStartClimbing(onto, height, false) then return false end
+	self:CustomClimbing(onto)
+	return self:IsScrambling()
+end
+
+-- A ledge it jumps: CustomClimbing; not again for LEAP_RETRY after a jump
+-- with no way up.
+function ENT:OnStartClimbing(ledge, height, down)
+	return isvector(ledge) and not down and CurTime() >= self.NS.loco.leapRetry
+end
+
+-- Jumps onto the ledge along nextsoldier.locomotion.leap's arc (Move): if the way straight up to the arc's top and
+-- across to its landing is clear (the arc stays inside that, and clears
+-- the lip), and its body fits where it lands (a ledge that is a thin
+-- plate's edge, a stage over open space, would leave it set inside the
+-- plate); else it stays.
+function ENT:CustomClimbing(ledge)
+	local from = self:GetPos()
+	local hull = InsetHull(self)
+	local function Clear(a, b)
+		hull.start = a
+		return not self:_TraceHull(b - a, hull).Hit
+	end
+	local land = V(Leap.Arc(from, ledge, 1))
+	local top = Vector(from.x, from.y, land.z)
+	if not (Clear(from, top) and Clear(top, land) and Clear(land, land)) then
+		self.NS.loco.leapRetry = CurTime() + LEAP_RETRY
+		return
+	end
+	Move(self, Leap.DURATION, function(t) return V(Leap.Arc(from, ledge, t)) end, ledge)
+end
+
+-- A vault over what stands toward dir (flat, of unit length) along
+-- nextsoldier.locomotion.leap's arc: when the obstacle's top is no higher than it
+-- climbs (ClimbLedgesMaxHeight), the floor beyond is on the nav mesh no
+-- farther down than it falls (the death drop), and its hull clears the
+-- way up, over and down (Leap.VaultFits). The plan, { from, top, land },
+-- or nil and why there is no way over.
+function ENT:NSVaultPlan(dir)
+	local from = self:GetPos()
+	-- what it collides with here: a players' map's player clips too (the
+	-- rail along a walkway a bullet passes), which MASK_NPCSOLID misses
+	local mask = Host.current:SolidMask()
+	local _, maxs = self:GetCollisionBounds()
+	local step = self.loco:GetStepHeight()
+	local hull = InsetHull(self)
+	local function Sweep(a, b)
+		return util.TraceHull({ start = a, endpos = b, mins = hull.mins, maxs = hull.maxs, mask = mask, filter = self })
+	end
+	-- nil when the hull passes from a to b, else what it hit
+	local function Hits(a, b)
+		local tr = Sweep(a, b)
+		if not tr.Hit then return nil end
+		return tr.HitWorld and "the map" or tostring(tr.Entity)
+	end
+	local function Line(a, b)
+		return util.TraceLine({ start = a, endpos = b, mask = mask, filter = self })
+	end
+	local blocked = Sweep(from, from + dir * VAULT_REACH)
+	if not blocked.Hit then return nil, "nothing in the way" end
+	-- the obstacle's face, and its top: the highest point of it above a
+	-- step and within reach, over TOP_SCAN past the face, each line down
+	-- from under whatever hangs above (a ceiling, a pipe)
+	local face = from + dir * (blocked.Fraction * VAULT_REACH + maxs.x)
+	local reach = self.LocomotionDefaults.ClimbLedgesMaxHeight
+	local top
+	for d = -LEAP_INSET, TOP_SCAN, TOP_SCAN_STEP do
+		local p = face + dir * d
+		local floorStep, ceiling = p + Vector(0, 0, step), p + Vector(0, 0, reach + 1)
+		-- over the obstacle the line up starts inside it: down from reach
+		local up = Line(floorStep, ceiling)
+		local start = (up.Hit and not up.StartSolid) and up.HitPos - Vector(0, 0, 1) or ceiling
+		local down = Line(start, floorStep)
+		if down.Hit and not down.StartSolid and (not top or down.HitPos.z > top.z) then top = down.HitPos end
+	end
+	-- none (a rail whose bars no line found, a lip it cannot stand on):
+	-- it hops anyway, as high as it jumps, rather than ram it, the floor
+	-- beyond and the way over checked as for a vault
+	if not top then top = face + Vector(0, 0, reach) end
+	-- the floor beyond: the first lower than the top, landed on a hull's width in
+	local drop = self.loco:GetDeathDropHeight()
+	local function Down(p)
+		return Line(Vector(p.x, p.y, top.z + Leap.CLEARANCE), Vector(p.x, p.y, from.z - drop - 1))
+	end
+	local land
+	for d = VAULT_SCAN_STEP, VAULT_SCAN, VAULT_SCAN_STEP do
+		local p = face + dir * d
+		local floor = Down(p)
+		if floor.Hit and not floor.StartSolid and floor.HitPos.z < top.z - 1 then
+			local under = Down(p + dir * (maxs.x + VAULT_LAND_IN))
+			if under.Hit and not under.StartSolid then land = under.HitPos end
+			break
+		end
+	end
+	if not land then return nil, "no floor beyond" end
+	if not Leap.VaultFits({ from = from, top = top, land = land, maxHeight = reach, maxDrop = drop }) then return nil, "too high or too far down" end
+	if not IsValid(navmesh.GetNearestNavArea(land, false, VAULT_SCAN, true, true)) then return nil, "beyond is off the nav mesh" end
+	local apex = Vector(from.x, from.y, top.z + Leap.CLEARANCE)
+	local over = V(Leap.Vault(from, top, land, Leap.VAULT_CROSS))
+	local up, across, down = Hits(from, apex), Hits(apex, over), Hits(over, land)
+	if up then return nil, string.format("%s in the way up (%d above)", up, top.z + Leap.CLEARANCE - from.z) end
+	if across then return nil, string.format("%s in the way across", across) end
+	if down then return nil, string.format("%s in the way down (%d below)", down, from.z - land.z) end
+	return {
+		from = from,
+		top = top,
+		land = land,
+	}
+end
+
+-- A vault planned (NSVaultPlan), moved as CustomClimbing moves it (Move).
+function ENT:NSVaultRun(plan)
+	local from, top, land = plan.from, plan.top, plan.land
+	Move(self, Leap.VAULT_DURATION, function(t) return V(Leap.Vault(from, top, land, t)) end, land)
+end
+
+-- Its path held up by an obstacle it cannot stand on (a railing, where
+-- its route drops to the floor beyond, as a player jumps it), it vaults
+-- it toward its path's next goal (NSVaultPlan). Not again for LEAP_RETRY
+-- after finding no way over. Whether it vaulted.
+function ENT:NSVault()
+	local loco = self.NS.loco
+	if CurTime() < loco.leapRetry then return false end
+	loco.leapRetry = CurTime() + LEAP_RETRY
+	local path = self:GetPath()
+	if not (path and path:IsValid()) then return false end
+	local dir = path:GetCurrentGoal().pos - self:GetPos()
+	dir.z = 0
+	if dir:Length2DSqr() < 1 then return false end
+	local plan = self:NSVaultPlan(dir:GetNormalized())
+	if not plan then return false end
+	loco.leapRetry = 0
+	self:NSVaultRun(plan)
+	return true
+end
+
+-- The orders' hop when stuck (features.aiwar.ns_behaviors' Unstick, through
+-- the soldier port's Hop): toward p, a vault if one fits, else a plain hop
+-- (a soldier hopping beats one ramming a wall), run at its next step
+-- (NSTakeHop). The loco's hopWhy says why no vault fitted, for the AI war's
+-- report. Whether it hops: always, but at p itself.
+function ENT:NSHop(p)
+	local dir = p - self:GetPos()
+	dir.z = 0
+	if dir:Length2DSqr() < 1 then return false end
+	dir:Normalize()
+	local vault, why = self:NSVaultPlan(dir)
+	local loco = self.NS.loco
+	loco.hop = vault or { dir = dir }
+	loco.hopWhy = why
+	return true
+end
+
+-- A plain hop the way dir points: up as high as it climbs, HOP_SPEED across.
+function ENT:NSHopPlain(dir)
+	local up = math.sqrt(2 * self.loco:GetGravity() * self.LocomotionDefaults.ClimbLedgesMaxHeight)
+	self.loco:Jump()
+	self.loco:SetVelocity(dir * HOP_SPEED + Vector(0, 0, up))
+end
+
+-- The hop asked for (NSHop), run at its next step: what became of it, or nil for
+-- none asked.
+function ENT:NSTakeHop()
+	local loco = self.NS.loco
+	local plan = loco.hop
+	if not plan then return nil end
+	loco.hop = nil
+	if plan.dir then
+		self:NSHopPlain(plan.dir)
+		return "hopped"
+	end
+	self:NSVaultRun(plan)
+	return "vaulted"
+end

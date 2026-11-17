@@ -18,7 +18,10 @@
 -- Each declares:
 --   methods  a core.port: what the base does when asked
 --   hooks    what the base raises on a soldier class, which it may define
---   fields   a class's settings, read by the base
+--   fields   a class's settings, read by the base: a class sets them in
+--            its component's table (ENT.LocomotionDefaults = { WalkSpeed
+--            = 75 }; NEXTBOT's NextBotDefaults, BODY's BodyDefaults,
+--            INTENTION's IntentionDefaults), not on ENT
 -- hooks and fields are named sets, or nil for a component with none;
 -- Hooks(component) and Fields(component) list them either way.
 --
@@ -75,8 +78,8 @@ end
 NEXTBOT = Component ("nextbot",
 	{
 		methods = { "IsAlive", "IsDead", "IsDown", "AddEntityRelationship", "SetFactionRelationship", "Disposition",
-			"JoinFaction", "LeaveFaction", "GetFactions", "Team", "Timer" },
-		hooks = { "CustomInitialize", "CustomThink", "OnTakeDamage", "OnTraceAttack", "OnDealtDamage", "OnDeath" },
+			"JoinFaction", "LeaveFaction", "GetFactions", "Team" },
+		hooks = { "OnProfile", "CustomInitialize", "CustomThink", "OnTakeDamage", "OnTraceAttack", "OnDealtDamage", "OnDeath" },
 		fields = { "SpawnHealth", "RagdollOnDeath", "Factions", "DefaultRelationship" }
 	}
 )
@@ -86,7 +89,7 @@ NEXTBOT = Component ("nextbot",
 LOCOMOTION = Component ("locomotion",
 	{
 		methods = { "FollowPath", "GetPath", "FaceTowards", "IsMoving", "Jump", "GetStepHeight", "GetDeathDropHeight",
-			"IsOnGround", "TraceHull", "TraceLine" },
+			"IsOnGround" },
 		hooks = { "GetPathGenerator", "OnComputePath", "CustomClimbing", "OnStartClimbing", "OnLandOnGround", "OnLeaveGround",
 			"OnNavAreaChanged" },
 		fields = { "WalkSpeed", "RunSpeed", "ClimbLedges", "ClimbLedgesMaxHeight", "DeathDropHeight" }
@@ -130,7 +133,7 @@ INTENTION = Component ("intention",
 	{
 		methods = { "GetEnemy", "HasEnemy", "SetAIDisabled", "IsAIDisabled" },
 		hooks = { "OnIdle", "OnNewEnemy", "OnEnemyChange", "OnLastEnemy", "OnFetchEnemy", "OnChaseEnemy", "OnAvoidEnemy",
-			"OnIdleEnemy", "OnRangeAttack", "OnMeleeAttack", "ShouldRun" },
+			"OnIdleEnemy", "OnRangeAttack", "OnMeleeAttack", "CalcDesiredSpeed" },
 		fields = { "ReachEnemyRange", "AvoidEnemyRange", "RangeAttackRange", "MeleeAttackRange" }
 	}
 )
@@ -183,5 +186,12 @@ REPLACED =
 	PauseCoroutine = "a behaviour that waits, ticked in IIntention's Update",
 	-- DrGBase's list a model is drawn from: what chooses a soldier's model
 	-- chooses one (its profile, its kit).
-	Models = "Model: the one it is given"
+	Models = "Model: the one it is given",
+	-- DrGBase's helpers: the base's own, named apart with a leading _
+	-- (base_nextsoldier/sh_helpers.lua).
+	Timer = "_Timer, the base's helper",
+	TraceHull = "_TraceHull, the base's helper",
+	TraceLine = "_TraceLine, the base's helper",
+	-- DrGBase's walk-or-run: the speed itself, weighed by the class.
+	ShouldRun = "CalcDesiredSpeed: how fast it wants to go now"
 }
