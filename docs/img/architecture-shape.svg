@@ -2,45 +2,28 @@
   <title id="title">How NextSoldier sits on GMod's NextBot</title>
   <desc id="desc">GMod's server.dll calls into NextSoldier: the NextBot manager's Upkeep and Update reach Rust; a CLuaNextBot's CLuaBehaviour and our LuaActions reach Lua; a NextBotPlayer's swapped intention runs the main and NextLegs trees.</desc>
   <style>
-    .bg { fill: #ffffff; }
-    .panel { fill: #f6f8fa; stroke: #d0d7de; }
-    .group { fill: #ffffff; stroke: #afb8c1; }
-    .nest { fill: none; stroke: #d0d7de; stroke-dasharray: 3 3; }
-    .head { fill: #1f2328; font-size: 15px; font-weight: 600; }
-    .t { fill: #1f2328; font-size: 12px; }
-    .dim { fill: #59636e; font-size: 11px; }
-    .rust { fill: #fff1e6; stroke: #d9692b; }
-    .lua { fill: #e8f0fb; stroke: #2f6fb5; }
-    .ours { fill: #fff1e6; stroke: #d9692b; stroke-dasharray: 4 2; }
+    /* one palette for light and dark pages alike: a transparent background,
+       mid-tone greys and accents that read on white and on near-black */
+    .panel { fill: rgba(128, 128, 128, 0.07); stroke: rgba(128, 128, 128, 0.45); }
+    .group { fill: rgba(128, 128, 128, 0.06); stroke: rgba(128, 128, 128, 0.55); }
+    .nest { fill: none; stroke: rgba(128, 128, 128, 0.45); stroke-dasharray: 3 3; }
+    .head { fill: #6e7781; font-size: 15px; font-weight: 700; }
+    .t { fill: #6e7781; font-size: 12px; font-weight: 600; }
+    .dim { fill: #6e7781; font-size: 11px; }
+    .rust { fill: rgba(217, 105, 43, 0.14); stroke: #d9692b; }
+    .lua { fill: rgba(65, 132, 228, 0.14); stroke: #4184e4; }
+    .ours { fill: rgba(217, 105, 43, 0.14); stroke: #d9692b; stroke-dasharray: 4 2; }
     .arR { stroke: #d9692b; fill: none; stroke-width: 2; }
-    .arL { stroke: #2f6fb5; fill: none; stroke-width: 2; }
+    .arL { stroke: #4184e4; fill: none; stroke-width: 2; }
     .hR { fill: #d9692b; }
-    .hL { fill: #2f6fb5; }
-    .lbR { fill: #b4501a; font-size: 11px; }
-    .lbL { fill: #23578f; font-size: 11px; }
-    @media (prefers-color-scheme: dark) {
-      .bg { fill: #0d1117; }
-      .panel { fill: #161b22; stroke: #30363d; }
-      .group { fill: #0d1117; stroke: #484f58; }
-      .nest { stroke: #30363d; }
-      .head, .t { fill: #e6edf3; }
-      .dim { fill: #9198a1; }
-      .rust, .ours { fill: #2b1a0e; stroke: #f0883e; }
-      .lua { fill: #0f2236; stroke: #58a6ff; }
-      .arR { stroke: #f0883e; }
-      .arL { stroke: #58a6ff; }
-      .hR { fill: #f0883e; }
-      .hL { fill: #58a6ff; }
-      .lbR { fill: #f0883e; }
-      .lbL { fill: #79c0ff; }
-    }
+    .hL { fill: #4184e4; }
+    .lbR { fill: #d9692b; font-size: 11px; font-weight: 600; }
+    .lbL { fill: #4184e4; font-size: 11px; font-weight: 600; }
   </style>
   <defs>
     <marker id="mR" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="hR"/></marker>
     <marker id="mL" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="hL"/></marker>
   </defs>
-
-  <rect class="bg" x="0" y="0" width="980" height="540"/>
 
   <!-- panels -->
   <rect class="panel" x="16" y="16" width="430" height="460" rx="8"/>
