@@ -1,5 +1,5 @@
 -- Intention (IIntention): whom it fights and how, by its relations and its
--- class's ranges, and the AI on or off. Its state is self.NS.intention; the
+-- class's ranges, and the AI on or off. Its state is self.state.intention; the
 -- enemy it settled on is its senses'.
 
 local Behavior = nextsoldier.behavior
@@ -47,7 +47,7 @@ end
 -- attack if it is in sight and in range (the class's hook, else the body's).
 function Intention:Update(now)
 	local bot = self.bot
-	local senses = bot.NS.senses
+	local senses = bot.state.senses
 	senses:Scan(now)
 	local enemy = bot:GetEnemy()
 	if not enemy then
@@ -83,23 +83,23 @@ end
 -- The ENT's intention and relations (nextsoldier.base's INTENTION and NEXTBOT
 -- methods)
 
-function ENT:IntentionUpdate(interval) self.NS.intention:Update(CurTime()) end
+function ENT:IntentionUpdate(interval) self.state.intention:Update(CurTime()) end
 
 function ENT:GetEnemy()
-	local enemy = self.NS.senses.enemy
+	local enemy = self.state.senses.enemy
 	return IsValid(enemy) and enemy or nil
 end
 
 function ENT:HasEnemy() return self:GetEnemy() ~= nil end
-function ENT:SetAIDisabled(disabled) self.NS.intention.disabled = disabled == true end
-function ENT:IsAIDisabled() return self.NS.intention.disabled end
+function ENT:SetAIDisabled(disabled) self.state.intention.disabled = disabled == true end
+function ENT:IsAIDisabled() return self.state.intention.disabled end
 
 -- How fast it wants to go now (the class's hook, which replaces DrGBase's
 -- ShouldRun): it runs while closing in on its enemy, else walks. A class
 -- weighs its own state: panic, falling behind, straying off its path.
 function ENT:CalcDesiredSpeed()
 	local locomotion = self.LocomotionDefaults
-	if self.NS.intention.stage == Ranges.CHASE then return locomotion.RunSpeed end
+	if self.state.intention.stage == Ranges.CHASE then return locomotion.RunSpeed end
 	return locomotion.WalkSpeed
 end
 
@@ -107,7 +107,7 @@ end
 -- self.IntentionDefaults), read again as its weapon changes.
 function ENT:ReadRanges()
 	local intention = self.IntentionDefaults
-	self.NS.intention.ranges = Ranges.Ranges({
+	self.state.intention.ranges = Ranges.Ranges({
 		reach = intention.ReachEnemyRange,
 		avoid = intention.AvoidEnemyRange,
 		range = intention.RangeAttackRange,
@@ -115,11 +115,11 @@ function ENT:ReadRanges()
 	})
 end
 
-function ENT:AddEntityRelationship(other, disposition, priority) self.NS.intention.relations:SetEntity(other, disposition, priority) end
-function ENT:SetFactionRelationship(faction, disposition, priority) self.NS.intention.relations:SetFaction(faction, disposition, priority) end
-function ENT:Disposition(other) return self.NS.intention.relations:Disposition(other, FactionsOf) end
-function ENT:JoinFaction(faction) self.NS.intention.relations:Join(faction) end
-function ENT:LeaveFaction(faction) self.NS.intention.relations:Leave(faction) end
-function ENT:GetFactions() return self.NS.intention.relations:Factions() end
+function ENT:AddEntityRelationship(other, disposition, priority) self.state.intention.relations:SetEntity(other, disposition, priority) end
+function ENT:SetFactionRelationship(faction, disposition, priority) self.state.intention.relations:SetFaction(faction, disposition, priority) end
+function ENT:Disposition(other) return self.state.intention.relations:Disposition(other, FactionsOf) end
+function ENT:JoinFaction(faction) self.state.intention.relations:Join(faction) end
+function ENT:LeaveFaction(faction) self.state.intention.relations:Leave(faction) end
+function ENT:GetFactions() return self.state.intention.relations:Factions() end
 
 return Intention

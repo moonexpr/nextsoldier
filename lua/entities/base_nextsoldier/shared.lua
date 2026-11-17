@@ -2,7 +2,7 @@
 -- docs/base-nextsoldier-plan.md), implementing the interface our code keeps
 -- of DrGBase's (nextsoldier.base) from scratch, organised as TF2's NextBot
 -- in source-sdk-2013: the bot (life and relations) and its locomotion,
--- body, vision and intention, each a component under self.NS, updated every
+-- body, vision and intention, each a component under self.state, updated every
 -- tick from the engine's hooks. No coroutine runs: TF2 runs none per bot.
 --
 -- A soldier class sets ENT.Base = "base_nextsoldier", the profile values it
@@ -15,8 +15,8 @@
 -- init.lua (the composition root: the bot's life and the hooks' defaults)
 -- and one sv_ file per component.
 --
--- Its state lives in self.NS, one table per component, each declared whole
--- by its constructor; a class keeps its own fields beside NS, never in it.
+-- Its state lives in self.state, one table per component, each declared whole
+-- by its constructor; a class keeps its own fields beside state, never in it.
 
 ENT.Base = "base_nextbot"
 ENT.Type = "nextbot"
@@ -133,9 +133,67 @@ local NetworkedMeta = {
 	end,
 }
 
--- The networked facade of a soldier, the same on the server and its clients.
-local function Networked(bot)
-	return setmetatable({ [BOT] = bot }, NetworkedMeta)
+-- Its networked properties, self.state.net: a facade that is the same on the
+-- server and its clients. On the server every property is set back to its
+-- default, so a bot begun again (Reset) tells its clients it neither
+-- fights nor looks at anything.
+function ENT:SetupNWProps()
+	local net = setmetatable({ [BOT] = self }, NetworkedMeta)
+	self.state.net = net
+	if SERVER then
+		for name, field in pairs(NETWORKED) do net[name] = field.default end
+	end
 end
 
-return Networked, Profile
+-- The range a model's aim_yaw turns through, in degrees, or nil for a
+-- model without one.
+local function AimYawRange(bot)
+	local pose = bot:LookupPoseParameter("aim_yaw")
+	if pose < 0 then return nil end
+	local low, high = bot:GetPoseParameterRange(pose)
+	return {
+		low = low,
+		high = high,
+	}
+end
+
+-- What it reads of its model and its guns' models, found once, in
+-- self.state.cache: built again whenever its model changes (the server's
+-- Body:Update and a client's Draw compare cache.model each tick), or by
+-- whoever changes a model.
+function ENT:SetupCache()
+	local eyes = self:LookupAttachment("eyes")
+	local cache = {
+		-- the model it was built for
+		model = self:GetModel(),
+		-- its eyes attachment, or nil for a model without one
+		eyes = eyes and eyes > 0 and eyes or nil,
+		aimYaw = AimYawRange(self),
+		-- the act it plays for each hold and jump phase, or false for none
+		-- (JumpAct), found as each is first asked for
+		jumpActs = {},
+		-- each gun's muzzle attachment (GiveWeapon)
+		muzzles = setmetatable({}, { __mode = "k" }),
+	}
+	self.state.cache = cache
+	local body = self.state.body
+	if body then
+		for _, weapon in pairs(body.weapons) do
+			if IsValid(weapon) then self:_CacheMuzzle(weapon) end
+		end
+	end
+end
+
+-- Whether its model has changed since its cache was built; then it is
+-- built again.
+function ENT:RefreshCache()
+	if self:GetModel() ~= self.state.cache.model then self:SetupCache() end
+end
+
+-- A gun's muzzle attachment, kept in its cache when the gun has one.
+function ENT:_CacheMuzzle(weapon)
+	local muzzle = weapon:LookupAttachment("muzzle")
+	self.state.cache.muzzles[weapon] = muzzle and muzzle > 0 and muzzle or nil
+end
+
+return Profile

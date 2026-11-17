@@ -1,6 +1,6 @@
 -- Locomotion's jumps: onto a ledge, across a gap, over a rail and a plain
 -- hop, on its path's asking or on a command (NSHop). Each is a scramble
--- (sv_locomotion); the retry and the hop asked for are self.NS.loco's.
+-- (sv_locomotion); the retry and the hop asked for are self.state.loco's.
 
 local Leap = nextsoldier.locomotion.leap
 local Host = nextsoldier.host
@@ -46,7 +46,7 @@ local function Move(bot, duration, at, toward)
 		duration = duration,
 		at = at,
 		jumps = true,
-		done = function() bot.NS.loco:Repath() end,
+		done = function() bot.state.loco:Repath() end,
 	})
 end
 
@@ -73,7 +73,7 @@ end
 -- A ledge it jumps: CustomClimbing; not again for LEAP_RETRY after a jump
 -- with no way up.
 function ENT:OnStartClimbing(ledge, height, down)
-	return isvector(ledge) and not down and CurTime() >= self.NS.loco.leapRetry
+	return isvector(ledge) and not down and CurTime() >= self.state.loco.leapRetry
 end
 
 -- Jumps onto the ledge along nextsoldier.locomotion.leap's arc (Move): if the way straight up to the arc's top and
@@ -91,7 +91,7 @@ function ENT:CustomClimbing(ledge)
 	local land = V(Leap.Arc(from, ledge, 1))
 	local top = Vector(from.x, from.y, land.z)
 	if not (Clear(from, top) and Clear(top, land) and Clear(land, land)) then
-		self.NS.loco.leapRetry = CurTime() + LEAP_RETRY
+		self.state.loco.leapRetry = CurTime() + LEAP_RETRY
 		return
 	end
 	Move(self, Leap.DURATION, function(t) return V(Leap.Arc(from, ledge, t)) end, ledge)
@@ -186,7 +186,7 @@ end
 -- it toward its path's next goal (NSVaultPlan). Not again for LEAP_RETRY
 -- after finding no way over. Whether it vaulted.
 function ENT:NSVault()
-	local loco = self.NS.loco
+	local loco = self.state.loco
 	if CurTime() < loco.leapRetry then return false end
 	loco.leapRetry = CurTime() + LEAP_RETRY
 	local path = self:GetPath()
@@ -212,7 +212,7 @@ function ENT:NSHop(p)
 	if dir:Length2DSqr() < 1 then return false end
 	dir:Normalize()
 	local vault, why = self:NSVaultPlan(dir)
-	local loco = self.NS.loco
+	local loco = self.state.loco
 	loco.hop = vault or { dir = dir }
 	loco.hopWhy = why
 	return true
@@ -228,7 +228,7 @@ end
 -- The hop asked for (NSHop), run at its next step: what became of it, or nil for
 -- none asked.
 function ENT:NSTakeHop()
-	local loco = self.NS.loco
+	local loco = self.state.loco
 	local plan = loco.hop
 	if not plan then return nil end
 	loco.hop = nil

@@ -1,5 +1,5 @@
 -- The body's weapons: what it holds, and its own shot (TF2's split: the
--- intention decides, the body fires). Its state is self.NS.body's weapons,
+-- intention decides, the body fires). Its state is self.state.body's weapons,
 -- active and magazines.
 
 local Weapons = nextsoldier.body.weapons
@@ -36,10 +36,11 @@ function ENT:GiveWeapon(class)
 	weapon:SetLocalAngles(angle_zero)
 	weapon:AddEffects(EF_BONEMERGE)
 	weapon:SetNoDraw(true)
-	local body = self.NS.body
+	local body = self.state.body
 	body.weapons[class] = weapon
 	local stats = weapon.SoldierDamage and weapon or Weapons.STATS[class]
 	if stats then body.magazines[weapon] = Weapons.Magazine(stats) end
+	self:_CacheMuzzle(weapon)
 	return weapon
 end
 
@@ -52,16 +53,16 @@ end)
 -- Its weapons by class, as DrGBase's contract has them.
 function ENT:GetWeapons()
 	local held = {}
-	for class, weapon in pairs(self.NS.body.weapons) do
+	for class, weapon in pairs(self.state.body.weapons) do
 		if IsValid(weapon) then held[class] = weapon end
 	end
 	return held
 end
 
-function ENT:GetActiveWeapon() return self.NS.body.active end
+function ENT:GetActiveWeapon() return self.state.body.active end
 
 function ENT:SelectWeapon(weapon)
-	local body = self.NS.body
+	local body = self.state.body
 	if isstring(weapon) then weapon = body.weapons[weapon] end
 	if not IsValid(weapon) or weapon == body.active then return end
 	local old = body.active
@@ -73,7 +74,7 @@ function ENT:SelectWeapon(weapon)
 end
 
 function ENT:RemoveWeapon(class)
-	local body = self.NS.body
+	local body = self.state.body
 	local weapon = body.weapons[class]
 	body.weapons[class] = nil
 	if weapon == body.active then body.active = nil end
@@ -82,7 +83,7 @@ end
 
 -- A NextSoldier gun's projectile stats, or nil (a gun of bullets, or none).
 function ENT:ProjectileOf(weapon)
-	local magazine = IsValid(weapon) and self.NS.body.magazines[weapon]
+	local magazine = IsValid(weapon) and self.state.body.magazines[weapon]
 	return magazine and Weapons.Stat(magazine.stats, "projectile") or nil
 end
 
@@ -97,7 +98,7 @@ end
 -- of NextSoldier's guns is not fired.
 function ENT:RangeAttack(enemy, weapon)
 	if not IsValid(weapon) then return end
-	local body = self.NS.body
+	local body = self.state.body
 	local magazine = body.magazines[weapon]
 	if not magazine then return end
 	local now = CurTime()
@@ -105,8 +106,8 @@ function ENT:RangeAttack(enemy, weapon)
 	self:FaceTowards(enemy)
 	local aim = body.aim
 	if not (aim.at and PlayerBody.Aimed(self:GetEyePosition(), aim.at, AIM_RADIUS, aim.pitch, aim.yaw)) then return end
-	local muzzle = weapon:LookupAttachment("muzzle")
-	local src = muzzle and muzzle > 0 and weapon:GetAttachment(muzzle).Pos or self:GetEyePosition()
+	local muzzle = self.state.cache.muzzles[weapon]
+	local src = muzzle and weapon:GetAttachment(muzzle).Pos or self:GetEyePosition()
 	if not self:LineOfFire(src, enemy, weapon) then return end
 	magazine:Fire(now)
 	local stats = magazine.stats

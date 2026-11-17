@@ -1,5 +1,5 @@
 -- Body (IBody): its hull and posture, its animation, where it aims and looks.
--- What it holds is sv_weapons'. Its state is self.NS.body.
+-- What it holds is sv_weapons'. Its state is self.state.body.
 
 local JumpActs = nextsoldier.body.jump
 local PlayerBody = nextsoldier.body.player_body
@@ -99,15 +99,17 @@ end
 
 -- Its animation each tick: a scramble's, its jump in the air, the class's
 -- (OnUpdateAnimation -> act, rate), else its own; moving, its feet keep to
--- its speed. A death sequence plays out alone.
+-- its speed. A death sequence plays out alone. Its cache is built again
+-- first if its model has changed.
 function Body:Update(now)
 	local bot = self.bot
-	if bot.NS.life.deathSequence then
+	bot:RefreshCache()
+	if bot.state.life.deathSequence then
 		bot:FrameAdvance()
 		return
 	end
 	self:Aim(now)
-	local scramble = bot.NS.loco.scramble
+	local scramble = bot.state.loco.scramble
 	local act, rate
 	if scramble and scramble.act then
 		act, rate = scramble.act, scramble.rate
@@ -130,7 +132,7 @@ end
 -- its head to the enemy where it really is (the networked enemy).
 function Body:Aim(now)
 	local bot = self.bot
-	local sight = bot.NS.senses.sight
+	local sight = bot.state.senses.sight
 	local enemy = bot:GetEnemy()
 	local fighting = enemy ~= nil and sight:Visible(enemy)
 	local facing = bot:GetAngles().y
@@ -163,7 +165,7 @@ function Body:Aim(now)
 	end
 	bot:SetPoseParameter("aim_yaw", math.NormalizeAngle(aim.yaw - facing))
 	bot:SetPoseParameter("aim_pitch", aim.pitch)
-	local net = bot.NS.net
+	local net = bot.state.net
 	net.fighting = fighting
 	net.enemy = fighting and enemy or NULL
 end
@@ -174,11 +176,11 @@ end
 function ENT:SetScale(scale) self:SetModelScale(scale) end
 
 -- Posture (IBody's): crouched, the hull a crouching player's.
-function ENT:IsCrouching() return self.NS.body.crouching end
+function ENT:IsCrouching() return self.state.body.crouching end
 
 function ENT:SetCrouching(crouching)
 	crouching = crouching == true
-	local body = self.NS.body
+	local body = self.state.body
 	if crouching == body.crouching then return end
 	body.crouching = crouching
 	local hull = body.hullMaxs
@@ -188,28 +190,37 @@ end
 -- Where it looks from: its model's eyes, else a player's eye height (a
 -- NextBot's EyePos is its hips).
 function ENT:GetEyePosition()
-	local attachment = self:LookupAttachment("eyes")
-	if attachment and attachment > 0 then return self:GetAttachment(attachment).Pos end
+	local eyes = self.state.cache.eyes
+	if eyes then return self:GetAttachment(eyes).Pos end
 	return self:GetPos() + Vector(0, 0, self:IsCrouching() and CROUCH_EYE_HEIGHT or EYE_HEIGHT)
 end
 
 -- Where its gun, at src, points: at the point its eyes aim at, at the range
 -- it believes the enemy is.
 function ENT:AimedFrom(src)
-	local aim = self.NS.body.aim
+	local aim = self.state.body.aim
 	local eye = self:GetEyePosition()
 	local reach = eye:Distance(Vector(aim.at.x, aim.at.y, aim.at.z))
 	return (eye + Angle(aim.pitch, aim.yaw, 0):Forward() * reach - src):GetNormalized()
 end
 
 -- The act its model plays for this phase of a jump (nextsoldier.body.jump), holding
--- what it holds; nil for a model with none.
+-- what it holds; nil for a model with none. Found once for each hold and
+-- phase: its model does not change.
 function ENT:JumpAct(phase)
-	local name = JumpActs.Pick(HoldOf(self), phase, function(candidate)
-		local act = _G[candidate]
-		return act ~= nil and self:SelectWeightedSequence(act) >= 0
-	end)
-	return name and _G[name]
+	local hold = HoldOf(self)
+	local known = self.state.cache.jumpActs
+	local key = hold .. "/" .. phase
+	local act = known[key]
+	if act == nil then
+		local name = JumpActs.Pick(hold, phase, function(candidate)
+			local candidateAct = _G[candidate]
+			return candidateAct ~= nil and self:SelectWeightedSequence(candidateAct) >= 0
+		end)
+		act = name and _G[name] or false
+		known[key] = act
+	end
+	return act or nil
 end
 
 -- The sequence of that act, or nil.
@@ -221,15 +232,34 @@ end
 -- Whether its feet off the ground are a jump: a class says when they are not.
 function ENT:PlaysJump() return true end
 
--- Its hold type's act named prefix .. HOLD (ACT_HL2MP_RUN_AR2; calm, its
--- CALM_HOLDS one), or, for the plain hold or one the model has no act of,
--- the plain hold's (prefix without its last _: ACT_HL2MP_RUN).
-function ENT:HoldAct(prefix)
-	local hold = HoldOf(self)
+-- The act named prefix .. HOLD (ACT_HL2MP_RUN_AR2), or, for the plain hold
+-- or one with no such act, the plain hold's (prefix without its last _:
+-- ACT_HL2MP_RUN).
+local function NamedHoldAct(prefix, hold)
 	local plain = prefix:sub(1, -2)
 	local suffix = HOLD_ACT_NAMES[hold]
 	if suffix == false then return _G[plain] end
 	return _G[prefix .. (suffix or hold:upper())] or _G[plain]
+end
+
+-- Each prefix's act for each hold, found once: the ACT_ constants never change.
+local holdActs = {}
+
+-- Its hold type's act named prefix .. HOLD (calm, its CALM_HOLDS one:
+-- NamedHoldAct).
+function ENT:HoldAct(prefix)
+	local hold = HoldOf(self)
+	local acts = holdActs[prefix]
+	if not acts then
+		acts = {}
+		holdActs[prefix] = acts
+	end
+	local act = acts[hold]
+	if act == nil then
+		act = NamedHoldAct(prefix, hold)
+		acts[hold] = act
+	end
+	return act
 end
 
 -- Its own animation: a profile's IdleAnimation, WalkAnimation and

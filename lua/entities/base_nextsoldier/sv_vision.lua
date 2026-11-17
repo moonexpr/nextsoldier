@@ -1,6 +1,6 @@
 -- Vision (IVision): what it sees and hears, how dangerous each is, the
 -- enemy it settles on, and its attention: what its head looks at. Its state
--- is self.NS.senses.
+-- is self.state.senses.
 --
 -- Attention (nextsoldier.body.attention: native where the binary is, else
 -- its Lua twin) takes requests to look at an entity or a place, each with a
@@ -136,7 +136,7 @@ function Senses:Update(now)
 		attention:Forget(key)
 		key, x, y, z = attention:Focus(now)
 	end
-	local net = bot.NS.net
+	local net = bot.state.net
 	net.looking = key ~= nil
 	net.look = key and key ~= PLACE and Entity(key) or NULL
 	net.urgent = key ~= nil and self.priorities[key] >= strategy.urgent
@@ -177,18 +177,18 @@ function ENT:AttentionStrategy() return DefaultAttention end
 
 -- Asks its head to look at ent's eyes, at priority, for at least seconds.
 function ENT:Attend(ent, priority, seconds)
-	self.NS.senses:Track(ent:EntIndex(), ent:EyePos(), priority, seconds)
+	self.state.senses:Track(ent:EntIndex(), ent:EyePos(), priority, seconds)
 end
 
 -- Asks its head to look at a place, at priority, for at least seconds.
 function ENT:AttendTo(pos, priority, seconds)
-	self.NS.senses:Track(PLACE, pos, priority, seconds)
+	self.state.senses:Track(PLACE, pos, priority, seconds)
 end
 
 -- One of the base's own requests to look at target (an entity or a place),
 -- as pressing as its strategy has that kind; none when it has no such kind.
 function ENT:AttendAs(kind, target)
-	local request = self.NS.senses.strategy.requests[kind]
+	local request = self.state.senses.strategy.requests[kind]
 	if not request then return end
 	if isentity(target) then
 		self:Attend(target, request.priority, request.seconds)
@@ -199,7 +199,7 @@ end
 
 -- Its focus told again at the next tick, not its next look round: something
 -- pressing just asked.
-function ENT:Refocus() self.NS.senses.nextFocus = 0 end
+function ENT:Refocus() self.state.senses.nextFocus = 0 end
 
 function ENT:IsDeaf() return false end
 function ENT:GetHearingCoefficient() return self:IsDeaf() and 0 or 1 end
@@ -218,7 +218,7 @@ end
 -- eyes in a clear line, as TF2's vision tries more than one point of what
 -- it looks at; vision's events raise the class's hooks.
 function ENT:VisionUpdate(now)
-	local senses = self.NS.senses
+	local senses = self.state.senses
 	local eye, facing = self:GetEyePosition(), self:GetForward()
 	local seen = {}
 	for _, other in ipairs(Combatants(now)) do
@@ -238,7 +238,7 @@ end
 
 -- Vision's events as the class's hooks: sight, and the contact as its enemy.
 function ENT:VisionTell(events)
-	local senses = self.NS.senses
+	local senses = self.state.senses
 	for _, event in ipairs(events) do
 		if event.kind == Vision.SIGHT then
 			self:OnSpotted(event.handle)
@@ -270,7 +270,7 @@ end
 -- next looks wherever it stands, and one with no enemy turns toward it.
 function ENT:OnSound(ent, sound)
 	if not IsValid(ent) or not Hostile(self:Disposition(ent)) then return end
-	local senses = self.NS.senses
+	local senses = self.state.senses
 	local now = CurTime()
 	senses.noticed[ent] = now + HEARD_NOTICE
 	if not self:HasEnemy() then self:FaceTowards(sound.Pos) end

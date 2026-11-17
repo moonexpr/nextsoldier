@@ -1,5 +1,5 @@
 -- base_nextsoldier, server side: the composition root. It builds the bot's
--- components into self.NS and owns its life; each component's state and
+-- components into self.state and owns its life; each component's state and
 -- update are its own file's:
 --   net        shared.lua      what the clients are told
 --   loco       sv_locomotion   the path followed, scrambles, jumps (sv_jumps)
@@ -10,7 +10,7 @@
 AddCSLuaFile("cl_init.lua")
 AddCSLuaFile("shared.lua")
 AddCSLuaFile("sh_helpers.lua")
-local Networked, Profile = include("shared.lua")
+local Profile = include("shared.lua")
 local Loco = include("sv_locomotion.lua")
 include("sv_jumps.lua")
 local Body = include("sv_body.lua")
@@ -54,14 +54,16 @@ function ENT:Initialize()
 	-- an NPC to the map: a trigger flagged for NPCs (a spawn door's, which
 	-- the AI war flags) sees it only so
 	self:AddFlags(FL_NPC)
-	self.NS = {
-		net = Networked(self),
-		body = Body.Initialize(self),
-		intention = Intention.New(self),
-		life = Life(),
-		loco = Loco.Initialize(self),
-		senses = Senses.New(self),
-	}
+	self.state = {}
+	self:SetupNWProps()
+	local state = self.state
+	state.body = Body.Initialize(self)
+	-- after the body, which sets its model
+	self:SetupCache()
+	state.intention = Intention.New(self)
+	state.life = Life()
+	state.loco = Loco.Initialize(self)
+	state.senses = Senses.New(self)
 	Bots[self] = true
 	self:ReadRanges()
 	local weapons = self.BodyDefaults.Weapons
@@ -70,15 +72,17 @@ function ENT:Initialize()
 end
 
 -- Begins again (TF2's INextBot::Reset): a new life, its senses, path,
--- scramble and jumps afresh. What it holds and how it stands are kept.
+-- scramble and jumps afresh, and its networked properties at their
+-- defaults. What it holds and how it stands are kept.
 function ENT:Reset()
-	local ns = self.NS
-	ns.life = Life()
-	ns.loco = Loco.New(self)
-	ns.senses = Senses.New(self)
+	local state = self.state
+	state.life = Life()
+	state.loco = Loco.New(self)
+	state.senses = Senses.New(self)
+	self:SetupNWProps()
 end
 
-function ENT:IsAlive() return self.NS.life.alive end
+function ENT:IsAlive() return self.state.life.alive end
 function ENT:IsDead() return not self:IsAlive() end
 function ENT:IsDown() return false end
 
@@ -92,7 +96,7 @@ function ENT:Team() return self:GetNW2Int("ws_team", TEAM_UNASSIGNED) end
 function ENT:OnInjured(dmg)
 	local attacker = dmg:GetAttacker()
 	if IsValid(attacker) and attacker ~= self then
-		self.NS.senses.attacker = attacker
+		self.state.senses.attacker = attacker
 		self:AttendAs("hurt", attacker)
 		self:Refocus()
 	end
@@ -102,11 +106,11 @@ end
 -- removed once it has lingered (Linger: the clients' ragdoll handoff), with
 -- no coroutine to pause, as TF2 keeps none.
 function ENT:OnKilled(dmg)
-	local life = self.NS.life
+	local life = self.state.life
 	if not life.alive then return end
 	life.alive, life.linger = false, 0
-	self.NS.senses.enemy = nil
-	self.NS.loco.scramble = nil
+	self.state.senses.enemy = nil
+	self.state.loco.scramble = nil
 	hook.Run("OnNPCKilled", self, dmg:GetAttacker(), dmg:GetInflictor())
 	self:OnDeath(dmg)
 	if self.NextBotDefaults.RagdollOnDeath then
@@ -117,14 +121,14 @@ function ENT:OnKilled(dmg)
 end
 
 function ENT:Linger(seconds)
-	local life = self.NS.life
+	local life = self.state.life
 	life.linger = math.max(life.linger, seconds)
 end
 
 -- Dying, its body plays sequence once, from the start, as its last (a canned
 -- death), and nothing else; the sequence's length in seconds.
 function ENT:DeathSequence(sequence)
-	self.NS.life.deathSequence = sequence
+	self.state.life.deathSequence = sequence
 	self:ResetSequence(sequence)
 	self:SetCycle(0)
 	self:SetPlaybackRate(1)
@@ -145,7 +149,7 @@ function ENT:BehaveStart()
 	local action = self:NSInitialAction()
 	if action then
 		nextsoldier.engine.Insert(self, action)
-		self.NS.intention.engineDebug = Action.DebugNpc(self, nextsoldier.engine.Stack, nextsoldier.engine.GroupStack)
+		self.state.intention.engineDebug = Action.DebugNpc(self, nextsoldier.engine.Stack, nextsoldier.engine.GroupStack)
 	end
 end
 
@@ -165,7 +169,7 @@ function ENT:BehaveUpdate(interval)
 	if self:IsScrambling() or self:IsAIDisabled() then return end
 	-- the class's pace, slowed while it recovers from a hard landing
 	local speed = self:CalcDesiredSpeed()
-	self.loco:SetDesiredSpeed(Locomotion.Recovering(speed, CurTime(), self.NS.loco.impactUntil))
+	self.loco:SetDesiredSpeed(Locomotion.Recovering(speed, CurTime(), self.state.loco.impactUntil))
 	self:IntentionUpdate(interval)
 end
 
@@ -176,14 +180,14 @@ function ENT:Think()
 	end
 	if self:IsAlive() then
 		local now = CurTime()
-		self.NS.loco:Update(now)
-		self.NS.senses:Update(now)
+		self.state.loco:Update(now)
+		self.state.senses:Update(now)
 	end
 	self:NextThink(CurTime())
 	return true
 end
 
-function ENT:BodyUpdate() self.NS.body:Update(CurTime()) end
+function ENT:BodyUpdate() self.state.body:Update(CurTime()) end
 
 -------------------------------------------------------------------------------
 -- Debugging: the generic debug layer's behavior view. Classes with their own
@@ -191,7 +195,7 @@ function ENT:BodyUpdate() self.NS.body:Update(CurTime()) end
 -- richer action stack through WSNbDebugNpcs instead.
 
 function ENT:NSDebugStack()
-	local engineDebug = self.NS.intention.engineDebug
+	local engineDebug = self.state.intention.engineDebug
 	if engineDebug then return engineDebug:Stack() end
 	local name = self.NSBehavior or self:GetClass()
 	return self:GetClass(), {
@@ -204,7 +208,7 @@ function ENT:NSDebugStack()
 end
 
 function ENT:NSDebugWatch(log)
-	local engineDebug = self.NS.intention.engineDebug
+	local engineDebug = self.state.intention.engineDebug
 	if engineDebug then engineDebug:Watch(log) end
 	self.NSDebugBehaviorLog = log
 end

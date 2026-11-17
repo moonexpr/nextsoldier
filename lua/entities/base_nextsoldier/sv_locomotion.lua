@@ -1,6 +1,6 @@
 -- Locomotion (ILocomotion): the path followed, priced by the class, and the
 -- scrambles (climbs and jumps carried out over ticks: sv_jumps) that move it
--- while its path waits. Its state is self.NS.loco.
+-- while its path waits. Its state is self.state.loco.
 
 local Ladder = nextsoldier.locomotion.ladder
 local Host = nextsoldier.host
@@ -26,6 +26,8 @@ local LADDER_ACTS = { ACT_ZOMBIE_CLIMB_UP, ACT_CLIMB_UP, ACT_MP_JUMP_FLOAT_PRIMA
 local STEP_HEIGHT, JUMP_HEIGHT = Host.current:Movement()
 -- How fast it gets up to speed and stops, and turns (degrees a second).
 local ACCELERATION, DECELERATION, MAX_YAW_RATE = 1000, 1000, 250
+-- A player's gravity, read as each bot is made.
+local SV_GRAVITY = GetConVar("sv_gravity")
 
 local Loco = {}
 Loco.__index = Loco
@@ -38,7 +40,7 @@ function Loco.Initialize(bot)
 	loco:SetJumpHeight(JUMP_HEIGHT)
 	loco:SetDeathDropHeight(profile.DeathDropHeight)
 	-- it falls as a player falls (the engine's NextBots fall at 1000)
-	loco:SetGravity(GetConVar("sv_gravity"):GetFloat())
+	loco:SetGravity(SV_GRAVITY:GetFloat())
 	loco:SetDesiredSpeed(profile.WalkSpeed)
 	loco:SetAcceleration(ACCELERATION)
 	loco:SetDeceleration(DECELERATION)
@@ -80,7 +82,7 @@ function Loco:Update(now)
 		path:Update(bot)
 	end
 	local enemy = bot:GetEnemy()
-	if enemy and bot.NS.senses.sight:Visible(enemy) then bot.loco:FaceTowards(enemy:GetPos()) end
+	if enemy and bot.state.senses.sight:Visible(enemy) then bot.loco:FaceTowards(enemy:GetPos()) end
 end
 
 -- One step of the scramble under way, its momentum stopped; whether one was.
@@ -204,9 +206,9 @@ end
 -------------------------------------------------------------------------------
 -- The ENT's locomotion (nextsoldier.base's LOCOMOTION methods)
 
-function ENT:GetPath() return self.NS.loco.path end
-function ENT:PlanPath(goal, tolerance) return self.NS.loco:Plan(goal, tolerance) end
-function ENT:FollowPath(goal, tolerance) return self.NS.loco:Follow(goal, tolerance, CurTime()) end
+function ENT:GetPath() return self.state.loco.path end
+function ENT:PlanPath(goal, tolerance) return self.state.loco:Plan(goal, tolerance) end
+function ENT:FollowPath(goal, tolerance) return self.state.loco:Follow(goal, tolerance, CurTime()) end
 
 -- A scramble (TF2's ClimbUpToLedge, JumpAcrossGap: a locomotion process
 -- carried out over ticks, no coroutine): { duration, at(t) -> position,
@@ -214,7 +216,7 @@ function ENT:FollowPath(goal, tolerance) return self.NS.loco:Follow(goal, tolera
 -- (it plays its jump) }, its momentum stopped each step; nothing else moves
 -- it, and its intention waits, until it ends.
 function ENT:Scramble(motion)
-	self.NS.loco.scramble = {
+	self.state.loco.scramble = {
 		duration = motion.duration,
 		at = motion.at,
 		done = motion.done,
@@ -225,17 +227,17 @@ function ENT:Scramble(motion)
 	}
 end
 
-function ENT:IsScrambling() return self.NS.loco.scramble ~= nil end
-function ENT:ScrambleUpdate() return self.NS.loco:ScrambleUpdate(CurTime()) end
+function ENT:IsScrambling() return self.state.loco.scramble ~= nil end
+function ENT:ScrambleUpdate() return self.state.loco:ScrambleUpdate(CurTime()) end
 
 -- It hit the ground hard: slowed while it recovers (nextsoldier.locomotion).
 function ENT:NSImpact()
-	self.NS.loco.impactUntil = CurTime() + nextsoldier.locomotion.IMPACT_RECOVERY
+	self.state.loco.impactUntil = CurTime() + nextsoldier.locomotion.IMPACT_RECOVERY
 end
 
 -- It stands still for seconds, its path waiting (a taunt played whole).
 function ENT:HoldStill(seconds)
-	local loco = self.NS.loco
+	local loco = self.state.loco
 	loco.stillUntil = math.max(loco.stillUntil, CurTime() + seconds)
 end
 
@@ -282,7 +284,7 @@ function ENT:ClimbPathLadder(path)
 		rate = rate,
 		done = function()
 			self:SetCrouching(area:HasAttributes(NAV_MESH_CROUCH))
-			self.NS.loco:Repath()
+			self.state.loco:Repath()
 		end,
 	})
 	return true
