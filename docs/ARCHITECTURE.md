@@ -69,33 +69,14 @@ binary, not from headers ([layout.rs L1-L5](../native/src/layout.rs#L1-L5)).
 
 `Action<CLuaNextBot>` as `#[repr(C)]`
 ([layout.rs L116-L130](../native/src/layout.rs#L116-L130)), with offsets
-asserted in tests ([L148-L165](../native/src/layout.rs#L148-L165)):
-
-```
-0x00 vtable            *const usize   ← our cloned 91-slot table
-0x08 query_vtable      *const usize   ← our cloned 9-slot IContextualQuery table
-0x10 behavior          *mut c_void    ┐
-0x18 parent            *mut Action    │ owned and written by the engine's
-0x20 child             *mut Action    │ template code (InvokeUpdate,
-0x28 buried            *mut Action    │ ApplyResult, suspend/resume)
-0x30 covering          *mut Action    │
-0x38 actor             *mut c_void    ┘
-0x40 event             EventResult {kind i32, action ptr, reason ptr, priority i32}  (0x20)
-0x60 started           bool
-0x61 suspended         bool
-0x68 ── end of the engine's object ──
-```
-
-Our `LuaAction` extends it
+asserted in tests ([L148-L178](../native/src/layout.rs#L148-L178)), and our
+`LuaAction` extending it
 ([layout.rs L132-L141](../native/src/layout.rs#L132-L141)):
 
-```
-0x00 base   Action      (0x68)
-0x68 id     u32         ← the slot of its Lua table; offset asserted (L176-L178)
-0x70 state  u64         ← a native kind's own state (e.g. TacticalMonitor: never_retreats)
-0x78 ended  bool        ← engine.End already ran OnEnd
-0x80 (size, by repr(C) rules; not asserted)
-```
+![LuaAction in memory: the engine's Action<CLuaNextBot> is 0x68 bytes, its two vtables our clones, its links, pending event result and flags the engine's; LuaAction appends id (the slot of its Lua table), state (a native kind's own) and ended, 0x80 bytes in all](img/action-layout.svg)
+
+`docs/img/action-layout.svg` is drawn from the offsets by
+`.devtools/bin/draw_action_layout.py`; run it again when `layout.rs` changes.
 
 The engine treats a `LuaAction*` as an `Action*` and never reads past
 `0x68`. The hooks cast back to `LuaAction` only after checking, through

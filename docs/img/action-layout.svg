@@ -1,0 +1,143 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 725" width="980" height="725" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" role="img" aria-labelledby="title desc">
+  <title id="title">Action&lt;CLuaNextBot&gt; and LuaAction in memory</title>
+  <desc id="desc">The engine's Action is 0x68 bytes: two vtables we clone, six links and a pending event result the engine writes, and two flags. Our LuaAction appends id, the slot of its Lua table; state, a native kind's own; and ended. 0x80 bytes in all.</desc>
+
+  <style>
+    /* one palette for light and dark pages alike, as architecture-shape.svg */
+    .t { fill: #6e7781; font-size: 12px; font-weight: 600; }
+    .dim { fill: #6e7781; font-size: 11px; }
+    .head { fill: #6e7781; font-size: 15px; font-weight: 700; }
+    .off { fill: #6e7781; font-size: 12px; text-anchor: end; }
+    .engine { fill: rgba(128, 128, 128, 0.10); stroke: rgba(128, 128, 128, 0.55); }
+    .ours { fill: rgba(217, 105, 43, 0.14); stroke: #d9692b; }
+    .lua { fill: rgba(65, 132, 228, 0.14); stroke: #4184e4; }
+    .pad { fill: url(#hatch); stroke: rgba(128, 128, 128, 0.55); }
+    .hatchline { stroke: rgba(128, 128, 128, 0.45); stroke-width: 1; }
+    .br-engine { stroke: rgba(128, 128, 128, 0.75); fill: none; stroke-width: 1.5; }
+    .br-ours { stroke: #d9692b; fill: none; stroke-width: 1.5; }
+    .br-lua { stroke: #4184e4; fill: none; stroke-width: 1.5; }
+    .n-engine { fill: #6e7781; font-size: 11px; }
+    .n-ours { fill: #d9692b; font-size: 11px; }
+    .n-lua { fill: #4184e4; font-size: 11px; }
+    .cut { stroke: #6e7781; stroke-width: 1.5; stroke-dasharray: 6 4; }
+  </style>
+  <defs><pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line class="hatchline" x1="0" y1="0" x2="0" y2="6"/></pattern></defs>
+  <text class="head" x="20" y="34">LuaAction (0x80) = Action&lt;CLuaNextBot&gt; (0x68) + ours</text>
+  <text class="dim" x="20" y="54">win64 server.dll, as #[repr(C)] in native/src/layout.rs; one row is one 8-byte word unless noted</text>
+  <rect class="ours" x="128" y="76" width="360" height="34" rx="3"/>
+  <text class="off" x="118" y="97">0x00</text>
+  <text class="t" x="140" y="97">vtable</text>
+  <text class="dim" x="312" y="97">*const usize</text>
+  <rect class="ours" x="128" y="114" width="360" height="34" rx="3"/>
+  <text class="off" x="118" y="135">0x08</text>
+  <text class="t" x="140" y="135">query_vtable</text>
+  <text class="dim" x="312" y="135">*const usize</text>
+  <rect class="engine" x="128" y="152" width="360" height="22" rx="3"/>
+  <text class="off" x="118" y="167">0x10</text>
+  <text class="t" x="140" y="167">behavior</text>
+  <text class="dim" x="312" y="167">*mut c_void</text>
+  <rect class="engine" x="128" y="178" width="360" height="22" rx="3"/>
+  <text class="off" x="118" y="193">0x18</text>
+  <text class="t" x="140" y="193">parent</text>
+  <text class="dim" x="312" y="193">*mut Action</text>
+  <rect class="engine" x="128" y="204" width="360" height="22" rx="3"/>
+  <text class="off" x="118" y="219">0x20</text>
+  <text class="t" x="140" y="219">child</text>
+  <text class="dim" x="312" y="219">*mut Action</text>
+  <rect class="engine" x="128" y="230" width="360" height="22" rx="3"/>
+  <text class="off" x="118" y="245">0x28</text>
+  <text class="t" x="140" y="245">buried</text>
+  <text class="dim" x="312" y="245">*mut Action</text>
+  <rect class="engine" x="128" y="256" width="360" height="22" rx="3"/>
+  <text class="off" x="118" y="271">0x30</text>
+  <text class="t" x="140" y="271">covering</text>
+  <text class="dim" x="312" y="271">*mut Action</text>
+  <rect class="engine" x="128" y="282" width="360" height="22" rx="3"/>
+  <text class="off" x="118" y="297">0x38</text>
+  <text class="t" x="140" y="297">actor</text>
+  <text class="dim" x="312" y="297">*mut c_void</text>
+  <rect class="engine" x="128" y="308" width="360" height="22" rx="3"/>
+  <text class="off" x="118" y="323">0x40</text>
+  <text class="t" x="140" y="323">event.kind</text>
+  <text class="dim" x="312" y="323">i32  + 4 pad</text>
+  <rect class="engine" x="128" y="334" width="360" height="22" rx="3"/>
+  <text class="off" x="118" y="349">0x48</text>
+  <text class="t" x="140" y="349">event.action</text>
+  <text class="dim" x="312" y="349">*mut Action</text>
+  <rect class="engine" x="128" y="360" width="360" height="22" rx="3"/>
+  <text class="off" x="118" y="375">0x50</text>
+  <text class="t" x="140" y="375">event.reason</text>
+  <text class="dim" x="312" y="375">*const c_char</text>
+  <rect class="engine" x="128" y="386" width="360" height="22" rx="3"/>
+  <text class="off" x="118" y="401">0x58</text>
+  <text class="t" x="140" y="401">event.priority</text>
+  <text class="dim" x="312" y="401">i32  + 4 pad</text>
+  <rect class="engine" x="128" y="412" width="360" height="22" rx="3"/>
+  <text class="off" x="118" y="427">0x60</text>
+  <text class="t" x="140" y="427">started</text>
+  <text class="dim" x="312" y="427">bool</text>
+  <rect class="engine" x="128" y="438" width="360" height="22" rx="3"/>
+  <text class="off" x="118" y="453">0x61</text>
+  <text class="t" x="140" y="453">suspended</text>
+  <text class="dim" x="312" y="453">bool</text>
+  <rect class="pad" x="128" y="464" width="360" height="22" rx="3"/>
+  <text class="off" x="118" y="479">0x62</text>
+  <text class="t" x="140" y="479">padding</text>
+  <text class="dim" x="312" y="479">6 bytes</text>
+  <line class="cut" x1="124" y1="497" x2="492" y2="497"/>
+  <text class="off" x="118" y="501">0x68</text>
+  <text class="dim" x="504" y="501">end of the engine's object: it never reads past here</text>
+  <rect class="lua" x="128" y="509" width="360" height="34" rx="3"/>
+  <text class="off" x="118" y="530">0x68</text>
+  <text class="t" x="140" y="530">id</text>
+  <text class="dim" x="312" y="530">u32  + 4 pad</text>
+  <rect class="ours" x="128" y="547" width="360" height="34" rx="3"/>
+  <text class="off" x="118" y="568">0x70</text>
+  <text class="t" x="140" y="568">state</text>
+  <text class="dim" x="312" y="568">u64</text>
+  <rect class="ours" x="128" y="585" width="360" height="34" rx="3"/>
+  <text class="off" x="118" y="606">0x78</text>
+  <text class="t" x="140" y="606">ended</text>
+  <text class="dim" x="312" y="606">bool + 7 pad</text>
+  <text class="off" x="118" y="635">0x80</text>
+  <text class="dim" x="140" y="635">size: 0x80 by repr(C) rules; not asserted</text>
+  <path class="br-engine" d="M48,76 H40 V486 H48"/>
+  <text class="dim" transform="translate(36,281) rotate(-90)" text-anchor="middle">Action&lt;CLuaNextBot&gt;  0x68</text>
+  <path class="br-engine" d="M28,76 H20 V619 H28"/>
+  <text class="dim" transform="translate(16,347) rotate(-90)" text-anchor="middle">LuaAction  0x80</text>
+  <path class="br-ours" d="M500,78 H508 V108 H500"/>
+  <text class="n-ours" x="524" y="90">our clone of Action&#x27;s 91-slot vtable:</text>
+  <text class="n-ours" x="524" y="104">11 slots ours, 9 of them calling Lua through pcall</text>
+  <path class="br-ours" d="M500,116 H508 V146 H500"/>
+  <text class="n-ours" x="524" y="128">our clone of the 9-slot IContextualQuery:</text>
+  <text class="n-ours" x="524" y="142">ShouldHurry, ShouldRetreat answered by Lua</text>
+  <path class="br-engine" d="M500,154 H508 V302 H500"/>
+  <text class="n-engine" x="524" y="218">the engine&#x27;s links, written by its template code</text>
+  <text class="n-engine" x="524" y="232">(InvokeUpdate, ApplyResult: SuspendFor, ChangeTo,</text>
+  <text class="n-engine" x="524" y="246">Done); engine.Insert sets parent and child once</text>
+  <path class="br-engine" d="M500,310 H508 V406 H500"/>
+  <text class="n-engine" x="524" y="348">EventResult (0x20): an event&#x27;s pending result,</text>
+  <text class="n-engine" x="524" y="362">kept until the next update makes it;</text>
+  <text class="n-engine" x="524" y="376">a reason is interned for good (engine.rs L128)</text>
+  <path class="br-engine" d="M500,414 H508 V484 H500"/>
+  <text class="n-engine" x="524" y="446">the engine&#x27;s flags: engine.End reads started,</text>
+  <text class="n-engine" x="524" y="460">IsSuspended answers Lua with suspended</text>
+  <path class="br-lua" d="M500,511 H508 V541 H500"/>
+  <text class="n-lua" x="524" y="523">the slot of its Lua table: the registry&#x27;s</text>
+  <text class="n-lua" x="524" y="537">nextsoldier.engine.actions[id*2] = table, [id*2+1] = me</text>
+  <path class="br-ours" d="M500,549 H508 V579 H500"/>
+  <text class="n-ours" x="524" y="561">a native kind&#x27;s own state</text>
+  <text class="n-ours" x="524" y="575">(TacticalMonitor: never_retreats)</text>
+  <path class="br-ours" d="M500,587 H508 V617 H500"/>
+  <text class="n-ours" x="524" y="599">engine.End already ran OnEnd:</text>
+  <text class="n-ours" x="524" y="613">the destructor&#x27;s own does not run it again</text>
+  <rect class="engine" x="20" y="667" width="18" height="14" rx="3"/>
+  <text class="dim" x="46" y="678">the engine's: it writes them</text>
+  <rect class="ours" x="290" y="667" width="18" height="14" rx="3"/>
+  <text class="dim" x="316" y="678">ours: Rust sets them</text>
+  <rect class="lua" x="520" y="667" width="18" height="14" rx="3"/>
+  <text class="dim" x="546" y="678">ours, naming Lua's</text>
+  <rect class="pad" x="740" y="667" width="18" height="14" rx="3"/>
+  <text class="dim" x="766" y="678">padding</text>
+  <text class="dim" x="20" y="707">Offsets asserted by layout.rs's tests: every Action field and its size (0x68), EventResult's, and LuaAction.id (0x68).</text>
+</svg>
