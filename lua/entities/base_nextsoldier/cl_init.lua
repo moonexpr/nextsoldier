@@ -1,9 +1,25 @@
 local Networked, Profile = include("shared.lua")
 local Host = nextsoldier.host
 
+-- The range its model's aim_yaw turns through, in degrees, or nil for a
+-- model without one: read once, as its model is set before it reaches a
+-- client.
+local function AimYawRange(bot)
+	local pose = bot:LookupPoseParameter("aim_yaw")
+	if pose < 0 then return nil end
+	local low, high = bot:GetPoseParameterRange(pose)
+	return {
+		low = low,
+		high = high,
+	}
+end
+
 function ENT:Initialize()
 	Profile(self)
-	self.NS = { net = Networked(self) }
+	self.NS = {
+		net = Networked(self),
+		aimYaw = AimYawRange(self),
+	}
 end
 
 -- Where its attention's focus is (sv_vision), or nil: an entity's eyes as
@@ -30,10 +46,9 @@ function ENT:Draw()
 	local urgent = fighting or (hint ~= nil and net.urgent)
 	local enemy = fighting and net.enemy or NULL
 	local facing = self:GetAngles().y
-	local pose = self:LookupPoseParameter("aim_yaw")
-	if pose >= 0 then
-		local low, high = self:GetPoseParameterRange(pose)
-		facing = facing + math.Remap(self:GetPoseParameter("aim_yaw"), 0, 1, low, high)
+	local aimYaw = self.NS.aimYaw
+	if aimYaw then
+		facing = facing + math.Remap(self:GetPoseParameter("aim_yaw"), 0, 1, aimYaw.low, aimYaw.high)
 	end
 	Host.current:GazeUpdate(self, facing, fighting, hint, self:GetNW2Int("ws_team", TEAM_UNASSIGNED), urgent,
 		IsValid(enemy) and enemy:WorldSpaceCenter() or nil)
