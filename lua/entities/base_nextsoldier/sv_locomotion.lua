@@ -1,18 +1,27 @@
 -- Locomotion (ILocomotion): the path followed, priced by the class, and the
 -- scrambles (climbs and jumps carried out over ticks: sv_jumps) that move it
 -- while its path waits. Its state is self.state.loco.
+--
+-- Three tools move it, each a mode of nextsoldier.locomotion.pursuit:
+--   ChasePath(target)    a moving target: led, repathed often, approached
+--                        straight on once close
+--   FollowPath(goal)     a goal that stands, or nearly
+--   PrecisePath(goal)    a spot to stand on exactly: through a doorway, a
+--                        small gap, a window, over complex geometry
 
 local Ladder = nextsoldier.locomotion.ladder
+local Pursuit = nextsoldier.locomotion.pursuit
 local Host = nextsoldier.host
 local Walkable = wetsands.path.Walkable
 
--- A path is computed again for a goal moved this far, or this old.
-local REPATH_DISTANCE, REPATH_AGE = 64, 2
-local PATH_LOOKAHEAD = 300
-local GOAL_TOLERANCE = 20
--- A path is followed every tick while its intention asked for it this
--- recently (FollowPath): its intention runs at the engine's NextBot rate,
--- slower with many bots, its locomotion every tick, as TF2's does.
+local CHASE, FOLLOW, PRECISE = Pursuit.Mode("chase"), Pursuit.Mode("follow"), Pursuit.Mode("precise")
+-- A chased target's lead point is kept only on the nav mesh this near it;
+-- else the target itself is chased.
+local LEAD_ON_MESH = 64
+-- A path is followed, or a target approached, every tick while its
+-- intention asked for it this recently: its intention runs at the engine's
+-- NextBot rate, slower with many bots, its locomotion every tick, as TF2's
+-- does.
 local FOLLOW_HOLD = 0.5
 -- A point looked at along a path, at eye height.
 local LOOK_HEIGHT = Vector(0, 0, 64)
@@ -52,10 +61,14 @@ end
 function Loco.New(bot)
 	return setmetatable({
 		bot = bot,
-		-- the path it follows (a GMod PathFollower) and the goal it was made for
+		-- the path it follows (a GMod PathFollower), the goal it was made
+		-- for, and its pursuit mode
 		path = nil,
 		goal = nil,
-		-- when its intention last asked it to follow its path (FollowPath)
+		mode = nil,
+		-- a chased target approached straight on, off its path (Chase), or nil
+		approach = nil,
+		-- when its intention last asked it to move (Move, Chase)
 		followedAt = 0,
 		-- it stands still until then (HoldStill: a taunt played whole)
 		stillUntil = 0,
@@ -71,14 +84,17 @@ function Loco.New(bot)
 	}, Loco)
 end
 
--- Each tick (TF2's ILocomotion::Update): a scramble under way, else the path
--- its intention follows; an enemy in sight is faced, the path walked
--- sideways or backing (BodyMoveXY), as a player fights: the path's own turn
--- comes first.
+-- Each tick (TF2's ILocomotion::Update): a scramble under way, else the
+-- target it approaches straight on or the path its intention follows; an
+-- enemy in sight is faced, the path walked sideways or backing
+-- (BodyMoveXY), as a player fights: the path's own turn comes first.
 function Loco:Update(now)
 	if self:ScrambleUpdate(now) then return end
-	local bot, path = self.bot, self.path
-	if path and path:IsValid() and now - self.followedAt <= FOLLOW_HOLD and not bot:ClimbPathLadder(path) then
+	local bot, path, approach = self.bot, self.path, self.approach
+	local asked = now - self.followedAt <= FOLLOW_HOLD
+	if asked and approach and IsValid(approach) then
+		bot.loco:Approach(approach:GetPos(), 1)
+	elseif asked and path and path:IsValid() and not bot:ClimbPathLadder(path) then
 		path:Update(bot)
 	end
 	local enemy = bot:GetEnemy()
@@ -155,35 +171,41 @@ local function ComputePath(bot, path, goal)
 	return found
 end
 
--- Its path to goal, planned again when the goal has moved or the path has
--- aged, whether it was made afresh (none, or for a goal moved), and whether
--- it was planned now: planned only, not followed.
-function Loco:Plan(goal, tolerance)
+-- Its path to goal in a pursuit mode, planned again as the mode says
+-- (Pursuit.Repaths) or for another mode; whether it was made afresh (none,
+-- another mode's, or for a goal moved away), and whether it was planned
+-- now: planned only, not followed. tolerance, when given, overrides the
+-- mode's.
+function Loco:Plan(mode, goal, tolerance)
 	local path = self.path
-	local afresh = not (path and path:IsValid())
-		or (self.goal and self.goal:DistToSqr(goal) > REPATH_DISTANCE * REPATH_DISTANCE)
-	if not afresh and path:GetAge() <= REPATH_AGE then return path, false, false end
+	local moved = self.goal and self.goal:Distance(goal) or math.huge
+	local afresh = not (path and path:IsValid()) or mode ~= self.mode or moved > mode.repathDistance
+	if not afresh and not Pursuit.Repaths(mode, moved, path:GetAge()) then return path, false, false end
 	path = Path("Follow")
-	path:SetMinLookAheadDistance(PATH_LOOKAHEAD)
-	path:SetGoalTolerance(tolerance or GOAL_TOLERANCE)
+	path:SetMinLookAheadDistance(mode.lookahead)
+	path:SetGoalTolerance(tolerance or mode.tolerance)
 	ComputePath(self.bot, path, goal)
-	self.path, self.goal = path, goal
+	self.path, self.goal, self.mode = path, goal, mode
 	return path, afresh, true
 end
 
--- Follows a path to goal: "unreachable" (no path), "reached", "obstacle"
--- (stuck against something on its way) or "moving". A path made afresh has
--- it look PATH_LOOKAHEAD along its new way a while (its attention's "path"
--- request).
-function Loco:Follow(goal, tolerance, now)
+-- Moves along a path to goal (a point, or an entity where it stands) in a
+-- pursuit mode: "unreachable" (no path), "reached", "obstacle" (stuck
+-- against something on its way) or "moving". A path made afresh, in a mode
+-- that looks ahead, has it look along its new way a while (its attention's
+-- "path" request).
+function Loco:Move(mode, goal, tolerance, now)
 	local bot = self.bot
 	-- what asks may be the engine's action, updated whatever the body is doing
 	if self.scramble then return "moving" end
+	self.approach = nil
 	if isentity(goal) then goal = goal:GetPos() end
-	local path, afresh, planned = self:Plan(goal, tolerance)
+	local path, afresh, planned = self:Plan(mode, goal, tolerance)
 	if planned then
 		if not path:IsValid() then return "unreachable" end
-		if afresh then bot:AttendAs("path", path:GetPositionOnPath(PATH_LOOKAHEAD) + LOOK_HEIGHT) end
+		if afresh and mode.looksAhead then
+			bot:AttendAs("path", path:GetPositionOnPath(mode.lookahead) + LOOK_HEIGHT)
+		end
 	end
 	if bot:ClimbPathGoal(path) then return "moving" end
 	-- a taunt is played standing still (HoldStill)
@@ -203,12 +225,57 @@ function Loco:Follow(goal, tolerance, now)
 	return "moving"
 end
 
+-- Whether its hull passes from `from` to `at` with nothing but the target in
+-- the way, from step height up: a slope or a stair under it is no wall.
+local function Clear(bot, from, at, target)
+	local mins, maxs = bot:GetCollisionBounds()
+	return not bot:_TraceHull(at - from, {
+		start = from,
+		mins = Vector(mins.x, mins.y, bot.loco:GetStepHeight()),
+		maxs = maxs,
+		filter = { bot, target },
+	}).Hit
+end
+
+-- Chases a moving target, as TF2's ChasePath: close on level ground with
+-- nothing between them, straight at it; else along a path to where it is
+-- going (Pursuit.Lead, kept only on the nav mesh), made again often. What
+-- Move answers, or "reached" once within the chase's tolerance.
+function Loco:Chase(target, now)
+	local bot = self.bot
+	if self.scramble then return "moving" end
+	local from, at = bot:GetPos(), target:GetPos()
+	local distance = from:Distance(at)
+	if distance <= CHASE.tolerance then return "reached" end
+	if Pursuit.Direct(CHASE, distance, at.z - from.z) and Clear(bot, from, at, target) then
+		if now >= self.stillUntil then
+			self.approach, self.followedAt = target, now
+		end
+		return "moving"
+	end
+	local lead = Pursuit.Lead(at, target:GetVelocity(), distance, bot.loco:GetDesiredSpeed())
+	local goal = Vector(lead.x, lead.y, lead.z)
+	if not IsValid(navmesh.GetNearestNavArea(goal, false, LEAD_ON_MESH, false, true)) then goal = at end
+	return self:Move(CHASE, goal, nil, now)
+end
+
 -------------------------------------------------------------------------------
--- The ENT's locomotion (nextsoldier.base's LOCOMOTION methods)
+-- The ENT's locomotion (nextsoldier.base's LOCOMOTION methods): its three
+-- tools, each answering "unreachable", "reached", "obstacle" or "moving".
 
 function ENT:GetPath() return self.state.loco.path end
-function ENT:PlanPath(goal, tolerance) return self.state.loco:Plan(goal, tolerance) end
-function ENT:FollowPath(goal, tolerance) return self.state.loco:Follow(goal, tolerance, CurTime()) end
+function ENT:PlanPath(goal, tolerance) return self.state.loco:Plan(FOLLOW, goal, tolerance) end
+
+-- To a moving target (an entity): led, repathed often, approached straight
+-- on once close.
+function ENT:ChasePath(target) return self.state.loco:Chase(target, CurTime()) end
+
+-- To a goal that stands, or nearly (a point, or an entity where it stands).
+function ENT:FollowPath(goal, tolerance) return self.state.loco:Move(FOLLOW, goal, tolerance, CurTime()) end
+
+-- To a spot to stand on exactly (a point): through a doorway, a small gap,
+-- a window, over complex geometry; within a few units, cutting no corners.
+function ENT:PrecisePath(goal) return self.state.loco:Move(PRECISE, goal, nil, CurTime()) end
 
 -- A scramble (TF2's ClimbUpToLedge, JumpAcrossGap: a locomotion process
 -- carried out over ticks, no coroutine): { duration, at(t) -> position,

@@ -60,7 +60,7 @@ function Intention:Update(now)
 	local stage = Ranges.Stage(distance, ranges)
 	self.stage = stage
 	if stage == Ranges.CHASE then
-		if not bot:OnChaseEnemy(enemy) then bot:FollowPath(enemy) end
+		if not bot:OnChaseEnemy(enemy) then bot:ChasePath(enemy) end
 	elseif stage == Ranges.AVOID then
 		if not bot:OnAvoidEnemy(enemy) then
 			local away = bot:GetPos() + (bot:GetPos() - enemy:GetPos()):GetNormalized() * ranges.avoid

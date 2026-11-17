@@ -88,7 +88,7 @@ NEXTBOT = Component ("nextbot",
 -- facing, jumping, climbing ledges and dropping down, its speeds.
 LOCOMOTION = Component ("locomotion",
 	{
-		methods = { "FollowPath", "GetPath", "FaceTowards", "IsMoving", "Jump", "GetStepHeight", "GetDeathDropHeight",
+		methods = { "ChasePath", "FollowPath", "PrecisePath", "GetPath", "FaceTowards", "IsMoving", "Jump", "GetStepHeight", "GetDeathDropHeight",
 			"IsOnGround" },
 		hooks = { "GetPathGenerator", "OnComputePath", "CustomClimbing", "OnStartClimbing", "OnLandOnGround", "OnLeaveGround",
 			"OnNavAreaChanged" },
