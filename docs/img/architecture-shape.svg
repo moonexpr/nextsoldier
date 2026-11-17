@@ -1,0 +1,126 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 540" width="980" height="540" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" role="img" aria-labelledby="title desc">
+  <title id="title">How NextSoldier sits on GMod's NextBot</title>
+  <desc id="desc">GMod's server.dll calls into NextSoldier: the NextBot manager's Upkeep and Update reach Rust; a CLuaNextBot's CLuaBehaviour and our LuaActions reach Lua; a NextBotPlayer's swapped intention runs the main and NextLegs trees.</desc>
+  <style>
+    .bg { fill: #ffffff; }
+    .panel { fill: #f6f8fa; stroke: #d0d7de; }
+    .group { fill: #ffffff; stroke: #afb8c1; }
+    .nest { fill: none; stroke: #d0d7de; stroke-dasharray: 3 3; }
+    .head { fill: #1f2328; font-size: 15px; font-weight: 600; }
+    .t { fill: #1f2328; font-size: 12px; }
+    .dim { fill: #59636e; font-size: 11px; }
+    .rust { fill: #fff1e6; stroke: #d9692b; }
+    .lua { fill: #e8f0fb; stroke: #2f6fb5; }
+    .ours { fill: #fff1e6; stroke: #d9692b; stroke-dasharray: 4 2; }
+    .arR { stroke: #d9692b; fill: none; stroke-width: 2; }
+    .arL { stroke: #2f6fb5; fill: none; stroke-width: 2; }
+    .hR { fill: #d9692b; }
+    .hL { fill: #2f6fb5; }
+    .lbR { fill: #b4501a; font-size: 11px; }
+    .lbL { fill: #23578f; font-size: 11px; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0d1117; }
+      .panel { fill: #161b22; stroke: #30363d; }
+      .group { fill: #0d1117; stroke: #484f58; }
+      .nest { stroke: #30363d; }
+      .head, .t { fill: #e6edf3; }
+      .dim { fill: #9198a1; }
+      .rust, .ours { fill: #2b1a0e; stroke: #f0883e; }
+      .lua { fill: #0f2236; stroke: #58a6ff; }
+      .arR { stroke: #f0883e; }
+      .arL { stroke: #58a6ff; }
+      .hR { fill: #f0883e; }
+      .hL { fill: #58a6ff; }
+      .lbR { fill: #f0883e; }
+      .lbL { fill: #79c0ff; }
+    }
+  </style>
+  <defs>
+    <marker id="mR" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="hR"/></marker>
+    <marker id="mL" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="hL"/></marker>
+  </defs>
+
+  <rect class="bg" x="0" y="0" width="980" height="540"/>
+
+  <!-- panels -->
+  <rect class="panel" x="16" y="16" width="430" height="460" rx="8"/>
+  <text class="head" x="32" y="42">GMod server.dll (C++)</text>
+  <rect class="panel" x="566" y="16" width="398" height="460" rx="8"/>
+  <text class="head" x="582" y="42">NextSoldier (Rust + Lua)</text>
+
+  <!-- A: the manager -->
+  <rect class="group" x="30" y="60" width="402" height="108" rx="6"/>
+  <text class="t" x="44" y="82" font-weight="600">NextBotManager::Update</text>
+  <text class="dim" x="232" y="82">every tick</text>
+  <text class="t" x="60" y="114">Upkeep()</text>
+  <text class="dim" x="140" y="114">every bot, every tick</text>
+  <text class="t" x="60" y="148">Update()</text>
+  <text class="dim" x="140" y="148">on a schedule (nb_update_*)</text>
+
+  <rect class="rust" x="580" y="94" width="370" height="32" rx="5"/>
+  <text class="t" x="594" y="114">soldier_upkeep</text>
+  <text class="dim" x="716" y="114">turns the head</text>
+  <rect class="rust" x="580" y="128" width="370" height="32" rx="5"/>
+  <text class="t" x="594" y="148">soldier_update</text>
+  <text class="dim" x="716" y="148">runs main + NextLegs trees</text>
+
+  <path class="arR" d="M346,110 H576" marker-end="url(#mR)"/>
+  <path class="arR" d="M346,144 H576" marker-end="url(#mR)"/>
+
+  <!-- B: an NPC -->
+  <rect class="group" x="30" y="184" width="402" height="182" rx="6"/>
+  <text class="t" x="44" y="206" font-weight="600">CLuaNextBot</text>
+  <text class="dim" x="268" y="206">INextBot @ +0x2240</text>
+  <rect class="nest" x="50" y="216" width="372" height="142" rx="4"/>
+  <text class="t" x="60" y="236">CLuaNextBotIntention</text>
+  <text class="dim" x="268" y="236">Behavior @ +0x28</text>
+  <rect class="nest" x="70" y="246" width="342" height="104" rx="4"/>
+  <text class="t" x="80" y="266">Behavior&lt;CLuaNextBot&gt;</text>
+  <text class="dim" x="268" y="266">root @ +0x10</text>
+  <text class="t" x="96" y="298">CLuaBehaviour</text>
+  <text class="dim" x="212" y="298">GMod's action</text>
+  <rect class="ours" x="106" y="314" width="214" height="28" rx="4"/>
+  <text class="t" x="116" y="333">LuaAction</text>
+  <text class="dim" x="196" y="333">ours, under it</text>
+
+  <rect class="lua" x="580" y="186" width="370" height="124" rx="5"/>
+  <text class="t" x="594" y="208" font-weight="600">base_nextsoldier</text>
+  <text class="dim" x="740" y="208">Lua entity</text>
+  <text class="t" x="604" y="242">Think</text>
+  <text class="dim" x="716" y="242">loco, senses · every tick</text>
+  <text class="t" x="604" y="270">BodyUpdate</text>
+  <text class="dim" x="716" y="270">body · every tick</text>
+  <text class="t" x="604" y="298">BehaveUpdate</text>
+  <text class="dim" x="716" y="298">intention</text>
+
+  <rect class="lua" x="580" y="316" width="370" height="28" rx="5"/>
+  <text class="t" x="594" y="333">action table:Update(me, dt)</text>
+
+  <path class="arL" d="M326,294 H576" marker-end="url(#mL)"/>
+  <text class="lbL" x="460" y="287">BehaveUpdate</text>
+  <path class="arL" d="M320,328 H576" marker-end="url(#mL)"/>
+  <text class="lbL" x="460" y="322">hook · pcall</text>
+
+  <!-- C: a bot player -->
+  <rect class="group" x="30" y="382" width="402" height="82" rx="6"/>
+  <text class="t" x="44" y="404" font-weight="600">NextBotPlayer&lt;CGMOD_Player&gt;</text>
+  <text class="dim" x="268" y="404">INextBot @ +0x32C0</text>
+  <rect class="ours" x="50" y="418" width="290" height="32" rx="4"/>
+  <text class="t" x="60" y="438">IIntention</text>
+  <text class="dim" x="150" y="438">vtable swapped for ours</text>
+
+  <rect class="rust" x="580" y="402" width="370" height="58" rx="5"/>
+  <text class="t" x="594" y="424">player.CreateNextSoldier</text>
+  <text class="dim" x="594" y="446">a Behavior: main tree + NextLegs tree</text>
+
+  <path class="arR" d="M340,434 H576" marker-end="url(#mR)"/>
+  <text class="lbR" x="460" y="428">Update, Upkeep</text>
+
+  <!-- legend -->
+  <rect class="rust" x="16" y="494" width="18" height="14" rx="3"/>
+  <text class="dim" x="40" y="505">Rust: runs with no Lua in between</text>
+  <rect class="lua" x="300" y="494" width="18" height="14" rx="3"/>
+  <text class="dim" x="324" y="505">Lua: the call crosses into the Lua state</text>
+  <rect class="ours" x="620" y="494" width="18" height="14" rx="3"/>
+  <text class="dim" x="644" y="505">our object inside the engine's</text>
+</svg>

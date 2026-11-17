@@ -25,23 +25,7 @@ from the calls made here.
 
 ## 1. The shape
 
-```
-                   GMod server.dll (C++)                          NextSoldier
- ┌───────────────────────────────────────────────┐   ┌─────────────────────────────────┐
- │ NextBotManager::Update (every tick)           │   │                                 │
- │   Upkeep() every bot ───────────────────────────────► soldier_upkeep: head (Rust)  │
- │   Update() on a schedule (nb_update_*) ─────────────► soldier_update: trees         │
- │                                               │   │                                 │
- │ CLuaNextBot                INextBot @+0x2240  │   │ base_nextsoldier (Lua entity)   │
- │   CLuaNextBotIntention     Behavior @+0x28    │   │  Think    → loco, senses (tick) │
- │     Behavior<CLuaNextBot>  root   @+0x10      │   │  BodyUpdate → body       (tick) │
- │       CLuaBehaviour ───► BehaveUpdate ───────────►  BehaveUpdate → intention       │
- │         LuaAction (ours) ──► hook ─pcall──────────►  action table :Update(me, dt)   │
- │                                               │   │                                 │
- │ NextBotPlayer<CGMOD_Player> INextBot @+0x32C0 │   │ player.CreateNextSoldier        │
- │   IIntention  (vtable swapped) ─────────────────────► main tree + NextLegs tree     │
- └───────────────────────────────────────────────┘   └─────────────────────────────────┘
-```
+![GMod's server.dll calls into NextSoldier: the manager's Upkeep and Update reach Rust; a CLuaNextBot's CLuaBehaviour and our LuaActions reach Lua; a bot player's swapped intention runs the main and NextLegs trees](img/architecture-shape.svg)
 
 NextSoldier has two kinds of soldier:
 
