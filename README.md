@@ -114,7 +114,7 @@ same goal asked by another tool keeps its path, retuned
 (`Pursuit.Decide`).
 
 The thresholds are in
-[`locomotion/pursuit.lua`](lua/nextsoldier/locomotion/pursuit.lua#L24-L47).
+[`locomotion/pursuit.lua`](lua/nextsoldier/locomotion/pursuit.lua#L24-L53).
 
 **A bot player.** `player.CreateNextSoldier(name)` creates a
 `NextBotPlayer` and swaps its plain `IIntention` vtable for one that owns an

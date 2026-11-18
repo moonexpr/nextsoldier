@@ -69,6 +69,8 @@ function Loco.New(bot)
 		-- no path computed again for that goal until then, the last having
 		-- found no way to it (Pursuit.FailWait)
 		failUntil = 0,
+		-- its own scale on its paths' age limit, so a wave does not repath together
+		ageScale = Pursuit.AgeScale(bot:EntIndex()),
 		-- a chased target approached straight on, off its path (Chase), or nil
 		approach = nil,
 		-- when its intention last asked it to move (Move, Chase)
@@ -195,6 +197,7 @@ function Loco:Plan(mode, goal, tolerance, now)
 		distance = distance,
 		age = valid and path:GetAge() or math.huge,
 		failing = now < self.failUntil,
+		ageScale = self.ageScale,
 	})
 	if decision == "keep" then return path, false, false end
 	if decision == "retune" then
