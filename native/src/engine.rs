@@ -27,6 +27,9 @@ use std::ptr::null_mut;
 const REGISTRY: c_int = -10000;
 const ACTIONS: &CStr = c"nextsoldier.engine.actions";
 const NATIVE_KIND: &CStr = c"_native_kind";
+/// `debug.traceback` as it was at load, in the registry: a hook's error handler, found by one
+/// lookup on every call into Lua instead of two (ARCHITECTURE §8.5).
+const TRACEBACK: &CStr = c"nextsoldier.engine.traceback";
 
 extern "system" {
     fn GetModuleHandleA(name: *const c_char) -> *mut c_void;
@@ -164,6 +167,11 @@ fn intern(bytes: &[u8]) -> &'static CStr {
 }
 
 // Lua, from the engine's side ------------------------------------------------------
+
+/// Pushes the error handler every call into Lua runs under (TRACEBACK).
+unsafe fn push_traceback(l: L) {
+    (api().getfield)(l, REGISTRY, TRACEBACK.as_ptr());
+}
 
 unsafe fn push_actions(l: L) {
     (api().getfield)(l, REGISTRY, ACTIONS.as_ptr());
@@ -331,9 +339,7 @@ unsafe fn absolute(l: L, index: c_int) -> c_int {
 /// failed, which is reported.
 unsafe fn hook(l: L, action: *mut LuaAction, name: &CStr, args: impl FnOnce(L) -> c_int) -> bool {
     let api = api();
-    (api.getfield)(l, GLOBALSINDEX, c"debug".as_ptr());
-    (api.getfield)(l, -1, c"traceback".as_ptr());
-    (api.remove)(l, -2);
+    push_traceback(l);
     let handler = (api.gettop)(l);
     push_table(l, action.cast());
     let table = (api.gettop)(l);
@@ -643,9 +649,7 @@ pub(crate) unsafe fn call_with_me(
     if (api.iscfunction)(l, function) == 0 && (api.type_of)(l, function) != TFUNCTION {
         return false;
     }
-    (api.getfield)(l, GLOBALSINDEX, c"debug".as_ptr());
-    (api.getfield)(l, -1, c"traceback".as_ptr());
-    (api.remove)(l, -2);
+    push_traceback(l);
     (api.insert)(l, function);
     push_me(l, this);
     let count = args(l);
@@ -663,9 +667,7 @@ pub(crate) unsafe fn call_with_me(
 pub(crate) unsafe fn call_with_config(l: L, this: *mut LuaAction, config: c_int) -> bool {
     let api = api();
     let function = (api.gettop)(l);
-    (api.getfield)(l, GLOBALSINDEX, c"debug".as_ptr());
-    (api.getfield)(l, -1, c"traceback".as_ptr());
-    (api.remove)(l, -2);
+    push_traceback(l);
     (api.insert)(l, function);
     (api.pushvalue)(l, config);
     push_me(l, this);
@@ -1762,6 +1764,10 @@ pub unsafe extern "C-unwind" fn gmod13_open(l: L) -> c_int {
             BINDING = Some(binding);
             (api.createtable)(l, 0, 0);
             (api.setfield)(l, REGISTRY, ACTIONS.as_ptr());
+            (api.getfield)(l, GLOBALSINDEX, c"debug".as_ptr());
+            (api.getfield)(l, -1, c"traceback".as_ptr());
+            (api.setfield)(l, REGISTRY, TRACEBACK.as_ptr());
+            (api.settop)(l, -2);
             for (name, function) in FUNCTIONS {
                 set_function(l, name, *function);
             }

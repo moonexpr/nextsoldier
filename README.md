@@ -59,7 +59,7 @@ player, [docs/gmod-player-bot.md](docs/gmod-player-bot.md).
    bytes. If everything matches, it publishes `nextsoldier.engine` and
    `player.CreateNextSoldier`. Otherwise it publishes
    `nextsoldier.engine.refused` with the reason and leaves the engine
-   untouched ([engine.rs L1742-L1782](native/src/engine.rs#L1742-L1782)).
+   untouched ([engine.rs L1744-L1788](native/src/engine.rs#L1744-L1788)).
    Either way it also publishes `wartactics.scenarios` and
    `nextsoldier.body.attention`.
 3. The loader then includes the Lua collections. The native `attention`, if
@@ -142,7 +142,7 @@ constructors
 ([tactical](native/src/behavior/monitor_nextsoldier_tactical.rs#L61-L82),
 [scenario](native/src/behavior/monitor_nextsoldier_scenario.rs#L114-L138),
 [NextLegs](native/src/behavior/main_nextlegs.rs#L32-L45),
-[Look](native/src/engine.rs#L1450-L1480)).
+[Look](native/src/engine.rs#L1452-L1482)).
 
 ### `nextsoldier.engine` (bound servers only)
 
@@ -162,7 +162,7 @@ constructors
 | `TacticalMonitor{}`, `ScenarioMonitor{}`, `NextLegs{}` | Configs for the native action kinds |
 
 The function table is at
-[engine.rs L1520-L1543](native/src/engine.rs#L1520-L1543).
+[engine.rs L1522-L1545](native/src/engine.rs#L1522-L1545).
 
 ## Building and testing
 
@@ -189,7 +189,7 @@ The Lua is tested by the host monorepo's LuaJIT harness (jaycemod:
   ([layout.rs L1-L5](native/src/layout.rs#L1-L5)).
 - The engine delivers `OnInjured`, `OnStuck` and `OnCommandString` to Lua
   actions. Of the queries, only `ShouldHurry` and `ShouldRetreat` are wired
-  ([engine.rs L1673-L1698](native/src/engine.rs#L1673-L1698)). Other events
+  ([engine.rs L1675-L1700](native/src/engine.rs#L1675-L1700)). Other events
   go through `engine.Event`. An adopted root keeps `CLuaBehaviour`'s
   handlers, so its own `OnInjured` and `OnStuck` are the bot's `NEXTBOT`
   hooks, not its table's; the actions under it hear them as above.
