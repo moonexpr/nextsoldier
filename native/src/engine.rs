@@ -1840,13 +1840,26 @@ pub unsafe extern "C-unwind" fn gmod13_close(_l: L) -> c_int {
             reset(intention);
         }
     }
+    // each tree's top, found in one pass: tops share no subtree (a buried action has its
+    // cover, so is no top), and deleting one takes its subtree out of `live` with it
     loop {
-        let top = b.live.iter().copied().find(|&a| {
-            let parent = (*a).base.parent;
-            !parent.is_null() && !ours(parent) && (*a).base.covering.is_null()
-        });
-        let Some(top) = top else { break };
-        destructor(top, 1);
+        let tops: Vec<*mut LuaAction> = binding()
+            .live
+            .iter()
+            .copied()
+            .filter(|&a| {
+                let parent = (*a).base.parent;
+                !parent.is_null() && !ours(parent) && (*a).base.covering.is_null()
+            })
+            .collect();
+        if tops.is_empty() {
+            break;
+        }
+        for top in tops {
+            if binding().live.contains(&top) {
+                destructor(top, 1);
+            }
+        }
     }
     BINDING = None;
     0
