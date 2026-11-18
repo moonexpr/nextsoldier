@@ -376,10 +376,10 @@ pending-result logic apply ([engine.rs L1141-L1157](../native/src/engine.rs#L114
 ### 3.5 Unload and lifetime hazards
 
 - **`changelevel` and module unload.** `gmod13_close` puts back every
-  swapped player intention vtable. It then repeatedly deletes the top-most
-  live action of ours (parent not ours, not covered) through the engine's
-  destructor until none is left. Engine `Action`s therefore never point at
-  unloaded code ([engine.rs L1790-L1842](../native/src/engine.rs#L1790-L1842)).
+  swapped player intention vtable. It then deletes the top-most live
+  actions of ours (parent not ours, not covered), collected a round at a
+  time, through the engine's destructor until none is left. Engine `Action`s therefore never point at
+  unloaded code ([engine.rs L1807-L1866](../native/src/engine.rs#L1807-L1866)).
 - **An adopted root at unload.** A root has no parent, so the loop above
   never finds it, and a `CLuaBehaviour` cannot be built from Rust: the engine
   would free it with its own allocator. So `gmod13_close` first marks every
@@ -551,9 +551,11 @@ and an out-of-range lead point costs a `navmesh.GetNearestNavArea`
   when soldiers were DrGBase entities
   ([JM ns-performance-baseline.md L29, L101-L104](https://github.com/moonexpr/jaycemod/blob/e68ff5fd8128463b0f61543972d2b1dd021bb76e/docs/ns-performance-baseline.md#L101-L104)).
   That has not been measured again on `base_nextsoldier`.
-- **`gmod13_close`** finds the top action with a linear search of `live` on
-  each pass, which is O(n²) in live actions at unload
-  ([engine.rs L1832-L1839](../native/src/engine.rs#L1832-L1839)).
+- **`gmod13_close`** collects every tree's top action in one pass over
+  `live` and deletes them, rounding until none is left (one round in
+  practice): O(n) in live actions at unload. It was a linear search of `live`
+  for each top, O(n²)
+  ([engine.rs L1843-L1863](../native/src/engine.rs#L1843-L1863)).
 
 ### 5.5 Not yet measured
 
