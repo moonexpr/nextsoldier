@@ -10,7 +10,6 @@
 -- and, for its team's buildings (TF2's engineer keeping its nest up), BuildingToTend() -> where
 -- the one needing it most stands or nil, WithinWrenchReach(spot), SwingAt(spot).
 local Action = nextsoldier.behavior.action
-local ipairs = ipairs
 module ("nextsoldier.behavior.ctfbot")
 
 -- CTFBotFetchFlag gives a robot the bomb only just as it spawns.
@@ -93,27 +92,23 @@ local BEHAVIORS =
 	FetchFlag = function () return FetchFlag:New () end
 }
 
-local GIVEN = { Has = function (_, name) return BEHAVIORS [name] ~= nil end }
+-- The scenarios this soldier plays, chosen by its own plain chooser (the native
+-- ScenarioMonitor's choose and monitors; no wartactics at NextSoldier's level): the flag in MvM
+-- and CTF, and elsewhere nothing.
+MONITORS = { "FetchFlag" }
+local FLAG_MODES = { mvm = 1, ctf = 1 }
 
--- The scenarios this soldier plays, on wartactics.scenarios as its host gives it (no
--- war class is asked of them): the flag in MvM and CTF, and elsewhere nothing.
-function Compile (Scenarios)
-	local registry = Scenarios.New ()
-	for _, mode in ipairs ({ "mvm", "ctf" }) do
-		registry:Register ({ name = mode, priority = Scenarios.MODE_PRIORITY, mode = mode, monitor = "FetchFlag", scenario = {} })
-	end
-	registry:Register ({ name = "nothing", priority = Scenarios.FREEFORM_PRIORITY, scenario = {} })
-	return registry:Compile (GIVEN)
-end
+-- The place it plays in its round's mode (MONITORS'), or nil for nothing.
+function Choose (me) return FLAG_MODES [me:RoundMode ()] end
 
--- The tree it runs, the native monitors over the scenario chosen from compiled.
-function InitialAction (engine, compiled)
+-- The tree it runs, the native monitors over the scenario it chooses.
+function InitialAction (engine)
 	return engine.TacticalMonitor (
 		{
 			scenario = engine.ScenarioMonitor (
 				{
-					scenarios = compiled,
-					context = function (me) return { mode = me:RoundMode () } end,
+					choose = Choose,
+					monitors = MONITORS,
 					behaviors = BEHAVIORS,
 					interrupts =
 					{

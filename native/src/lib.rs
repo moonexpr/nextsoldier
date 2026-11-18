@@ -20,8 +20,6 @@ pub mod locomotion;
 pub mod outcome;
 pub mod root;
 pub mod roster;
-pub mod scenarios;
-pub mod scenarios_bind;
 pub mod vision;
 
 #[cfg(all(windows, target_arch = "x86_64"))]
@@ -45,10 +43,6 @@ pub unsafe extern "C-unwind" fn luaopen_nextsoldier(l: foundation::lua::L) -> st
     }
     let api = foundation::lua::api();
     (api.createtable)(l, 0, 1);
-    (api.createtable)(l, 0, 1);
-    scenarios_bind::push_module(l);
-    (api.setfield)(l, -2, c"scenarios".as_ptr());
-    (api.setfield)(l, -2, c"wartactics".as_ptr());
     // nextsoldier.body.attention, at its global, as a server has it
     body::attention_bind::provide(l);
     1

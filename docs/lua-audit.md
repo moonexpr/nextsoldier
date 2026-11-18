@@ -67,7 +67,7 @@ They are not call graphs.
   and the costliest per-update Lua work.
 - **Deprecate now:** `base.lua`, the DrGBase catalogue.
 - **Twin, kept:** `body/attention.lua`, no longer sent to clients.
-- **Move:** `wartactics.scenarios` out of NextSoldier's binary.
+- **Moved:** `wartactics.scenarios` out of NextSoldier's binary: the native `ScenarioMonitor` takes a plain chooser (`choose(me)`, `monitors[place]`), CTFBot has its own, and the war's Lua module is the one implementation.
 - **Keep:** behaviour content (legs, squads, CTFBot, the path follower), the
   pure models (`pursuit`, `intention`, `locomotion` geometry, port candidates
   each, one at a time with a measurement), the world analysis and the

@@ -1,9 +1,11 @@
-//! CTFBotScenarioMonitor (tf_bot_scenario_monitor.cpp), native, on the scenario registry
-//! it reads directly (`scenarios.rs`). It runs what the chosen scenario names, starting
-//! over when the choice changes, and suspends all of that for its interrupts: TF2's
-//! "I've picked up the flag". What it runs and what its interrupts ask stay Lua.
+//! CTFBotScenarioMonitor (tf_bot_scenario_monitor.cpp), native, on a plain chooser its
+//! config gives: `choose(me)`, a place (a whole number) or nil, and `monitors[place]`, the
+//! name of the behaviour that place runs. It runs what the chosen place names, starting over
+//! when the choice changes, and suspends all of that for its interrupts: TF2's "I've picked
+//! up the flag". What it chooses by, runs and is interrupted by stay Lua; no scenario
+//! registry is NextSoldier's (wartactics.scenarios is the war's, and answers as a chooser).
 //!
-//! The choice (its `context(me)`, then each candidate's `active`, all Lua) is made again
+//! The choice (its `choose(me)`, Lua) is made again
 //! only every `rechoose` seconds (ARCHITECTURE §8.3), its first wait phased by the action's
 //! id so a wave does not choose on one tick; its interrupts are asked every update, as a
 //! flag picked up must be heard at once.
@@ -70,9 +72,7 @@ mod hooks {
     use crate::engine::{self, Kind};
     use crate::layout::*;
     use crate::outcome::{Made, Outcome, Reason};
-    use crate::scenarios_bind::{self, CompiledData};
     use foundation::lua::{api, raise_where, string_at, L, TFUNCTION, TNUMBER, TTABLE};
-    use foundation::userdata;
     use std::ffi::{c_int, c_void, CStr};
     use std::ptr::null_mut;
 
@@ -111,24 +111,22 @@ mod hooks {
         0
     }
 
-    /// engine.ScenarioMonitor{ scenarios, context, behaviors, sides, interrupts } -> the
-    /// monitor, as a TacticalMonitor's `scenario`: `scenarios` a compiled
-    /// wartactics.scenarios, `context(me)` what it chooses by, `behaviors` name -> a
-    /// function of the soldier making what a scenario's monitor names, `sides(me)` what
-    /// it runs for a scenario naming none, `interrupts` a list, in order, of
-    /// { when(me), action(me), reason }, and `rechoose`, the seconds between its choices
-    /// (RECHOOSE when none).
+    /// engine.ScenarioMonitor{ choose, monitors, behaviors, sides, interrupts } -> the
+    /// monitor, as a TacticalMonitor's `scenario`: `choose(me)` the place chosen (a whole
+    /// number) or nil, `monitors` place -> the name of the behaviour it runs (none: the
+    /// sides), `behaviors` name -> a function of the soldier making it, `sides(me)` what it
+    /// runs for a place naming none, `interrupts` a list, in order, of { when(me),
+    /// action(me), reason }, and `rechoose`, the seconds between its choices (RECHOOSE when
+    /// none).
     unsafe extern "C-unwind" fn constructor(l: L) -> c_int {
         let api = api();
         (api.settop)(l, 1);
         (api.checktype)(l, 1, TTABLE);
-        (api.getfield)(l, 1, c"scenarios".as_ptr());
-        userdata::check::<CompiledData>(l, -1);
-        (api.getfield)(l, 1, c"context".as_ptr());
+        (api.getfield)(l, 1, c"choose".as_ptr());
         if (api.type_of)(l, -1) != TFUNCTION {
             raise_where(
                 l,
-                "ScenarioMonitor needs context(me), what it chooses by".into(),
+                "ScenarioMonitor needs choose(me), the place it runs".into(),
             );
         }
         (api.settop)(l, 1);
@@ -136,20 +134,14 @@ mod hooks {
         1
     }
 
-    /// choose(config, me) -> the place of the entry active for context(me), or nil: a C
-    /// function, so that what it calls of Lua runs protected.
+    /// choose(config, me) -> config.choose(me): a C function, so that what it calls of Lua
+    /// runs protected.
     unsafe extern "C-unwind" fn choose(l: L) -> c_int {
         let api = api();
         (api.settop)(l, 2);
-        (api.getfield)(l, 1, c"scenarios".as_ptr());
-        let compiled = (api.gettop)(l);
-        (api.getfield)(l, 1, c"context".as_ptr());
+        (api.getfield)(l, 1, c"choose".as_ptr());
         (api.pushvalue)(l, 2);
         (api.call)(l, 1, 1);
-        match scenarios_bind::choose(l, compiled, -1) {
-            Some(place) => (api.pushnumber)(l, place as f64),
-            None => (api.pushnil)(l),
-        }
         1
     }
 
@@ -192,9 +184,12 @@ mod hooks {
             let api = api();
             let config = (api.gettop)(l);
             if let Some(place) = place {
-                (api.getfield)(l, config, c"scenarios".as_ptr());
-                let compiled = (api.gettop)(l);
-                scenarios_bind::push_monitor(l, compiled, place);
+                (api.getfield)(l, config, c"monitors".as_ptr());
+                if (api.type_of)(l, -1) == TTABLE {
+                    (api.rawgeti)(l, -1, place as c_int);
+                } else {
+                    (api.pushnil)(l);
+                }
                 if string_at(l, -1).is_some() {
                     let monitor = (api.gettop)(l);
                     (api.getfield)(l, config, c"behaviors".as_ptr());
