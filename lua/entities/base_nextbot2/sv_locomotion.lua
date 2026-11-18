@@ -75,13 +75,13 @@ function Loco.New(bot)
 		followedAt = 0,
 		-- it stands still until then (HoldStill: a taunt played whole)
 		stillUntil = 0,
-		-- slowed until then, recovering from a hard landing (NSImpact)
+		-- slowed until then, recovering from a hard landing (HardLanding)
 		impactUntil = 0,
 		-- the scramble under way (Scramble), or nil
 		scramble = nil,
 		-- no ledge jump or vault tried until then, after one found no way (sv_jumps)
 		leapRetry = 0,
-		-- the hop asked for (NSHop), run at its next step, and why no vault fitted
+		-- the hop asked for (Hop), run at its next step, and why no vault fitted
 		hop = nil,
 		hopWhy = nil,
 	}, Loco)
@@ -127,11 +127,11 @@ function Loco:Repath()
 	self.failUntil = 0
 end
 
--- The path computed, and when a debugger watches (NSDebugPathWatch), its
+-- The path computed, and when a debugger watches (DebugPathWatch), its
 -- report raised as OnPathComputed: the route, its cost, and how long it took.
 local function ComputePath(bot, path, goal)
 	local generator = bot:GetPathGenerator()
-	local watch = bot.NSDebugPathWatch
+	local watch = bot.DebugPathWatch
 	if not watch then return path:Compute(bot, goal, generator) end
 
 	local Debug = Host.current:PathDebug()
@@ -321,7 +321,7 @@ function ENT:IsScrambling() return self.state.loco.scramble ~= nil end
 function ENT:ScrambleUpdate() return self.state.loco:ScrambleUpdate(CurTime()) end
 
 -- It hit the ground hard: slowed while it recovers (nextsoldier.locomotion).
-function ENT:NSImpact()
+function ENT:HardLanding()
 	self.state.loco.impactUntil = CurTime() + nextsoldier.locomotion.IMPACT_RECOVERY
 end
 

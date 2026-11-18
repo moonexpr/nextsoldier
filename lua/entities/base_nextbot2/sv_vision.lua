@@ -59,7 +59,7 @@ local REACTION, MEMORY = 0.1, 30
 -- How long a hostile noise it heard keeps its source noticed.
 local HEARD_NOTICE = 2
 -- What any of them may look at: the players, NPCs and NextBots, and what
--- else a mode marks as fought (ent.NSCombatant: a team's sentry), gathered
+-- else a mode marks as fought (ent.Combatant: a team's sentry), gathered
 -- once a COMBATANTS_EVERY seconds for every bot's looks.
 local COMBATANTS_EVERY = 1
 local combatants, combatantsAt = {}, -math.huge
@@ -68,7 +68,7 @@ local function Combatants(now)
 	if now - combatantsAt < COMBATANTS_EVERY then return combatants end
 	combatants, combatantsAt = {}, now
 	for _, ent in ents.Iterator() do
-		if ent:IsPlayer() or ent:IsNPC() or ent:IsNextBot() or ent.NSCombatant then combatants[#combatants + 1] = ent end
+		if ent:IsPlayer() or ent:IsNPC() or ent:IsNextBot() or ent.Combatant then combatants[#combatants + 1] = ent end
 	end
 	return combatants
 end

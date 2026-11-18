@@ -68,8 +68,8 @@ local NETWORKED
 function ENT:NetworkedFields()
 	if not NETWORKED then
 		NETWORKED = {
-			fighting = self.NetworkedField("Bool", "NSFighting", false),
-			enemy = self.NetworkedField("Entity", "NSEnemy", NULL),
+			fighting = self.NetworkedField("Bool", "Fighting", false),
+			enemy = self.NetworkedField("Entity", "Enemy", NULL),
 		}
 		for name, field in pairs(BaseClass.NetworkedFields(self)) do NETWORKED[name] = field end
 	end

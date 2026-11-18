@@ -1,6 +1,6 @@
 -- npc_pathfollower's bench as the engine's own actions: a tool's follower between Idle and
 -- Travel as its stool says, and a console's on its Errand. What they ask of the soldier:
--- NSMayAct(), NSWantedBehavior() -> "Idle" or "Travel", NSUpdateToolBehavior(),
+-- MayAct(), NSWantedBehavior() -> "Idle" or "Travel", NSUpdateToolBehavior(),
 -- NSUpdateErrand().
 local Action = nextsoldier.behavior.action
 module ("nextsoldier.behavior.pathfollower")
@@ -10,7 +10,7 @@ Travel = Action.Extend ("Travel")
 Errand = Action.Extend ("Errand")
 
 local function Steered (me)
-	if me:NSMayAct () then me:NSUpdateToolBehavior () end
+	if me:MayAct () then me:NSUpdateToolBehavior () end
 end
 
 function Idle:Update (me)
@@ -26,7 +26,7 @@ function Travel:Update (me)
 end
 
 function Errand:Update (me)
-	if me:NSMayAct () then me:NSUpdateErrand () end
+	if me:MayAct () then me:NSUpdateErrand () end
 	return self:Continue ()
 end
 

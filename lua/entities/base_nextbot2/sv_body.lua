@@ -4,7 +4,7 @@
 
 local JumpActs = nextsoldier.body.jump
 
-local CROUCH_HEIGHT = ENT.NSCrouchHeight
+local CROUCH_HEIGHT = ENT.CrouchHeight
 -- Its eyes where its model has none (TF2's VEC_VIEW and VEC_DUCK_VIEW, near enough).
 local EYE_HEIGHT, CROUCH_EYE_HEIGHT = 64, 28
 -- How long off the ground its feet count as a jump, and how long of that it plays

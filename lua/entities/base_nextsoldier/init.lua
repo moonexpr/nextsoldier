@@ -52,7 +52,7 @@ function ENT:Team() return self:GetNW2Int("ws_team", TEAM_UNASSIGNED) end
 -- The update: NextSoldier, its behaviour at its Behavior's root (action_registry; derives
 -- from base_nextbot2's NextBot2). Each update, alive and not scrambling or switched off, the
 -- class's own (CustomThink), its pace and its intention (which looks, through its senses).
--- It contains the class's first engine action (NSInitialAction).
+-- It contains the class's first engine action (base_nextbot2's InitialAction).
 
 -- its base read as it runs: entity folders load in no promised order
 local Soldier = action_registry.Register("NextSoldier", {}, "NextBot2")
@@ -66,17 +66,11 @@ function Soldier:Update(me, interval)
 	return self:Continue()
 end
 
-function Soldier:InitialContainedAction(me) return me:NSInitialAction() end
-
 ENT.Behavior = "NextSoldier"
-
--- The first of this class's behaviours as the engine's own Actions (a table of hooks,
--- addons/nextsoldier/native), contained under its root; none by default.
-function ENT:NSInitialAction() end
 
 -- Whether an engine action may steer its body: the engine updates one whatever the body
 -- is doing, where its intention waits.
-function ENT:NSMayAct()
+function ENT:MayAct()
 	return self:IsAlive() and not self:IsScrambling() and not self:IsAIDisabled()
 end
 

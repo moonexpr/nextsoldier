@@ -89,7 +89,7 @@ The `NEXTBOT` hooks (`ENT:OnInjured`, `ENT:OnKilled`, ...) still fire: the
 binary keeps `CLuaBehaviour`'s handlers on the root. `BehaveStart` and
 `BehaveUpdate` do not run. `NextBot2`'s update keeps the bot's pace;
 `NextSoldier`'s runs the soldier's Lua intention (sight, enemy choice, chase
-or back off, attack) and contains the class's `ENT:NSInitialAction()`
+or back off, attack) and contains the class's `ENT:InitialAction()`
 ([base_nextbot2 init.lua L57-L107](lua/entities/base_nextbot2/init.lua#L57-L107);
 [sv_main.lua](lua/entities/base_nextbot2/sv_main.lua#L1-L35);
 [base_nextsoldier init.lua L52-L71](lua/entities/base_nextsoldier/init.lua#L52-L71)).

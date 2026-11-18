@@ -1,5 +1,5 @@
 -- Locomotion's jumps: onto a ledge, across a gap, over a rail and a plain
--- hop, on its path's asking or on a command (NSHop). Each is a scramble
+-- hop, on its path's asking or on a command (Hop). Each is a scramble
 -- (sv_locomotion); the retry and the hop asked for are self.state.loco's.
 
 local Leap = nextsoldier.locomotion.leap
@@ -13,7 +13,7 @@ local CLIMB_REACH = 48
 -- the way up and the landing, so the wall it stands against is not in the
 -- way; how long after a jump it found no way for it does not try another.
 local LEAP_INSET, LEAP_RETRY = 2, 1
--- A vault (NSVault) over what it cannot stand on, a railing: how far ahead
+-- A vault (Vault) over what it cannot stand on, a railing: how far ahead
 -- it looks for the obstacle; past its face, how far it looks for the floor
 -- beyond, in steps of how much; and how far onto that floor it lands.
 local VAULT_REACH, VAULT_SCAN, VAULT_SCAN_STEP, VAULT_LAND_IN = 48, 64, 8, 8
@@ -103,7 +103,7 @@ end
 -- farther down than it falls (the death drop), and its hull clears the
 -- way up, over and down (Leap.VaultFits). The plan, { from, top, land },
 -- or nil and why there is no way over.
-function ENT:NSVaultPlan(dir)
+function ENT:VaultPlan(dir)
 	local from = self:GetPos()
 	-- what it collides with here: a players' map's player clips too (the
 	-- rail along a walkway a bullet passes), which MASK_NPCSOLID misses
@@ -175,17 +175,17 @@ function ENT:NSVaultPlan(dir)
 	}
 end
 
--- A vault planned (NSVaultPlan), moved as CustomClimbing moves it (Move).
-function ENT:NSVaultRun(plan)
+-- A vault planned (VaultPlan), moved as CustomClimbing moves it (Move).
+function ENT:VaultRun(plan)
 	local from, top, land = plan.from, plan.top, plan.land
 	Move(self, Leap.VAULT_DURATION, function(t) return V(Leap.Vault(from, top, land, t)) end, land)
 end
 
 -- Its path held up by an obstacle it cannot stand on (a railing, where
 -- its route drops to the floor beyond, as a player jumps it), it vaults
--- it toward its path's next goal (NSVaultPlan). Not again for LEAP_RETRY
+-- it toward its path's next goal (VaultPlan). Not again for LEAP_RETRY
 -- after finding no way over. Whether it vaulted.
-function ENT:NSVault()
+function ENT:Vault()
 	local loco = self.state.loco
 	if CurTime() < loco.leapRetry then return false end
 	loco.leapRetry = CurTime() + LEAP_RETRY
@@ -194,24 +194,24 @@ function ENT:NSVault()
 	local dir = path:GetCurrentGoal().pos - self:GetPos()
 	dir.z = 0
 	if dir:Length2DSqr() < 1 then return false end
-	local plan = self:NSVaultPlan(dir:GetNormalized())
+	local plan = self:VaultPlan(dir:GetNormalized())
 	if not plan then return false end
 	loco.leapRetry = 0
-	self:NSVaultRun(plan)
+	self:VaultRun(plan)
 	return true
 end
 
 -- The orders' hop when stuck (features.aiwar.ns_behaviors' Unstick, through
 -- the soldier port's Hop): toward p, a vault if one fits, else a plain hop
 -- (a soldier hopping beats one ramming a wall), run at its next step
--- (NSTakeHop). The loco's hopWhy says why no vault fitted, for the AI war's
+-- (TakeHop). The loco's hopWhy says why no vault fitted, for the AI war's
 -- report. Whether it hops: always, but at p itself.
-function ENT:NSHop(p)
+function ENT:Hop(p)
 	local dir = p - self:GetPos()
 	dir.z = 0
 	if dir:Length2DSqr() < 1 then return false end
 	dir:Normalize()
-	local vault, why = self:NSVaultPlan(dir)
+	local vault, why = self:VaultPlan(dir)
 	local loco = self.state.loco
 	loco.hop = vault or { dir = dir }
 	loco.hopWhy = why
@@ -219,23 +219,23 @@ function ENT:NSHop(p)
 end
 
 -- A plain hop the way dir points: up as high as it climbs, HOP_SPEED across.
-function ENT:NSHopPlain(dir)
+function ENT:HopPlain(dir)
 	local up = math.sqrt(2 * self.loco:GetGravity() * self.LocomotionDefaults.ClimbLedgesMaxHeight)
 	self.loco:Jump()
 	self.loco:SetVelocity(dir * HOP_SPEED + Vector(0, 0, up))
 end
 
--- The hop asked for (NSHop), run at its next step: what became of it, or nil for
+-- The hop asked for (Hop), run at its next step: what became of it, or nil for
 -- none asked.
-function ENT:NSTakeHop()
+function ENT:TakeHop()
 	local loco = self.state.loco
 	local plan = loco.hop
 	if not plan then return nil end
 	loco.hop = nil
 	if plan.dir then
-		self:NSHopPlain(plan.dir)
+		self:HopPlain(plan.dir)
 		return "hopped"
 	end
-	self:NSVaultRun(plan)
+	self:VaultRun(plan)
 	return "vaulted"
 end

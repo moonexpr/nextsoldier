@@ -17,23 +17,26 @@
 --   New(name[, fields])          an instance: fields, read through the class
 --   Exists(name), GetAll()       whether one is registered; name -> class, a copy
 --   BaseOf(name)                 the name its class derives from, or nil
+--   Pending()                    name -> the base it waits for, of those not registered yet
 --
--- Classes need not be registered in any order, as entities and drive methods need not: a base
--- named before it is registered is kept as an empty table its registration fills in place.
--- A name registered again (a live reload) is refilled in place too, so the classes deriving
--- from it read the new one. A base's metamethods are taken as a class is registered.
+-- Classes need not be registered in any order, as entities and drive methods need not: a
+-- class whose base is not registered yet waits for it, a coroutine resumed as the base is
+-- registered, and is registered then (its hooks may be defined on the table Register returns
+-- meanwhile; Get and New refuse it until then). A name registered again (a live reload) is
+-- refilled in place, so the classes deriving from it read the new one.
 --
 -- Loaded with require("action_registry"); a global, as player_manager is.
-local error, next, pairs, rawget, setmetatable, tostring, type = error, next, pairs, rawget, setmetatable, tostring,
-	type
+local error, ipairs, next, pairs, rawget, setmetatable, tostring, type = error, ipairs, next, pairs, rawget,
+	setmetatable, tostring, type
+local coroutine = coroutine
 module ("action_registry")
 
 -- Every action derives from this one unless it is it.
 ROOT = "Action"
 
--- By name: the class (or the placeholder a derived class named), what it derives from, and
--- whether it is registered.
-local Type, Base, Registered = {}, {}, {}
+-- By name: the class, what it derives from, and whether it is registered; by a base's name, the
+-- coroutines of the classes waiting for it.
+local Type, Base, Registered, Waiting = {}, {}, {}, {}
 
 -- The metamethods a class takes from its base when it has none of its own: all but its
 -- __index, which is itself.
@@ -45,21 +48,24 @@ local function Inherit (class, base)
 	end
 end
 
+-- Its base's: the base's metamethods, read through to it; then registered, and whatever was
+-- waiting for it resumed.
+local function Wire (name, class, base)
+	local parent = base ~= nil and Type [base] or nil
+	if parent then Inherit (class, parent) end
+	setmetatable (class, parent and { __index = parent } or nil)
+	Registered [name] = true
+	local waiting = Waiting [name]
+	Waiting [name] = nil
+	for _, waiter in ipairs (waiting or {}) do coroutine.resume (waiter) end
+end
+
 function Register (name, class, base)
 	if type (name) ~= "string" or name == "" then error ("action_registry.Register: a name is a string", 2) end
 	if type (class) ~= "table" then error ("action_registry.Register: " .. name .. "'s class is a table", 2) end
 	if base == nil and name ~= ROOT then base = ROOT end
 	if base == name then error ("action_registry.Register: " .. name .. " derives from itself", 2) end
-	local parent = nil
-	if base ~= nil then
-		parent = Type [base]
-		if not parent then
-			parent = {}
-			Type [base] = parent
-		end
-		Inherit (class, parent)
-	end
-	-- the table the name already has (a placeholder, or the class before a reload) is refilled
+	-- the table the name already has (the class before a reload) is refilled
 	local target = Type [name]
 	if target and target ~= class then
 		for key in pairs (target) do target [key] = nil end
@@ -70,9 +76,29 @@ function Register (name, class, base)
 	target.__index = target
 	if rawget (target, "name") == nil then target.name = name end
 	target.ThisClass = name
-	setmetatable (target, parent and { __index = parent } or nil)
-	Type [name], Base [name], Registered [name] = target, base, true
+	Type [name], Base [name] = target, base
+	if base == nil or Registered [base] then
+		Wire (name, target, base)
+	else
+		-- registered as its base is
+		Registered [name] = nil
+		local waiter = coroutine.create (function ()
+			coroutine.yield ()
+			if Type [name] == target and Base [name] == base then Wire (name, target, base) end
+		end)
+		coroutine.resume (waiter)
+		Waiting [base] = Waiting [base] or {}
+		Waiting [base] [#Waiting [base] + 1] = waiter
+	end
 	return target
+end
+
+function Pending ()
+	local pending = {}
+	for name, base in next, Base do
+		if not Registered [name] then pending [name] = base end
+	end
+	return pending
 end
 
 function Get (name)

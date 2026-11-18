@@ -199,7 +199,7 @@ function ENT:CalcDesiredSpeed() return self.LocomotionDefaults.WalkSpeed end
 
 function ENT:Think()
 	if not self.state then return end
-	if self.NSDebugDrawPath then
+	if self.DebugDrawPath then
 		local path = self:GetPath()
 		if path and path:IsValid() then path:Draw() end
 	end
@@ -218,12 +218,12 @@ end
 
 -------------------------------------------------------------------------------
 -- Debugging: the generic debug layer's behavior view. What its root holds, as the engine holds
--- it, when it holds anything; else the class's own name for what it does (NSBehavior).
+-- it, when it holds anything; else the class's own name for what it does (DebugBehavior).
 
-function ENT:NSDebugStack()
+function ENT:DebugStack()
 	local debug = self.state.debug
 	if debug and #nextsoldier.engine.Stack(self) > 1 then return debug:Stack() end
-	local name = self.NSBehavior or self:GetClass()
+	local name = self.DebugBehavior or self:GetClass()
 	return self:GetClass(), {
 		{
 			depth = 0,
@@ -233,14 +233,14 @@ function ENT:NSDebugStack()
 	}
 end
 
-function ENT:NSDebugWatch(log)
+function ENT:DebugWatch(log)
 	local debug = self.state.debug
 	if debug then debug:Watch(log) end
-	self.NSDebugBehaviorLog = log
+	self.DebugBehaviorLog = log
 end
 
-function ENT:NSDebugBehaviorChanged(from, to)
-	local log = self.NSDebugBehaviorLog
+function ENT:DebugBehaviorChanged(from, to)
+	local log = self.DebugBehaviorLog
 	if log and from ~= to then
 		log:Event((from or "(none)") .. " -> " .. to)
 	end

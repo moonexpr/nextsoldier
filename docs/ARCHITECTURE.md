@@ -937,7 +937,7 @@ The order follows §5:
 
 1. ~~**Repath guards**~~ (done, §5.3): a fail wait, a minimum chase
    interval, and a path retuned when only the mode changed. Not yet measured
-   live: confirm with `NSDebugPathWatch`, which reports every compute with
+   live: confirm with `DebugPathWatch`, which reports every compute with
    its microseconds
    ([sv_locomotion.lua L130-L177](../lua/entities/base_nextbot2/sv_locomotion.lua#L130-L177)).
 2. **`teammates()`**: build it once per tick for all soldiers (one pass over

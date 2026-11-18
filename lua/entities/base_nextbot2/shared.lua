@@ -61,7 +61,7 @@ ENT.BodyDefaults = {
 ENT.ProfileTables = { "NextBotDefaults", "LocomotionDefaults", "BodyDefaults" }
 
 -- Its hull's height crouching; routes measure it crouched in a crouch area.
-ENT.NSCrouchHeight = 36
+ENT.CrouchHeight = 36
 
 include("sh_helpers.lua")
 
@@ -103,10 +103,10 @@ function ENT.NetworkedField(kind, key, default)
 end
 
 local NETWORKED = {
-	looking = ENT.NetworkedField("Bool", "NSLooking", false),
-	look = ENT.NetworkedField("Entity", "NSLook", NULL),
-	lookAt = ENT.NetworkedField("Vector", "NSLookAt", vector_origin),
-	urgent = ENT.NetworkedField("Bool", "NSLookUrgent", false),
+	looking = ENT.NetworkedField("Bool", "Looking", false),
+	look = ENT.NetworkedField("Entity", "Look", NULL),
+	lookAt = ENT.NetworkedField("Vector", "LookAt", vector_origin),
+	urgent = ENT.NetworkedField("Bool", "LookUrgent", false),
 }
 
 -- Its networked fields, by name: the base's; a class with more answers them all.
