@@ -153,6 +153,18 @@ impl Look {
         }
     }
 
+    /// Its first friend look put off by `share` (0 to 1) of its interval, so heads configured
+    /// together do not all look round on one tick (ARCHITECTURE §7.4 #1).
+    pub fn phase_friend(&mut self, share: f32) {
+        let every = self.sources.iter().find_map(|source| match source.kind {
+            Kind::Friend { every, .. } => Some(every),
+            _ => None,
+        });
+        if let Some(every) = every {
+            self.next_friend = share.clamp(0.0, 1.0) * every;
+        }
+    }
+
     /// A request by source (its place in the config) to look at target. Whether it was
     /// taken: a lower priority waits out the current one, and the same priority waits
     /// for the head to have settled.
@@ -370,6 +382,22 @@ mod tests {
             now += 0.015;
         }
         now
+    }
+
+    #[test]
+    fn test_phase_friend_puts_its_first_look_round_off_by_its_share() {
+        let mut phased = look();
+        phased.phase_friend(0.5);
+        assert_eq!(phased.friend_range(2.0), None, "half of 5 s: not yet");
+        assert_eq!(phased.friend_range(2.5), Some(600.0));
+        assert_eq!(look().friend_range(0.0), Some(600.0), "unphased: at once");
+        let mut clamped = look();
+        clamped.phase_friend(3.0);
+        assert_eq!(
+            clamped.friend_range(5.0),
+            Some(600.0),
+            "never past one interval"
+        );
     }
 
     #[test]

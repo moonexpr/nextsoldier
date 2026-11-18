@@ -1722,8 +1722,11 @@ unsafe extern "C-unwind" fn look_config(l: L) -> c_int {
     }
     let intention = soldier_at(l, 1);
     with_soldier(intention, |soldier| {
+        let mut look = Look::new(sources, tuning);
+        // its first look round phased by its address, one of eight shares of its interval
+        look.phase_friend(((soldier.entity >> 4) % 8) as f32 / 8.0);
         soldier.head = Some(Head {
-            look: Look::new(sources, tuning),
+            look,
             now: 0.0,
             interval,
         })

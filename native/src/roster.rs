@@ -44,6 +44,11 @@ impl Roster {
         self.tick
     }
 
+    /// The current tick, counted from the first upkeep.
+    pub fn tick(&self) -> u64 {
+        self.tick
+    }
+
     /// Whether the members must be read for this tick.
     pub fn stale(&self) -> bool {
         self.read != Some(self.tick)

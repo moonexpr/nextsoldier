@@ -905,10 +905,15 @@ no `maxPathLength` (0, the default) keeps going until its open list is empty
 A goal it cannot reach therefore expands every area reachable from the start,
 and in GMod each expanded link is a Lua cost call. `Loco:Plan` passes no length
 limit ([sv_locomotion.lua L138](../lua/entities/base_nextbot2/sv_locomotion.lua#L138)),
-so each failed search can be a whole-region search. Before the fail wait
+so each failed search could be a whole-region search. Before the fail wait
 (§5.3) it ran on every update; now once a wait (`0.005 × distance`, at most
-2 s) per goal. The search itself is still unbounded: a `maxPathLength`, or a
-check that the goal is on the mesh, is the open item.
+2 s) per goal. The search is bounded too: a goal farther than `GOAL_SNAP`
+(128) from any nav area is not searched at all, and the cost generator refuses
+a route already dearer than `Pursuit.SearchBound` (four times the straight
+distance, at least 4096), TF2's `maxPathLength` made relative
+([sv_locomotion.lua L135-L141, L225](../lua/entities/base_nextbot2/sv_locomotion.lua#L135-L141)).
+*Inference:* a goal reachable only by a detour over four times its straight
+distance is now refused; the span is a tuning call.
 
 ### 7.3 What to take from them
 
@@ -990,7 +995,12 @@ The order follows §5:
 5. ~~**`hook()`**~~ (done): `debug.traceback` cached in the registry at load
    (`TRACEBACK`), one lookup on every call into Lua instead of two.
 6. **Desynchronize and cull** (§7.4): phase every periodic step by entity
-   index (#1), jitter repath ages (#10), `TestPVS` before vision traces (#3),
-   rate-limit the hearing fan-out per source (#4), and put paced trees and
-   scans on `list.calendar` budgets (#7). Then devirtualize `teammates()`
-   (#8), and only after that consider threads (#9).
+   index (#1: vision's scan and look-round, and in Rust a soldier's separation,
+   one tick in `SEPARATION_PHASES` (4), and its first friend look, an eighth of
+   its interval by address), jitter repath ages (#10), `TestPVS` before vision
+   traces (#3), rate-limit the hearing fan-out per source (#4: gunfire once a
+   shooter per 0.5 s, `HearShot`; body noises once a source per 0.6 s unless
+   louder, `NSNotice`), skip the dead (#5: the `StartCommand` hooks and the
+   war's look job return for a dead bot, Rust's upkeep and update too), and put
+   paced trees and scans on `list.calendar` budgets (#7). Then devirtualize
+   `teammates()` (#8), and only after that consider threads (#9).

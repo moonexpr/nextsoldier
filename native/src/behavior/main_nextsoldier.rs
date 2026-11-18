@@ -68,7 +68,13 @@ unsafe fn update(this: usize) {
     if !is_alive(entity) {
         return;
     }
-    if grouped {
+    // its separation on its turn of SEPARATION_PHASES ticks, held between
+    let turn = locomotion::phased(
+        binding().roster.borrow().tick(),
+        entity >> 4,
+        locomotion::SEPARATION_PHASES,
+    );
+    if grouped && turn {
         // read with nothing held: teammates reads the roster
         let push = locomotion::separation(
             eye_position(entity),

@@ -130,10 +130,20 @@ function Loco:Repath()
 	self.failUntil = 0
 end
 
+-- Its cost bounded (Pursuit.SearchBound): a route already dearer than the bound is no route,
+-- so a search for a goal it cannot reach stops there rather than draining the mesh.
+local function Bounded(generator, bound)
+	if not generator then return nil end
+	return function(area, fromArea, ...)
+		if IsValid(fromArea) and fromArea:GetCostSoFar() > bound then return -1 end
+		return generator(area, fromArea, ...)
+	end
+end
+
 -- The path computed, and when a debugger watches (DebugPathWatch), its
 -- report raised as OnPathComputed: the route, its cost, and how long it took.
 local function ComputePath(bot, path, goal)
-	local generator = bot:GetPathGenerator()
+	local generator = Bounded(bot:GetPathGenerator(), Pursuit.SearchBound(bot:GetPos():Distance(goal)))
 	local watch = bot.DebugPathWatch
 	if not watch then return path:Compute(bot, goal, generator) end
 
@@ -211,7 +221,8 @@ function Loco:Plan(mode, goal, tolerance, now)
 	path = Path("Follow")
 	path:SetMinLookAheadDistance(mode.lookahead)
 	path:SetGoalTolerance(tolerance or mode.tolerance)
-	local found = ComputePath(bot, path, goal)
+	-- a goal off the mesh is not searched: it fails at once, and waits as any failure
+	local found = IsValid(navmesh.GetNearestNavArea(goal, false, Pursuit.GOAL_SNAP)) and ComputePath(bot, path, goal)
 	bot:SpendBattery("RepathCost")
 	self.path, self.goal, self.mode = path, goal, mode
 	self.failUntil = found and 0 or now + Pursuit.FailWait(distance)
