@@ -46,9 +46,91 @@ pub const EYE_POSITION: usize = 132;
 pub const EYE_ANGLES: usize = 133;
 pub const ENTITY_TEAM: usize = 0x2A4;
 
-// INextBot, at INEXTBOT_OFFSET in a CLuaNextBot.
+// INextBot, at INEXTBOT_OFFSET in a CLuaNextBot. Its component getters, each making
+// its component the first time it is asked on a player and a CLuaNextBot's vision.
 pub const INEXTBOT_OFFSET: usize = 0x2240;
+pub const GET_BODY: usize = 49;
 pub const GET_INTENTION: usize = 50;
+pub const GET_VISION: usize = 51;
+
+// The components' classes: IVision and IBody are what a bot player has, the CLua ones a
+// CLuaNextBot's. CLuaNextBotVision adds one slot, SetMaxVisionRange.
+pub const VISION_CLASS: &str = ".?AVIVision@@";
+pub const LUA_VISION_CLASS: &str = ".?AVCLuaNextBotVision@@";
+pub const BODY_CLASS: &str = ".?AVIBody@@";
+pub const LUA_BODY_CLASS: &str = ".?AVCLuaNextBotBody@@";
+pub const KNOWN_CLASS: &str = ".?AVCKnownEntity@@";
+pub const VISION_SLOTS: usize = 73;
+pub const LUA_VISION_SLOTS: usize = 74;
+pub const BODY_SLOTS: usize = 82;
+pub const KNOWN_SLOTS: usize = 20;
+
+// IVision's slots, as the binary orders them: MSVC puts an overloaded virtual's overloads
+// together, last declared first, so each pair is the SDK header's reversed.
+pub const VISION_PRIMARY_THREAT: usize = 48;
+pub const VISION_TIME_SINCE_VISIBLE: usize = 49;
+pub const VISION_CLOSEST_KNOWN_FILTER: usize = 50;
+pub const VISION_CLOSEST_KNOWN: usize = 51;
+pub const VISION_KNOWN_COUNT: usize = 52;
+pub const VISION_GET_KNOWN: usize = 53;
+pub const VISION_ADD_KNOWN: usize = 54;
+pub const VISION_FORGET: usize = 55;
+pub const VISION_FORGET_ALL: usize = 56;
+pub const VISION_MAX_RANGE: usize = 58;
+pub const VISION_MIN_RECOGNIZE: usize = 59;
+pub const VISION_ABLE_TO_SEE_POINT: usize = 60;
+pub const VISION_ABLE_TO_SEE: usize = 61;
+pub const VISION_IN_FOV: usize = 64;
+pub const VISION_IN_FOV_POINT: usize = 65;
+pub const VISION_DEFAULT_FOV: usize = 66;
+pub const VISION_FOV: usize = 67;
+pub const VISION_SET_FOV: usize = 68;
+pub const VISION_CLEAR_TO_POINT: usize = 69;
+pub const VISION_CLEAR_TO: usize = 70;
+pub const VISION_LOOKING_AT: usize = 71;
+pub const VISION_LOOKING_AT_POINT: usize = 72;
+pub const VISION_FOR_EACH_KNOWN: usize = 46;
+/// CLuaNextBotVision's own: its range at +0x260, which slot 58 reads.
+pub const VISION_SET_MAX_RANGE: usize = 73;
+/// IVision::FieldOfViewCheckType
+pub const USE_FOV: i32 = 0;
+pub const DISREGARD_FOV: i32 = 1;
+/// TEAM_ANY, which slot 51 compares its team with.
+pub const TEAM_ANY: i32 = -2;
+
+// CKnownEntity's slots, and its handle: the entity's index in its low 14 bits, its serial
+// above (CKnownEntity::GetEntity decodes it so).
+pub const KNOWN_ENTITY: usize = 3;
+pub const KNOWN_POSITION: usize = 4;
+pub const KNOWN_POSITION_SEEN: usize = 5;
+pub const KNOWN_SINCE_KNOWN: usize = 8;
+pub const KNOWN_SINCE_BECAME_KNOWN: usize = 9;
+pub const KNOWN_VISIBLE_NOW: usize = 11;
+pub const KNOWN_VISIBLE_RECENTLY: usize = 12;
+pub const KNOWN_SINCE_BECAME_VISIBLE: usize = 13;
+pub const KNOWN_SINCE_SEEN: usize = 15;
+pub const KNOWN_EVER_VISIBLE: usize = 16;
+pub const KNOWN_HANDLE: usize = 0x08;
+pub const HANDLE_INDEX_BITS: u32 = 14;
+
+// IBody's slots. Head aiming (49 to 57) is a stub in both of GMod's bodies, so a head is
+// ours (`body::look`); the rest is the engine's.
+pub const BODY_EYE_POSITION: usize = 47;
+pub const BODY_VIEW_VECTOR: usize = 48;
+pub const BODY_AIM_HEAD: usize = 49;
+pub const BODY_HEAD_ON_TARGET: usize = 51;
+pub const BODY_HEAD_STEADY: usize = 52;
+pub const BODY_START_ACTIVITY: usize = 58;
+pub const BODY_ACTIVITY: usize = 60;
+pub const BODY_IS_ACTIVITY: usize = 61;
+pub const BODY_HULL_WIDTH: usize = 74;
+pub const BODY_HULL_HEIGHT: usize = 75;
+pub const BODY_STAND_HEIGHT: usize = 76;
+pub const BODY_CROUCH_HEIGHT: usize = 77;
+pub const BODY_HULL_MINS: usize = 78;
+pub const BODY_HULL_MAXS: usize = 79;
+pub const BODY_SOLID_MASK: usize = 80;
+pub const BODY_COLLISION_GROUP: usize = 81;
 
 // CLuaNextBotIntention: slot FIRST_CONTAINED is `mov rax, [rcx + 0x28]; ret`.
 pub const FIRST_CONTAINED: usize = 1;

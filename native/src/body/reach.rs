@@ -23,7 +23,7 @@ fn method(image: &Image, name: &str, within: usize) -> Result<Vec<u8>, String> {
 }
 
 /// `call qword ptr [reg + slot * 8]`, whichever of rax to rbx or r8 to r11 it goes through.
-fn calls_slot(code: &[u8], slot: usize) -> bool {
+pub(crate) fn calls_slot(code: &[u8], slot: usize) -> bool {
     let displacement = ((slot * 8) as u32).to_le_bytes();
     code.windows(6)
         .any(|w| w[0] == 0xFF && (0x90..=0x93).contains(&w[1]) && w[2..6] == displacement)

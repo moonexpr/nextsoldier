@@ -6,6 +6,7 @@
 //! starts, updates, suspends, ends and deletes them. A bot player has no statechart
 //! of its own, so `player.CreateNextSoldier` gives it one.
 
+pub mod actor;
 pub mod behavior;
 pub mod body;
 pub mod image;
@@ -18,6 +19,9 @@ pub mod vision;
 
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub(crate) mod engine;
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub(crate) mod actor_bind;
 
 #[cfg(not(all(windows, target_arch = "x86_64")))]
 pub mod unbound;

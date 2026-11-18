@@ -64,6 +64,9 @@ function ENT:Initialize()
 	state.life = Life()
 	state.loco = Loco.Initialize(self)
 	state.senses = Senses.New(self)
+	-- its engine components as GMod gives it loco: self.body, self.vision and
+	-- self.intention (addons/nextsoldier/native), where the binary bound them
+	if nextsoldier.engine.Components then nextsoldier.engine.Components(self) end
 	Bots[self] = true
 	self:ReadRanges()
 	local weapons = self.BodyDefaults.Weapons
