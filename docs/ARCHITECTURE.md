@@ -484,7 +484,7 @@ About 9 updates per second per tree were observed on GMod
 | `TacticalMonitor::Update` | Rust | the engine's `ShouldRetreat` query walk, which calls **every** action's `ShouldRetreat` hook from the inside out (one `hook()` each) | [monitor_nextsoldier_tactical.rs L91-L114](../native/src/behavior/monitor_nextsoldier_tactical.rs#L91-L114), [engine.rs L602-L604](../native/src/engine.rs#L602-L604) |
 | `ScenarioMonitor::Update` | Rust → Lua | runs `context(me)` (Lua), then each candidate scenario's `active(context)` (Lua) until one holds, then each interrupt's `when(me)` (Lua) in order. The choice (`context`, then each `active`) is made again only every `rechoose` seconds (1 s by default; the first wait phased by action id, so a wave does not choose on one tick); the interrupts are asked every update, a flag picked up being heard at once. So O(interrupts) Lua calls per update, and O(scenarios) once a second. It was O(scenarios + interrupts) on every update | [monitor_nextsoldier_scenario.rs L110-L118, L152-L196](../native/src/behavior/monitor_nextsoldier_scenario.rs#L155-L172), [scenarios_bind.rs L254-L274](../native/src/scenarios_bind.rs#L254-L274) |
 | `NextSoldier:Update` (its root) → `Intention:Update` (Lua-run NPCs) | Lua | `Senses:Scan` (below), choose a stage, then `ChasePath` / `FollowPath` / `FaceTowards`, then an attack (`LineOfFire`: one `TraceHull`) | [sv_intention.lua L48-L82](../lua/entities/base_nextsoldier/sv_intention.lua#L48-L82), [sv_weapons.lua L126-L132](../lua/entities/base_nextsoldier/sv_weapons.lua#L126-L132) |
-| `Senses:Scan` → `VisionUpdate` (every 0.2 s) | Lua | for every combatant on the map: a distance check, `Disposition`, and then **up to 2 `util.TraceLine`s**. That is O(N·M) traces per 0.2 s, where M counts every player, NPC and NextBot. The combatant list itself is an `ents.Iterator()` sweep over all entities, at most once a second | [sv_vision.lua L52-L74, L153-L162, L233-L250](../lua/entities/base_nextbot2/sv_vision.lua#L233-L250) |
+| `Senses:Scan` → `VisionUpdate` (every 0.2 s) | Lua | for every combatant on the map: a distance check, `Disposition`, `TestPVS`, and then **up to 2 `util.TraceLine`s** for what its PVS holds (each bot's scan and look-round phased by entity index over eighths of their interval, so a wave does not scan on one tick). That is O(N·M) traces per 0.2 s, where M counts every player, NPC and NextBot. The combatant list itself is an `ents.Iterator()` sweep over all entities, at most once a second | [sv_vision.lua L52-L74, L153-L162, L233-L250](../lua/entities/base_nextbot2/sv_vision.lua#L233-L250) |
 
 ### 5.3 Repathing: what can recompute often
 
@@ -944,8 +944,9 @@ The order follows §5:
    every soldier (`roster.rs`), in place of one per soldier per call.
 3. ~~**`ScenarioMonitor`**~~ (done, §5.2): the choice made again every
    `rechoose` seconds, phased; its interrupts still every update.
-4. **Vision**: lengthen the 0.2 s cadence or stagger it, and cull by PVS
-   before tracing.
+4. **Vision**: staggered by entity index and culled by `TestPVS` before
+   tracing (done, §5.2). Lengthening the 0.2 s cadence is a tuning call left
+   open: CTFBot rescans every 0.9 to 1.1 s.
 5. **`hook()`**: cache `debug.traceback` in the registry once, instead of two
    global `getfield`s on every call.
 6. **Desynchronize and cull** (§7.4): phase every periodic step by entity

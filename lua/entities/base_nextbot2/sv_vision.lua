@@ -52,6 +52,9 @@ function DefaultAttention:Notice(bot, now) end
 local SIGHT_RANGE, FOV_COS = 15000, math.cos(math.rad(150 / 2))
 local NOTICE_NEAR = 200
 local LOOK_INTERVAL = 0.2
+-- Periodic steps are phased by entity index over this many parts of their interval, so bots
+-- made together (a respawn wave) do not all look on one tick (ARCHITECTURE §7.4 #1).
+local PHASES = 8
 -- It pursues an enemy out of sight, the most dangerous it remembers, and
 -- remembers one for DrGBase's SpotDuration, which the war's orders were
 -- tuned against.
@@ -93,6 +96,12 @@ local function Hostile(disposition) return disposition == D_HT or disposition ==
 local Senses = {}
 Senses.__index = Senses
 
+-- The first time a periodic step of `interval` seconds runs for `bot`: now, phased by its
+-- entity index.
+local function Phased(bot, interval)
+	return CurTime() + interval * (bot:EntIndex() % PHASES) / PHASES
+end
+
 function Senses.New(bot)
 	return setmetatable({
 		bot = bot,
@@ -105,13 +114,13 @@ function Senses.New(bot)
 			track = Host.current:Marksmanship().track,
 		}),
 		-- the next look for enemies (Scan)
-		nextLook = 0,
+		nextLook = Phased(bot, LOOK_INTERVAL),
 		-- what its head looks at, as its strategy asks, the priority each was
 		-- asked at, by key, and the next look round (Update)
 		attention = Attention.New(),
 		strategy = bot:AttentionStrategy(),
 		priorities = {},
-		nextFocus = 0,
+		nextFocus = Phased(bot, bot:AttentionStrategy().interval),
 		-- the hostile it heard, each noticed wherever it stands until its time
 		noticed = setmetatable({}, { __mode = "k" }),
 		-- who last hurt it, noticed wherever it stands
@@ -241,6 +250,8 @@ function ENT:VisionUpdate(now)
 			local to = center - eye
 			local distance = to:Length()
 			if (distance <= NOTICE_NEAR or senses:Notices(other, now) or to:Dot(facing) >= FOV_COS * distance)
+				-- what its PVS leaves out it cannot see: no trace for it (ARCHITECTURE §7.4 #3)
+				and self:TestPVS(other)
 				and (Clear(eye, center, self, other) or Clear(eye, EyesOf(other), self, other)) then
 				seen[other] = other:GetPos()
 			end
