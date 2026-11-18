@@ -10,7 +10,9 @@
 -- A class is a table registered by name (Register), its Base another's name; the root of
 -- them all is base_nextbot_player (its part of the same name). A bot is made of one
 -- (Create), or an existing bot player made one (Attach), on a server where the binary has
--- given bot players an intention (player.CreateNextSoldier). The mode hosting them installs
+-- given bot players an intention (player.CreateNextSoldier), else a plain bot player run from Lua
+-- alone. Either is a regular player in the game: its team, spawns, health, loadout and death are
+-- the gamemode's, as any player's, and its class hears of them. The mode hosting them installs
 -- the services they reach the game through (Install, SERVICES) before it makes any.
 local Port = core.port
 local error, ipairs, pairs, rawget, setmetatable, tostring, type = error, ipairs, pairs, rawget, setmetatable, tostring, type
@@ -18,8 +20,9 @@ module ("nextsoldier.player")
 
 -- What a CLuaNextBotPlayer reaches the game through, each a function, and Engine, the binary's
 -- nextsoldier.engine (a table, which says why it is not bound in its `refused`):
---   CreateBot(name) -> a bot player whose intention runs the engine's Behavior, or nil
---     (player.CreateNextSoldier)
+--   CreateBot(name) -> a bot player, or nil (no slot): one whose intention runs the engine's
+--     Behavior where the binary is bound (player.CreateNextSoldier), else a plain one
+--     (player.CreateNextBot)
 --   Now() -> the game's time (CurTime)
 --   Angle(pitch, yaw, roll) -> the engine's Angle
 --   RunConCommand(ply, name, args, argStr) -> whether a console command of Lua's ran
@@ -112,15 +115,12 @@ function Attach (ply, name)
 	return ply
 end
 
--- A bot of the class named, called botName: nil when the game made no player (no slot).
+-- A bot of the class named, called botName, a regular player in the game: nil when the game made
+-- no player (no slot). Without the binary it is a plain bot player its class runs from Lua alone
+-- (state.unbound says why).
 function Create (name, botName)
 	Get (name)
 	local services = current or error ("no NextBotPlayer services installed (nextsoldier.player.Install)", 2)
-	local engine = services.Engine
-	if not engine.Insert then
-		error ("a NextBotPlayer needs NextSoldier's binary (nextsoldier.engine"
-			.. (engine.refused and ": " .. engine.refused or ", not loaded") .. ")", 2)
-	end
 	local ply = services.CreateBot (botName)
 	if not ply then return nil end
 	return Attach (ply, name)
@@ -155,7 +155,9 @@ local HOOKS =
 		if bot then bot:OnKilled (dmg) end
 	end,
 	Think = function ()
+		local now = current.Now ()
 		for ply in pairs (bots) do
+			ply:UpdateUnbound (now)
 			ply:Think ()
 			ply:BodyUpdate ()
 		end

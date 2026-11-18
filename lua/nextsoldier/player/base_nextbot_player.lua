@@ -5,6 +5,8 @@
 --   its root      the engine's Behavior that player.CreateNextSoldier gave its intention holds
 --                 an Action of ours at its top, which calls BehaveStart and BehaveUpdate and
 --                 contains InitialAction, as base_nextbot2's root does
+--   a player      a regular one in the game: its team, spawns, health, model and loadout are the
+--                 gamemode's, as any player's; its class hears of them
 --   its life      a player's: alive while the player is (IsAlive), each life begun again
 --                 (Reset, from PlayerSpawn), hurt (OnInjured) and killed (OnKilled, OnDeath) by
 --                 the game's own hooks, which hand it the damage
@@ -39,11 +41,8 @@ local PLAYER = {}
 CLASS = PLAYER
 
 -- The profile's defaults, by component, a player's own: a class sets only the values it
--- changes, in a table of the same name.
-PLAYER.NextBotDefaults =
-{
-	SpawnHealth = 100
-}
+-- changes, in a table of the same name. Its health is not among them: the gamemode spawns it.
+PLAYER.NextBotDefaults = {}
 PLAYER.LocomotionDefaults =
 {
 	-- its paces: CalcDesiredSpeed chooses between them
@@ -113,19 +112,37 @@ end
 
 -- Its profile first, which the class has its say over (OnProfile); then its state, its
 -- puppets and last its root in the engine's Behavior. A class with more calls this through,
--- then builds its own.
+-- then builds its own. Without the binary its root is run from Lua (UpdateUnbound), and
+-- state.unbound says why.
 function PLAYER:Initialize ()
 	local engine = Player.current.Engine
 	self:SetupProfile ()
 	self:OnProfile ()
-	local health = self.NextBotDefaults.SpawnHealth
-	self:SetMaxHealth (health)
-	self:SetHealth (health)
 	self.state = { puppets = {} }
 	self:Reset ()
 	self:PuppetComponents (engine)
-	engine.Insert (self, self:RootAction (), self)
-	self.state.debug = Action.DebugNpc (self, engine.Stack, engine.GroupStack)
+	local root = self:RootAction ()
+	if engine.Insert then
+		engine.Insert (self, root, self)
+		self.state.debug = Action.DebugNpc (self, engine.Stack, engine.GroupStack)
+	else
+		self.state.unbound = engine.refused or "nextsoldier.engine is not bound"
+		self.state.root = { action = root }
+	end
+end
+
+-- Unbound, its root is started at its first tick and updated each one after with the time
+-- since, as the engine would (an InitialAction, the engine's, is not run); bound, the engine
+-- runs it.
+function PLAYER:UpdateUnbound (now)
+	local root = self.state.root
+	if not root then return end
+	if not root.at then
+		root.action:OnStart (self)
+	else
+		root.action:Update (self, now - root.at)
+	end
+	root.at = now
 end
 
 -- Its components answer the engine from its puppets; where the binary puppets none, the bot is
@@ -189,7 +206,7 @@ end
 -- Removed: what its root holds ends now, while it is whole. The binary's own EntityRemoved may
 -- have let its tree go already, and then there is nothing to end.
 function PLAYER:OnRemove ()
-	pcall (Player.current.Engine.End, self)
+	if not self.state.unbound then pcall (Player.current.Engine.End, self) end
 end
 
 -------------------------------------------------------------------------------
@@ -328,12 +345,17 @@ end
 -------------------------------------------------------------------------------
 -- Debugging: the generic debug layer's behavior view, as base_nextbot2's
 
+-- Unbound, the class's own name for what it does (NSBehavior), as base_nextbot2's.
 function PLAYER:NSDebugStack ()
-	return self.state.debug:Stack ()
+	local debug = self.state.debug
+	if debug then return debug:Stack () end
+	local name = self.NSBehavior or self.NextBotPlayerClass
+	return self.NextBotPlayerClass, { { depth = 0, name = name, short = name } }
 end
 
 function PLAYER:NSDebugWatch (log)
-	self.state.debug:Watch (log)
+	local debug = self.state.debug
+	if debug then debug:Watch (log) end
 	self.NSDebugBehaviorLog = log
 end
 

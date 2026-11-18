@@ -93,11 +93,11 @@ Load("nextsoldier/player/commands.lua")
 Load("nextsoldier/player/puppets.lua")
 Load("nextsoldier/player/base_nextbot_player.lua")
 
--- What its bots reach the game through, on the server; without the binary a bot is refused,
--- saying why
+-- What its bots reach the game through, on the server: the engine's bot players where the binary
+-- is bound, else plain ones run from Lua alone
 if SERVER then
 	nextsoldier.player.Install({
-		CreateBot = function(name) return player.CreateNextSoldier(name) end,
+		CreateBot = function(name) return (player.CreateNextSoldier or player.CreateNextBot)(name) end,
 		Engine = nextsoldier.engine or { refused = "gmsv_nextsoldier is not installed" },
 		Now = CurTime,
 		Angle = Angle,
