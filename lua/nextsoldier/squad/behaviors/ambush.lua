@@ -55,7 +55,7 @@ function Ambush (room)
 	return Orders.New (Lurk, { kind = "Ambush", point = room.center, entrance = entrance.pos, room = room, exits = room.exits })
 end
 
-LegsAmbush = Action.Extend ("LegsAmbush")
+LegsAmbush = Action.Extend ("LegsAmbush", "Legs")
 
 -- It contains nothing: lying in wait is all it does.
 function LegsAmbush:InitialContainedAction () return nil end

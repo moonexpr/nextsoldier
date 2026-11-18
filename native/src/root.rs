@@ -177,4 +177,72 @@ mod tests {
         let reset = image.slots(intention[0].0)[INTENTION_RESET];
         assert!(image.loads_address(reset, RESET_SCAN, root[0].0));
     }
+
+    /// The events the binding answers are named by the SDK's order; the twelve CLuaBehaviour
+    /// overrides are the GMod hooks' events at those very slots, which pins the order.
+    #[test]
+    fn test_the_event_slots_are_the_handlers_gmod_overrides() {
+        use crate::layout::*;
+        assert_eq!(
+            LUA_HANDLERS,
+            [
+                ON_LEAVE_GROUND,
+                ON_LAND_ON_GROUND,
+                ON_CONTACT,
+                ON_STUCK,
+                ON_UNSTUCK,
+                ON_IGNITE,
+                ON_INJURED,
+                ON_KILLED,
+                ON_OTHER_KILLED,
+                ON_SIGHT,
+                ON_LOST_SIGHT,
+                ON_NAV_AREA_CHANGED
+            ]
+        );
+        for slot in [
+            ON_MOVE_TO_SUCCESS,
+            ON_MOVE_TO_FAILURE,
+            ON_SOUND,
+            ON_WEAPON_FIRED,
+            ON_PICK_UP,
+            ON_DROP,
+        ] {
+            assert!(
+                slot > INITIAL_CONTAINED && slot < ON_COMMAND_STRING,
+                "slot {slot}"
+            );
+        }
+    }
+
+    /// An entity's handle is its primary vtable's third slot, `lea rax, [rcx+disp32]; ret`, on
+    /// CBaseEntity and the classes the binding meets.
+    #[test]
+    fn test_every_entity_class_answers_its_handle_at_the_same_slot() {
+        let Some(bytes) = crate::image::server_dll() else {
+            return;
+        };
+        let image = Image::parse(&bytes, None).unwrap();
+        let mut handles = Vec::new();
+        for class in [
+            ".?AVCBaseEntity@@",
+            crate::layout::BOT_CLASS,
+            crate::layout::PLAYER_CLASS,
+        ] {
+            let tables = image.vtables(class).unwrap();
+            let slot = image.slots(tables[0].0)[crate::layout::ENTITY_REF_EHANDLE];
+            let code = image.code(slot, 8).unwrap();
+            assert_eq!(
+                &code[..3],
+                &[0x48, 0x8d, 0x81],
+                "{class}: lea rax, [rcx+disp32]"
+            );
+            assert_eq!(code[7], 0xc3, "{class}: ret");
+            handles.push(slot);
+        }
+        assert!(
+            handles.windows(2).all(|pair| pair[0] == pair[1]),
+            "one function for all"
+        );
+    }
 }

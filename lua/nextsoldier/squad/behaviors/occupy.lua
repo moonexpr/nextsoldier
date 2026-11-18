@@ -172,10 +172,10 @@ function Occupy (room)
 	return Orders.New (Hold, { kind = "Occupy", point = room.center, room = room, exits = room.exits })
 end
 
-LegsOccupy = Action.Extend ("LegsOccupy")
-LegsGuard = Action.Extend ("LegsGuard")
-LegsHold = Action.Extend ("LegsHold")
-LegsStackUp = Action.Extend ("LegsStackUp")
+LegsOccupy = Action.Extend ("LegsOccupy", "Legs")
+LegsGuard = Action.Extend ("LegsGuard", "Legs")
+LegsHold = Action.Extend ("LegsHold", "Legs")
+LegsStackUp = Action.Extend ("LegsStackUp", "Legs")
 
 function LegsOccupy:InitialContainedAction (me)
 	local place = me and me:NSLegsPlace ()

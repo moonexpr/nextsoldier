@@ -637,6 +637,68 @@ unsafe fn first_contained(this: *mut LuaAction) -> *mut Action {
     child
 }
 
+/// Pushes the entity at `entity` (a CBaseEntity*) as Lua's Entity, or nil for none or one gone:
+/// its handle (ENTITY_REF_EHANDLE) gives its index. One value.
+unsafe fn push_entity_pointer(l: L, entity: usize) -> c_int {
+    let api = api();
+    let index = if entity == 0 {
+        None
+    } else {
+        let handle: unsafe extern "win64" fn(usize) -> *const u32 =
+            std::mem::transmute(virtual_at(entity, ENTITY_REF_EHANDLE));
+        crate::actor::handle_index(*handle(entity))
+    };
+    match index {
+        Some(index) => {
+            (api.getfield)(l, GLOBALSINDEX, c"Entity".as_ptr());
+            (api.pushnumber)(l, index as f64);
+            (api.call)(l, 1, 1);
+        }
+        None => (api.pushnil)(l),
+    }
+    1
+}
+
+/// An engine event's hook: the Lua action's method of its name, told what the macro pushes (its
+/// arguments the engine's), guarded, its Try result the engine's.
+macro_rules! event_hook {
+    ($hook:ident, $name:literal, ($($arg:ident: $ty:ty),*), |$l:ident| $push:expr) => {
+        #[allow(unused_variables)] // an event's arguments a hook is not told
+        unsafe extern "win64" fn $hook(
+            this: *mut LuaAction,
+            ret: *mut EventResult,
+            _me: *mut c_void,
+            $($arg: $ty),*
+        ) -> *mut EventResult {
+            let name = CStr::from_bytes_with_nul(concat!($name, "\0").as_bytes())
+                .unwrap_or(c"OnEvent");
+            let result = guarded(
+                $name,
+                || event_result(this, name, |$l| $push),
+                || Outcome::Continue.event_result(0),
+            );
+            ret.write(result);
+            ret
+        }
+    };
+}
+
+// The events nothing in Lua forwards, told to the actions as the engine sends them. The twelve
+// GMod raises as NEXTBOT hooks (OnSight, OnKilled, OnContact...) reach them through the mode
+// (an ENT hook's npc:Event, the war's own vision), with the damage and what NextSoldier means
+// by them (its OnContact is an enemy settled on, not a touch): sent here too, each would arrive
+// twice. OnWeaponFired and OnSound are the manager's fan-out to every bot (ARCHITECTURE §7.4
+// #4), left to the host's rate limit. A Path is not told: its layout is held by no check.
+event_hook!(on_move_to_success, "OnMoveToSuccess", (path: usize), |l| 0);
+event_hook!(on_move_to_failure, "OnMoveToFailure", (path: usize, reason: i32), |l| {
+    (api().pushnumber)(l, reason as f64);
+    1
+});
+event_hook!(on_pick_up, "OnPickUp", (item: usize, giver: usize), |l| {
+    push_entity_pointer(l, item) + push_entity_pointer(l, giver)
+});
+event_hook!(on_drop, "OnDrop", (item: usize), |l| push_entity_pointer(l, item));
+
 unsafe extern "win64" fn on_stuck(
     this: *mut LuaAction,
     ret: *mut EventResult,
@@ -1459,15 +1521,26 @@ pub(crate) unsafe extern "C-unwind" fn insert_group(l: L) -> c_int {
     0
 }
 
-/// engine.EndGroup(bot): a CLuaNextBot's legs ended, while the bot is whole, and let go, its
-/// intention GMod's again; nothing for a bot without them. Never from inside the legs' own
-/// hooks: they run on the tree this deletes.
+/// engine.EndGroup(bot): the tree beside a bot's main one ended, while the bot is whole, and
+/// let go: a CLuaNextBot's legs, its intention GMod's again, or a NextSoldier's group tree, so
+/// InsertGroup may give it another (a soldier's next life); nothing for a bot without one.
+/// Never from inside that tree's own hooks: they run on the tree this deletes.
 pub(crate) unsafe extern "C-unwind" fn end_group(l: L) -> c_int {
     let (entity, _) = entity_at(l, 1);
-    if entity != 0 && *(entity as *const usize) == binding().bot_vtable {
+    if entity == 0 {
+        return 0;
+    }
+    let vtable = *(entity as *const usize);
+    if vtable == binding().bot_vtable {
         let intention = intention_of(entity + INEXTBOT_OFFSET);
         if intention != 0 {
             main_nextbot::detach(intention);
+        }
+    } else if vtable == binding().player_vtable {
+        let intention = intention_of(entity + PLAYER_INEXTBOT_OFFSET);
+        // taken out first: its actions' OnEnd may ask of the soldier
+        if let Some(tree) = with_soldier(intention, |s| s.group.take()).flatten() {
+            release_tree(tree);
         }
     }
     0
@@ -1859,6 +1932,14 @@ unsafe fn bind(l: L) -> Result<Binding, String> {
     primary[ON_RESUME] = on_resume as *const () as usize;
     primary[INITIAL_CONTAINED] = initial_contained as *const () as usize;
     primary[ON_STUCK] = on_stuck as *const () as usize;
+    for (slot, hook) in [
+        (ON_MOVE_TO_SUCCESS, on_move_to_success as *const () as usize),
+        (ON_MOVE_TO_FAILURE, on_move_to_failure as *const () as usize),
+        (ON_PICK_UP, on_pick_up as *const () as usize),
+        (ON_DROP, on_drop as *const () as usize),
+    ] {
+        primary[slot] = hook;
+    }
     primary[ON_INJURED] = on_injured as *const () as usize;
     primary[ON_COMMAND_STRING] = on_command_string as *const () as usize;
     primary[GET_NAME] = get_name as *const () as usize;

@@ -28,9 +28,33 @@ pub const ON_END: usize = 47;
 pub const ON_SUSPEND: usize = 48;
 pub const ON_RESUME: usize = 49;
 pub const INITIAL_CONTAINED: usize = 50;
+// INextBotEventResponder's events on Action, in the SDK's order (NextBotBehavior.h): the twelve
+// CLuaBehaviour overrides (51, 52, 53, 56, 57, 62, 63, 64, 65, 66, 67, 71, which root.rs holds to
+// the binary) are GMod's NEXTBOT hooks, and fall where the SDK's order puts those events.
+pub const ON_LEAVE_GROUND: usize = 51;
+pub const ON_LAND_ON_GROUND: usize = 52;
+pub const ON_CONTACT: usize = 53;
+pub const ON_MOVE_TO_SUCCESS: usize = 54;
+pub const ON_MOVE_TO_FAILURE: usize = 55;
 pub const ON_STUCK: usize = 56;
+pub const ON_UNSTUCK: usize = 57;
+pub const ON_IGNITE: usize = 62;
 pub const ON_INJURED: usize = 63;
+pub const ON_KILLED: usize = 64;
+pub const ON_OTHER_KILLED: usize = 65;
+pub const ON_SIGHT: usize = 66;
+pub const ON_LOST_SIGHT: usize = 67;
+pub const ON_SOUND: usize = 68;
+pub const ON_WEAPON_FIRED: usize = 70;
+pub const ON_NAV_AREA_CHANGED: usize = 71;
+pub const ON_PICK_UP: usize = 73;
+pub const ON_DROP: usize = 74;
 pub const ON_COMMAND_STRING: usize = 82;
+
+// IHandleEntity::GetRefEHandle on every entity's primary vtable (`lea rax, [rcx+0x3FC]; ret`
+// in GMod's win64 server.dll, CBaseEntity's and every class's below it): an entity pointer's
+// handle, and so its index.
+pub const ENTITY_REF_EHANDLE: usize = 2;
 
 // IContextualQuery's slots, in the vtable at +8.
 pub const SHOULD_HURRY: usize = 2;

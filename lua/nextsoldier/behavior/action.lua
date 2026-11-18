@@ -2,9 +2,11 @@
 -- hooks, which the engine calls with the action, then the soldier and what the hook
 -- is told. OnStart, Update, OnSuspend and OnResume answer a result, an event's hook
 -- (OnInjured) a Try result, a query's (ShouldHurry) an answer. NextBotBehavior.h's.
-local ipairs, setmetatable = ipairs, setmetatable
+local ipairs, setmetatable, type = ipairs, setmetatable, type
 local concat = table.concat
 local Registry = action_registry
+-- read when asked: the binary publishes it after this file loads
+local function Engine () return nextsoldier and nextsoldier.engine end
 module ("nextsoldier.behavior.action")
 
 CONTINUE, CHANGE_TO, SUSPEND_FOR, DONE = 0, 1, 2, 3
@@ -19,13 +21,17 @@ Base.__index = Base
 -- only Extend's classes have them.
 if Registry then Registry.Register (Registry.ROOT, Base) end
 
+-- Classes by name where the registry is not loaded, so Extend's base is found all the same.
+local Local = {}
+
 -- A class of action named for the engine's debug output and stack: registered by that name
--- (action_registry, deriving from Action), so a name is one class wherever it is asked for,
--- and a file loaded again refills its classes in place.
-function Extend (name)
-	if Registry then return Registry.Register (name, {}) end
-	local class = setmetatable ({ name = name }, Base)
+-- (action_registry, deriving from base's name, else Action), so a name is one class wherever it
+-- is asked for, and a file loaded again refills its classes in place.
+function Extend (name, base)
+	if Registry then return Registry.Register (name, {}, base) end
+	local class = setmetatable ({ name = name }, base and Local [base] or Base)
 	class.__index = class
+	Local [name] = class
 	return class
 end
 
@@ -46,6 +52,53 @@ function Base:TrySuspendFor (action, priority, reason)
 	return { type = SUSPEND_FOR, action = action, priority = priority, reason = reason }
 end
 function Base:TryDone (priority, reason) return { type = DONE, priority = priority, reason = reason } end
+
+-- L4D2's SurvivorLegsWait: a main tree's action that moves or holds the body itself (a taunt,
+-- tending a building, the flag) holds the legs beside it for its duration, so they do not walk
+-- it away (L4D2's DispatchEnemy, whose legs walked off mid-rescue, is why). OnStart calls
+-- HoldLegs, OnEnd ReleaseLegs; the legs' every action answers LEGS_HOLD by suspending for a
+-- LegsWait, which counts its holders and is done once the last lets go
+-- (nextsoldier.behavior.gib_behaviors). me is the soldier (its `ent`) or the bot itself.
+LEGS_HOLD, LEGS_RELEASE = "OnLegsHold", "OnLegsRelease"
+
+local function BotOf (me) return type (me) == "table" and me.ent or me end
+
+function Base:HoldLegs (me)
+	local engine = Engine ()
+	if engine and engine.Event then engine.Event (BotOf (me), LEGS_HOLD, self) end
+end
+
+function Base:ReleaseLegs (me)
+	local engine = Engine ()
+	if engine and engine.Event then engine.Event (BotOf (me), LEGS_RELEASE, self) end
+end
+
+-- A class that holds the legs while it runs: from its start to its end, let go while something
+-- suspends it (what covers it may move the body) and held again as it resumes. Its own OnStart,
+-- OnEnd, OnSuspend and OnResume run after, as they would.
+function HoldsLegs (class)
+	local onStart, onEnd, onSuspend, onResume = class.OnStart, class.OnEnd, class.OnSuspend, class.OnResume
+	function class:OnStart (me, ...)
+		self:HoldLegs (me)
+		if onStart then return onStart (self, me, ...) end
+		return self:Continue ()
+	end
+	function class:OnEnd (me, ...)
+		self:ReleaseLegs (me)
+		if onEnd then return onEnd (self, me, ...) end
+	end
+	function class:OnSuspend (me, ...)
+		self:ReleaseLegs (me)
+		if onSuspend then return onSuspend (self, me, ...) end
+		return self:Continue ()
+	end
+	function class:OnResume (me, ...)
+		self:HoldLegs (me)
+		if onResume then return onResume (self, me, ...) end
+		return self:Continue ()
+	end
+	return class
+end
 
 local function Shape (frames)
 	local parts = {}

@@ -31,6 +31,8 @@ function Taunt:Update (me)
 	return self:Continue ()
 end
 
+Action.HoldsLegs (Taunt)
+
 -- An engineer's upkeep (CTFBotEngineerBuild's, without building): to the building of its team
 -- needing it most, swinging its wrench at it until all are whole.
 TendBuildings = Action.Extend ("TendBuildings")
@@ -46,6 +48,9 @@ function TendBuildings:Update (me)
 	return self:Continue ()
 end
 
+-- each walks the body where it goes: its legs wait meanwhile, as L4D2's for DispatchEnemy
+Action.HoldsLegs (TendBuildings)
+
 -- CTFBotDeliverFlag: runs it in.
 DeliverFlag = Action.Extend ("DeliverFlag")
 
@@ -59,6 +64,8 @@ end
 
 function DeliverFlag:ShouldHurry () return Action.ANSWER_YES end
 function DeliverFlag:ShouldRetreat () return Action.ANSWER_NO end
+
+Action.HoldsLegs (DeliverFlag)
 
 -- CTFBotFetchFlag: MvM's bomb as it spawns, else the flag where it lies. Who has it
 -- then is the scenario monitor's to see.
@@ -77,6 +84,8 @@ end
 
 function FetchFlag:ShouldHurry () return Action.ANSWER_YES end
 function FetchFlag:ShouldRetreat () return Action.ANSWER_NO end
+
+Action.HoldsLegs (FetchFlag)
 
 -- What a scenario's monitor may name.
 local BEHAVIORS =

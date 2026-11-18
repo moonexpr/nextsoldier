@@ -229,7 +229,7 @@ function Fortify (room, home)
 		facing = Facing (room), works = {}, builders = {}, built = {} })
 end
 
-LegsFortify = Action.Extend ("LegsFortify")
+LegsFortify = Action.Extend ("LegsFortify", "Legs")
 
 -- It contains nothing: building and holding is all it does.
 function LegsFortify:InitialContainedAction () return nil end

@@ -63,6 +63,11 @@ unsafe fn update(this: usize) {
     let Some((entity, grouped)) = with_soldier(this, |s| (s.entity, s.group.is_some())) else {
         return;
     };
+    // the dead are not updated (sigsegv-mvm's AI:Prevent_Postmortem_Updates: CTFBot's actions
+    // ran on after death); the mode ends its trees at death and inserts afresh at spawn
+    if !is_alive(entity) {
+        return;
+    }
     if grouped {
         // read with nothing held: teammates reads the roster
         let push = locomotion::separation(

@@ -40,7 +40,7 @@ local Enum = core.enum
 local Geometry = math.geometry
 local Select = list.select
 local pi, atan2 = math.pi, math.atan2
-local ipairs, getmetatable = ipairs, getmetatable
+local ipairs, getmetatable, next = ipairs, getmetatable, next
 module ("nextsoldier.behavior.gib_behaviors")
 
 local MODE = GroupIdentity.MODE
@@ -81,24 +81,53 @@ HOP_PAUSE = 1.5
 -- How many spots a member draws before it keeps to its place.
 local TRIES = 6
 
+-- What every legs action derives from: held by its main tree (Held, below), it waits.
+Legs = Action.Extend ("Legs")
+
+-- Held by a main tree's action (Action's HoldLegs): stands its ground, issuing nothing, until
+-- every action holding it has let go. Holders are counted, not stacked: an event reaches only
+-- the top of the legs' stack, so a second hold joins this wait rather than burying it. With no
+-- holders (`holders` nil) it is a plain wait, a member with no group, which a hold suspends as
+-- it would any legs action.
 LegsWait = Action.Extend ("LegsWait")
 
-function LegsWait:Update () return self:Continue () end
+function LegsWait:Update ()
+	if self.holders and next (self.holders) == nil then return self:Done ("Released") end
+	return self:Continue ()
+end
 
-LegsAtEase = Action.Extend ("LegsAtEase")
-LegsMuster = Action.Extend ("LegsMuster")
-LegsFallBack = Action.Extend ("LegsFallBack")
-LegsStationary = Action.Extend ("LegsStationary")
-LegsPatrol = Action.Extend ("LegsPatrol")
-LegsWander = Action.Extend ("LegsWander")
-LegsEvacuate = Action.Extend ("LegsEvacuate")
-LegsStayClose = Action.Extend ("LegsStayClose")
-LegsRegroup = Action.Extend ("LegsRegroup")
-LegsAssault = Action.Extend ("LegsAssault")
-LegsStage = Action.Extend ("LegsStage")
-LegsEnter = Action.Extend ("LegsEnter")
-LegsClear = Action.Extend ("LegsClear")
-LegsDecoy = Action.Extend ("LegsDecoy")
+function LegsWait:OnLegsHold (me, holder)
+	if not self.holders then return Legs.OnLegsHold (self, me, holder) end
+	self.holders [holder] = true
+	return self:TryContinue ()
+end
+
+function LegsWait:OnLegsRelease (_, holder)
+	if not self.holders then return self:TryContinue () end
+	self.holders [holder] = nil
+	if next (self.holders) == nil then return self:TryDone (Action.RESULT_IMPORTANT, "Released") end
+	return self:TryContinue ()
+end
+
+-- Every other legs action, held: suspended for a wait, resumed where it was once released.
+function Legs:OnLegsHold (_, holder)
+	return self:TrySuspendFor (LegsWait:New ({ holders = { [holder] = true } }), Action.RESULT_IMPORTANT, "Held")
+end
+
+LegsAtEase = Action.Extend ("LegsAtEase", "Legs")
+LegsMuster = Action.Extend ("LegsMuster", "Legs")
+LegsFallBack = Action.Extend ("LegsFallBack", "Legs")
+LegsStationary = Action.Extend ("LegsStationary", "Legs")
+LegsPatrol = Action.Extend ("LegsPatrol", "Legs")
+LegsWander = Action.Extend ("LegsWander", "Legs")
+LegsEvacuate = Action.Extend ("LegsEvacuate", "Legs")
+LegsStayClose = Action.Extend ("LegsStayClose", "Legs")
+LegsRegroup = Action.Extend ("LegsRegroup", "Legs")
+LegsAssault = Action.Extend ("LegsAssault", "Legs")
+LegsStage = Action.Extend ("LegsStage", "Legs")
+LegsEnter = Action.Extend ("LegsEnter", "Legs")
+LegsClear = Action.Extend ("LegsClear", "Legs")
+LegsDecoy = Action.Extend ("LegsDecoy", "Legs")
 
 local ORDER_ACTIONS = { Muster = LegsMuster, FallBack = LegsFallBack, Assault = LegsAssault }
 
