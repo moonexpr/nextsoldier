@@ -7,8 +7,9 @@
 use crate::body::look::{Look, View};
 use crate::engine::{
     binding, entity_at, eye_angles, eye_position, intention_of, is_alive, new_tree, release_tree,
-    teammates, Tree,
+    teammates, with_soldier, Tree,
 };
+use crate::hook::guard;
 use crate::layout::*;
 use crate::{locomotion, vision};
 use foundation::lua::{api, GLOBALSINDEX, L};
@@ -47,84 +48,111 @@ pub(crate) struct Head {
 }
 
 unsafe extern "win64" fn soldier_first_contained(this: usize) -> *mut u64 {
-    binding()
-        .soldiers
-        .get(&this)
-        .map_or(null_mut(), |s| s.behavior)
+    guard(
+        "NextSoldier FirstContainedResponder",
+        || with_soldier(this, |s| s.behavior).unwrap_or(null_mut()),
+        null_mut,
+    )
 }
 
 unsafe extern "win64" fn soldier_update(this: usize) {
-    let b = binding();
-    let Some(soldier) = b.soldiers.get_mut(&this) else {
+    guard("NextSoldier Update", || update(this), || ())
+}
+
+unsafe fn update(this: usize) {
+    let Some((entity, grouped)) = with_soldier(this, |s| (s.entity, s.group.is_some())) else {
         return;
     };
-    if soldier.group.is_some() {
-        let entity = soldier.entity;
-        soldier.push = locomotion::separation(
+    if grouped {
+        // read with nothing held: teammates reads the roster
+        let push = locomotion::separation(
             eye_position(entity),
             &teammates(entity),
             (entity >> 4) as u32,
         );
+        with_soldier(this, |s| s.push = push);
     }
-    // looked up again: what ran above may have let it go, and a panic here would abort srcds
-    let Some(soldier) = binding().soldiers.get(&this) else {
+    // copied out: its trees run Lua, which may let it go (EntityRemoved) or ask of it
+    let Some((main, group)) = with_soldier(this, |s| {
+        (
+            (!s.paced).then_some(s.shadow),
+            s.group.as_ref().map(|tree| tree.shadow),
+        )
+    }) else {
         return;
     };
-    let main = (!soldier.paced).then_some(soldier.shadow);
-    let group = soldier.group.as_ref().map(|tree| tree.shadow);
     // what INextBot::Update computed for the component, for the shadow it runs on
     let interval = *((this + COMPONENT_INTERVAL) as *const f32);
-    let run: unsafe extern "win64" fn(*mut u64) = std::mem::transmute(b.intention_update);
-    for tree in main.into_iter().chain(group) {
+    let run: unsafe extern "win64" fn(*mut u64) = std::mem::transmute(binding().intention_update);
+    if let Some(tree) = main {
         *(tree.cast::<u8>().add(COMPONENT_INTERVAL).cast::<f32>()) = interval;
         run(tree);
+    }
+    // its group only if its main tree's Lua has not let it go
+    if let Some(tree) = group {
+        if with_soldier(this, |s| s.group.as_ref().map(|t| t.shadow)) == Some(Some(tree)) {
+            *(tree.cast::<u8>().add(COMPONENT_INTERVAL).cast::<f32>()) = interval;
+            run(tree);
+        }
     }
 }
 
 /// After its main tree, its group's: so an event reaches both.
 unsafe extern "win64" fn soldier_next_contained(this: usize, current: *mut u64) -> *mut u64 {
-    let Some(soldier) = binding().soldiers.get(&this) else {
-        return null_mut();
-    };
-    match soldier.group.as_ref() {
-        Some(tree) if current == soldier.behavior => tree.behavior,
-        _ => null_mut(),
-    }
+    guard(
+        "NextSoldier NextContainedResponder",
+        || {
+            with_soldier(this, |soldier| match soldier.group.as_ref() {
+                Some(tree) if current == soldier.behavior => tree.behavior,
+                _ => null_mut(),
+            })
+            .unwrap_or(null_mut())
+        },
+        null_mut,
+    )
 }
 
 /// INextBot::Upkeep's call on a soldier: its head, with no Lua in between.
 unsafe extern "win64" fn soldier_upkeep(this: usize) {
+    guard("NextSoldier Upkeep", || upkeep(this), || ())
+}
+
+unsafe fn upkeep(this: usize) {
     // every bot's upkeep runs once a tick: what tells the roster a new one has begun
-    binding().roster.upkeep(this);
-    let b = binding();
-    let set_eye_angles = b.set_eye_angles;
-    let Some(soldier) = b.soldiers.get_mut(&this) else {
+    binding().roster.borrow_mut().upkeep(this);
+    let set_eye_angles = binding().set_eye_angles;
+    let Some((entity, headed)) = with_soldier(this, |s| (s.entity, s.head.is_some())) else {
         return;
     };
-    let entity = soldier.entity;
-    let Some(head) = soldier.head.as_mut() else {
-        return;
-    };
-    if !is_alive(entity) {
+    if !headed || !is_alive(entity) {
         return;
     }
-    head.now += head.interval;
     let eye = eye_position(entity);
-    let friend = head
-        .look
-        .friend_range(head.now)
-        .and_then(|range| vision::closest_known(eye, &teammates(entity), range));
     let was = eye_angles(entity);
-    let turned = head.look.upkeep(
-        head.now,
-        head.interval,
-        View {
-            eye,
-            head: was,
-            friend,
-        },
-    );
-    if turned != was {
+    // its friends read before its head is held: teammates reads the roster, not the soldiers
+    let near = with_soldier(this, |s| {
+        s.head.as_mut().and_then(|head| {
+            head.now += head.interval;
+            head.look.friend_range(head.now)
+        })
+    })
+    .flatten();
+    let friend = near.and_then(|range| vision::closest_known(eye, &teammates(entity), range));
+    let turned = with_soldier(this, |s| {
+        s.head.as_mut().map(|head| {
+            head.look.upkeep(
+                head.now,
+                head.interval,
+                View {
+                    eye,
+                    head: was,
+                    friend,
+                },
+            )
+        })
+    })
+    .flatten();
+    if let Some(turned) = turned.filter(|turned| *turned != was) {
         let set: unsafe extern "win64" fn(usize, *const [f32; 3]) =
             std::mem::transmute(set_eye_angles);
         set(entity, &[turned.pitch, turned.yaw, 0.0]);
@@ -148,15 +176,23 @@ pub(crate) unsafe fn release_soldier(soldier: Soldier) {
 unsafe extern "win64" fn soldier_destructor(this: usize, flags: u32) -> usize {
     let b = binding();
     let original = b.base_intention_destructor;
-    if let Some(soldier) = b.soldiers.remove(&this) {
-        for behavior in std::iter::once(soldier.behavior)
-            .chain(soldier.group.as_ref().map(|tree| tree.behavior))
-        {
-            *(behavior.cast::<u8>().add(BEHAVIOR_ME).cast::<usize>()) = 0;
-        }
-        release_soldier(soldier);
-    }
-    *(this as *mut usize) = binding().base_intention_vtable;
+    // ours is let go whatever happens in it; the player's own destructor runs after regardless
+    guard(
+        "NextSoldier destructor",
+        || {
+            let soldier = b.soldiers.borrow_mut().remove(&this);
+            if let Some(soldier) = soldier {
+                for behavior in std::iter::once(soldier.behavior)
+                    .chain(soldier.group.as_ref().map(|tree| tree.behavior))
+                {
+                    *(behavior.cast::<u8>().add(BEHAVIOR_ME).cast::<usize>()) = 0;
+                }
+                release_soldier(soldier);
+            }
+        },
+        || (),
+    );
+    b.player_swap().restore(this);
     let destroy: unsafe extern "win64" fn(usize, u32) -> usize = std::mem::transmute(original);
     destroy(this, flags)
 }
@@ -186,14 +222,14 @@ pub(crate) unsafe extern "C-unwind" fn create_next_soldier(l: L) -> c_int {
     }
     let nextbot = entity + PLAYER_INEXTBOT_OFFSET;
     let intention = intention_of(nextbot);
-    if intention == 0 || *(intention as *const usize) != b.base_intention_vtable {
+    if intention == 0 || *(intention as *const usize) != b.player_swap().original {
         foundation::lua::raise_where(
             l,
             format!("player {entindex}'s intention is not a plain IIntention"),
         );
     }
     let Tree { behavior, shadow } = new_tree(nextbot);
-    b.soldiers.insert(
+    b.soldiers.borrow_mut().insert(
         intention,
         Soldier {
             behavior,
@@ -205,7 +241,7 @@ pub(crate) unsafe extern "C-unwind" fn create_next_soldier(l: L) -> c_int {
             push: [0.0, 0.0],
         },
     );
-    *(intention as *mut usize) = b.player_intention.as_ptr() as usize;
+    b.player_swap().install(intention);
     (api.settop)(l, player);
     if b.components.is_ok() {
         crate::actor_bind::attach(l, player);

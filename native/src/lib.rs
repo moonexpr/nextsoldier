@@ -10,6 +10,9 @@
 pub mod actor;
 pub mod behavior;
 pub mod body;
+// only the win64 binding hooks the engine; other builds compile it for its tests
+#[cfg_attr(not(all(windows, target_arch = "x86_64")), allow(dead_code))]
+pub(crate) mod hook;
 pub mod image;
 pub mod layout;
 pub mod locomotion;

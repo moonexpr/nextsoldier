@@ -310,12 +310,18 @@ struct Collect {
 }
 
 unsafe extern "win64" fn collect_inspect(this: *mut Collect, known: usize) -> bool {
-    if call!(known, KNOWN_ENTITY, fn() -> usize) != 0 {
-        if let Some(index) = handle_index(*((known + KNOWN_HANDLE) as *const u32)) {
-            (*this).found.push(index);
-        }
-    }
-    true
+    crate::hook::guard(
+        "IForEachKnownEntity Inspect",
+        || {
+            if call!(known, KNOWN_ENTITY, fn() -> usize) != 0 {
+                if let Some(index) = handle_index(*((known + KNOWN_HANDLE) as *const u32)) {
+                    (*this).found.push(index);
+                }
+            }
+            true
+        },
+        || false,
+    )
 }
 
 static COLLECT_VTABLE: [unsafe extern "win64" fn(*mut Collect, usize) -> bool; 1] =
@@ -559,19 +565,21 @@ unsafe fn body_at(l: L) -> (Actor, usize) {
     (actor, actor.component(l, GET_BODY))
 }
 
-/// The head a NextSoldier is given by engine.Look; None for any other actor.
-unsafe fn head_of<'a>(
+/// `f` on the head a NextSoldier is given by engine.Look; None for any other actor, or one
+/// with no head. `f` must not call into Lua or the engine.
+unsafe fn with_head_of<R>(
     l: L,
     actor: Actor,
-) -> Option<&'a mut crate::behavior::main_nextsoldier::Head> {
+    f: impl FnOnce(&mut crate::behavior::main_nextsoldier::Head) -> R,
+) -> Option<R> {
     let nextbot = actor.nextbot(l);
     if actor.offset() != Some(PLAYER_INEXTBOT_OFFSET) {
         return None;
     }
-    binding()
-        .soldiers
-        .get_mut(&intention_of(nextbot))
-        .and_then(|soldier| soldier.head.as_mut())
+    crate::engine::with_soldier(intention_of(nextbot), |soldier| {
+        soldier.head.as_mut().map(f)
+    })
+    .flatten()
 }
 
 /// body:AimHeadTowards(entity or Vector, reason) -> whether the head took it: reason names
@@ -586,16 +594,20 @@ unsafe extern "C-unwind" fn body_aim_head(l: L) -> c_int {
     let reason = foundation::lua::string_at(l, 3)
         .map(|text| String::from_utf8_lossy(text).into_owned())
         .unwrap_or_default();
-    let Some(head) = head_of(l, actor) else {
-        raise_where(
+    // Some(None): a head with no such source; raised once nothing is held
+    let aimed = with_head_of(l, actor, |head| {
+        head.look
+            .asked(&reason)
+            .map(|source| head.look.aim(head.now, source, target))
+    });
+    let taken = match aimed {
+        Some(Some(taken)) => taken,
+        Some(None) => raise_where(l, format!("its head has no Asked source {reason:?}")),
+        None => raise_where(
             l,
             format!("actor {}'s head has no config: engine.Look", actor.entindex),
-        );
+        ),
     };
-    let Some(source) = head.look.asked(&reason) else {
-        raise_where(l, format!("its head has no Asked source {reason:?}"));
-    };
-    let taken = head.look.aim(head.now, source, target);
     l.pushboolean(taken as c_int);
     1
 }
@@ -604,8 +616,8 @@ unsafe extern "C-unwind" fn body_aim_head(l: L) -> c_int {
 /// answer, always yes, for an actor whose head is not ours.
 unsafe extern "C-unwind" fn body_head_steady(l: L) -> c_int {
     let (actor, body) = body_at(l);
-    let steady = match head_of(l, actor) {
-        Some(head) => head.look.is_steady(),
+    let steady = match with_head_of(l, actor, |head| head.look.is_steady()) {
+        Some(steady) => steady,
         None => call!(body, BODY_HEAD_STEADY, fn() -> bool),
     };
     l.pushboolean(steady as c_int);
@@ -615,8 +627,10 @@ unsafe extern "C-unwind" fn body_head_steady(l: L) -> c_int {
 /// body:IsHeadAimingOnTarget() -> it has a target and has come to rest on it.
 unsafe extern "C-unwind" fn body_head_on_target(l: L) -> c_int {
     let (actor, body) = body_at(l);
-    let on = match head_of(l, actor) {
-        Some(head) => head.look.target().is_some() && head.look.is_steady(),
+    let on = match with_head_of(l, actor, |head| {
+        head.look.target().is_some() && head.look.is_steady()
+    }) {
+        Some(on) => on,
         None => call!(body, BODY_HEAD_ON_TARGET, fn() -> bool),
     };
     l.pushboolean(on as c_int);

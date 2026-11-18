@@ -48,6 +48,14 @@ mod hooks {
         this: *mut LuaAction,
         _me: *mut c_void,
     ) -> *mut Action {
+        engine::guarded(
+            "NextLegs initial_contained",
+            || initial_contained_body(this, _me),
+            std::ptr::null_mut,
+        )
+    }
+
+    unsafe fn initial_contained_body(this: *mut LuaAction, _me: *mut c_void) -> *mut Action {
         engine::with_config(this, |l| {
             (api().getfield)(l, -1, c"initial".as_ptr());
             engine::action_from_top(l, this)

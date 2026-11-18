@@ -361,14 +361,20 @@ pending-result logic apply ([engine.rs L1150-L1166](../native/src/engine.rs#L115
   ([Cargo.toml L13-L15](../native/Cargo.toml#L13-L15)). *Inference:* these
   frames hold no `Drop` values when they raise, apart from formatted
   `String`s that are passed to the raise.
-- **Panics in `extern "win64"` hooks.** Not every hook guards against one.
-  `soldier_update` indexes `binding().soldiers[&this]` after a `get_mut`
-  ([main_nextsoldier.rs L69](../native/src/behavior/main_nextsoldier.rs#L69)),
-  and `binding()` `expect`s an open binding
-  ([engine.rs L143](../native/src/engine.rs#L143)). *Inference:* a panic
-  cannot unwind out of a non-`-unwind` `extern` function, so it would
-  **abort srcds**. These are invariants today (the hook exists only while the
-  map holds the key), but they are not checked the way a Lua error is.
+- **Panics in `extern "win64"` hooks.** Every hook the engine calls through
+  a vtable of ours runs its body under `hook::guard`
+  ([hook.rs L50-L65](../native/src/hook.rs#L50-L65)), a `catch_unwind`: a
+  panic answers as if the hook were undefined (`Continue`, no action, an
+  undefined answer), Lua's stack is put back (`engine::guarded`,
+  [engine.rs L186-L198](../native/src/engine.rs#L186-L198)), and the message
+  is kept for `engine.Panics()` (each "hook: message", at most 32, then a
+  count). Nothing unwinds into the engine's frames. Two limits: a panic
+  midway leaves what it had changed changed (a destructor that panics after
+  the engine's own has run still frees nothing more), and `catch_unwind` is
+  safe here only because a hook enters Lua through `pcall` alone, so a Lua
+  error never unwinds through a guarded frame. A destructor's own part (the
+  soldier's, the legs') is guarded apart, so the engine's destructor still
+  runs after a panic in ours.
 - **Refusing to bind.** Any mismatch returns `Err(String)` from `bind`, and
   the result is published as `nextsoldier.engine.refused`. Nothing is
   written to the engine ([engine.rs L1787-L1790](../native/src/engine.rs#L1787-L1790)).
@@ -424,19 +430,20 @@ processes ticked in `ILocomotion::Update` and by behaviours that wait in
 (ledge climb, vault, ladder) is a parametric motion `at(t)` advanced on every
 `Think` ([sv_locomotion.lua L110-L123](../lua/entities/base_nextbot2/sv_locomotion.lua#L110-L123)).
 
-**Re-entrancy is the real hazard.** A hook calls Lua. That Lua can call
-`nextsoldier.engine.*` (`Insert`, `Event`, `Query`), which calls `binding()`
-again while the outer frame still holds a `&mut Binding`. Examples are
-`soldier_update` holding `b` across `run(tree)`
-([main_nextsoldier.rs L56-L79](../native/src/behavior/main_nextsoldier.rs#L56-L79))
-and `engine.Event` swapping `binding().event` around `send_command`
-([engine.rs L1162-L1164](../native/src/engine.rs#L1162-L1164)).
-*Inference:* under Rust's aliasing rules, two live `&mut` to the same
-`static` are undefined behaviour even on one thread. Today it works because
-the outer frames do not touch the borrowed fields after the nested call. A
-`RefCell` or a scoped accessor would make this checkable. `engine.Event`
-already saves and restores the outer event, so nested events are handled
-correctly ([engine.rs L1162](../native/src/engine.rs#L1162)).
+**Re-entrancy.** A hook calls Lua, and that Lua can call
+`nextsoldier.engine.*` (`Insert`, `Event`, `Query`), which reaches the
+binding again. `binding()` is a shared `&'static Binding`; what changes in it
+(the live actions, ids, interned reasons, adopted roots, the roster, the
+soldiers, the legs, the event in flight) is behind a `Cell` or `RefCell`
+([engine.rs L45-L88](../native/src/engine.rs#L45-L88)), borrowed between calls
+into Lua or the engine and never across one: `soldier_update` copies its
+trees' pointers out, then runs them, and looks its group up again after its
+main tree's Lua ([main_nextsoldier.rs](../native/src/behavior/main_nextsoldier.rs));
+a soldier's fields are changed through `with_soldier`, whose closure may not
+call out. A borrow held across a nested call would now panic, which the
+guard catches, rather than alias two `&mut`. `engine.Event` saves and
+restores the outer event, and `OnCommandString` copies it out before calling
+the hooks, so nested events are handled.
 
 **Ordering inside a tick.** The engine updates a child action before its
 container. On an NPC, the actions its behaviour holds therefore update

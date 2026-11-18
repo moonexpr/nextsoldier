@@ -178,6 +178,14 @@ mod hooks {
         this: *mut LuaAction,
         _me: *mut c_void,
     ) -> *mut Action {
+        engine::guarded(
+            "ScenarioMonitor initial_contained",
+            || initial_contained_body(this, _me),
+            null_mut,
+        )
+    }
+
+    unsafe fn initial_contained_body(this: *mut LuaAction, _me: *mut c_void) -> *mut Action {
         let place = chosen(this);
         (*this).state = encode(place, first_wait((*this).id, rechoose(this)));
         engine::with_config(this, |l| {
@@ -234,6 +242,22 @@ mod hooks {
     }
 
     unsafe extern "win64" fn update(
+        this: *mut LuaAction,
+        ret: *mut ActionResult,
+        _me: *mut u8,
+        interval: f32,
+    ) -> *mut ActionResult {
+        engine::guarded(
+            "ScenarioMonitor update",
+            || update_body(this, ret, _me, interval),
+            || {
+                ret.write(Outcome::Continue.action_result());
+                ret
+            },
+        )
+    }
+
+    unsafe fn update_body(
         this: *mut LuaAction,
         ret: *mut ActionResult,
         _me: *mut u8,

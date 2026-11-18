@@ -9,6 +9,7 @@
 //! its intention's address. A bot player's are main_nextsoldier's.
 
 use crate::engine::{binding, release_tree, Tree};
+use crate::hook::guard;
 use crate::layout::*;
 use std::ptr::null_mut;
 
@@ -30,22 +31,35 @@ unsafe fn main_behavior(this: usize) -> *mut u64 {
 }
 
 unsafe extern "win64" fn legs_next_contained(this: usize, current: *mut u64) -> *mut u64 {
-    match binding().npc_legs.get(&this) {
-        Some(legs) if current == main_behavior(this) => legs.tree.behavior,
-        _ => null_mut(),
-    }
+    guard(
+        "legs NextContainedResponder",
+        || match binding().npc_legs.borrow().get(&this) {
+            Some(legs) if current == main_behavior(this) => legs.tree.behavior,
+            _ => null_mut(),
+        },
+        null_mut,
+    )
 }
 
 /// GMod's Update (the main tree), then the legs' at the same interval. A Lua hook that lets
 /// the legs go (engine.EndGroup) from inside the main tree's update is seen here: they are
 /// looked up after it.
 unsafe extern "win64" fn legs_update(this: usize) {
+    guard("legs Update", || update(this), || ())
+}
+
+unsafe fn update(this: usize) {
     let run: unsafe extern "win64" fn(*mut u64) = std::mem::transmute(binding().intention_update);
     run(this as *mut u64);
-    let Some(legs) = binding().npc_legs.get(&this) else {
+    // copied out: the legs' own update runs Lua
+    let Some(shadow) = binding()
+        .npc_legs
+        .borrow()
+        .get(&this)
+        .map(|legs| legs.tree.shadow)
+    else {
         return;
     };
-    let shadow = legs.tree.shadow;
     let interval = *((this + COMPONENT_INTERVAL) as *const f32);
     *(shadow.cast::<u8>().add(COMPONENT_INTERVAL).cast::<f32>()) = interval;
     run(shadow);
@@ -55,16 +69,23 @@ unsafe extern "win64" fn legs_update(this: usize) {
 /// OnEnd on a half-destroyed bot (their Behavior's actor cleared), then GMod's own.
 unsafe extern "win64" fn legs_destructor(this: usize, flags: u32) -> usize {
     let b = binding();
-    if let Some(legs) = b.npc_legs.remove(&this) {
-        *(legs
-            .tree
-            .behavior
-            .cast::<u8>()
-            .add(BEHAVIOR_ME)
-            .cast::<usize>()) = 0;
-        release_tree(legs.tree);
-    }
-    *(this as *mut usize) = b.intention_vtable;
+    guard(
+        "legs destructor",
+        || {
+            let legs = b.npc_legs.borrow_mut().remove(&this);
+            if let Some(legs) = legs {
+                *(legs
+                    .tree
+                    .behavior
+                    .cast::<u8>()
+                    .add(BEHAVIOR_ME)
+                    .cast::<usize>()) = 0;
+                release_tree(legs.tree);
+            }
+        },
+        || (),
+    );
+    b.npc_swap().restore(this);
     let destroy: unsafe extern "win64" fn(usize, u32) -> usize =
         std::mem::transmute(b.intention_destructor);
     destroy(this, flags)
@@ -74,10 +95,11 @@ unsafe extern "win64" fn legs_destructor(this: usize, flags: u32) -> usize {
 /// whether it had any.
 pub(crate) unsafe fn detach(intention: usize) -> bool {
     let b = binding();
-    let Some(legs) = b.npc_legs.remove(&intention) else {
+    let legs = b.npc_legs.borrow_mut().remove(&intention);
+    let Some(legs) = legs else {
         return false;
     };
-    *(intention as *mut usize) = b.intention_vtable;
+    b.npc_swap().restore(intention);
     release_tree(legs.tree);
     true
 }
