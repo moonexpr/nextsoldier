@@ -92,13 +92,7 @@ mod tests {
 
     #[test]
     fn the_servers_binary_has_what_a_head_reaches() {
-        let Ok(home) = std::env::var("HOME") else {
-            return;
-        };
-        let path = format!(
-            "{home}/Library/Application Support/CrossOver/Bottles/GModServer/drive_c/Steam/steamapps/common/GarrysModServer/garrysmod/bin/win64/server.dll"
-        );
-        let Ok(bytes) = std::fs::read(path) else {
+        let Some(bytes) = crate::image::server_dll() else {
             return;
         };
         let image = Image::parse(&bytes, None).unwrap();

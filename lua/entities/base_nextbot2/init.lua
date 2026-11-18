@@ -1,0 +1,254 @@
+-- base_nextbot2, server side: the composition root. It builds the bot's components into
+-- self.state, puts its root in the engine's Behavior and owns its life; each component's
+-- state and update are its own file's:
+--   net     shared.lua      what the clients are told
+--   loco    sv_locomotion   the path followed, scrambles, jumps (sv_jumps)
+--   body    sv_body         hull, posture, animation, eyes
+--   senses  sv_vision       what it sees and hears, its enemy, its attention
+--   root    sv_main         the engine Action at its Behavior's top
+--   life    here            alive, lingering, its death sequence
+AddCSLuaFile("cl_init.lua")
+AddCSLuaFile("shared.lua")
+AddCSLuaFile("sh_helpers.lua")
+include("shared.lua")
+local Loco = include("sv_locomotion.lua")
+include("sv_jumps.lua")
+local Body = include("sv_body.lua")
+local Senses = include("sv_vision.lua")
+local Root = include("sv_main.lua")
+
+local Action = nextsoldier.behavior.action
+local Locomotion = nextsoldier.locomotion
+-- The mode hosting the bot gives what NextSoldier does not read for itself.
+local Host = nextsoldier.host
+-- The live bots on the base, which others' noises reach.
+local Bots = nextsoldier.bots
+
+-- What lasts one life (Reset begins another).
+local function Life()
+	return {
+		alive = true,
+		-- seconds its body stays once dead (Linger), when it does not ragdoll
+		linger = 0,
+		-- the sequence its body plays out as it dies (DeathSequence), or nil
+		deathSequence = nil,
+	}
+end
+
+-- Says why a bot cannot be one and has it removed next tick: what it needs is missing.
+local function Refuse(bot, why)
+	ErrorNoHalt(bot:GetClass() .. ": " .. why .. "; removed\n")
+	SafeRemoveEntityDelayed(bot, 0)
+end
+
+-------------------------------------------------------------------------------
+-- The bot: setup, life
+
+-- Its profile first, which the class has its say over (OnProfile); then the bot itself, each
+-- component made from its part of the profile, and last its root in the engine's Behavior. A
+-- class with more calls this through, then builds its own.
+function ENT:Initialize()
+	local engine = nextsoldier.engine
+	if not (engine and engine.Adopt) then
+		local refused = engine and engine.refused
+		Refuse(self, "base_nextbot2 needs NextSoldier's binary (nextsoldier.engine"
+			.. (refused and ": " .. refused or ", not loaded") .. ")")
+		return
+	end
+	self:SetupProfile()
+	self:OnProfile()
+	local nextbot = self.NextBotDefaults
+	self:SetHealth(nextbot.SpawnHealth)
+	self:SetMaxHealth(nextbot.SpawnHealth)
+	-- what it walks on: under the engine's NPC mask a body on a map built for players walks a
+	-- stair's bare treads, not the clip laid over them
+	self:SetSolidMask(Host.current:SolidMask())
+	-- an NPC to the map: a trigger flagged for NPCs (a spawn door's) sees it only so
+	self:AddFlags(FL_NPC)
+	self.state = {}
+	self:SetupNWProps()
+	local state = self.state
+	state.body = Body.Initialize(self)
+	-- after the body, which sets its model
+	self:SetupCache()
+	state.life = Life()
+	state.loco = Loco.Initialize(self)
+	state.senses = Senses.New(self)
+	Bots[self] = true
+	-- its root, in CLuaBehaviour's place: CLuaNextBot::Spawn resets the intention before it
+	-- calls this, so the root holds for the bot's life
+	local adopted, why = pcall(engine.Adopt, self, self:RootAction(), self)
+	if not adopted then
+		Refuse(self, "its root was refused: " .. tostring(why))
+		return
+	end
+	state.debug = Action.DebugNpc(self, engine.Stack, engine.GroupStack)
+end
+
+-- Its root (sv_main), one per bot, named for its class on the stack: a class with a root of
+-- its own returns its own.
+function ENT:RootAction() return Root:New({ name = self:GetClass() }) end
+
+-- Its first behaviour, an engine action contained under its root, started by the engine
+-- before BehaveStart; none by default (a class's own, or what it inserts).
+function ENT:InitialAction() end
+
+-- Begins again (TF2's INextBot::Reset): a new life, its senses, path, scramble and jumps
+-- afresh, and its networked properties at their defaults. What it holds and how it stands are
+-- kept.
+function ENT:Reset()
+	local state = self.state
+	state.life = Life()
+	state.loco = Loco.New(self)
+	state.senses = Senses.New(self)
+	self:SetupNWProps()
+end
+
+function ENT:IsAlive() return self.state.life.alive end
+function ENT:IsDead() return not self:IsAlive() end
+function ENT:IsDown() return false end
+
+-- Hurt (the engine raises this before the damage is taken): whoever did it is noticed at the
+-- next look, wherever it stands, and its head turns to them at once (its attention's "hurt"
+-- request).
+function ENT:OnInjured(dmg)
+	local attacker = dmg:GetAttacker()
+	if IsValid(attacker) and attacker ~= self then
+		self.state.senses.attacker = attacker
+		self:AttendAs("hurt", attacker)
+		self:Refocus()
+	end
+end
+
+-- Dead: the class's OnDeath, then the body: a ragdoll (RagdollOnDeath), or removed once it has
+-- lingered (Linger: the clients' ragdoll handoff), with no coroutine to pause, as TF2 keeps
+-- none.
+function ENT:OnKilled(dmg)
+	local life = self.state.life
+	if not life.alive then return end
+	life.alive, life.linger = false, 0
+	self.state.senses.enemy = nil
+	self.state.loco.scramble = nil
+	hook.Run("OnNPCKilled", self, dmg:GetAttacker(), dmg:GetInflictor())
+	self:OnDeath(dmg)
+	if self.NextBotDefaults.RagdollOnDeath then
+		self:BecomeRagdoll(dmg)
+	else
+		SafeRemoveEntityDelayed(self, life.linger)
+	end
+end
+
+function ENT:Linger(seconds)
+	local life = self.state.life
+	life.linger = math.max(life.linger, seconds)
+end
+
+-- Dying, its body plays sequence once, from the start, as its last (a canned death), and
+-- nothing else; the sequence's length in seconds.
+function ENT:DeathSequence(sequence)
+	self.state.life.deathSequence = sequence
+	self:ResetSequence(sequence)
+	self:SetCycle(0)
+	self:SetPlaybackRate(1)
+	return self:SequenceDuration(sequence)
+end
+
+-- No longer one of the live bots others' noises reach; what its root holds ends now, while it
+-- is whole (the engine's own end comes from its destructor, when an OnEnd could no longer use
+-- it). Its root goes with it.
+function ENT:OnRemove()
+	Bots[self] = nil
+	if self.state and self.state.debug then nextsoldier.engine.End(self) end
+end
+
+-------------------------------------------------------------------------------
+-- The update: no coroutine. The engine's hooks update its components each tick, as TF2's
+-- INextBot::Update does: Think its locomotion and senses, BodyUpdate its body, and its root
+-- (the engine's Behavior) BehaveStart once and BehaveUpdate each update.
+
+-- Once, as its root starts (after what it contains has): nothing of its own, its components
+-- fresh from Initialize. A class begins its own here.
+function ENT:BehaveStart() end
+
+-- Each update, from its root: alive and not scrambling, its pace (the class's, slowed while it
+-- recovers from a hard landing). A class decides what it does here, or in its actions.
+function ENT:BehaveUpdate(interval)
+	if not self.state or not self:IsAlive() or self:IsScrambling() then return end
+	local speed = self:CalcDesiredSpeed()
+	self.loco:SetDesiredSpeed(Locomotion.Recovering(speed, CurTime(), self.state.loco.impactUntil))
+end
+
+-- How fast it wants to go now: its walk (a class weighs its own state).
+function ENT:CalcDesiredSpeed() return self.LocomotionDefaults.WalkSpeed end
+
+function ENT:Think()
+	if not self.state then return end
+	if self.NSDebugDrawPath then
+		local path = self:GetPath()
+		if path and path:IsValid() then path:Draw() end
+	end
+	if self:IsAlive() then
+		local now = CurTime()
+		self.state.loco:Update(now)
+		self.state.senses:Update(now)
+	end
+	self:NextThink(CurTime())
+	return true
+end
+
+function ENT:BodyUpdate()
+	if self.state then self.state.body:Update(CurTime()) end
+end
+
+-------------------------------------------------------------------------------
+-- Debugging: the generic debug layer's behavior view. What its root holds, as the engine holds
+-- it, when it holds anything; else the class's own name for what it does (NSBehavior).
+
+function ENT:NSDebugStack()
+	local debug = self.state.debug
+	if debug and #nextsoldier.engine.Stack(self) > 1 then return debug:Stack() end
+	local name = self.NSBehavior or self:GetClass()
+	return self:GetClass(), {
+		{
+			depth = 0,
+			name = name,
+			short = name,
+		},
+	}
+end
+
+function ENT:NSDebugWatch(log)
+	local debug = self.state.debug
+	if debug then debug:Watch(log) end
+	self.NSDebugBehaviorLog = log
+end
+
+function ENT:NSDebugBehaviorChanged(from, to)
+	local log = self.NSDebugBehaviorLog
+	if log and from ~= to then
+		log:Event((from or "(none)") .. " -> " .. to)
+	end
+end
+
+-- Whether its root is still the one it adopted: false once something reset its intention,
+-- which put a CLuaBehaviour back (it then runs BehaveStart and BehaveUpdate as any GMod
+-- NextBot's).
+function ENT:IsAdopted() return nextsoldier.engine.Adopted(self) end
+
+-------------------------------------------------------------------------------
+-- The hooks' defaults, for a class that does not define one or calls this one through. The
+-- ones with work of their own are their component's: OnStartClimbing and CustomClimbing
+-- (sv_jumps), OnSound (sv_vision), GetPathGenerator (sv_locomotion).
+
+-- Its own copy of its profile (self.BodyDefaults and the rest), before anything is built from
+-- it: a class changes this bot's (a model drawn at random, a pace varied).
+function ENT:OnProfile() end
+function ENT:OnNewEnemy(enemy) end
+function ENT:OnEnemyChange(old, new) end
+function ENT:OnLastEnemy(enemy) end
+function ENT:OnFetchEnemy(a, b) return nil end
+function ENT:OnSpotted(ent) end
+function ENT:OnLost(ent) end
+function ENT:OnComputePath(from, to, ladder) return nil end
+function ENT:OnUpdateAnimation() return nil end
+function ENT:OnDeath(dmg) end

@@ -226,6 +226,51 @@ impl<'a> Image<'a> {
         let at = self.at(rva)?;
         self.bytes.get(at..at + len)
     }
+
+    /// Whether the `len` bytes of code at `rva` load the address `target` (an RVA) with a
+    /// RIP-relative `lea`, as a constructor loads its class's vtable.
+    pub fn loads_address(&self, rva: usize, len: usize, target: usize) -> bool {
+        self.code(rva, len)
+            .is_some_and(|code| lea_targets(code, rva).contains(&target))
+    }
+}
+
+/// The addresses (RVAs) the RIP-relative `lea`s in `code`, found at `rva`, load: `lea r64,
+/// [rip + disp32]` is REX.W (0x48 or 0x4C), 0x8D, a ModRM with mod 00 and r/m 101, then the
+/// displacement from the instruction's end. A scan, not a disassembly: bytes that merely look
+/// like one count too, which only matters to a check that wants a target found.
+pub fn lea_targets(code: &[u8], rva: usize) -> Vec<usize> {
+    let mut found = Vec::new();
+    for at in 0..code.len().saturating_sub(6) {
+        if (code[at] == 0x48 || code[at] == 0x4C)
+            && code[at + 1] == 0x8D
+            && code[at + 2] & 0xC7 == 0x05
+        {
+            let disp = i32::from_le_bytes([code[at + 3], code[at + 4], code[at + 5], code[at + 6]]);
+            let end = rva + at + 7;
+            found.push((end as i64 + disp as i64) as usize);
+        }
+    }
+    found
+}
+
+/// The server's win64 `server.dll`, for the tests that read the binary itself: the file
+/// `NEXTSOLDIER_SERVER_DLL` names (a steamcmd download of app 4020), else the dev server's
+/// under CrossOver; none on a machine with neither, and those tests pass without reading it.
+#[cfg(test)]
+pub(crate) fn server_dll() -> Option<Vec<u8>> {
+    if let Ok(path) = std::env::var("NEXTSOLDIER_SERVER_DLL") {
+        return Some(
+            std::fs::read(&path).unwrap_or_else(|e| panic!("NEXTSOLDIER_SERVER_DLL {path}: {e}")),
+        );
+    }
+    let home = std::env::var("HOME").ok()?;
+    ["GarrysMod", "GarrysModServer"].iter().find_map(|folder| {
+        std::fs::read(format!(
+            "{home}/Library/Application Support/CrossOver/Bottles/GModServer/drive_c/Steam/steamapps/common/{folder}/garrysmod/bin/win64/server.dll"
+        ))
+        .ok()
+    })
 }
 
 #[cfg(test)]
@@ -343,13 +388,7 @@ mod tests {
     /// The server's own binary, when this machine has it: what the layout was read from.
     #[test]
     fn the_servers_binary_has_the_classes_the_engine_binding_needs() {
-        let Ok(home) = std::env::var("HOME") else {
-            return;
-        };
-        let path = format!(
-            "{home}/Library/Application Support/CrossOver/Bottles/GModServer/drive_c/Steam/steamapps/common/GarrysMod/garrysmod/bin/win64/server.dll"
-        );
-        let Ok(bytes) = std::fs::read(path) else {
+        let Some(bytes) = server_dll() else {
             return;
         };
         let image = Image::parse(&bytes, None).unwrap();
@@ -381,6 +420,26 @@ mod tests {
         assert_eq!(
             image.vtables(crate::layout::BEHAVIOR_CLASS).unwrap().len(),
             2
+        );
+    }
+
+    #[test]
+    fn test_lea_targets_reads_rip_relative_loads() {
+        // lea rax, [rip + 0x10] at 0x1000: ends at 0x1007, loads 0x1017; then lea r8, [rip - 8]
+        let code = [
+            0x48, 0x8D, 0x05, 0x10, 0, 0, 0, 0x4C, 0x8D, 0x05, 0xF8, 0xFF, 0xFF, 0xFF, 0x90,
+        ];
+        assert_eq!(lea_targets(&code, 0x1000), vec![0x1017, 0x1006]);
+    }
+
+    #[test]
+    fn test_lea_targets_skips_other_addressing() {
+        // lea rax, [rcx + 0x10] (mod 01): not RIP-relative
+        let code = [0x48, 0x8D, 0x41, 0x10, 0x90, 0x90, 0x90, 0x90];
+        assert!(lea_targets(&code, 0x1000).is_empty());
+        assert!(
+            lea_targets(&[0x48, 0x8D], 0x1000).is_empty(),
+            "too short to hold one"
         );
     }
 }

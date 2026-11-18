@@ -8,7 +8,7 @@ Rust binary module, `gmsv_nextsoldier_win64.dll`. On a win64 server that
 module runs a soldier's behaviours as the engine's own
 `Action<CLuaNextBot>` objects, so they live inside the real `IIntention` and
 `Behavior` and no Lua copy of the statechart is needed
-([`native/src/lib.rs`](native/src/lib.rs#L1-L7)).
+([`native/src/lib.rs`](native/src/lib.rs#L1-L6)).
 
 NextSoldier only describes the soldier. Strategy (fire teams, squads, lanes,
 scenarios) is in the separate `wartactics` addon, and rounds and teams are
@@ -28,12 +28,14 @@ projects that push NextBot further (sigsegv-mvm, Actions, CBaseNPC, NavBot), see
 |---|---|
 | `lua/nextsoldier/sh_init.lua` | The loader. It `require`s the binary when it is installed and includes every file on a line of its own, in dependency order ([L13-L76](lua/nextsoldier/sh_init.lua#L13-L76)) |
 | `lua/nextsoldier/` | The soldier's collections: `world`, `body`, `locomotion`, `senses`, `behavior`, `squad`, plus `host` (the port a mode implements) and `base` (the DrGBase interface the base entity reimplements) |
-| `lua/entities/base_nextsoldier/` | The base entity, built as the composition root: `init.lua` builds `self.state.{body, intention, life, loco, senses}`, and each component's update lives in its own `sv_*.lua` ([init.lua L1-L9](lua/entities/base_nextsoldier/init.lua#L1-L9)) |
+| `lua/entities/base_nextbot2/` | The NextBot base: GMod's `base_nextbot` remade on NextSoldier, TF2-shaped (no coroutine, no `MoveToPos`). `init.lua` builds `self.state.{body, life, loco, senses, net, cache}` and adopts its root, an engine `Action` of ours in place of `CLuaBehaviour` (`sv_main.lua`); each component's update lives in its own `sv_*.lua` ([init.lua L1-L9](lua/entities/base_nextbot2/init.lua#L1-L9)). Needs the binary |
+| `lua/entities/base_nextsoldier/` | The soldier on it: relations and factions, its intention, weapons and aim (`sv_intention`, `sv_weapons`, `sv_aim`) ([init.lua L1-L5](lua/entities/base_nextsoldier/init.lua#L1-L5)) |
 | `lua/includes/modules/responserules*.lua`, `scripts/responserules/` | Response rules: what a soldier says, and when |
 | `native/` | The Rust crate (`cdylib` + `rlib`). It depends on foundation's crate by path at `../../foundation/native` ([Cargo.toml](native/Cargo.toml#L12)) |
 | `native/src/layout.rs` | GMod's win64 NextBot object layout: slots, offsets and `#[repr(C)]` structs |
 | `native/src/image.rs` | Reads PE32+ and MSVC RTTI to find classes and vtables in the running `server.dll` |
 | `native/src/engine.rs` | The binding: cloned vtables, hooks that call Lua, and the `nextsoldier.engine` library |
+| `native/src/root.rs` | The root a NextBot adopts in `CLuaBehaviour`'s place: which of `CLuaBehaviour`'s slots it keeps (the `NEXTBOT` hooks' handlers) and which are ours, checked slot by slot against the running binary |
 | `native/src/behavior/` | `main_nextsoldier` (a bot player's intention), `main_nextlegs` (the tree that runs beside it), and the native `TacticalMonitor` and `ScenarioMonitor` |
 | `native/src/body/` | `look` (IBody head aim, run every tick), `attention` (the focus model, which also has a Lua twin), `reach` (engine functions read from the Lua glue) |
 | `native/src/{locomotion,vision,outcome,scenarios}.rs` | Plain-Rust models that the tests cover: group separation, closest known entity, action results, the scenario registry |
@@ -53,7 +55,7 @@ projects that push NextBot further (sigsegv-mvm, Actions, CBaseNPC, NavBot), see
    bytes. If everything matches, it publishes `nextsoldier.engine` and
    `player.CreateNextSoldier`. Otherwise it publishes
    `nextsoldier.engine.refused` with the reason and leaves the engine
-   untouched ([engine.rs L1583-L1622](native/src/engine.rs#L1583-L1622)).
+   untouched ([engine.rs L1720-L1759](native/src/engine.rs#L1720-L1759)).
    Either way it also publishes `wartactics.scenarios` and
    `nextsoldier.body.attention`.
 3. The loader then includes the Lua collections. The native `attention`, if
@@ -65,21 +67,33 @@ build loads but does not bind ([unbound.rs](native/src/unbound.rs#L1-L7)).
 
 ## Using it
 
-**An NPC.** Derive from `base_nextsoldier`. If the class's
-`ENT:NSInitialAction()` returns a table of hooks, `BehaveStart` inserts that
-table as the engine's own action under GMod's `CLuaBehaviour`
-([init.lua L147-L158](lua/entities/base_nextsoldier/init.lua#L147-L158)).
-The base's own Lua intention (sight, enemy choice, chase or back off, attack)
-runs from `BehaveUpdate` in every case, beside any engine action
-([init.lua L166-L174](lua/entities/base_nextsoldier/init.lua#L166-L174),
-[sv_intention.lua L48-L82](lua/entities/base_nextsoldier/sv_intention.lua#L48-L82)).
+**An NPC.** Derive from `base_nextbot2` (any NextBot) or `base_nextsoldier`
+(a soldier). As it initializes, the bot adopts its root: an engine `Action` of
+ours takes `CLuaBehaviour`'s place at the top of its `Behavior`
+(`engine.Adopt`, `ENT:RootAction`). The `NEXTBOT` hooks still fire; the root's
+start and update call `BehaveStart` and `BehaveUpdate` as `CLuaBehaviour`'s
+did, and it contains the class's `ENT:InitialAction()`, an engine action
+([init.lua L50-L90](lua/entities/base_nextbot2/init.lua#L50-L90);
+[sv_main.lua](lua/entities/base_nextbot2/sv_main.lua#L1-L29)). On
+`base_nextsoldier`, a class's `ENT:NSInitialAction()` is inserted under the
+root from `BehaveStart`
+([init.lua L58-L64](lua/entities/base_nextsoldier/init.lua#L58-L64)), and
+its Lua intention (sight, enemy choice, chase or back off, attack) runs from
+`BehaveUpdate` in every case, beside any engine action
+([init.lua L76-L85](lua/entities/base_nextsoldier/init.lua#L76-L85),
+[sv_intention.lua L44-L80](lua/entities/base_nextsoldier/sv_intention.lua#L44-L80)).
 Movement uses one of three tools:
 
 | Tool | Use | Repaths when |
 |---|---|---|
-| `ENT:ChasePath(target)` | a moving entity | its goal moves more than 32 u, or its path is older than 0.5 s |
+| `ENT:ChasePath(target)` | a moving entity | its path is at least 0.5 s old, and its goal moved more than 32 u or a third of the distance, or the path is older than 0.5 s |
 | `ENT:FollowPath(goal)` | a goal that stays put, or nearly | its goal moves more than 64 u, or its path is older than 2 s |
 | `ENT:PrecisePath(goal)` | a spot to stand on exactly | its goal moves more than 8 u |
+
+In every mode a path that finds no way holds its goal for `0.005 × distance`
+seconds (at most 2) before trying again, unless the goal moves away; and the
+same goal asked by another tool keeps its path, retuned
+(`Pursuit.Decide`).
 
 The thresholds are in
 [`locomotion/pursuit.lua`](lua/nextsoldier/locomotion/pursuit.lua#L24-L47).
@@ -110,18 +124,19 @@ constructors
 ([tactical](native/src/behavior/monitor_nextsoldier_tactical.rs#L61-L82),
 [scenario](native/src/behavior/monitor_nextsoldier_scenario.rs#L70-L93),
 [NextLegs](native/src/behavior/main_nextlegs.rs#L32-L45),
-[Look](native/src/engine.rs#L1331-L1361)).
+[Look](native/src/engine.rs#L1442-L1472)).
 
 ### `nextsoldier.engine` (bound servers only)
 
 | Function | What |
 |---|---|
-| `Insert(bot, action[, me])` | Make `action` the bot's running action: under `CLuaBehaviour` on a NextBot, or as the root on a NextSoldier |
+| `Adopt(bot, action[, me])` / `Adopted(bot)` | Put `action` at a NextBot's root in `CLuaBehaviour`'s place, keeping its `NEXTBOT` hooks' handlers (from `Initialize`); whether it still is |
+| `Insert(bot, action[, me])` | Make `action` the bot's running action: under its root on a NextBot (`CLuaBehaviour`, or the one it adopted), or as the root on a NextSoldier |
 | `InsertGroup` / `UpdateGroup` / `EndGroup` / `GroupStack` | The second tree that runs beside the main one (NextLegs) |
 | `Event(bot, name, ...)` | Deliver an event through the engine's own `OnCommandString`, so the engine's priorities and pending results apply |
 | `Query(bot, name, ...)` | Ask from the innermost action outward; returns the first answer |
 | `Command(bot, text)` | The same as `nb_command` |
-| `End(bot)` | Run every `OnEnd` while the bot still exists |
+| `End(bot)` | Run every `OnEnd` while the bot still exists (an adopted root is not ended, only what it holds) |
 | `Pace(soldier)` / `Update(soldier, dt)` | Take the main tree off the engine's schedule and run it when Lua says |
 | `Look`, `LookWatch`, `LookClock`, `LookLines` | Configure the head once. After that, Rust turns it every tick |
 | `GroupPush`, `GroupSpacing`, `Separation` | The boids separation push |
@@ -129,21 +144,23 @@ constructors
 | `TacticalMonitor{}`, `ScenarioMonitor{}`, `NextLegs{}` | Configs for the native action kinds |
 
 The function table is at
-[engine.rs L1401-L1423](native/src/engine.rs#L1401-L1423).
+[engine.rs L1512-L1536](native/src/engine.rs#L1512-L1536).
 
 ## Building and testing
 
 ```sh
 cd native
 cargo test                                          # pure models, layout offsets, PE/RTTI reader
+NEXTSOLDIER_SERVER_DLL=.../garrysmod/bin/win64/server.dll cargo test  # and against a real server.dll
 cargo build --release --target x86_64-pc-windows-msvc  # gmsv_nextsoldier_win64.dll
 ```
 
 The crate needs foundation's crate checked out next to this repository
-(`../foundation/native`, relative to the repository root). Two tests read a
-real `server.dll` from a CrossOver bottle under `$HOME` and pass silently
-when it is not there
-([image.rs](native/src/image.rs#L345-L385), [reach.rs](native/src/body/reach.rs#L94-L111)).
+(`../foundation/native`, relative to the repository root). Three tests read a
+real `server.dll`: the one `NEXTSOLDIER_SERVER_DLL` names (steamcmd's app
+4020, `+@sSteamCmdForcePlatformType windows`), else one in a CrossOver bottle
+under `$HOME`; they pass silently when there is none
+([image.rs](native/src/image.rs#L257-L274), [reach.rs](native/src/body/reach.rs#L93-L104), [root.rs](native/src/root.rs#L158-L174)).
 The Lua is tested by the host monorepo's LuaJIT harness (jaycemod:
 `.devtools/bin/check_lua.sh nextsoldier`).
 
@@ -154,8 +171,13 @@ The Lua is tested by the host monorepo's LuaJIT harness (jaycemod:
   ([layout.rs L1-L5](native/src/layout.rs#L1-L5)).
 - The engine delivers `OnInjured`, `OnStuck` and `OnCommandString` to Lua
   actions. Of the queries, only `ShouldHurry` and `ShouldRetreat` are wired
-  ([engine.rs L1533-L1544](native/src/engine.rs#L1533-L1544)). Other events
-  go through `engine.Event`.
+  ([engine.rs L1653-L1678](native/src/engine.rs#L1653-L1678)). Other events
+  go through `engine.Event`. An adopted root keeps `CLuaBehaviour`'s
+  handlers, so its own `OnInjured` and `OnStuck` are the bot's `NEXTBOT`
+  hooks, not its table's; the actions under it hear them as above.
+- `engine.Adopt` and `base_nextbot2` are checked against the binary's slots
+  and by an offline run of the bases through a life, not yet on a live
+  server.
 - The per-update cost of the engine-run trees has not been measured against
   the Lua chart
   ([jaycemod `docs/nextsoldier-engine-behaviors.md` L149-L151, L265](https://github.com/moonexpr/jaycemod/blob/e68ff5fd8128463b0f61543972d2b1dd021bb76e/docs/nextsoldier-engine-behaviors.md#L149-L151)).

@@ -85,12 +85,6 @@ end
 
 function ENT:IntentionUpdate(interval) self.state.intention:Update(CurTime()) end
 
-function ENT:GetEnemy()
-	local enemy = self.state.senses.enemy
-	return IsValid(enemy) and enemy or nil
-end
-
-function ENT:HasEnemy() return self:GetEnemy() ~= nil end
 function ENT:SetAIDisabled(disabled) self.state.intention.disabled = disabled == true end
 function ENT:IsAIDisabled() return self.state.intention.disabled end
 

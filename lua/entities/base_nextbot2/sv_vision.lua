@@ -201,6 +201,19 @@ end
 -- pressing just asked.
 function ENT:Refocus() self.state.senses.nextFocus = 0 end
 
+-- The enemy it settled on (its vision's contact), while it is there.
+function ENT:GetEnemy()
+	local enemy = self.state.senses.enemy
+	return IsValid(enemy) and enemy or nil
+end
+
+function ENT:HasEnemy() return self:GetEnemy() ~= nil end
+
+-- How it regards another, and how pressing that is: what its looks and its hearing
+-- go by, only the hostile (D_HT, D_FR) seen or heard. Neutral to everyone here; a
+-- class with relations says otherwise (base_nextsoldier's factions).
+function ENT:Disposition(other) return D_NU, 0 end
+
 function ENT:IsDeaf() return false end
 function ENT:GetHearingCoefficient() return self:IsDeaf() and 0 or 1 end
 

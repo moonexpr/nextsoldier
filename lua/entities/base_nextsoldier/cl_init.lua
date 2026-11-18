@@ -1,22 +1,5 @@
-local Profile = include("shared.lua")
+include("shared.lua")
 local Host = nextsoldier.host
-
-function ENT:Initialize()
-	Profile(self)
-	self.state = {}
-	self:SetupNWProps()
-	self:SetupCache()
-end
-
--- Where its attention's focus is (sv_vision), or nil: an entity's eyes as
--- they are now on this client, else the point the server last saw.
-function ENT:LookPoint()
-	local net = self.state.net
-	if not net.looking then return nil end
-	local look = net.look
-	if IsValid(look) then return look:EyePos() end
-	return net.lookAt
-end
 
 -- Its head turns to what interests it apart from its aim (its host's
 -- GazeUpdate), here on the client and only while it is drawn: the server says only

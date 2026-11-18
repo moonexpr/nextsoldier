@@ -1,10 +1,8 @@
--- Body (IBody): its hull and posture, its animation, where it aims and looks.
--- What it holds is sv_weapons'. Its state is self.state.body.
+-- Body (IBody): its hull and posture, its animation, where it looks from.
+-- What it holds and where it aims are a class's (BodyAim, HoldType: base_nextsoldier's
+-- sv_aim and sv_weapons). Its state is self.state.body.
 
 local JumpActs = nextsoldier.body.jump
-local PlayerBody = nextsoldier.body.player_body
-local Weapons = nextsoldier.body.weapons
-local Host = nextsoldier.host
 
 local CROUCH_HEIGHT = ENT.NSCrouchHeight
 -- Its eyes where its model has none (TF2's VEC_VIEW and VEC_DUCK_VIEW, near enough).
@@ -22,26 +20,13 @@ local HOLD_ACT_NAMES = {
 	normal = false,
 }
 local HOLD_DEFAULT = "normal"
--- Its hold with no enemy: a long gun carried low, a pistol or a melee
--- weapon as no weapon, as DrGBase's soldiers carry them.
-local CALM_HOLDS = {
-	ar2 = "passive",
-	smg = "passive",
-	shotgun = "passive",
-	pistol = "normal",
-	revolver = "normal",
-	melee = "normal",
-	melee2 = "normal",
-	fist = "normal",
-	knife = "normal",
-	duel = "normal",
-}
 
 local Body = {}
 Body.__index = Body
 
 -- Its body made from its profile (BodyDefaults): its model, its blood, and
--- its hull standing (sh_helpers' _Hull); the body's state.
+-- its hull standing (sh_helpers' _Hull); the body's state, which a class adds its
+-- own fields to after (base_nextsoldier's weapons and aim).
 function Body.Initialize(bot)
 	local profile = bot.BodyDefaults
 	bot:SetModel(profile.Model)
@@ -53,30 +38,13 @@ function Body.Initialize(bot)
 		hullMins = hullMins,
 		hullMaxs = hullMaxs,
 		crouching = false,
-		-- its weapons by class, the one it holds, and each gun's magazine (sv_weapons)
-		weapons = {},
-		active = nil,
-		magazines = setmetatable({}, { __mode = "k" }),
-		-- where its gun points, panned by its hand (Aim): world angles, and
-		-- the point it believes it aims at (nil, aiming at nothing)
-		aim = {
-			pitch = 0,
-			yaw = bot:GetAngles().y,
-			at = nil,
-		},
-		hand = PlayerBody.Hand(),
 		-- when its feet left the ground, or nil on it
 		airSince = nil,
 	}, Body)
 end
 
--- The hold type it carries its weapon in, as its acts are chosen.
-local function HoldOf(bot)
-	local weapon = bot:GetActiveWeapon()
-	local hold = IsValid(weapon) and weapon:GetHoldType() or HOLD_DEFAULT
-	if not bot:HasEnemy() then hold = CALM_HOLDS[hold] or hold end
-	return hold
-end
+-- The hold type its acts are chosen for (the class's HoldType).
+local function HoldOf(bot) return bot:HoldType() end
 
 -- What it plays in the air: its jump's start at first, then the fall, off the
 -- ground AIRBORNE or more (a step's bump is no jump), or in a scramble that jumps.
@@ -108,7 +76,7 @@ function Body:Update(now)
 		bot:FrameAdvance()
 		return
 	end
-	self:Aim(now)
+	bot:BodyAim(now)
 	local scramble = bot.state.loco.scramble
 	local act, rate
 	if scramble and scramble.act then
@@ -123,57 +91,18 @@ function Body:Update(now)
 	if bot:IsMoving() then bot:BodyMoveXY() else bot:FrameAdvance() end
 end
 
--- Its upper body aims as a hand does (nextsoldier.body.player_body's Pan,
--- its host's marksmanship): at the enemy in sight, panned onto where it
--- believes the enemy's centre is (its vision's estimate; a projectile's
--- meeting point, Weapons.Lead), shown apart from its legs by the model's
--- aim_yaw and aim_pitch (held to their ranges); with none, straight ahead,
--- its hand at rest. Its gun fires along it (RangeAttack). The clients turn
--- its head to the enemy where it really is (the networked enemy).
-function Body:Aim(now)
-	local bot = self.bot
-	local sight = bot.state.senses.sight
-	local enemy = bot:GetEnemy()
-	local fighting = enemy ~= nil and sight:Visible(enemy)
-	local facing = bot:GetAngles().y
-	local aim, hand = self.aim, self.hand
-	if fighting then
-		local eye = bot:GetEyePosition()
-		local at, moving = sight:Estimate(enemy, now)
-		local center = enemy:WorldSpaceCenter() - enemy:GetPos()
-		local point = {
-			x = at.x + center.x,
-			y = at.y + center.y,
-			z = at.z + center.z,
-		}
-		local projectile = bot:ProjectileOf(bot:GetActiveWeapon())
-		if projectile then point = Weapons.Lead(eye, point, moving, projectile.speed) end
-		local own = bot.loco:GetVelocity()
-		local relative = {
-			x = moving.x - own.x,
-			y = moving.y - own.y,
-			z = moving.z - own.z,
-		}
-		local to = (Vector(point.x, point.y, point.z) - eye):Angle()
-		local pitchRate, yawRate = PlayerBody.AngularRate(eye, point, relative)
-		aim.pitch, aim.yaw = PlayerBody.Pan(hand, aim.pitch, aim.yaw, math.NormalizeAngle(to.p), to.y, pitchRate, yawRate,
-			engine.TickInterval(), Host.current:Marksmanship().pan)
-		aim.at = point
-	else
-		hand.pitch, hand.yaw = 0, 0
-		aim.pitch, aim.yaw, aim.at = 0, facing, nil
-	end
-	bot:SetPoseParameter("aim_yaw", math.NormalizeAngle(aim.yaw - facing))
-	bot:SetPoseParameter("aim_pitch", aim.pitch)
-	local net = bot.state.net
-	net.fighting = fighting
-	net.enemy = fighting and enemy or NULL
-end
-
 -------------------------------------------------------------------------------
 -- The ENT's body (nextsoldier.base's BODY and POSTURE methods)
 
 function ENT:SetScale(scale) self:SetModelScale(scale) end
+
+-- Where its upper body aims, each tick before its animation: nowhere of its own (a class
+-- that holds a gun aims it: base_nextsoldier's sv_aim).
+function ENT:BodyAim(now) end
+
+-- The hold type its acts are chosen for: none of its own (a class that holds a weapon says
+-- which: base_nextsoldier's sv_aim).
+function ENT:HoldType() return HOLD_DEFAULT end
 
 -- Posture (IBody's): crouched, the hull a crouching player's.
 function ENT:IsCrouching() return self.state.body.crouching end
@@ -193,15 +122,6 @@ function ENT:GetEyePosition()
 	local eyes = self.state.cache.eyes
 	if eyes then return self:GetAttachment(eyes).Pos end
 	return self:GetPos() + Vector(0, 0, self:IsCrouching() and CROUCH_EYE_HEIGHT or EYE_HEIGHT)
-end
-
--- Where its gun, at src, points: at the point its eyes aim at, at the range
--- it believes the enemy is.
-function ENT:AimedFrom(src)
-	local aim = self.state.body.aim
-	local eye = self:GetEyePosition()
-	local reach = eye:Distance(Vector(aim.at.x, aim.at.y, aim.at.z))
-	return (eye + Angle(aim.pitch, aim.yaw, 0):Forward() * reach - src):GetNormalized()
 end
 
 -- The act its model plays for this phase of a jump (nextsoldier.body.jump), holding
@@ -245,8 +165,7 @@ end
 -- Each prefix's act for each hold, found once: the ACT_ constants never change.
 local holdActs = {}
 
--- Its hold type's act named prefix .. HOLD (calm, its CALM_HOLDS one:
--- NamedHoldAct).
+-- Its hold type's act named prefix .. HOLD (its HoldType's: NamedHoldAct).
 function ENT:HoldAct(prefix)
 	local hold = HoldOf(self)
 	local acts = holdActs[prefix]

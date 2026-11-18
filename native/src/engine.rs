@@ -1,7 +1,8 @@
 //! The binding: finds the classes in the running server.dll, clones
 //! Action<CLuaNextBot>'s vtable with hooks that call Lua, and links Actions under a
-//! bot's CLuaBehaviour. No engine code or shared vtable is written: what changes is
-//! one link on a NextBot, and one intention's vtable pointer on a NextSoldier.
+//! bot's CLuaBehaviour, or puts one of ours in its place (`engine.Adopt`, `root`). No engine
+//! code or shared vtable is written: what changes is one link on a NextBot, and one
+//! intention's vtable pointer on a NextSoldier.
 //!
 //! The engine's frames do not expect a Lua error to pass through them, so each
 //! hook is a pcall: a hook that fails is reported and answers as if undefined.
@@ -34,6 +35,8 @@ pub(crate) struct Binding {
     lua: L,
     primary: Box<[usize]>,
     query: Box<[usize]>,
+    /// An adopted root's: CLuaBehaviour's handlers, our lifecycle (`root::compose`).
+    root_primary: Box<[usize]>,
     natives: Vec<NativeTables>,
     original_destructor: usize,
     bot_vtable: usize,
@@ -51,7 +54,12 @@ pub(crate) struct Binding {
     pub(crate) intention_update: usize,
     pub(crate) set_eye_angles: usize,
     intention_query_vtable: usize,
+    /// CLuaNextBotIntention::Reset, which builds a Behavior over a fresh CLuaBehaviour.
+    intention_reset: usize,
     behavior_vtables: (usize, usize),
+    /// The CLuaNextBots whose root is one of ours (`engine.Adopt`), by address, until removed:
+    /// what unloading gives a CLuaBehaviour back.
+    adopted: HashSet<usize>,
     pub(crate) soldiers: HashMap<usize, Soldier>,
     /// A CLuaNextBot's tree beside its main one, by the bot's address: updated when
     /// engine.UpdateGroup says (its BehaveUpdate), released by engine.EndGroup (its OnRemove).
@@ -156,7 +164,9 @@ fn ours(action: *mut Action) -> bool {
     !action.is_null()
         && unsafe {
             let (vtable, b) = ((*action).vtable, binding());
-            vtable == b.primary.as_ptr() || b.natives.iter().any(|n| vtable == n.primary.as_ptr())
+            vtable == b.primary.as_ptr()
+                || vtable == b.root_primary.as_ptr()
+                || b.natives.iter().any(|n| vtable == n.primary.as_ptr())
         }
 }
 
@@ -832,10 +842,13 @@ pub(crate) unsafe fn release_tree(tree: Tree) {
 /// EntityRemoved: a NextSoldier's actions end while the player is still whole.
 unsafe extern "C-unwind" fn entity_removed(l: L) -> c_int {
     let b = binding();
-    if b.soldiers.is_empty() && b.bot_groups.is_empty() {
+    if b.soldiers.is_empty() && b.bot_groups.is_empty() && b.adopted.is_empty() {
         return 0;
     }
     let (entity, _) = entity_at(l, 1);
+    // its root goes with it, by the engine's own destructors; a bot made later at the same
+    // address is not taken for it
+    b.adopted.remove(&entity);
     // a CLuaNextBot's tree beside its main one, whatever its Lua did as it went: a bot made
     // later at the same address starts without it
     if let Some(tree) = b.bot_groups.remove(&entity) {
@@ -871,8 +884,8 @@ unsafe fn delete_action(action: *mut Action) {
 
 /// engine.Insert(bot, action[, me]): action, a table of hooks, runs from the bot's next
 /// update: the engine starts it, and its hooks are given me (by default the bot). On a
-/// NextBot it goes under its CLuaBehaviour, from its BehaveStart or later; on a
-/// NextSoldier it is the root.
+/// NextBot it goes under its root, CLuaBehaviour or the one it adopted (engine.Adopt), from
+/// its BehaveStart or later; on a NextSoldier it is the root.
 unsafe extern "C-unwind" fn insert(l: L) -> c_int {
     let api = api();
     (api.settop)(l, 3);
@@ -896,8 +909,13 @@ unsafe extern "C-unwind" fn insert(l: L) -> c_int {
         *(behavior.add(BEHAVIOR_ACTION) as *mut *mut Action) = action;
         return 0;
     }
-    if root.is_null() || (*root).vtable as usize != binding().root_vtable {
-        foundation::lua::raise_where(l, "the bot's root action is not CLuaBehaviour".into());
+    // an adopted root holds what is inserted as CLuaBehaviour did
+    let adopted = !root.is_null() && (*root).vtable == binding().root_primary.as_ptr();
+    if !adopted && (root.is_null() || (*root).vtable as usize != binding().root_vtable) {
+        foundation::lua::raise_where(
+            l,
+            "the bot's root action is neither CLuaBehaviour nor adopted".into(),
+        );
     }
     // its InvokeOnStart sets its child from InitialContainedAction, over any link
     // made before: BehaveStart, which runs just after, is the first moment that holds
@@ -920,6 +938,93 @@ unsafe extern "C-unwind" fn insert(l: L) -> c_int {
     (*action).parent = root;
     (*root).child = action;
     0
+}
+
+/// The CLuaNextBot at `index` and its Behavior, or a Lua error naming what it is instead.
+unsafe fn bot_behavior_at(l: L, index: c_int) -> (usize, *mut u8) {
+    let (entity, entindex) = entity_at(l, index);
+    if entity == 0 || *(entity as *const usize) != binding().bot_vtable {
+        foundation::lua::raise_where(l, format!("entity {entindex} is not a CLuaNextBot"));
+    }
+    (entity, behavior_of(l, index).0)
+}
+
+/// engine.Adopt(bot, action[, me]): action, a table of hooks, takes CLuaBehaviour's place at
+/// the root of the NextBot's Behavior, and runs from its next update: the engine starts it,
+/// updates it, and gives it what it contains (its InitialContainedAction). Its hooks are given
+/// me (by default the bot). The bot's `NEXTBOT` hooks (OnInjured, OnKilled, OnContact, ...)
+/// still fire, CLuaBehaviour's own handlers kept on the root; its OnStart and Update are the
+/// table's, which a substitute for CLuaBehaviour has call BehaveStart and BehaveUpdate.
+/// engine.Insert puts an action under it, engine.End ends what it holds, as under a
+/// CLuaBehaviour. Refused on a bot whose root is not a CLuaBehaviour (adopted already), on one
+/// that runs actions under it (engine.Insert), and for a native kind's config. From the bot's
+/// Initialize: CLuaNextBot::Spawn resets the intention before it calls Initialize, so the root
+/// holds for the bot's life. Never from inside its BehaveStart, BehaveUpdate or NEXTBOT hooks:
+/// they run on the root this replaces and deletes. A later Reset of the bot's intention puts a
+/// CLuaBehaviour back (engine.Adopted says when).
+unsafe extern "C-unwind" fn adopt(l: L) -> c_int {
+    let api = api();
+    (api.settop)(l, 3);
+    (api.checktype)(l, 2, TTABLE);
+    let me = if (api.type_of)(l, 3) == foundation::lua::TNIL {
+        1
+    } else {
+        3
+    };
+    let (entity, behavior) = bot_behavior_at(l, 1);
+    let root = root_of(behavior);
+    if root.is_null() || (*root).vtable as usize != binding().root_vtable {
+        foundation::lua::raise_where(
+            l,
+            "the bot's root is not CLuaBehaviour: it has adopted one already".into(),
+        );
+    }
+    if !(*root).child.is_null() || !(*root).buried.is_null() || !(*root).covering.is_null() {
+        foundation::lua::raise_where(
+            l,
+            "the bot runs actions under its CLuaBehaviour (engine.Insert): adopt before inserting"
+                .into(),
+        );
+    }
+    (api.getfield)(l, 2, NATIVE_KIND.as_ptr());
+    let native = (api.type_of)(l, -1) != foundation::lua::TNIL;
+    (api.settop)(l, 3);
+    if native {
+        foundation::lua::raise_where(
+            l,
+            "a root is a Lua action, not a native kind's config".into(),
+        );
+    }
+    let action = new_action(l, 2, me);
+    (*action).base.vtable = binding().root_primary.as_ptr();
+    *(behavior.add(BEHAVIOR_ACTION) as *mut *mut Action) = action.cast();
+    // nothing links to it now but this: unstarted, or started with nothing under it
+    delete_action(root);
+    binding().adopted.insert(entity);
+    0
+}
+
+/// engine.Adopted(bot) -> whether the NextBot's root is one of ours (engine.Adopt): false once a
+/// Reset of its intention has put a CLuaBehaviour back.
+unsafe extern "C-unwind" fn adopted(l: L) -> c_int {
+    let (_, behavior) = bot_behavior_at(l, 1);
+    let root = root_of(behavior);
+    let ours = !root.is_null() && (*root).vtable == binding().root_primary.as_ptr();
+    (api().pushboolean)(l, ours as c_int);
+    1
+}
+
+/// Marks each action of ours from `action` down as ended, so no OnEnd of theirs calls Lua as
+/// the engine's destructors take them.
+unsafe fn mark_ended(action: *mut Action) {
+    let mut at = action;
+    while !at.is_null() {
+        mark_ended((*at).child);
+        if ours(at) {
+            (*at.cast::<LuaAction>()).ended = true;
+        }
+        at = (*at).buried;
+    }
 }
 
 unsafe fn push_frames(l: L, action: *mut Action, depth: f64, frames: c_int, count: &mut c_int) {
@@ -1081,10 +1186,16 @@ unsafe fn end_actions(l: L, action: *mut Action) {
 }
 
 /// engine.End(bot): its actions' OnEnd now, while the bot is whole. The engine would run
-/// them from the bot's destructor, when an OnEnd could no longer use it.
+/// them from the bot's destructor, when an OnEnd could no longer use it. An adopted root, as a
+/// CLuaBehaviour, is not ended: only what it holds, so it goes on calling the bot's
+/// BehaveUpdate and holds what is inserted next.
 unsafe extern "C-unwind" fn end(l: L) -> c_int {
     let root = root_of(behavior_of(l, 1).0);
-    end_actions(l, root);
+    if !root.is_null() && (*root).vtable == binding().root_primary.as_ptr() {
+        end_actions(l, (*root).child);
+    } else {
+        end_actions(l, root);
+    }
     0
 }
 
@@ -1413,6 +1524,8 @@ const FUNCTIONS: &[(&CStr, CFunction)] = &[
     (c"LookClock", look_clock),
     (c"LookLines", look_lines),
     (c"Insert", insert),
+    (c"Adopt", adopt),
+    (c"Adopted", adopted),
     (c"Command", command),
     (c"Event", event),
     (c"End", end),
@@ -1472,7 +1585,14 @@ unsafe fn bind(l: L) -> Result<Binding, String> {
             query.len()
         ));
     }
+    let root_rva = vtable(ROOT_CLASS, 0)?;
+    let root_slots = image.slots(root_rva);
+    crate::root::check(&primary, &root_slots)?;
     let intention = vtable(INTENTION_CLASS, 0)?;
+    let reset = image.slots(intention)[INTENTION_RESET];
+    if !image.loads_address(reset, RESET_SCAN, root_rva) {
+        return Err("CLuaNextBotIntention's Reset no longer builds a CLuaBehaviour".into());
+    }
     let first = image.slots(intention)[FIRST_CONTAINED];
     if image.code(first, RETURNS_BEHAVIOR.len()) != Some(&RETURNS_BEHAVIOR[..]) {
         return Err("CLuaNextBotIntention no longer holds its Behavior at +0x28".into());
@@ -1540,6 +1660,20 @@ unsafe fn bind(l: L) -> Result<Binding, String> {
     primary[ON_INJURED] = on_injured as *const () as usize;
     primary[ON_COMMAND_STRING] = on_command_string as *const () as usize;
     primary[GET_NAME] = get_name as *const () as usize;
+    let root_primary = crate::root::compose(
+        &absolute_slots(&root_slots),
+        &[
+            (DESTRUCTOR, destructor as *const () as usize),
+            (GET_NAME, get_name as *const () as usize),
+            (ON_START, on_start as *const () as usize),
+            (UPDATE, update as *const () as usize),
+            (ON_END, on_end as *const () as usize),
+            (ON_SUSPEND, on_suspend as *const () as usize),
+            (ON_RESUME, on_resume as *const () as usize),
+            (INITIAL_CONTAINED, initial_contained as *const () as usize),
+            (ON_COMMAND_STRING, on_command_string as *const () as usize),
+        ],
+    );
     query[SHOULD_HURRY] = should_hurry as *const () as usize;
     query[SHOULD_RETREAT] = should_retreat as *const () as usize;
     let mut player_intention = absolute_slots(&base_slots);
@@ -1550,10 +1684,11 @@ unsafe fn bind(l: L) -> Result<Binding, String> {
         lua: l,
         primary,
         query,
+        root_primary,
         natives,
         original_destructor,
         bot_vtable: base as usize + bots[0].0,
-        root_vtable: base as usize + vtable(ROOT_CLASS, 0)?,
+        root_vtable: base as usize + root_rva,
         intention_vtable: base as usize + intention,
         entity_list: base as usize + list,
         next_id: 0,
@@ -1567,12 +1702,14 @@ unsafe fn bind(l: L) -> Result<Binding, String> {
         intention_update,
         set_eye_angles: base as usize + reach.set_eye_angles,
         intention_query_vtable: base as usize + intention_tables[1].0,
+        intention_reset: base as usize + reset,
         behavior_vtables: (
             base as usize + behaviors[0].0,
             base as usize + behaviors[1].0,
         ),
         soldiers: HashMap::new(),
         bot_groups: HashMap::new(),
+        adopted: HashSet::new(),
         event: None,
     })
 }
@@ -1622,8 +1759,9 @@ pub unsafe extern "C-unwind" fn gmod13_open(l: L) -> c_int {
 }
 
 /// The code the engine's Actions point at is about to unload: every NextSoldier's
-/// intention goes back as it was, and every Action of ours goes, through the
-/// engine's own destructors, each one a tree's top.
+/// intention goes back as it was, every adopted bot gets a CLuaBehaviour back through its
+/// intention's own Reset, and every Action of ours goes, through the engine's own
+/// destructors, each one a tree's top.
 #[no_mangle]
 #[allow(static_mut_refs)]
 pub unsafe extern "C-unwind" fn gmod13_close(_l: L) -> c_int {
@@ -1634,6 +1772,24 @@ pub unsafe extern "C-unwind" fn gmod13_close(_l: L) -> c_int {
             release_soldier(soldier);
         }
         *(intention as *mut usize) = b.base_intention_vtable;
+    }
+    // an adopted root has no parent for the loop below to find it by; Reset deletes the
+    // Behavior through the destructors still loaded and builds its own with the engine's
+    // allocator, which is the only one a CLuaBehaviour may come from
+    let reset: unsafe extern "win64" fn(usize) = std::mem::transmute(b.intention_reset);
+    for entity in std::mem::take(&mut b.adopted) {
+        if *(entity as *const usize) != b.bot_vtable {
+            continue;
+        }
+        let intention = intention_of(entity + INEXTBOT_OFFSET);
+        if intention == 0 || *(intention as *const usize) != b.intention_vtable {
+            continue;
+        }
+        let root = root_of(*((intention + INTENTION_BEHAVIOR) as *const *mut u8));
+        if !root.is_null() && (*root).vtable == b.root_primary.as_ptr() {
+            mark_ended(root);
+            reset(intention);
+        }
     }
     loop {
         let top = b.live.iter().copied().find(|&a| {

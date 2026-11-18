@@ -4,7 +4,8 @@
 //! it, CLuaBehaviour, which only calls Lua. This binary builds more Action objects,
 //! whose hooks are Lua tables' methods, and links them under it: the engine then
 //! starts, updates, suspends, ends and deletes them. A bot player has no statechart
-//! of its own, so `player.CreateNextSoldier` gives it one.
+//! of its own, so `player.CreateNextSoldier` gives it one. A NextBot may instead adopt a root
+//! of ours in CLuaBehaviour's place (`engine.Adopt`, `root`): base_nextbot2's way.
 
 pub mod behavior;
 pub mod body;
@@ -12,6 +13,7 @@ pub mod image;
 pub mod layout;
 pub mod locomotion;
 pub mod outcome;
+pub mod root;
 pub mod scenarios;
 pub mod scenarios_bind;
 pub mod vision;

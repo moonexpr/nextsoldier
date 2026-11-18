@@ -56,6 +56,13 @@ pub const NEXT_CONTAINED: usize = 2;
 pub const INTENTION_BEHAVIOR: usize = 0x28;
 pub const RETURNS_BEHAVIOR: [u8; 5] = [0x48, 0x8B, 0x41, 0x28, 0xC3];
 
+// CLuaNextBotIntention's Reset (INextBotComponent's, slot 42 of 46): it deletes its Behavior
+// and builds a new one over a fresh CLuaBehaviour, with the engine's own allocator. Unloading
+// gives an adopted bot back its CLuaBehaviour through it (root.rs). `bind` trusts the slot
+// only when its first RESET_SCAN bytes load CLuaBehaviour's vtable (0x9A in, in build 25375525).
+pub const INTENTION_RESET: usize = 42;
+pub const RESET_SCAN: usize = 0x200;
+
 // Behavior<CLuaNextBot>: the action at its root.
 pub const BEHAVIOR_ACTION: usize = 0x10;
 pub const BEHAVIOR_WORDS: usize = 14; // CLuaNextBotIntention::Reset allocates 0x70
