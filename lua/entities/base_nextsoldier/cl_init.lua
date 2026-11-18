@@ -20,7 +20,7 @@ function ENT:Draw()
 	if aimYaw then
 		facing = facing + math.Remap(self:GetPoseParameter("aim_yaw"), 0, 1, aimYaw.low, aimYaw.high)
 	end
-	Host.current:GazeUpdate(self, facing, fighting, hint, self:GetNW2Int("ws_team", TEAM_UNASSIGNED), urgent,
+	Host.Soldier():GazeUpdate(self, facing, fighting, hint, self:GetNW2Int("ws_team", TEAM_UNASSIGNED), urgent,
 		IsValid(enemy) and enemy:WorldSpaceCenter() or nil)
 	self:DrawModel()
 end

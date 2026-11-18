@@ -18,12 +18,34 @@
 --
 -- Its events are the orders' (features.aiwar.ns_behaviors): the caller tells the
 -- soldier's behaviour each one, with the enemy's handle.
+--
+-- How often it looks is its urgency's (ScanInterval): from SCAN_MAX seconds at ease to
+-- SCAN_MIN at the most urgent, each factor from 0 to 1: hurry (its behaviour's ShouldHurry),
+-- violence (the fighting about it), and adherence (how well its commander meets the
+-- director's commands: a squad whose commander fails them looks the harder).
 local ipairs, pairs = ipairs, pairs
+local max, min = math.max, math.min
 local setmetatable = setmetatable
 module ("nextsoldier.senses.vision")
 
 SIGHT, LOST_SIGHT = "OnSight", "OnLostSight"
 CONTACT, CONTACT_LOST = "OnContact", "OnContactLost"
+
+-- Seconds between looks: at ease, and at the most urgent (CTFBot rescans every 0.9 to 1.1 s).
+SCAN_MAX, SCAN_MIN = 1, 0.2
+
+local function Unit (x) return max (0, min (1, x or 0)) end
+
+-- Its urgency, from 0 to 1, of its factors: any one raises it, and together they raise it
+-- more, as independent chances do; full adherence leaves it to the others.
+function Urgency (hurry, violence, adherence)
+	return 1 - (1 - Unit (hurry)) * (1 - Unit (violence)) * Unit (adherence == nil and 1 or adherence)
+end
+
+-- Seconds until its next look, of its factors (Urgency).
+function ScanInterval (hurry, violence, adherence)
+	return SCAN_MAX - (SCAN_MAX - SCAN_MIN) * Urgency (hurry, violence, adherence)
+end
 
 local Vision = {}
 Vision.__index = Vision

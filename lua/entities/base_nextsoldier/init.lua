@@ -11,7 +11,7 @@ include("sv_weapons.lua")
 local Intention = include("sv_intention.lua")
 
 local PlayerBody = nextsoldier.body.player_body
-local Locomotion = nextsoldier.locomotion
+local Director = nextsoldier.squad.interactions.director
 local BaseClass = baseclass.Get("base_nextbot2")
 
 -------------------------------------------------------------------------------
@@ -45,46 +45,46 @@ function ENT:Initialize()
 	self:CustomInitialize()
 end
 
+-- Its looks' factors (base_nextbot2's), with its squad's adherence to its director: a squad whose
+-- commander fails the director's commands looks the harder, every member of it.
+function ENT:ScanFactors(now)
+	local hurry, violence = BaseClass.ScanFactors(self, now)
+	local order = self.LegsOrder and self:LegsOrder()
+	return hurry, violence, Director.Adherence(order, now)
+end
+
 -- The team it fights for: the one its host set (its ws_team), read through
 -- Team as a player's is.
 function ENT:Team() return self:GetNW2Int("ws_team", TEAM_UNASSIGNED) end
 
 -------------------------------------------------------------------------------
--- The update: its root (base_nextbot2's sv_main) calls these as CLuaBehaviour did.
--- BehaveStart, once as the root starts, resets the bot and puts the class's first engine
--- action under the root; BehaveUpdate, each update, its intention (which looks, through its
--- senses).
+-- The update: NextSoldier, its behaviour at its Behavior's root (action_registry; derives
+-- from base_nextbot2's NextBot2). Each update, alive and not scrambling or switched off, the
+-- class's own (CustomThink), its pace and its intention (which looks, through its senses).
+-- It contains the class's first engine action (base_nextbot2's InitialAction).
 
-function ENT:BehaveStart()
-	-- refused by its base: CLuaBehaviour kept, removed next tick
-	if not self.state then return end
-	self:Reset()
-	local action = self:NSInitialAction()
-	if action then nextsoldier.engine.Insert(self, action) end
+-- its base read as it runs: entity folders load in no promised order
+local Soldier = action_registry.Register("NextSoldier", {}, "NextBot2")
+
+function Soldier:Update(me, interval)
+	if not me:IsAlive() then return self:Continue() end
+	me:CustomThink()
+	if me:IsScrambling() or me:IsAIDisabled() then return self:Continue() end
+	action_registry.Get("NextBot2").Update(self, me, interval)
+	me:IntentionUpdate(interval)
+	return self:Continue()
 end
 
--- The first of this class's behaviours as the engine's own Actions (a table of
--- hooks, addons/nextsoldier/native), put under its root; none by default.
-function ENT:NSInitialAction() end
+ENT.Behavior = "NextSoldier"
 
 -- Whether an engine action may steer its body: the engine updates one whatever the body
--- is doing, where BehaveUpdate waits.
-function ENT:NSMayAct()
+-- is doing, where its intention waits.
+function ENT:MayAct()
 	return self:IsAlive() and not self:IsScrambling() and not self:IsAIDisabled()
 end
 
-function ENT:BehaveUpdate(interval)
-	if not self.state or not self:IsAlive() then return end
-	self:CustomThink()
-	if self:IsScrambling() or self:IsAIDisabled() then return end
-	-- the class's pace, slowed while it recovers from a hard landing
-	local speed = self:CalcDesiredSpeed()
-	self.loco:SetDesiredSpeed(Locomotion.Recovering(speed, CurTime(), self.state.loco.impactUntil))
-	self:IntentionUpdate(interval)
-end
-
 -------------------------------------------------------------------------------
--- The soldier's hooks' defaults (nextsoldier.base's HOOKS; the rest are base_nextbot2's), for
+-- The soldier's hooks' defaults (the soldier's own; the rest are base_nextbot2's), for
 -- a class that does not define one or calls this one through. The ones with work of their own
 -- are their component's: CalcDesiredSpeed (sv_intention), and base_nextbot2's OnStartClimbing
 -- and CustomClimbing (sv_jumps), OnSound (sv_vision), GetPathGenerator (sv_locomotion).

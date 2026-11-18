@@ -7,20 +7,27 @@
 //! of its own, so `player.CreateNextSoldier` gives it one. A NextBot may instead adopt a root
 //! of ours in CLuaBehaviour's place (`engine.Adopt`, `root`): base_nextbot2's way.
 
+pub mod action_layout;
+pub mod actor;
 pub mod behavior;
 pub mod body;
+// only the win64 binding hooks the engine; other builds compile it for its tests
+#[cfg_attr(not(all(windows, target_arch = "x86_64")), allow(dead_code))]
+pub(crate) mod hook;
 pub mod image;
 pub mod layout;
 pub mod locomotion;
 pub mod outcome;
 pub mod puppet;
 pub mod root;
-pub mod scenarios;
-pub mod scenarios_bind;
+pub mod roster;
 pub mod vision;
 
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub(crate) mod engine;
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub(crate) mod actor_bind;
 
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub(crate) mod puppet_bind;
@@ -40,10 +47,6 @@ pub unsafe extern "C-unwind" fn luaopen_nextsoldier(l: foundation::lua::L) -> st
     }
     let api = foundation::lua::api();
     (api.createtable)(l, 0, 1);
-    (api.createtable)(l, 0, 1);
-    scenarios_bind::push_module(l);
-    (api.setfield)(l, -2, c"scenarios".as_ptr());
-    (api.setfield)(l, -2, c"wartactics".as_ptr());
     // nextsoldier.body.attention, at its global, as a server has it
     body::attention_bind::provide(l);
     1

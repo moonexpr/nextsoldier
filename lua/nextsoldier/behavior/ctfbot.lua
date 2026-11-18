@@ -10,7 +10,6 @@
 -- and, for its team's buildings (TF2's engineer keeping its nest up), BuildingToTend() -> where
 -- the one needing it most stands or nil, WithinWrenchReach(spot), SwingAt(spot).
 local Action = nextsoldier.behavior.action
-local ipairs = ipairs
 module ("nextsoldier.behavior.ctfbot")
 
 -- CTFBotFetchFlag gives a robot the bomb only just as it spawns.
@@ -31,6 +30,8 @@ function Taunt:Update (me)
 	return self:Continue ()
 end
 
+Action.HoldsLegs (Taunt)
+
 -- An engineer's upkeep (CTFBotEngineerBuild's, without building): to the building of its team
 -- needing it most, swinging its wrench at it until all are whole.
 TendBuildings = Action.Extend ("TendBuildings")
@@ -46,6 +47,9 @@ function TendBuildings:Update (me)
 	return self:Continue ()
 end
 
+-- each walks the body where it goes: its legs wait meanwhile, as L4D2's for DispatchEnemy
+Action.HoldsLegs (TendBuildings)
+
 -- CTFBotDeliverFlag: runs it in.
 DeliverFlag = Action.Extend ("DeliverFlag")
 
@@ -59,6 +63,8 @@ end
 
 function DeliverFlag:ShouldHurry () return Action.ANSWER_YES end
 function DeliverFlag:ShouldRetreat () return Action.ANSWER_NO end
+
+Action.HoldsLegs (DeliverFlag)
 
 -- CTFBotFetchFlag: MvM's bomb as it spawns, else the flag where it lies. Who has it
 -- then is the scenario monitor's to see.
@@ -78,33 +84,31 @@ end
 function FetchFlag:ShouldHurry () return Action.ANSWER_YES end
 function FetchFlag:ShouldRetreat () return Action.ANSWER_NO end
 
+Action.HoldsLegs (FetchFlag)
+
 -- What a scenario's monitor may name.
 local BEHAVIORS =
 {
 	FetchFlag = function () return FetchFlag:New () end
 }
 
-local GIVEN = { Has = function (_, name) return BEHAVIORS [name] ~= nil end }
+-- The scenarios this soldier plays, chosen by its own plain chooser (the native
+-- ScenarioMonitor's choose and monitors; no wartactics at NextSoldier's level): the flag in MvM
+-- and CTF, and elsewhere nothing.
+MONITORS = { "FetchFlag" }
+local FLAG_MODES = { mvm = 1, ctf = 1 }
 
--- The scenarios this soldier plays, on wartactics.scenarios as its host gives it (no
--- war class is asked of them): the flag in MvM and CTF, and elsewhere nothing.
-function Compile (Scenarios)
-	local registry = Scenarios.New ()
-	for _, mode in ipairs ({ "mvm", "ctf" }) do
-		registry:Register ({ name = mode, priority = Scenarios.MODE_PRIORITY, mode = mode, monitor = "FetchFlag", scenario = {} })
-	end
-	registry:Register ({ name = "nothing", priority = Scenarios.FREEFORM_PRIORITY, scenario = {} })
-	return registry:Compile (GIVEN)
-end
+-- The place it plays in its round's mode (MONITORS'), or nil for nothing.
+function Choose (me) return FLAG_MODES [me:RoundMode ()] end
 
--- The tree it runs, the native monitors over the scenario chosen from compiled.
-function InitialAction (engine, compiled)
+-- The tree it runs, the native monitors over the scenario it chooses.
+function InitialAction (engine)
 	return engine.TacticalMonitor (
 		{
 			scenario = engine.ScenarioMonitor (
 				{
-					scenarios = compiled,
-					context = function (me) return { mode = me:RoundMode () } end,
+					choose = Choose,
+					monitors = MONITORS,
 					behaviors = BEHAVIORS,
 					interrupts =
 					{

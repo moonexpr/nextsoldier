@@ -23,6 +23,20 @@ LEAD_MAX = 0.5
 FAIL_WAIT = 0.005
 FAIL_WAIT_MAX = 2
 
+-- A search is bounded, so a goal it cannot reach does not drain every area reachable from
+-- its start, each a Lua cost call (ARCHITECTURE §7.2): it gives up on a route that has cost
+-- more than SEARCH_SPAN times the straight distance to its goal, and never less than
+-- SEARCH_MIN (TF2's maxPathLength, made relative). A goal farther than GOAL_SNAP from any nav
+-- area is not searched at all.
+SEARCH_SPAN, SEARCH_MIN = 4, 4096
+GOAL_SNAP = 128
+
+-- A walker's path ages out at its mode's repathAge times its own scale, from 1 up to
+-- 1 + AGE_JITTER, so walkers made together (a respawn wave) do not all repath on one update,
+-- as TF2's bots replan every 1 to 2 seconds (ARCHITECTURE §7.4 #10).
+AGE_JITTER = 0.25
+local AGE_PHASES = 8
+
 -- Each mode: its goal tolerance (how near is there), its path's lookahead
 -- (how far ahead it steers: farther cuts corners), how far its goal may move
 -- (at least repathDistance, else that share of the distance to it, TF2's
@@ -90,6 +104,11 @@ function FailWait (distance)
 	return min (FAIL_WAIT * distance, FAIL_WAIT_MAX)
 end
 
+-- The most a route to a goal `distance` away may cost before the search gives it up.
+function SearchBound (distance)
+	return max (SEARCH_MIN, SEARCH_SPAN * distance)
+end
+
 -- What becomes of a walker's path when asked for one in `mode`:
 --   "keep"    followed as it is
 --   "retune"  the same goal by another mode: its lookahead and tolerance set
@@ -98,17 +117,24 @@ end
 -- `path` is what is known of the one it has: `valid`, the `mode` it was made
 -- in, how far its goal has `moved` since, the `distance` from the walker to
 -- the goal, its `age`, and whether a computation for it lately found no way
--- (`failing`: its FailWait not out). A failed goal is held until the wait is
--- out or the goal moves away; a valid path is never made again younger than
--- its mode's repathInterval.
+-- (`failing`: its FailWait not out), and, if it has one, its own `ageScale`
+-- (AgeScale). A failed goal is held until the wait is out or the goal moves
+-- away; a valid path is never made again younger than its mode's
+-- repathInterval.
 function Decide (mode, path)
 	local away = Away (mode, path.moved, path.distance)
 	if path.failing and not away then return "keep" end
 	if not path.valid then return "plan" end
 	if path.mode ~= mode then return away and "plan" or "retune" end
 	if path.age < mode.repathInterval then return "keep" end
-	if away or path.age > mode.repathAge then return "plan" end
+	if away or path.age > mode.repathAge * (path.ageScale or 1) then return "plan" end
 	return "keep"
+end
+
+-- A walker's scale on its paths' age limit, from its index (an entity's): one of
+-- AGE_PHASES steps from 1 to 1 + AGE_JITTER.
+function AgeScale (index)
+	return 1 + AGE_JITTER * (index % AGE_PHASES) / AGE_PHASES
 end
 
 -- Whether a chaser goes straight at its target, `distance` away and `rise`

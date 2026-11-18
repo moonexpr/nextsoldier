@@ -8,7 +8,7 @@
 --   SquadMember          its root: listening or fighting, as its order says
 --   SquadMemberListen    ShouldAttack NO, until the order no longer awaits its leader
 --   SquadMemberCombat    ShouldAttack YES, until a new mission awaits its leader
--- Its order is me:NSLegsOrder() (nil for none); it calls out by me:NSLegsSay(line, call).
+-- Its order is me:LegsOrder() (nil for none); it calls out by me:LegsSay(line, call).
 local Action = nextsoldier.behavior.action
 local Orders = nextsoldier.squad.orders
 local Command = nextsoldier.squad.interactions.command
@@ -18,7 +18,7 @@ SquadMember = Action.Extend ("SquadMember")
 SquadMemberListen = Action.Extend ("SquadMemberListen")
 SquadMemberCombat = Action.Extend ("SquadMemberCombat")
 
-local function Listening (me) return Orders.Awaiting (me:NSLegsOrder ()) end
+local function Listening (me) return Orders.Awaiting (me:LegsOrder ()) end
 
 function SquadMember:InitialContainedAction (me)
 	if Listening (me) then return SquadMemberListen:New () end
@@ -26,9 +26,9 @@ function SquadMember:InitialContainedAction (me)
 end
 
 function SquadMember:Update (me)
-	local order = me:NSLegsOrder ()
+	local order = me:LegsOrder ()
 	local call = order and Command.Abandon (order, me)
-	if call then me:NSLegsSay (call.text, call) end
+	if call then me:LegsSay (call.text, call) end
 	return self:Continue ()
 end
 

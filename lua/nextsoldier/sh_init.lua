@@ -14,6 +14,12 @@ nextsoldier = nextsoldier or {}
 -- nextsoldier.engine, and player.CreateNextSoldier.
 if SERVER and util.IsBinaryModuleInstalled("nextsoldier") then require("nextsoldier") end
 
+-- The actions a NextBot's engine runs, registered by name as player classes are
+-- (base_nextbot2's ENT.Behavior and ENT.Legs): a global, before the action contract
+-- registers its root.
+if SERVER then AddCSLuaFile("includes/modules/action_registry.lua") end
+require("action_registry")
+
 -- The live bots on this base, which others' noises reach.
 nextsoldier.bots = nextsoldier.bots or setmetatable({}, { __mode = "k" })
 
@@ -22,9 +28,14 @@ local function Load(path)
 	include(path)
 end
 
+-- A file only the server runs: not sent to clients, nor run on one (a harness outside GMod,
+-- neither realm, runs it as the server does).
+local function LoadServer(path)
+	if not CLIENT then include(path) end
+end
+
 if SERVER then AddCSLuaFile("nextsoldier/sh_init.lua") end
 
-Load("nextsoldier/base.lua")
 Load("nextsoldier/host.lua")
 
 Load("nextsoldier/world.lua")
@@ -34,15 +45,8 @@ Load("nextsoldier/world/nav_gaps.lua")
 Load("nextsoldier/world/nav_stairs.lua")
 
 -- What a head attends to: native where the binary put it at its global (it keeps
--- the twin's contract), else its Lua twin; clients are sent the twin either way.
-do
-	local ATTENTION = "nextsoldier/body/attention.lua"
-	if nextsoldier.body and nextsoldier.body.attention then
-		if SERVER then AddCSLuaFile(ATTENTION) end
-	else
-		Load(ATTENTION)
-	end
-end
+-- the twin's contract), else its Lua twin, on the server alone: no client reads it.
+if not (nextsoldier.body and nextsoldier.body.attention) then LoadServer("nextsoldier/body/attention.lua") end
 Load("nextsoldier/body/gaze.lua")
 Load("nextsoldier/body/gestures.lua")
 Load("nextsoldier/body/jump.lua")
@@ -65,8 +69,7 @@ Load("nextsoldier/senses/vision.lua")
 
 Load("nextsoldier/behavior.lua")
 Load("nextsoldier/behavior/intention.lua")
-Load("nextsoldier/behavior/monitor.lua")
-Load("nextsoldier/behavior/registry.lua")
+Load("nextsoldier/behavior/battery.lua")
 Load("nextsoldier/behavior/action.lua")
 Load("nextsoldier/behavior/ctfbot.lua")
 Load("nextsoldier/behavior/pathfollower.lua")

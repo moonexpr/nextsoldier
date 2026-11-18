@@ -24,14 +24,14 @@
 -- assault leaves off and evacuates. Staging round the room, a member hops from door to door: crouched
 -- HOP_PAUSE on a doorway's near side, then across its sight at a run.
 --
--- A member on orders is told them by NSLegsOrder(), senses its group by NSLegsSense() each
--- update, and heads where its action says by NSLegsHeadFor(spot, gait[, keepOut]) (keepOut: nav area ids
+-- A member on orders is told them by LegsOrder(), senses its group by LegsSense() each
+-- update, and heads where its action says by LegsHeadFor(spot, gait[, keepOut]) (keepOut: nav area ids
 -- its way there keeps out of). Its place is
--- NSLegsPlace(), where it stands NSLegsAt(), its clock Now(), its draws NSLegsDraw() (0 to 1),
--- NSLegsAdmit(around) the map's word on a spot near around, as Places takes it,
--- NSLegsSeats(place, radius) the spots near its place it could rest at, NSLegsDanger(point) a
--- danger near point its squad should leave (nil for none), NSLegsContact() whether it is fighting
--- an enemy now, and NSLegsSay(line) what it calls out. An order kind of the squad's
+-- LegsPlace(), where it stands LegsAt(), its clock Now(), its draws LegsDraw() (0 to 1),
+-- LegsAdmit(around) the map's word on a spot near around, as Places takes it,
+-- LegsSeats(place, radius) the spots near its place it could rest at, LegsDanger(point) a
+-- danger near point its squad should leave (nil for none), LegsContact() whether it is fighting
+-- an enemy now, and LegsSay(line) what it calls out. An order kind of the squad's
 -- (nextsoldier.squad) runs the action it registered (nextsoldier.squad.orders).
 local Action = nextsoldier.behavior.action
 local GroupIdentity = nextsoldier.behavior.group_identity
@@ -40,7 +40,7 @@ local Enum = core.enum
 local Geometry = math.geometry
 local Select = list.select
 local pi, atan2 = math.pi, math.atan2
-local ipairs, getmetatable = ipairs, getmetatable
+local ipairs, getmetatable, next = ipairs, getmetatable, next
 module ("nextsoldier.behavior.gib_behaviors")
 
 local MODE = GroupIdentity.MODE
@@ -81,24 +81,53 @@ HOP_PAUSE = 1.5
 -- How many spots a member draws before it keeps to its place.
 local TRIES = 6
 
+-- What every legs action derives from: held by its main tree (Held, below), it waits.
+Legs = Action.Extend ("Legs")
+
+-- Held by a main tree's action (Action's HoldLegs): stands its ground, issuing nothing, until
+-- every action holding it has let go. Holders are counted, not stacked: an event reaches only
+-- the top of the legs' stack, so a second hold joins this wait rather than burying it. With no
+-- holders (`holders` nil) it is a plain wait, a member with no group, which a hold suspends as
+-- it would any legs action.
 LegsWait = Action.Extend ("LegsWait")
 
-function LegsWait:Update () return self:Continue () end
+function LegsWait:Update ()
+	if self.holders and next (self.holders) == nil then return self:Done ("Released") end
+	return self:Continue ()
+end
 
-LegsAtEase = Action.Extend ("LegsAtEase")
-LegsMuster = Action.Extend ("LegsMuster")
-LegsFallBack = Action.Extend ("LegsFallBack")
-LegsStationary = Action.Extend ("LegsStationary")
-LegsPatrol = Action.Extend ("LegsPatrol")
-LegsWander = Action.Extend ("LegsWander")
-LegsEvacuate = Action.Extend ("LegsEvacuate")
-LegsStayClose = Action.Extend ("LegsStayClose")
-LegsRegroup = Action.Extend ("LegsRegroup")
-LegsAssault = Action.Extend ("LegsAssault")
-LegsStage = Action.Extend ("LegsStage")
-LegsEnter = Action.Extend ("LegsEnter")
-LegsClear = Action.Extend ("LegsClear")
-LegsDecoy = Action.Extend ("LegsDecoy")
+function LegsWait:OnLegsHold (me, holder)
+	if not self.holders then return Legs.OnLegsHold (self, me, holder) end
+	self.holders [holder] = true
+	return self:TryContinue ()
+end
+
+function LegsWait:OnLegsRelease (_, holder)
+	if not self.holders then return self:TryContinue () end
+	self.holders [holder] = nil
+	if next (self.holders) == nil then return self:TryDone (Action.RESULT_IMPORTANT, "Released") end
+	return self:TryContinue ()
+end
+
+-- Every other legs action, held: suspended for a wait, resumed where it was once released.
+function Legs:OnLegsHold (_, holder)
+	return self:TrySuspendFor (LegsWait:New ({ holders = { [holder] = true } }), Action.RESULT_IMPORTANT, "Held")
+end
+
+LegsAtEase = Action.Extend ("LegsAtEase", "Legs")
+LegsMuster = Action.Extend ("LegsMuster", "Legs")
+LegsFallBack = Action.Extend ("LegsFallBack", "Legs")
+LegsStationary = Action.Extend ("LegsStationary", "Legs")
+LegsPatrol = Action.Extend ("LegsPatrol", "Legs")
+LegsWander = Action.Extend ("LegsWander", "Legs")
+LegsEvacuate = Action.Extend ("LegsEvacuate", "Legs")
+LegsStayClose = Action.Extend ("LegsStayClose", "Legs")
+LegsRegroup = Action.Extend ("LegsRegroup", "Legs")
+LegsAssault = Action.Extend ("LegsAssault", "Legs")
+LegsStage = Action.Extend ("LegsStage", "Legs")
+LegsEnter = Action.Extend ("LegsEnter", "Legs")
+LegsClear = Action.Extend ("LegsClear", "Legs")
+LegsDecoy = Action.Extend ("LegsDecoy", "Legs")
 
 local ORDER_ACTIONS = { Muster = LegsMuster, FallBack = LegsFallBack, Assault = LegsAssault }
 
@@ -118,8 +147,8 @@ local function ActionFor (order)
 end
 
 local function Orders (self, me)
-	me:NSLegsSense ()
-	local order = me:NSLegsOrder ()
+	me:LegsSense ()
+	local order = me:LegsOrder ()
 	if order == self.order then return self:Continue () end
 	return self:ChangeTo (ActionFor (order), order and ("Told to " .. order.kind) or "Dissolved")
 end
@@ -133,8 +162,8 @@ local function OnOrders (self, me)
 	-- its leader lost, the first of the squad to see it takes the lead
 	if order.leader == nil then order:Lead (me) end
 	if order.leader ~= me then return result end
-	local danger = not order.routed and me:NSLegsDanger (order.point)
-	if (danger and order:Endanger (danger)) or order:Rout () then me:NSLegsSay (FALL_BACK_LINE) end
+	local danger = not order.routed and me:LegsDanger (order.point)
+	if (danger and order:Endanger (danger)) or order:Rout () then me:LegsSay (FALL_BACK_LINE) end
 	return result
 end
 
@@ -157,14 +186,14 @@ function LegsAssault:Update (me)
 	-- with a decoy, the rest go in only once it has drawn the enemy
 	if staged and (not order.decoy or order:Engaged ()) then
 		order:Signal ()
-		me:NSLegsSay (SIGNAL_LINE)
+		me:LegsSay (SIGNAL_LINE)
 	end
 	return result
 end
 
 -- The decoy's own part, or staging with the rest.
 function LegsAssault:InitialContainedAction (me)
-	local place = me and me:NSLegsPlace ()
+	local place = me and me:LegsPlace ()
 	if place and self.order:DecoyOf (place) then return LegsDecoy:New ({ order = self.order }) end
 	return LegsStage:New ({ order = self.order })
 end
@@ -184,13 +213,13 @@ end
 -- holding there as the rest's points are held, until the room is clear; then its squad's mode's.
 function LegsDecoy:Update (me)
 	local order = self.order
-	if me:NSLegsOrder () ~= order then return self:Continue () end
+	if me:LegsOrder () ~= order then return self:Continue () end
 	local fall = Evacuating (self)
 	if fall then return fall end
 	order:Decoy (me)
-	local part, now, at = order:DecoyOf (me:NSLegsPlace ()), me:Now (), me:NSLegsAt ()
+	local part, now, at = order:DecoyOf (me:LegsPlace ()), me:Now (), me:LegsAt ()
 	if order.cleared then return self:ChangeTo (ModeAction (self), "Clear") end
-	if me:NSLegsContact () then
+	if me:LegsContact () then
 		order:Engage ()
 		order:Contact (now)
 	end
@@ -201,15 +230,15 @@ function LegsDecoy:Update (me)
 				if now - self.shownAt >= DECOY_PATIENCE then order:Engage () end
 			end
 			if not order:Engaged () then
-				me:NSLegsHeadFor (part.show, GAIT.RUN, KeepOut (order))
+				me:LegsHeadFor (part.show, GAIT.RUN, KeepOut (order))
 				return self:Continue ()
 			end
 		elseif part.hide and Geometry.Distance2D (at, part.hide) > STAGE_REACH then
-			me:NSLegsHeadFor (part.hide, GAIT.WALK, KeepOut (order))
+			me:LegsHeadFor (part.hide, GAIT.WALK, KeepOut (order))
 			return self:Continue ()
 		else
 			order:Staged (me, now)
-			me:NSLegsHeadFor (part.hide or at, GAIT.REST, KeepOut (order))
+			me:LegsHeadFor (part.hide or at, GAIT.REST, KeepOut (order))
 			return self:Continue ()
 		end
 	end
@@ -217,12 +246,12 @@ function LegsDecoy:Update (me)
 	if Geometry.Distance2D (at, hide) <= STAGE_REACH then
 		order:Breached (me, now)
 		if order:AllBreached () and now - order:QuietSince () >= CLEAR_GRACE then
-			if order.leader == me and order:CallClear () then me:NSLegsSay (CLEAR_LINE) end
+			if order.leader == me and order:CallClear () then me:LegsSay (CLEAR_LINE) end
 			return self:ChangeTo (ModeAction (self), "Clear")
 		end
-		me:NSLegsHeadFor (hide, GAIT.REST, KeepOut (order))
+		me:LegsHeadFor (hide, GAIT.REST, KeepOut (order))
 	else
-		me:NSLegsHeadFor (hide, GAIT.RUN, KeepOut (order))
+		me:LegsHeadFor (hide, GAIT.RUN, KeepOut (order))
 	end
 	return self:Continue ()
 end
@@ -231,21 +260,21 @@ end
 -- Signalled, it goes in.
 function LegsStage:Update (me)
 	local order = self.order
-	if me:NSLegsOrder () ~= order then return self:Continue () end
+	if me:LegsOrder () ~= order then return self:Continue () end
 	local fall = Evacuating (self)
 	if fall then return fall end
 	if order:Signalled () then return self:ChangeTo (LegsEnter:New ({ order = order }), "Signalled") end
-	local place = me:NSLegsPlace ()
-	local at = me:NSLegsAt ()
+	local place = me:LegsPlace ()
+	local at = me:LegsAt ()
 	local staging = place and order:StagingOf (place)
 	if not staging then
 		order:Staged (me, me:Now ())
-		me:NSLegsHeadFor (at, GAIT.REST, KeepOut (order))
+		me:LegsHeadFor (at, GAIT.REST, KeepOut (order))
 		return self:Continue ()
 	end
 	if Geometry.Distance2D (at, staging) <= STAGE_REACH then
 		order:Staged (me, me:Now ())
-		me:NSLegsHeadFor (staging, GAIT.REST, KeepOut (order))
+		me:LegsHeadFor (staging, GAIT.REST, KeepOut (order))
 		return self:Continue ()
 	end
 	-- on its way, door to door: crouched a while on a doorway's near side, then across at a run
@@ -255,7 +284,7 @@ function LegsStage:Update (me)
 		if hop.pause then
 			self.pausedAt = self.pausedAt or now
 			if now - self.pausedAt < HOP_PAUSE then
-				me:NSLegsHeadFor (hop.point, GAIT.REST, KeepOut (order))
+				me:LegsHeadFor (hop.point, GAIT.REST, KeepOut (order))
 				return self:Continue ()
 			end
 		end
@@ -263,9 +292,9 @@ function LegsStage:Update (me)
 		hop = hops [self.hop]
 	end
 	if hop then
-		me:NSLegsHeadFor (hop.point, hop.cross and GAIT.RUN or GAIT.WALK, KeepOut (order))
+		me:LegsHeadFor (hop.point, hop.cross and GAIT.RUN or GAIT.WALK, KeepOut (order))
 	else
-		me:NSLegsHeadFor (staging, GAIT.WALK, KeepOut (order))
+		me:LegsHeadFor (staging, GAIT.WALK, KeepOut (order))
 	end
 	return self:Continue ()
 end
@@ -274,18 +303,18 @@ end
 -- with no point, straight for its place and its squad's mode's.
 function LegsEnter:Update (me)
 	local order = self.order
-	if me:NSLegsOrder () ~= order then return self:Continue () end
+	if me:LegsOrder () ~= order then return self:Continue () end
 	local fall = Evacuating (self)
 	if fall then return fall end
-	local place = me:NSLegsPlace ()
+	local place = me:LegsPlace ()
 	local point = place and order:BreachOf (place)
 	local goal = point or place
-	if not goal or Geometry.Distance2D (me:NSLegsAt (), goal) <= ENTER_REACH then
+	if not goal or Geometry.Distance2D (me:LegsAt (), goal) <= ENTER_REACH then
 		if not point then return self:ChangeTo (ModeAction (self), "In") end
 		order:Breached (me, me:Now ())
 		return self:ChangeTo (LegsClear:New ({ order = order, point = point }), "On its point")
 	end
-	me:NSLegsHeadFor (goal, GAIT.RUN)
+	me:LegsHeadFor (goal, GAIT.RUN)
 	return self:Continue ()
 end
 
@@ -294,16 +323,16 @@ end
 -- squad's mode's.
 function LegsClear:Update (me)
 	local order = self.order
-	if me:NSLegsOrder () ~= order then return self:Continue () end
+	if me:LegsOrder () ~= order then return self:Continue () end
 	local fall = Evacuating (self)
 	if fall then return fall end
 	local now = me:Now ()
-	if me:NSLegsContact () then order:Contact (now) end
+	if me:LegsContact () then order:Contact (now) end
 	if order:AllBreached () and now - order:QuietSince () >= CLEAR_GRACE then
-		if order.leader == me and order:CallClear () then me:NSLegsSay (CLEAR_LINE) end
+		if order.leader == me and order:CallClear () then me:LegsSay (CLEAR_LINE) end
 		return self:ChangeTo (ModeAction (self), "Clear")
 	end
-	me:NSLegsHeadFor (self.point, GAIT.REST)
+	me:LegsHeadFor (self.point, GAIT.REST)
 	return self:Continue ()
 end
 
@@ -311,8 +340,8 @@ end
 -- between least and most, its height z; nil if the map refuses TRIES of them.
 local function Drawn (me, admit, center, z, side, least, most)
 	for _ = 1, TRIES do
-		local angle = side and side + (me:NSLegsDraw () - 0.5) * pi or me:NSLegsDraw () * 2 * pi
-		local spot = Geometry.Polar (center, least + (most - least) * me:NSLegsDraw (), angle)
+		local angle = side and side + (me:LegsDraw () - 0.5) * pi or me:LegsDraw () * 2 * pi
+		local spot = Geometry.Polar (center, least + (most - least) * me:LegsDraw (), angle)
 		local admitted = admit ({ x = spot.x, y = spot.y, z = z })
 		if admitted then return admitted end
 	end
@@ -338,15 +367,15 @@ end
 -- regroups (where its mode does), else heads where its mode says (Head(me, place) -> spot, gait).
 local function OnMode (self, me)
 	local order = self.order
-	if me:NSLegsOrder () ~= order then return self:Continue () end
+	if me:LegsOrder () ~= order then return self:Continue () end
 	local class = MODE_ACTIONS [order.mode]
 	if class ~= getmetatable (self) then return self:ChangeTo (class:New ({ order = order }), "Squad " .. MODE [order.mode]) end
-	local place = me:NSLegsPlace ()
+	local place = me:LegsPlace ()
 	if not place then return self:Continue () end
-	if self.regroups and Geometry.Distance2D (me:NSLegsAt (), order.point) > REGROUP_RANGE then
+	if self.regroups and Geometry.Distance2D (me:LegsAt (), order.point) > REGROUP_RANGE then
 		return self:SuspendFor (LegsRegroup:New ({ order = order }), "Strayed")
 	end
-	me:NSLegsHeadFor (self:Head (me, place))
+	me:LegsHeadFor (self:Head (me, place))
 	return self:Continue ()
 end
 
@@ -357,7 +386,7 @@ LegsStationary.regroups, LegsPatrol.regroups, LegsWander.regroups = true, true, 
 
 function LegsStationary:Head (me, place)
 	if not self.seat then
-		self.seat = self.order:Seat (me, me:NSLegsSeats (place, REST_RADIUS), place) or place
+		self.seat = self.order:Seat (me, me:LegsSeats (place, REST_RADIUS), place) or place
 	end
 	return self.seat, GAIT.REST
 end
@@ -365,13 +394,13 @@ end
 function LegsPatrol:Head (me, place)
 	local point = self.order.point
 	return Kept (self, me, place, PATROL_REST, function ()
-		return Drawn (me, me:NSLegsAdmit (point), point, place.z, Side (point, place), PATROL_RADIUS / 2, PATROL_RADIUS)
+		return Drawn (me, me:LegsAdmit (point), point, place.z, Side (point, place), PATROL_RADIUS / 2, PATROL_RADIUS)
 	end), GAIT.WALK
 end
 
 function LegsWander:Head (me, place)
 	return Kept (self, me, place, WANDER_REST, function ()
-		return Drawn (me, me:NSLegsAdmit (place), place, place.z, nil, 0, WANDER_RADIUS)
+		return Drawn (me, me:LegsAdmit (place), place, place.z, nil, 0, WANDER_RADIUS)
 	end), GAIT.WALK
 end
 
@@ -388,9 +417,9 @@ local function WayOut (me, order, at, admit)
 		local exit = exits [i]
 		local spot = admit (exit)
 		if spot then
-			local hideout = order:Hideout (me, exit, HIDE_APART, function (around) return me:NSLegsAdmit (around) end)
+			local hideout = order:Hideout (me, exit, HIDE_APART, function (around) return me:LegsAdmit (around) end)
 			if hideout then return hideout end
-			local past = me:NSLegsAdmit (exit) (Geometry.Offset2D (exit, order.point, EXIT_CLEARANCE, 0))
+			local past = me:LegsAdmit (exit) (Geometry.Offset2D (exit, order.point, EXIT_CLEARANCE, 0))
 			return past or spot
 		end
 	end
@@ -403,8 +432,8 @@ end
 
 function LegsEvacuate:Head (me, place)
 	if not self.exit then
-		local at = me:NSLegsAt ()
-		self.exit = WayOut (me, self.order, at, me:NSLegsAdmit (at)) or place
+		local at = me:LegsAt ()
+		self.exit = WayOut (me, self.order, at, me:LegsAdmit (at)) or place
 	end
 	return self.exit, GAIT.RUN
 end
@@ -414,13 +443,13 @@ end
 function LegsStayClose:Head (me, place)
 	local leader = self.order.leader
 	if not leader or leader == me then return place, GAIT.WALK end
-	local near = leader:NSLegsAt ()
+	local near = leader:LegsAt ()
 	if self.spot and Geometry.Distance2D (self.spot, near) <= STAY_CLOSE_RANGE then return self.spot, self.gait end
-	local at = me:NSLegsAt ()
+	local at = me:LegsAt ()
 	if Geometry.Distance2D (at, near) <= STAY_CLOSE_RANGE then
 		self.spot, self.gait = at, GAIT.WALK
 	else
-		self.spot = Drawn (me, me:NSLegsAdmit (near), near, near.z, Side (near, at), 0, STAY_CLOSE_RADIUS) or near
+		self.spot = Drawn (me, me:LegsAdmit (near), near, near.z, Side (near, at), 0, STAY_CLOSE_RADIUS) or near
 		self.gait = GAIT.RUN
 	end
 	return self.spot, self.gait
@@ -429,9 +458,9 @@ end
 -- Back to its place, running, until it is near it; done at once when its squad evacuates.
 function LegsRegroup:Update (me)
 	local order = self.order
-	local place = me:NSLegsPlace ()
-	if me:NSLegsOrder () ~= order or order.mode == MODE.PANIC or not place then return self:Done ("Evacuating") end
-	if Geometry.Distance2D (me:NSLegsAt (), place) <= REGROUP_NEAR then return self:Done ("Regrouped") end
-	me:NSLegsHeadFor (place, GAIT.RUN)
+	local place = me:LegsPlace ()
+	if me:LegsOrder () ~= order or order.mode == MODE.PANIC or not place then return self:Done ("Evacuating") end
+	if Geometry.Distance2D (me:LegsAt (), place) <= REGROUP_NEAR then return self:Done ("Regrouped") end
+	me:LegsHeadFor (place, GAIT.RUN)
 	return self:Continue ()
 end

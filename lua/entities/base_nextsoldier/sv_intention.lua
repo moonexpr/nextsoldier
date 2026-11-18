@@ -9,10 +9,13 @@ local Host = nextsoldier.host
 -- The factions another entity is in, for a disposition toward it.
 local function FactionsOf(other)
 	if other.IsNextSoldier then return other:GetFactions() end
-	if other:IsPlayer() then return Host.current:PlayerFactions(other) end
+	if other:IsPlayer() then return Host.Soldier():PlayerFactions(other) end
 	if other.GetFactions then return other:GetFactions() end
 	return {}
 end
+
+-- How far it backs off from its enemy while its battery is exhausted.
+local RETREAT = 300
 
 local Intention = {}
 Intention.__index = Intention
@@ -25,7 +28,7 @@ function Intention.New(bot)
 	})
 	for _, faction in ipairs(nextbot.Factions) do
 		relations:Join(faction)
-		local enemy = Host.current:FactionEnemy(faction)
+		local enemy = Host.Soldier():FactionEnemy(faction)
 		if enemy then relations:SetFaction(enemy, D_HT) end
 	end
 	return setmetatable({
@@ -59,7 +62,11 @@ function Intention:Update(now)
 	local distance = bot:GetRangeTo(enemy)
 	local stage = Ranges.Stage(distance, ranges)
 	self.stage = stage
-	if stage == Ranges.CHASE then
+	if bot:IsExhausted() then
+		-- spent, it backs off a while whatever the range, still fighting, as its battery recharges
+		local away = bot:GetPos() + (bot:GetPos() - enemy:GetPos()):GetNormalized() * RETREAT
+		bot:FollowPath(away)
+	elseif stage == Ranges.CHASE then
 		if not bot:OnChaseEnemy(enemy) then bot:ChasePath(enemy) end
 	elseif stage == Ranges.AVOID then
 		if not bot:OnAvoidEnemy(enemy) then
@@ -80,7 +87,7 @@ function Intention:Update(now)
 end
 
 -------------------------------------------------------------------------------
--- The ENT's intention and relations (nextsoldier.base's INTENTION and NEXTBOT
+-- The ENT's intention and relations (TF2's IIntention and INextBot's
 -- methods)
 
 function ENT:IntentionUpdate(interval) self.state.intention:Update(CurTime()) end

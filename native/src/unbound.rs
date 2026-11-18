@@ -4,7 +4,7 @@
 //! vtables and type info), which no binding reads yet. The module still loads,
 //! as GMod's Linux server in a container loads it (srcds.py --runtime docker):
 //! `nextsoldier.engine` is published refused, saying why, as `engine` publishes
-//! a binding a GMod update broke, and the native scenarios as on any server.
+//! a binding a GMod update broke, and the native attention as on any server.
 
 use foundation::lua::{api, push_str, L};
 use std::ffi::c_int;
@@ -14,7 +14,7 @@ pub const REFUSAL: &str =
     "nextsoldier.engine binds only win64's server.dll (its MSVC classes and vtables); \
      this build has no binding for the server it runs in";
 
-/// GMod's entry point: `nextsoldier.engine` refused, `wartactics.scenarios` and
+/// GMod's entry point: `nextsoldier.engine` refused, and
 /// `nextsoldier.body.attention`.
 ///
 /// # Safety
@@ -29,8 +29,6 @@ pub unsafe extern "C-unwind" fn gmod13_open(l: L) -> c_int {
     push_str(l, REFUSAL);
     (api.setfield)(l, -2, c"refused".as_ptr());
     foundation::module::provide(l, Some(c"nextsoldier"), c"engine");
-    crate::scenarios_bind::push_module(l);
-    foundation::module::provide(l, Some(c"wartactics"), c"scenarios");
     crate::body::attention_bind::provide(l);
     0
 }

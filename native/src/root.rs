@@ -169,7 +169,129 @@ mod tests {
             Ok(())
         );
         let intention = image.vtables(INTENTION_CLASS).unwrap();
+        // main_nextbot copies all of it for a bot's legs
+        assert_eq!(
+            image.slots(intention[0].0).len(),
+            crate::layout::INTENTION_SLOTS
+        );
         let reset = image.slots(intention[0].0)[INTENTION_RESET];
         assert!(image.loads_address(reset, RESET_SCAN, root[0].0));
+    }
+
+    /// The events the binding answers are named by the SDK's order; the twelve CLuaBehaviour
+    /// overrides are the GMod hooks' events at those very slots, which pins the order.
+    #[test]
+    fn test_the_event_slots_are_the_handlers_gmod_overrides() {
+        use crate::layout::*;
+        assert_eq!(
+            LUA_HANDLERS,
+            [
+                ON_LEAVE_GROUND,
+                ON_LAND_ON_GROUND,
+                ON_CONTACT,
+                ON_STUCK,
+                ON_UNSTUCK,
+                ON_IGNITE,
+                ON_INJURED,
+                ON_KILLED,
+                ON_OTHER_KILLED,
+                ON_SIGHT,
+                ON_LOST_SIGHT,
+                ON_NAV_AREA_CHANGED
+            ]
+        );
+        for slot in [
+            ON_MOVE_TO_SUCCESS,
+            ON_MOVE_TO_FAILURE,
+            ON_SOUND,
+            ON_WEAPON_FIRED,
+            ON_PICK_UP,
+            ON_DROP,
+        ] {
+            assert!(
+                slot > INITIAL_CONTAINED && slot < ON_COMMAND_STRING,
+                "slot {slot}"
+            );
+        }
+    }
+
+    /// ILocomotion's slots as LOCOMOTION_METHODS names them: its count, and each slot whose code
+    /// is recognisable: an empty body, a constant, a field read.
+    #[test]
+    fn test_ilocomotion_is_laid_out_as_named() {
+        use crate::layout::{locomotion_slot, LOCOMOTION_CLASS, LOCOMOTION_SLOTS};
+        let Some(bytes) = crate::image::server_dll() else {
+            return;
+        };
+        let image = Image::parse(&bytes, None).unwrap();
+        let slots = image.slots(image.vtables(LOCOMOTION_CLASS).unwrap()[0].0);
+        assert_eq!(slots.len(), LOCOMOTION_SLOTS);
+        let code = |name: &str| {
+            image
+                .code(slots[locomotion_slot(name).unwrap()], 9)
+                .unwrap()
+        };
+        // `{ }`, returning nothing: ret 0
+        for name in ["JumpAcrossGap", "Jump", "SetDesiredLean"] {
+            assert_eq!(&code(name)[..3], &[0xc2, 0x00, 0x00], "{name}");
+        }
+        // `return false` / `return true`
+        assert_eq!(
+            &code("IsAbleToAutoCenterOnLadder")[..3],
+            &[0x32, 0xc0, 0xc3]
+        );
+        assert_eq!(&code("ShouldCollideWith")[..3], &[0xb0, 0x01, 0xc3]);
+        assert_eq!(&code("GModExtra")[..3], &[0xb0, 0x01, 0xc3]);
+        // the speeds and heights a plain ILocomotion has: 0.0 (xorps xmm0, xmm0; ret)
+        for name in [
+            "GetStepHeight",
+            "GetMaxJumpHeight",
+            "GetDeathDropHeight",
+            "GetRunSpeed",
+            "GetWalkSpeed",
+        ] {
+            assert_eq!(&code(name)[..4], &[0x0f, 0x57, 0xc0, 0xc3], "{name}");
+        }
+        // a constant: GetSpeedLimit's 1000, GetTraversableSlopeLimit's (movss xmm0, [rip+x]; ret)
+        for name in ["GetSpeedLimit", "GetTraversableSlopeLimit"] {
+            assert_eq!(&code(name)[..4], &[0xf3, 0x0f, 0x10, 0x05], "{name}");
+            assert_eq!(code(name)[8], 0xc3, "{name}");
+        }
+        // IsStuck reads its flag: movzx eax, byte [rcx+disp8]; ret
+        assert_eq!(&code("IsStuck")[..3], &[0x0f, 0xb6, 0x41]);
+        assert_eq!(locomotion_slot("Approach"), Some(46));
+        assert_eq!(locomotion_slot("StuckMonitor"), Some(LOCOMOTION_SLOTS - 1));
+        assert_eq!(locomotion_slot("NoSuchMethod"), None);
+    }
+
+    /// An entity's handle is its primary vtable's third slot, `lea rax, [rcx+disp32]; ret`, on
+    /// CBaseEntity and the classes the binding meets.
+    #[test]
+    fn test_every_entity_class_answers_its_handle_at_the_same_slot() {
+        let Some(bytes) = crate::image::server_dll() else {
+            return;
+        };
+        let image = Image::parse(&bytes, None).unwrap();
+        let mut handles = Vec::new();
+        for class in [
+            ".?AVCBaseEntity@@",
+            crate::layout::BOT_CLASS,
+            crate::layout::PLAYER_CLASS,
+        ] {
+            let tables = image.vtables(class).unwrap();
+            let slot = image.slots(tables[0].0)[crate::layout::ENTITY_REF_EHANDLE];
+            let code = image.code(slot, 8).unwrap();
+            assert_eq!(
+                &code[..3],
+                &[0x48, 0x8d, 0x81],
+                "{class}: lea rax, [rcx+disp32]"
+            );
+            assert_eq!(code[7], 0xc3, "{class}: ret");
+            handles.push(slot);
+        }
+        assert!(
+            handles.windows(2).all(|pair| pair[0] == pair[1]),
+            "one function for all"
+        );
     }
 }

@@ -2,9 +2,13 @@
 -- base_nextbot2 is the ENT every NextBot2 comes to, with its interface, on a player:
 --   its profile   NextBotDefaults, LocomotionDefaults, BodyDefaults and VisionDefaults, each
 --                 bot's own copy reading through to its class's (SetupProfile, OnProfile)
---   its root      the engine's Behavior that player.CreateNextSoldier gave its intention holds
---                 an Action of ours at its top, which calls BehaveStart and BehaveUpdate and
---                 contains InitialAction, as base_nextbot2's root does
+--   its behaviour the engine's Behavior that player.CreateNextSoldier gave its intention holds
+--                 its root at its top: the action PLAYER.Behavior names in action_registry
+--                 (NextBotPlayer, here, or a class's deriving from it), which sets its pace each
+--                 update and contains InitialAction, as base_nextbot2's root does; its legs
+--                 (PLAYER.Legs) beside it
+--   its battery   its fatigue and the budget of its costly work (BatteryDefaults), as
+--                 base_nextbot2's
 --   a player      a regular one in the game: its team, spawns, health, model and loadout are the
 --                 gamemode's, as any player's; its class hears of them
 --   its life      a player's: alive while the player is (IsAlive), each life begun again
@@ -26,9 +30,12 @@ local Usercmd = nextsoldier.player.usercmd
 local Commands = nextsoldier.player.commands
 local Puppets = nextsoldier.player.puppets
 local Action = nextsoldier.behavior.action
+local Battery = nextsoldier.behavior.battery
+local Registry = action_registry
 local PlayerBody = nextsoldier.body.player_body
 local Distance2D = math.geometry.Distance2D
-local ipairs, pcall, select, setmetatable, tonumber = ipairs, pcall, select, setmetatable, tonumber
+local ipairs, math_min, pcall, select, setmetatable, tonumber, type =
+ipairs, math.min, pcall, select, setmetatable, tonumber, type
 module ("nextsoldier.player.base_nextbot_player")
 
 -- How near its goal it stops (player_body's).
@@ -66,23 +73,61 @@ PLAYER.VisionDefaults =
 	MinRecognizeTime = 0.2
 }
 
+-- Its battery (nextsoldier.behavior.battery), base_nextbot2's: its capacity, recharge a second,
+-- the charge it is spent at and the one it recovers at; what its actions cost and what clever
+-- play gives back.
+PLAYER.BatteryDefaults =
+{
+	Capacity = 100,
+	Recharge = 8,
+	Empty = 5,
+	Recovered = 50,
+	SprintCost = 10,
+	ManeuverReward = 12,
+	AmbushReward = 25
+}
+
 -- The profile's tables: a class with more lists them all.
-PLAYER.ProfileTables = { "NextBotDefaults", "LocomotionDefaults", "BodyDefaults", "VisionDefaults" }
+PLAYER.ProfileTables = { "NextBotDefaults", "LocomotionDefaults", "BodyDefaults", "VisionDefaults", "BatteryDefaults" }
+
+-- What it runs, by name in action_registry: its behaviour, the action at its Behavior's root
+-- (NextBotPlayer, or a class's deriving from it), and its legs', the tree beside it, or none.
+PLAYER.Behavior = "NextBotPlayer"
+PLAYER.Legs = nil
 
 -------------------------------------------------------------------------------
--- Its root: in the engine's Behavior, as base_nextbot2's (its sv_main)
+-- Its root: NextBotPlayer, the action at its Behavior's top, as base_nextbot2's NextBot2. A
+-- class with more to do each update registers its own, deriving from this one, and names it:
+--
+--   local Base = action_registry.Get("NextBotPlayer")
+--   local Mine = action_registry.Register("Mine", {}, "NextBotPlayer")
+--   function Mine:Update(me, interval)
+--       Base.Update(self, me, interval)
+--       ...
+--       return self:Continue()
+--   end
+--   PLAYER.Behavior = "Mine"
 
-local Root = Action.Extend ("NextBotPlayer")
+local Root = Registry.Register ("NextBotPlayer", {})
 ROOT = Root
 
-function Root:OnStart (me)
-	me:BehaveStart ()
+-- Alive, its pace: the class's, held to its walk while its battery is exhausted; faster than its
+-- walk, a sprint, which its battery pays for by the second.
+function Root:Update (me, interval)
+	if me:IsAlive () then
+		local walk = me.LocomotionDefaults.WalkSpeed
+		local speed = me:CalcDesiredSpeed ()
+		if me:IsExhausted () then speed = math_min (speed, walk) end
+		if speed > walk then me:SpendBattery ("SprintCost", interval) end
+		me.state.loco.pace = speed
+	end
 	return self:Continue ()
 end
 
-function Root:Update (me, interval)
-	me:BehaveUpdate (interval)
-	return self:Continue ()
+-- Its battery exhausted, it would rather retreat a while: asked last, so what it runs answers
+-- first.
+function Root:ShouldRetreat (me)
+	if me:IsExhausted () then return Action.ANSWER_YES end
 end
 
 function Root:InitialContainedAction (me) return me:InitialAction () end
@@ -124,6 +169,8 @@ function PLAYER:Initialize ()
 	local root = self:RootAction ()
 	if engine.Insert then
 		engine.Insert (self, root, self)
+		local legs = self:LegsAction ()
+		if legs then engine.InsertGroup (self, legs, self) end
 		self.state.debug = Action.DebugNpc (self, engine.Stack, engine.GroupStack)
 	else
 		self.state.unbound = engine.refused or "nextsoldier.engine is not bound"
@@ -138,33 +185,42 @@ function PLAYER:UpdateUnbound (now)
 	local root = self.state.root
 	if not root then return end
 	if not root.at then
-		root.action:OnStart (self)
+		if root.action.OnStart then root.action:OnStart (self) end
 	else
 		root.action:Update (self, now - root.at)
 	end
 	root.at = now
 end
 
--- Its components answer the engine from its puppets; where the binary puppets none, the bot is
--- driven from Lua alone, and state.puppets.refused says why.
+-- Its components answer the engine from its puppets; one the binary does not puppet is driven
+-- from Lua alone, and state.puppets.refused[kind] says why.
 function PLAYER:PuppetComponents (engine)
 	local puppets = self.state.puppets
-	if engine.puppet_refused or not engine.Puppet then
-		puppets.refused = engine.puppet_refused or "nextsoldier.engine has no Puppet"
-		return
-	end
+	local refused = engine.puppet_refused or {}
+	puppets.refused = {}
 	for _, kind in ipairs (KINDS) do
 		local puppet = self:Puppet (kind)
-		if puppet then puppets [kind] = engine.Puppet (self, kind, puppet) end
+		local why = not engine.Puppet and "nextsoldier.engine has no Puppet" or refused [kind]
+		if why then
+			puppets.refused [kind] = why
+		elseif puppet then
+			puppets [kind] = engine.Puppet (self, kind, puppet)
+		end
 	end
 end
 
 -- The puppet its component of kind answers from (nil: the component's own): the base's.
 function PLAYER:Puppet (kind) return Puppets.DEFAULTS [kind] end
 
--- Its root, one per bot, named for its class on the stack: a class with a root of its own
+-- Its behaviour (PLAYER.Behavior), one per bot: a class whose root takes more than its name
 -- returns its own.
-function PLAYER:RootAction () return Root:New ({ name = self.NextBotPlayerClass }) end
+function PLAYER:RootAction () return Registry.New (self.Behavior) end
+
+-- Its legs' first action (PLAYER.Legs), or none: a class whose legs take more than a name (a
+-- native kind's config: engine.NextLegs) returns its own.
+function PLAYER:LegsAction ()
+	if self.Legs then return Registry.New (self.Legs) end
+end
 
 -- Its first behaviour, an engine action contained under its root; none by default.
 function PLAYER:InitialAction () end
@@ -178,6 +234,33 @@ function PLAYER:Reset ()
 	state.body = {}
 	state.vision = {}
 	state.input = { held = 0 }
+	local profile = self.BatteryDefaults
+	state.battery = Battery.New (
+		{
+			capacity = profile.Capacity,
+			recharge = profile.Recharge,
+			empty = profile.Empty,
+			recovered = profile.Recovered
+		}
+	)
+end
+
+-- Its battery, and whether it is spent and not yet recovered: then it walks and would rather
+-- retreat (its root's ShouldRetreat).
+function PLAYER:Battery () return self.state.battery end
+function PLAYER:IsExhausted () return self.state.battery:Exhausted (Player.current.Now ()) end
+
+-- An action's cost drawn from its battery: a BatteryDefaults name (SprintCost) or an amount,
+-- scaled; what it spent.
+function PLAYER:SpendBattery (cost, scale)
+	local amount = type (cost) == "string" and self.BatteryDefaults [cost] or cost
+	return self.state.battery:Draw (Player.current.Now (), (amount or 0) * (scale or 1))
+end
+
+-- Clever play rewarded: a BatteryDefaults name (ManeuverReward) or an amount.
+function PLAYER:RewardBattery (reward)
+	local amount = type (reward) == "string" and self.BatteryDefaults [reward] or reward
+	self.state.battery:Reward (Player.current.Now (), amount or 0)
 end
 
 function PLAYER:IsAlive () return self:Alive () end
@@ -210,8 +293,9 @@ function PLAYER:OnRemove ()
 end
 
 -------------------------------------------------------------------------------
--- The update: no coroutine. Its root runs BehaveStart once and BehaveUpdate each update;
--- the game's Think hook runs Think and BodyUpdate each tick.
+-- The update: no coroutine. Its root (PLAYER.Behavior) is its own each update; the game's Think
+-- hook runs Think and BodyUpdate each tick. BehaveStart and BehaveUpdate, which GMod's
+-- CLuaBehaviour calls, are kept as base_nextbot2 keeps them: nothing calls them here.
 
 function PLAYER:BehaveStart () end
 function PLAYER:BehaveUpdate (interval) end
@@ -316,7 +400,7 @@ function PLAYER:ComposeUserCmd ()
 	body.onTarget = look ~= nil and not level
 	if moveYaw then
 		local eyeYaw = fields.yaw or self:EyeAngles ().y
-		fields.forward, fields.side = Usercmd.Steer (eyeYaw, moveYaw, loco.speed or self:CalcDesiredSpeed ())
+		fields.forward, fields.side = Usercmd.Steer (eyeYaw, moveYaw, loco.speed or loco.pace or self:CalcDesiredSpeed ())
 	end
 	local buttons = 0
 	if loco.jump then
@@ -343,24 +427,32 @@ function PLAYER:StartCommand (cmd)
 end
 
 -------------------------------------------------------------------------------
--- Debugging: the generic debug layer's behavior view, as base_nextbot2's
+-- Debugging: the generic debug layer's behavior view, as base_nextbot2's. What its root holds,
+-- as the engine holds it, when it holds anything; else the class's own name for what it does
+-- (DebugBehavior).
 
--- Unbound, the class's own name for what it does (NSBehavior), as base_nextbot2's.
-function PLAYER:NSDebugStack ()
+function PLAYER:DebugStack ()
 	local debug = self.state.debug
-	if debug then return debug:Stack () end
-	local name = self.NSBehavior or self.NextBotPlayerClass
-	return self.NextBotPlayerClass, { { depth = 0, name = name, short = name } }
+	if debug and #Player.current.Engine.Stack (self) > 1 then return debug:Stack () end
+	local name = self.DebugBehavior or self.NextBotPlayerClass
+	return self.NextBotPlayerClass,
+	{
+		{
+			depth = 0,
+			name = name,
+			short = name
+		}
+	}
 end
 
-function PLAYER:NSDebugWatch (log)
+function PLAYER:DebugWatch (log)
 	local debug = self.state.debug
 	if debug then debug:Watch (log) end
-	self.NSDebugBehaviorLog = log
+	self.DebugBehaviorLog = log
 end
 
-function PLAYER:NSDebugBehaviorChanged (from, to)
-	local log = self.NSDebugBehaviorLog
+function PLAYER:DebugBehaviorChanged (from, to)
+	local log = self.DebugBehaviorLog
 	if log and from ~= to then log:Event ((from or "(none)") .. " -> " .. to) end
 end
 

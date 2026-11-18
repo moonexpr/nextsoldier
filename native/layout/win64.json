@@ -1,0 +1,406 @@
+{
+  "platform": "win64",
+  "binary": {
+    "file": "server.dll",
+    "size": 15504208,
+    "sha256": "067a2f292204b63b56cded9dd8119cfcb4991fbed29808dad0f7abd922767d55",
+    "steam_build": null
+  },
+  "classes": {
+    "INextBotEventResponder": {
+      "rtti": ".?AVINextBotEventResponder@@",
+      "tables": [
+        {
+          "offset": 0,
+          "slots": 42
+        }
+      ]
+    },
+    "IContextualQuery": {
+      "rtti": ".?AVIContextualQuery@@",
+      "tables": [
+        {
+          "offset": 0,
+          "slots": 9
+        }
+      ]
+    },
+    "INextBotComponent": {
+      "rtti": ".?AVINextBotComponent@@",
+      "tables": [
+        {
+          "offset": 0,
+          "slots": 46
+        }
+      ]
+    },
+    "INextBot": {
+      "rtti": ".?AVINextBot@@",
+      "tables": [
+        {
+          "offset": 0,
+          "slots": 80
+        }
+      ]
+    },
+    "IIntention": {
+      "rtti": ".?AVIIntention@@",
+      "tables": [
+        {
+          "offset": 0,
+          "slots": 46
+        },
+        {
+          "offset": 32,
+          "slots": 9
+        }
+      ]
+    },
+    "CLuaNextBotIntention": {
+      "rtti": ".?AVCLuaNextBotIntention@CLuaNextBot@@",
+      "tables": [
+        {
+          "offset": 0,
+          "slots": 46
+        },
+        {
+          "offset": 32,
+          "slots": 9
+        }
+      ]
+    },
+    "IVision": {
+      "rtti": ".?AVIVision@@",
+      "tables": [
+        {
+          "offset": 0,
+          "slots": 73
+        }
+      ]
+    },
+    "CLuaNextBotVision": {
+      "rtti": ".?AVCLuaNextBotVision@@",
+      "tables": [
+        {
+          "offset": 0,
+          "slots": 74
+        }
+      ]
+    },
+    "IBody": {
+      "rtti": ".?AVIBody@@",
+      "tables": [
+        {
+          "offset": 0,
+          "slots": 82
+        }
+      ]
+    },
+    "CLuaNextBotBody": {
+      "rtti": ".?AVCLuaNextBotBody@@",
+      "tables": [
+        {
+          "offset": 0,
+          "slots": 82
+        }
+      ]
+    },
+    "CKnownEntity": {
+      "rtti": ".?AVCKnownEntity@@",
+      "tables": [
+        {
+          "offset": 0,
+          "slots": 20
+        }
+      ]
+    },
+    "Action": {
+      "rtti": ".?AV?$Action@VCLuaNextBot@@@@",
+      "tables": [
+        {
+          "offset": 0,
+          "slots": 91
+        },
+        {
+          "offset": 8,
+          "slots": 9
+        }
+      ]
+    },
+    "CLuaBehaviour": {
+      "rtti": ".?AVCLuaBehaviour@@",
+      "tables": [
+        {
+          "offset": 0,
+          "slots": 91
+        },
+        {
+          "offset": 8,
+          "slots": 9
+        }
+      ]
+    },
+    "Behavior": {
+      "rtti": ".?AV?$Behavior@VCLuaNextBot@@@@",
+      "tables": [
+        {
+          "offset": 0,
+          "slots": 42
+        },
+        {
+          "offset": 8,
+          "slots": 9
+        }
+      ]
+    },
+    "CLuaNextBot": {
+      "rtti": ".?AVCLuaNextBot@@",
+      "tables": [
+        {
+          "offset": 0,
+          "slots": 392
+        },
+        {
+          "offset": 8768,
+          "slots": 80
+        }
+      ]
+    },
+    "NextBotPlayer": {
+      "rtti": ".?AV?$NextBotPlayer@VCGMOD_Player@@@@",
+      "tables": [
+        {
+          "offset": 0,
+          "slots": 583
+        },
+        {
+          "offset": 11536,
+          "slots": 3
+        },
+        {
+          "offset": 12992,
+          "slots": 80
+        },
+        {
+          "offset": 13128,
+          "slots": 25
+        }
+      ]
+    },
+    "CBaseEntity": {
+      "rtti": ".?AVCBaseEntity@@",
+      "tables": [
+        {
+          "offset": 0,
+          "slots": 245
+        }
+      ]
+    },
+    "CGlobalEntityList": {
+      "rtti": ".?AVCGlobalEntityList@@",
+      "tables": [
+        {
+          "offset": 0,
+          "slots": 2
+        }
+      ]
+    }
+  },
+  "layout_rs": {
+    "ACTION_SLOTS": 91,
+    "QUERY_SLOTS": 9,
+    "DESTRUCTOR": 0,
+    "GET_NAME": 42,
+    "ON_START": 45,
+    "UPDATE": 46,
+    "ON_END": 47,
+    "ON_SUSPEND": 48,
+    "ON_RESUME": 49,
+    "INITIAL_CONTAINED": 50,
+    "ON_STUCK": 56,
+    "ON_INJURED": 63,
+    "ON_COMMAND_STRING": 82,
+    "SHOULD_HURRY": 2,
+    "SHOULD_RETREAT": 3,
+    "RESPONDER_COMMAND_STRING": 34,
+    "IS_ALIVE": 66,
+    "IS_PLAYER": 81,
+    "EYE_POSITION": 132,
+    "EYE_ANGLES": 133,
+    "ENTITY_TEAM": 676,
+    "INEXTBOT_OFFSET": 8768,
+    "GET_BODY": 49,
+    "GET_INTENTION": 50,
+    "GET_VISION": 51,
+    "VISION_SLOTS": 73,
+    "LUA_VISION_SLOTS": 74,
+    "BODY_SLOTS": 82,
+    "KNOWN_SLOTS": 20,
+    "VISION_PRIMARY_THREAT": 48,
+    "VISION_TIME_SINCE_VISIBLE": 49,
+    "VISION_CLOSEST_KNOWN_FILTER": 50,
+    "VISION_CLOSEST_KNOWN": 51,
+    "VISION_KNOWN_COUNT": 52,
+    "VISION_GET_KNOWN": 53,
+    "VISION_ADD_KNOWN": 54,
+    "VISION_FORGET": 55,
+    "VISION_FORGET_ALL": 56,
+    "VISION_MAX_RANGE": 58,
+    "VISION_MIN_RECOGNIZE": 59,
+    "VISION_ABLE_TO_SEE_POINT": 60,
+    "VISION_ABLE_TO_SEE": 61,
+    "VISION_IN_FOV": 64,
+    "VISION_IN_FOV_POINT": 65,
+    "VISION_DEFAULT_FOV": 66,
+    "VISION_FOV": 67,
+    "VISION_SET_FOV": 68,
+    "VISION_CLEAR_TO_POINT": 69,
+    "VISION_CLEAR_TO": 70,
+    "VISION_LOOKING_AT": 71,
+    "VISION_LOOKING_AT_POINT": 72,
+    "VISION_FOR_EACH_KNOWN": 46,
+    "VISION_SET_MAX_RANGE": 73,
+    "USE_FOV": 0,
+    "DISREGARD_FOV": 1,
+    "TEAM_ANY": -2,
+    "KNOWN_ENTITY": 3,
+    "KNOWN_POSITION": 4,
+    "KNOWN_POSITION_SEEN": 5,
+    "KNOWN_SINCE_KNOWN": 8,
+    "KNOWN_SINCE_BECAME_KNOWN": 9,
+    "KNOWN_VISIBLE_NOW": 11,
+    "KNOWN_VISIBLE_RECENTLY": 12,
+    "KNOWN_SINCE_BECAME_VISIBLE": 13,
+    "KNOWN_SINCE_SEEN": 15,
+    "KNOWN_EVER_VISIBLE": 16,
+    "KNOWN_HANDLE": 8,
+    "HANDLE_INDEX_BITS": 14,
+    "BODY_EYE_POSITION": 47,
+    "BODY_VIEW_VECTOR": 48,
+    "BODY_AIM_HEAD": 49,
+    "BODY_HEAD_ON_TARGET": 51,
+    "BODY_HEAD_STEADY": 52,
+    "BODY_START_ACTIVITY": 58,
+    "BODY_ACTIVITY": 60,
+    "BODY_IS_ACTIVITY": 61,
+    "BODY_HULL_WIDTH": 74,
+    "BODY_HULL_HEIGHT": 75,
+    "BODY_STAND_HEIGHT": 76,
+    "BODY_CROUCH_HEIGHT": 77,
+    "BODY_HULL_MINS": 78,
+    "BODY_HULL_MAXS": 79,
+    "BODY_SOLID_MASK": 80,
+    "BODY_COLLISION_GROUP": 81,
+    "FIRST_CONTAINED": 1,
+    "NEXT_CONTAINED": 2,
+    "INTENTION_BEHAVIOR": 40,
+    "INTENTION_RESET": 42,
+    "RESET_SCAN": 512,
+    "BEHAVIOR_ACTION": 16,
+    "BEHAVIOR_WORDS": 14,
+    "BEHAVIOR_ME": 72,
+    "PLAYER_INEXTBOT_OFFSET": 12992,
+    "INTENTION_SLOTS": 46,
+    "INTENTION_UPDATE": 43,
+    "INTENTION_UPKEEP": 44,
+    "COMPONENT_GET_BOT": 45,
+    "COMPONENT_INTERVAL": 12,
+    "COMPONENT_BOT": 16,
+    "INTENTION_QUERY": 32,
+    "SHADOW_WORDS": 6,
+    "ENTITY_LIST_ENTRIES": 8,
+    "ENTITY_INFO_SIZE": 32,
+    "MAX_PLAYERS": 128,
+    "CONTINUE": 0,
+    "CHANGE_TO": 1,
+    "SUSPEND_FOR": 2,
+    "RESULT_TRY": 1,
+    "ANSWER_NO": 0,
+    "ANSWER_YES": 1,
+    "ANSWER_UNDEFINED": 2
+  },
+  "predicted_from_linux64": {
+    "agree": [
+      "ACTION_SLOTS",
+      "BODY_ACTIVITY",
+      "BODY_AIM_HEAD",
+      "BODY_COLLISION_GROUP",
+      "BODY_CROUCH_HEIGHT",
+      "BODY_EYE_POSITION",
+      "BODY_HEAD_ON_TARGET",
+      "BODY_HEAD_STEADY",
+      "BODY_HULL_HEIGHT",
+      "BODY_HULL_MAXS",
+      "BODY_HULL_MINS",
+      "BODY_HULL_WIDTH",
+      "BODY_IS_ACTIVITY",
+      "BODY_SLOTS",
+      "BODY_SOLID_MASK",
+      "BODY_STAND_HEIGHT",
+      "BODY_START_ACTIVITY",
+      "BODY_VIEW_VECTOR",
+      "COMPONENT_GET_BOT",
+      "DESTRUCTOR",
+      "FIRST_CONTAINED",
+      "GET_BODY",
+      "GET_INTENTION",
+      "GET_NAME",
+      "GET_VISION",
+      "INITIAL_CONTAINED",
+      "INTENTION_SLOTS",
+      "INTENTION_UPDATE",
+      "INTENTION_UPKEEP",
+      "KNOWN_ENTITY",
+      "KNOWN_EVER_VISIBLE",
+      "KNOWN_POSITION",
+      "KNOWN_POSITION_SEEN",
+      "KNOWN_SINCE_BECAME_KNOWN",
+      "KNOWN_SINCE_BECAME_VISIBLE",
+      "KNOWN_SINCE_KNOWN",
+      "KNOWN_SINCE_SEEN",
+      "KNOWN_SLOTS",
+      "KNOWN_VISIBLE_NOW",
+      "KNOWN_VISIBLE_RECENTLY",
+      "LUA_VISION_SLOTS",
+      "NEXT_CONTAINED",
+      "ON_COMMAND_STRING",
+      "ON_END",
+      "ON_INJURED",
+      "ON_RESUME",
+      "ON_START",
+      "ON_STUCK",
+      "ON_SUSPEND",
+      "QUERY_SLOTS",
+      "RESPONDER_COMMAND_STRING",
+      "SHOULD_HURRY",
+      "SHOULD_RETREAT",
+      "UPDATE",
+      "VISION_ABLE_TO_SEE",
+      "VISION_ABLE_TO_SEE_POINT",
+      "VISION_ADD_KNOWN",
+      "VISION_CLEAR_TO",
+      "VISION_CLEAR_TO_POINT",
+      "VISION_CLOSEST_KNOWN",
+      "VISION_CLOSEST_KNOWN_FILTER",
+      "VISION_DEFAULT_FOV",
+      "VISION_FORGET",
+      "VISION_FORGET_ALL",
+      "VISION_FOR_EACH_KNOWN",
+      "VISION_FOV",
+      "VISION_GET_KNOWN",
+      "VISION_IN_FOV",
+      "VISION_IN_FOV_POINT",
+      "VISION_KNOWN_COUNT",
+      "VISION_LOOKING_AT",
+      "VISION_LOOKING_AT_POINT",
+      "VISION_MAX_RANGE",
+      "VISION_MIN_RECOGNIZE",
+      "VISION_PRIMARY_THREAT",
+      "VISION_SET_FOV",
+      "VISION_SET_MAX_RANGE",
+      "VISION_SLOTS",
+      "VISION_TIME_SINCE_VISIBLE"
+    ],
+    "disagree": []
+  }
+}

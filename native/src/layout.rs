@@ -28,9 +28,33 @@ pub const ON_END: usize = 47;
 pub const ON_SUSPEND: usize = 48;
 pub const ON_RESUME: usize = 49;
 pub const INITIAL_CONTAINED: usize = 50;
+// INextBotEventResponder's events on Action, in the SDK's order (NextBotBehavior.h): the twelve
+// CLuaBehaviour overrides (51, 52, 53, 56, 57, 62, 63, 64, 65, 66, 67, 71, which root.rs holds to
+// the binary) are GMod's NEXTBOT hooks, and fall where the SDK's order puts those events.
+pub const ON_LEAVE_GROUND: usize = 51;
+pub const ON_LAND_ON_GROUND: usize = 52;
+pub const ON_CONTACT: usize = 53;
+pub const ON_MOVE_TO_SUCCESS: usize = 54;
+pub const ON_MOVE_TO_FAILURE: usize = 55;
 pub const ON_STUCK: usize = 56;
+pub const ON_UNSTUCK: usize = 57;
+pub const ON_IGNITE: usize = 62;
 pub const ON_INJURED: usize = 63;
+pub const ON_KILLED: usize = 64;
+pub const ON_OTHER_KILLED: usize = 65;
+pub const ON_SIGHT: usize = 66;
+pub const ON_LOST_SIGHT: usize = 67;
+pub const ON_SOUND: usize = 68;
+pub const ON_WEAPON_FIRED: usize = 70;
+pub const ON_NAV_AREA_CHANGED: usize = 71;
+pub const ON_PICK_UP: usize = 73;
+pub const ON_DROP: usize = 74;
 pub const ON_COMMAND_STRING: usize = 82;
+
+// IHandleEntity::GetRefEHandle on every entity's primary vtable (`lea rax, [rcx+0x3FC]; ret`
+// in GMod's win64 server.dll, CBaseEntity's and every class's below it): an entity pointer's
+// handle, and so its index.
+pub const ENTITY_REF_EHANDLE: usize = 2;
 
 // IContextualQuery's slots, in the vtable at +8.
 pub const SHOULD_HURRY: usize = 2;
@@ -45,10 +69,98 @@ pub const IS_PLAYER: usize = 81;
 pub const EYE_POSITION: usize = 132;
 pub const EYE_ANGLES: usize = 133;
 pub const ENTITY_TEAM: usize = 0x2A4;
+// CBaseEntity::m_lifeState (a char, LIFE_ALIVE 0): what IsAlive reads (`cmp byte ptr [rcx+0x168],
+// 0; sete al; ret` on CBaseEntity, CGMOD_Player and the bot player), and where every SendProp of
+// it puts it. reach.rs holds IsAlive to it before the roster reads it as a field.
+pub const ENTITY_LIFE_STATE: usize = 0x168;
+// GMod's player classes, whose IsPlayer answers `mov al, 1; ret`: a real player and a bot player.
+pub const GMOD_PLAYER_CLASS: &str = ".?AVCGMOD_Player@@";
 
-// INextBot, at INEXTBOT_OFFSET in a CLuaNextBot.
+// INextBot, at INEXTBOT_OFFSET in a CLuaNextBot. Its component getters, each making
+// its component the first time it is asked on a player and a CLuaNextBot's vision.
 pub const INEXTBOT_OFFSET: usize = 0x2240;
+pub const GET_BODY: usize = 49;
 pub const GET_INTENTION: usize = 50;
+pub const GET_VISION: usize = 51;
+
+// The components' classes: IVision and IBody are what a bot player has, the CLua ones a
+// CLuaNextBot's. CLuaNextBotVision adds one slot, SetMaxVisionRange.
+pub const VISION_CLASS: &str = ".?AVIVision@@";
+pub const LUA_VISION_CLASS: &str = ".?AVCLuaNextBotVision@@";
+pub const BODY_CLASS: &str = ".?AVIBody@@";
+pub const LUA_BODY_CLASS: &str = ".?AVCLuaNextBotBody@@";
+pub const KNOWN_CLASS: &str = ".?AVCKnownEntity@@";
+pub const VISION_SLOTS: usize = 73;
+pub const LUA_VISION_SLOTS: usize = 74;
+pub const BODY_SLOTS: usize = 82;
+pub const KNOWN_SLOTS: usize = 20;
+
+// IVision's slots, as the binary orders them: MSVC puts an overloaded virtual's overloads
+// together, last declared first, so each pair is the SDK header's reversed.
+pub const VISION_PRIMARY_THREAT: usize = 48;
+pub const VISION_TIME_SINCE_VISIBLE: usize = 49;
+pub const VISION_CLOSEST_KNOWN_FILTER: usize = 50;
+pub const VISION_CLOSEST_KNOWN: usize = 51;
+pub const VISION_KNOWN_COUNT: usize = 52;
+pub const VISION_GET_KNOWN: usize = 53;
+pub const VISION_ADD_KNOWN: usize = 54;
+pub const VISION_FORGET: usize = 55;
+pub const VISION_FORGET_ALL: usize = 56;
+pub const VISION_MAX_RANGE: usize = 58;
+pub const VISION_MIN_RECOGNIZE: usize = 59;
+pub const VISION_ABLE_TO_SEE_POINT: usize = 60;
+pub const VISION_ABLE_TO_SEE: usize = 61;
+pub const VISION_IN_FOV: usize = 64;
+pub const VISION_IN_FOV_POINT: usize = 65;
+pub const VISION_DEFAULT_FOV: usize = 66;
+pub const VISION_FOV: usize = 67;
+pub const VISION_SET_FOV: usize = 68;
+pub const VISION_CLEAR_TO_POINT: usize = 69;
+pub const VISION_CLEAR_TO: usize = 70;
+pub const VISION_LOOKING_AT: usize = 71;
+pub const VISION_LOOKING_AT_POINT: usize = 72;
+pub const VISION_FOR_EACH_KNOWN: usize = 46;
+/// CLuaNextBotVision's own: its range at +0x260, which slot 58 reads.
+pub const VISION_SET_MAX_RANGE: usize = 73;
+/// IVision::FieldOfViewCheckType
+pub const USE_FOV: i32 = 0;
+pub const DISREGARD_FOV: i32 = 1;
+/// TEAM_ANY, which slot 51 compares its team with.
+pub const TEAM_ANY: i32 = -2;
+
+// CKnownEntity's slots, and its handle: the entity's index in its low 14 bits, its serial
+// above (CKnownEntity::GetEntity decodes it so).
+pub const KNOWN_ENTITY: usize = 3;
+pub const KNOWN_POSITION: usize = 4;
+pub const KNOWN_POSITION_SEEN: usize = 5;
+pub const KNOWN_SINCE_KNOWN: usize = 8;
+pub const KNOWN_SINCE_BECAME_KNOWN: usize = 9;
+pub const KNOWN_VISIBLE_NOW: usize = 11;
+pub const KNOWN_VISIBLE_RECENTLY: usize = 12;
+pub const KNOWN_SINCE_BECAME_VISIBLE: usize = 13;
+pub const KNOWN_SINCE_SEEN: usize = 15;
+pub const KNOWN_EVER_VISIBLE: usize = 16;
+pub const KNOWN_HANDLE: usize = 0x08;
+pub const HANDLE_INDEX_BITS: u32 = 14;
+
+// IBody's slots. Head aiming (49 to 57) is a stub in both of GMod's bodies, so a head is
+// ours (`body::look`); the rest is the engine's.
+pub const BODY_EYE_POSITION: usize = 47;
+pub const BODY_VIEW_VECTOR: usize = 48;
+pub const BODY_AIM_HEAD: usize = 49;
+pub const BODY_HEAD_ON_TARGET: usize = 51;
+pub const BODY_HEAD_STEADY: usize = 52;
+pub const BODY_START_ACTIVITY: usize = 58;
+pub const BODY_ACTIVITY: usize = 60;
+pub const BODY_IS_ACTIVITY: usize = 61;
+pub const BODY_HULL_WIDTH: usize = 74;
+pub const BODY_HULL_HEIGHT: usize = 75;
+pub const BODY_STAND_HEIGHT: usize = 76;
+pub const BODY_CROUCH_HEIGHT: usize = 77;
+pub const BODY_HULL_MINS: usize = 78;
+pub const BODY_HULL_MAXS: usize = 79;
+pub const BODY_SOLID_MASK: usize = 80;
+pub const BODY_COLLISION_GROUP: usize = 81;
 
 // CLuaNextBotIntention: slot FIRST_CONTAINED is `mov rax, [rcx + 0x28]; ret`.
 pub const FIRST_CONTAINED: usize = 1;
@@ -139,6 +251,17 @@ pub struct Action {
     pub suspended: bool,
 }
 
+/// What the binding keeps on an Action of ours after the engine's own fields: at
+/// `ActionLayout::tail()`, which is `LuaAction`'s `id` in the compiled layout.
+#[repr(C)]
+pub struct Tail {
+    pub id: u32,
+    /// A native action's own (its `Kind` says what it means); nothing for a Lua one.
+    pub state: u64,
+    /// engine.End ran its OnEnd already: the engine's destructor must not again.
+    pub ended: bool,
+}
+
 /// An Action of ours: the engine's, and the slot of its Lua table.
 #[repr(C)]
 pub struct LuaAction {
@@ -148,6 +271,82 @@ pub struct LuaAction {
     pub state: u64,
     /// engine.End has run its OnEnd: the destructor's own, later, is not to.
     pub ended: bool,
+}
+
+// ILocomotion's vtable in GMod's win64 server.dll: INextBotComponent's 46 slots, then its own from
+// LOCOMOTION_FIRST in the SDK's declaration order (NextBotLocomotionInterface.h at source-sdk-2013
+// be57e3d), but for one virtual GMod has that the SDK lacks, at 100, between ShouldCollideWith
+// and AdjustPosture, which answers true; `GModExtra` here. root.rs's test holds the count and the
+// slots whose code is recognisable to the binary.
+pub const LOCOMOTION_CLASS: &str = ".?AVILocomotion@@";
+pub const LOCOMOTION_SLOTS: usize = 103;
+pub const LOCOMOTION_FIRST: usize = 46;
+pub const LOCOMOTION_METHODS: [&str; LOCOMOTION_SLOTS - LOCOMOTION_FIRST] = [
+    "Approach",
+    "DriveTo",
+    "ClimbUpToLedge",
+    "JumpAcrossGap",
+    "Jump",
+    "IsClimbingOrJumping",
+    "IsClimbingUpToLedge",
+    "IsJumpingAcrossGap",
+    "IsScrambling",
+    "Run",
+    "Walk",
+    "Stop",
+    "IsRunning",
+    "SetDesiredSpeed",
+    "GetDesiredSpeed",
+    "SetSpeedLimit",
+    "GetSpeedLimit",
+    "IsOnGround",
+    "GetGround",
+    "GetGroundNormal",
+    "GetGroundSpeed",
+    "GetGroundMotionVector",
+    "ClimbLadder",
+    "DescendLadder",
+    "IsUsingLadder",
+    "IsAscendingOrDescendingLadder",
+    "IsAbleToAutoCenterOnLadder",
+    "FaceTowards",
+    "SetDesiredLean",
+    "GetDesiredLean",
+    "IsAbleToJumpAcrossGaps",
+    "IsAbleToClimb",
+    "GetFeet",
+    "GetStepHeight",
+    "GetMaxJumpHeight",
+    "GetDeathDropHeight",
+    "GetRunSpeed",
+    "GetWalkSpeed",
+    "GetMaxAcceleration",
+    "GetMaxDeceleration",
+    "GetVelocity",
+    "GetSpeed",
+    "GetMotionVector",
+    "IsAreaTraversable",
+    "GetTraversableSlopeLimit",
+    "IsPotentiallyTraversable",
+    "HasPotentialGap",
+    "IsGap",
+    "IsEntityTraversable",
+    "IsStuck",
+    "GetStuckDuration",
+    "ClearStuckStatus",
+    "IsAttemptingToMove",
+    "ShouldCollideWith",
+    "GModExtra",
+    "AdjustPosture",
+    "StuckMonitor",
+];
+
+/// The slot of ILocomotion's method `name`, by LOCOMOTION_METHODS; None for a name it lacks.
+pub fn locomotion_slot(name: &str) -> Option<usize> {
+    LOCOMOTION_METHODS
+        .iter()
+        .position(|method| *method == name)
+        .map(|place| LOCOMOTION_FIRST + place)
 }
 
 #[cfg(test)]

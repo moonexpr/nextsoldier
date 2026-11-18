@@ -153,6 +153,18 @@ impl Look {
         }
     }
 
+    /// Its first friend look put off by `share` (0 to 1) of its interval, so heads configured
+    /// together do not all look round on one tick (ARCHITECTURE §7.4 #1).
+    pub fn phase_friend(&mut self, share: f32) {
+        let every = self.sources.iter().find_map(|source| match source.kind {
+            Kind::Friend { every, .. } => Some(every),
+            _ => None,
+        });
+        if let Some(every) = every {
+            self.next_friend = share.clamp(0.0, 1.0) * every;
+        }
+    }
+
     /// A request by source (its place in the config) to look at target. Whether it was
     /// taken: a lower priority waits out the current one, and the same priority waits
     /// for the head to have settled.
@@ -268,6 +280,19 @@ impl Look {
         self.target
     }
 
+    /// The source a caller asks through by its reason: an `Asked` one, since the others
+    /// are the model's own.
+    pub fn asked(&self, reason: &str) -> Option<usize> {
+        self.sources
+            .iter()
+            .position(|source| source.kind == Kind::Asked && source.reason == reason)
+    }
+
+    /// PlayerBody::IsHeadSteady: turning slower than the steady rate, or nothing to turn to.
+    pub fn is_steady(&self) -> bool {
+        self.target.is_none() || self.steady_since.is_some()
+    }
+
     /// While watched, each new point it comes to look at is logged; unwatched, the log is let go.
     pub fn watch(&mut self, watched: bool) {
         self.watched = watched;
@@ -357,6 +382,55 @@ mod tests {
             now += 0.015;
         }
         now
+    }
+
+    #[test]
+    fn test_phase_friend_puts_its_first_look_round_off_by_its_share() {
+        let mut phased = look();
+        phased.phase_friend(0.5);
+        assert_eq!(phased.friend_range(2.0), None, "half of 5 s: not yet");
+        assert_eq!(phased.friend_range(2.5), Some(600.0));
+        assert_eq!(look().friend_range(0.0), Some(600.0), "unphased: at once");
+        let mut clamped = look();
+        clamped.phase_friend(3.0);
+        assert_eq!(
+            clamped.friend_range(5.0),
+            Some(600.0),
+            "never past one interval"
+        );
+    }
+
+    #[test]
+    fn test_asked_finds_an_asked_source_by_its_reason() {
+        assert_eq!(look().asked("Looking at threat"), Some(THREAT));
+    }
+
+    #[test]
+    fn test_asked_refuses_a_source_that_only_its_model_asks_by() {
+        assert_eq!(look().asked("Body facing"), None);
+        assert_eq!(look().asked("Looking around at friend"), None);
+        assert_eq!(look().asked("No such source"), None);
+    }
+
+    #[test]
+    fn test_is_steady_not_while_turning_toward_a_new_target() {
+        let mut look = look();
+        look.aim(0.0, THREAT, LEFT);
+        look.turn(0.0, 0.015, EYE, AHEAD);
+        assert!(!look.is_steady());
+    }
+
+    #[test]
+    fn test_is_steady_once_on_target() {
+        let mut look = look();
+        look.aim(0.0, THREAT, FAR);
+        settled(&mut look, 0.0);
+        assert!(look.is_steady());
+    }
+
+    #[test]
+    fn test_is_steady_with_nothing_to_look_at() {
+        assert!(look().is_steady());
     }
 
     #[test]

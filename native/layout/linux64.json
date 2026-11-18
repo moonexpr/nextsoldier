@@ -1,0 +1,635 @@
+{
+  "platform": "linux64",
+  "binary": {
+    "file": "server.so",
+    "size": 26199242,
+    "sha256": "c21f5e44dcd86fd6f7e1367cbcb8f9615015a16dce3d90555c2978bd0e159671",
+    "steam_build": 26623757
+  },
+  "names_from": {
+    "file": "server_srv.so",
+    "size": 36209384,
+    "sha256": "4c9def3b8b9bdb419257b18cd845cf9b0348f633155df949a9b0f0dd1f4929df",
+    "steam_build": 24245063
+  },
+  "classes": {
+    "INextBotEventResponder": {
+      "rtti": "22INextBotEventResponder",
+      "tables": [
+        {
+          "offset": 0,
+          "slots": 43
+        }
+      ]
+    },
+    "IContextualQuery": {
+      "rtti": "16IContextualQuery",
+      "tables": [
+        {
+          "offset": 0,
+          "slots": 10
+        }
+      ]
+    },
+    "INextBotComponent": {
+      "rtti": "17INextBotComponent",
+      "tables": [
+        {
+          "offset": 0,
+          "slots": 47
+        }
+      ]
+    },
+    "INextBot": {
+      "rtti": "8INextBot",
+      "tables": [
+        {
+          "offset": 0,
+          "slots": 81
+        }
+      ]
+    },
+    "IIntention": {
+      "rtti": "10IIntention",
+      "tables": [
+        {
+          "offset": 0,
+          "slots": 55
+        },
+        {
+          "offset": 32,
+          "slots": 10
+        }
+      ]
+    },
+    "CLuaNextBotIntention": {
+      "rtti": "N11CLuaNextBot20CLuaNextBotIntentionE",
+      "tables": [
+        {
+          "offset": 0,
+          "slots": 55
+        },
+        {
+          "offset": 32,
+          "slots": 10
+        }
+      ]
+    },
+    "IVision": {
+      "rtti": "7IVision",
+      "tables": [
+        {
+          "offset": 0,
+          "slots": 74
+        }
+      ]
+    },
+    "CLuaNextBotVision": {
+      "rtti": "17CLuaNextBotVision",
+      "tables": [
+        {
+          "offset": 0,
+          "slots": 75
+        }
+      ]
+    },
+    "IBody": {
+      "rtti": "5IBody",
+      "tables": [
+        {
+          "offset": 0,
+          "slots": 83
+        }
+      ]
+    },
+    "CLuaNextBotBody": {
+      "rtti": "15CLuaNextBotBody",
+      "tables": [
+        {
+          "offset": 0,
+          "slots": 83
+        }
+      ]
+    },
+    "CKnownEntity": {
+      "rtti": "12CKnownEntity",
+      "tables": [
+        {
+          "offset": 0,
+          "slots": 21
+        }
+      ]
+    },
+    "Action": {
+      "rtti": "6ActionI11CLuaNextBotE",
+      "tables": [
+        {
+          "offset": 0,
+          "slots": 92
+        },
+        {
+          "offset": 8,
+          "slots": 10
+        }
+      ]
+    },
+    "CLuaBehaviour": {
+      "rtti": "13CLuaBehaviour",
+      "tables": [
+        {
+          "offset": 0,
+          "slots": 92
+        },
+        {
+          "offset": 8,
+          "slots": 10
+        }
+      ]
+    },
+    "Behavior": {
+      "rtti": "8BehaviorI11CLuaNextBotE",
+      "tables": [
+        {
+          "offset": 0,
+          "slots": 51
+        },
+        {
+          "offset": 8,
+          "slots": 10
+        }
+      ]
+    },
+    "CLuaNextBot": {
+      "rtti": "11CLuaNextBot",
+      "tables": [
+        {
+          "offset": 0,
+          "slots": 401
+        },
+        {
+          "offset": 8784,
+          "slots": 81
+        }
+      ]
+    },
+    "NextBotPlayer": {
+      "rtti": "13NextBotPlayerI12CGMOD_PlayerE",
+      "tables": [
+        {
+          "offset": 0,
+          "slots": 613
+        },
+        {
+          "offset": 11616,
+          "slots": 3
+        },
+        {
+          "offset": 13072,
+          "slots": 81
+        },
+        {
+          "offset": 13208,
+          "slots": 25
+        }
+      ]
+    },
+    "CBaseEntity": {
+      "rtti": "11CBaseEntity",
+      "tables": [
+        {
+          "offset": 0,
+          "slots": 246
+        }
+      ]
+    },
+    "CGlobalEntityList": {
+      "rtti": "17CGlobalEntityList",
+      "tables": [
+        {
+          "offset": 0,
+          "slots": 2
+        }
+      ]
+    }
+  },
+  "slots": {
+    "DESTRUCTOR": {
+      "class": "Action",
+      "slot": 0,
+      "function": "(null)"
+    },
+    "GET_NAME": {
+      "class": "Action",
+      "slot": 43,
+      "function": "CLuaNextBotMainAction::GetName() const"
+    },
+    "ON_START": {
+      "class": "Action",
+      "slot": 46,
+      "function": "Action<CLuaNextBot>::OnStart(CLuaNextBot*, Action<CLuaNextBot>*)"
+    },
+    "UPDATE": {
+      "class": "Action",
+      "slot": 47,
+      "function": "Action<CLuaNextBot>::Update(CLuaNextBot*, float)"
+    },
+    "ON_END": {
+      "class": "Action",
+      "slot": 48,
+      "function": "Action<CLuaNextBot>::OnEnd(CLuaNextBot*, Action<CLuaNextBot>*)"
+    },
+    "ON_SUSPEND": {
+      "class": "Action",
+      "slot": 49,
+      "function": "Action<CLuaNextBot>::OnSuspend(CLuaNextBot*, Action<CLuaNextBot>*)"
+    },
+    "ON_RESUME": {
+      "class": "Action",
+      "slot": 50,
+      "function": "Action<CLuaNextBot>::OnResume(CLuaNextBot*, Action<CLuaNextBot>*)"
+    },
+    "INITIAL_CONTAINED": {
+      "class": "Action",
+      "slot": 51,
+      "function": "Action<CLuaNextBot>::InitialContainedAction(CLuaNextBot*)"
+    },
+    "ON_STUCK": {
+      "class": "Action",
+      "slot": 57,
+      "function": "Action<CLuaNextBot>::OnStuck(CLuaNextBot*)"
+    },
+    "ON_INJURED": {
+      "class": "Action",
+      "slot": 64,
+      "function": "Action<CLuaNextBot>::OnInjured(CLuaNextBot*, CTakeDamageInfo const&)"
+    },
+    "ON_COMMAND_STRING": {
+      "class": "Action",
+      "slot": 83,
+      "function": "Action<CLuaNextBot>::OnCommandString(CLuaNextBot*, char const*)"
+    },
+    "SHOULD_HURRY": {
+      "class": "IContextualQuery",
+      "slot": 3,
+      "function": "IContextualQuery::ShouldHurry(INextBot const*) const"
+    },
+    "SHOULD_RETREAT": {
+      "class": "IContextualQuery",
+      "slot": 4,
+      "function": "IContextualQuery::ShouldRetreat(INextBot const*) const"
+    },
+    "RESPONDER_COMMAND_STRING": {
+      "class": "INextBot",
+      "slot": 35,
+      "function": "INextBotEventResponder::OnCommandString(char const*)"
+    },
+    "GET_BODY": {
+      "class": "INextBot",
+      "slot": 50,
+      "function": "INextBot::GetBodyInterface() const"
+    },
+    "GET_INTENTION": {
+      "class": "INextBot",
+      "slot": 51,
+      "function": "INextBot::GetIntentionInterface() const"
+    },
+    "GET_VISION": {
+      "class": "INextBot",
+      "slot": 52,
+      "function": "INextBot::GetVisionInterface() const"
+    },
+    "VISION_FOR_EACH_KNOWN": {
+      "class": "IVision",
+      "slot": 47,
+      "function": "IVision::ForEachKnownEntity(IVision::IForEachKnownEntity&)"
+    },
+    "VISION_PRIMARY_THREAT": {
+      "class": "IVision",
+      "slot": 49,
+      "function": "IVision::GetPrimaryKnownThreat(bool) const"
+    },
+    "VISION_TIME_SINCE_VISIBLE": {
+      "class": "IVision",
+      "slot": 50,
+      "function": "IVision::GetTimeSinceVisible(int) const"
+    },
+    "VISION_CLOSEST_KNOWN_FILTER": {
+      "class": "IVision",
+      "slot": 53,
+      "function": "IVision::GetClosestKnown(INextBotEntityFilter const&) const"
+    },
+    "VISION_CLOSEST_KNOWN": {
+      "class": "IVision",
+      "slot": 51,
+      "function": "IVision::GetClosestKnown(int) const"
+    },
+    "VISION_KNOWN_COUNT": {
+      "class": "IVision",
+      "slot": 52,
+      "function": "IVision::GetKnownCount(int, bool, float) const"
+    },
+    "VISION_GET_KNOWN": {
+      "class": "IVision",
+      "slot": 54,
+      "function": "IVision::GetKnown(CBaseEntity const*) const"
+    },
+    "VISION_ADD_KNOWN": {
+      "class": "IVision",
+      "slot": 55,
+      "function": "IVision::AddKnownEntity(CBaseEntity*)"
+    },
+    "VISION_FORGET": {
+      "class": "IVision",
+      "slot": 56,
+      "function": "IVision::ForgetEntity(CBaseEntity*)"
+    },
+    "VISION_FORGET_ALL": {
+      "class": "IVision",
+      "slot": 57,
+      "function": "IVision::ForgetAllKnownEntities()"
+    },
+    "VISION_MAX_RANGE": {
+      "class": "IVision",
+      "slot": 59,
+      "function": "IVision::GetMaxVisionRange() const"
+    },
+    "VISION_MIN_RECOGNIZE": {
+      "class": "IVision",
+      "slot": 60,
+      "function": "IVision::GetMinRecognizeTime() const"
+    },
+    "VISION_ABLE_TO_SEE_POINT": {
+      "class": "IVision",
+      "slot": 62,
+      "function": "IVision::IsAbleToSee(Vector const&, IVision::FieldOfViewCheckType) const"
+    },
+    "VISION_ABLE_TO_SEE": {
+      "class": "IVision",
+      "slot": 61,
+      "function": "IVision::IsAbleToSee(CBaseEntity*, IVision::FieldOfViewCheckType, Vector*) const"
+    },
+    "VISION_IN_FOV": {
+      "class": "IVision",
+      "slot": 66,
+      "function": "IVision::IsInFieldOfView(CBaseEntity*) const"
+    },
+    "VISION_IN_FOV_POINT": {
+      "class": "IVision",
+      "slot": 65,
+      "function": "IVision::IsInFieldOfView(Vector const&) const"
+    },
+    "VISION_DEFAULT_FOV": {
+      "class": "IVision",
+      "slot": 67,
+      "function": "IVision::GetDefaultFieldOfView() const"
+    },
+    "VISION_FOV": {
+      "class": "IVision",
+      "slot": 68,
+      "function": "IVision::GetFieldOfView() const"
+    },
+    "VISION_SET_FOV": {
+      "class": "IVision",
+      "slot": 69,
+      "function": "IVision::SetFieldOfView(float)"
+    },
+    "VISION_CLEAR_TO_POINT": {
+      "class": "IVision",
+      "slot": 70,
+      "function": "IVision::IsLineOfSightClear(Vector const&) const"
+    },
+    "VISION_CLEAR_TO": {
+      "class": "IVision",
+      "slot": 71,
+      "function": "IVision::IsLineOfSightClearToEntity(CBaseEntity const*, Vector*) const"
+    },
+    "VISION_LOOKING_AT": {
+      "class": "IVision",
+      "slot": 73,
+      "function": "IVision::IsLookingAt(CBaseCombatCharacter const*, float) const"
+    },
+    "VISION_LOOKING_AT_POINT": {
+      "class": "IVision",
+      "slot": 72,
+      "function": "IVision::IsLookingAt(Vector const&, float) const"
+    },
+    "VISION_SET_MAX_RANGE": {
+      "class": "CLuaNextBotVision",
+      "slot": 74,
+      "function": "CLuaNextBotVision::SetMaxVisionRange(float)"
+    },
+    "KNOWN_ENTITY": {
+      "class": "CKnownEntity",
+      "slot": 4,
+      "function": "CKnownEntity::GetEntity() const"
+    },
+    "KNOWN_POSITION": {
+      "class": "CKnownEntity",
+      "slot": 5,
+      "function": "CKnownEntity::GetLastKnownPosition() const"
+    },
+    "KNOWN_POSITION_SEEN": {
+      "class": "CKnownEntity",
+      "slot": 6,
+      "function": "CKnownEntity::HasLastKnownPositionBeenSeen() const"
+    },
+    "KNOWN_SINCE_KNOWN": {
+      "class": "CKnownEntity",
+      "slot": 9,
+      "function": "CKnownEntity::GetTimeSinceLastKnown() const"
+    },
+    "KNOWN_SINCE_BECAME_KNOWN": {
+      "class": "CKnownEntity",
+      "slot": 10,
+      "function": "CKnownEntity::GetTimeSinceBecameKnown() const"
+    },
+    "KNOWN_VISIBLE_NOW": {
+      "class": "CKnownEntity",
+      "slot": 12,
+      "function": "CKnownEntity::IsVisibleInFOVNow() const"
+    },
+    "KNOWN_VISIBLE_RECENTLY": {
+      "class": "CKnownEntity",
+      "slot": 13,
+      "function": "CKnownEntity::IsVisibleRecently() const"
+    },
+    "KNOWN_SINCE_BECAME_VISIBLE": {
+      "class": "CKnownEntity",
+      "slot": 14,
+      "function": "CKnownEntity::GetTimeSinceBecameVisible() const"
+    },
+    "KNOWN_SINCE_SEEN": {
+      "class": "CKnownEntity",
+      "slot": 16,
+      "function": "CKnownEntity::GetTimeSinceLastSeen() const"
+    },
+    "KNOWN_EVER_VISIBLE": {
+      "class": "CKnownEntity",
+      "slot": 17,
+      "function": "CKnownEntity::WasEverVisible() const"
+    },
+    "BODY_EYE_POSITION": {
+      "class": "IBody",
+      "slot": 48,
+      "function": "IBody::GetEyePosition() const"
+    },
+    "BODY_VIEW_VECTOR": {
+      "class": "IBody",
+      "slot": 49,
+      "function": "IBody::GetViewVector() const"
+    },
+    "BODY_AIM_HEAD": {
+      "class": "IBody",
+      "slot": 51,
+      "function": "IBody::AimHeadTowards(CBaseEntity*, IBody::LookAtPriorityType, float, INextBotReply*, char const*)"
+    },
+    "BODY_HEAD_ON_TARGET": {
+      "class": "IBody",
+      "slot": 52,
+      "function": "IBody::IsHeadAimingOnTarget() const"
+    },
+    "BODY_HEAD_STEADY": {
+      "class": "IBody",
+      "slot": 53,
+      "function": "IBody::IsHeadSteady() const"
+    },
+    "BODY_START_ACTIVITY": {
+      "class": "IBody",
+      "slot": 59,
+      "function": "IBody::StartActivity(Activity, unsigned int)"
+    },
+    "BODY_ACTIVITY": {
+      "class": "IBody",
+      "slot": 61,
+      "function": "IBody::GetActivity() const"
+    },
+    "BODY_IS_ACTIVITY": {
+      "class": "IBody",
+      "slot": 62,
+      "function": "IBody::IsActivity(Activity) const"
+    },
+    "BODY_HULL_WIDTH": {
+      "class": "IBody",
+      "slot": 75,
+      "function": "IBody::GetHullWidth() const"
+    },
+    "BODY_HULL_HEIGHT": {
+      "class": "IBody",
+      "slot": 76,
+      "function": "IBody::GetHullHeight() const"
+    },
+    "BODY_STAND_HEIGHT": {
+      "class": "IBody",
+      "slot": 77,
+      "function": "IBody::GetStandHullHeight() const"
+    },
+    "BODY_CROUCH_HEIGHT": {
+      "class": "IBody",
+      "slot": 78,
+      "function": "IBody::GetCrouchHullHeight() const"
+    },
+    "BODY_HULL_MINS": {
+      "class": "IBody",
+      "slot": 79,
+      "function": "IBody::GetHullMins() const"
+    },
+    "BODY_HULL_MAXS": {
+      "class": "IBody",
+      "slot": 80,
+      "function": "IBody::GetHullMaxs() const"
+    },
+    "BODY_SOLID_MASK": {
+      "class": "IBody",
+      "slot": 81,
+      "function": "IBody::GetSolidMask() const"
+    },
+    "BODY_COLLISION_GROUP": {
+      "class": "IBody",
+      "slot": 82,
+      "function": "IBody::GetCollisionGroup() const"
+    },
+    "FIRST_CONTAINED": {
+      "class": "CLuaNextBotIntention",
+      "slot": 2,
+      "function": "INextBotEventResponder::FirstContainedResponder() const"
+    },
+    "NEXT_CONTAINED": {
+      "class": "CLuaNextBotIntention",
+      "slot": 3,
+      "function": "INextBotEventResponder::NextContainedResponder(INextBotEventResponder*) const"
+    },
+    "INTENTION_UPDATE": {
+      "class": "IIntention",
+      "slot": 44,
+      "function": "IIntention::Update()"
+    },
+    "INTENTION_UPKEEP": {
+      "class": "IIntention",
+      "slot": 45,
+      "function": "INextBotComponent::Upkeep()"
+    },
+    "COMPONENT_GET_BOT": {
+      "class": "IIntention",
+      "slot": 46,
+      "function": "INextBotComponent::GetBot() const"
+    }
+  },
+  "counts": {
+    "ACTION_SLOTS": 92,
+    "QUERY_SLOTS": 10,
+    "VISION_SLOTS": 74,
+    "LUA_VISION_SLOTS": 75,
+    "BODY_SLOTS": 83,
+    "KNOWN_SLOTS": 21,
+    "INTENTION_SLOTS": 55
+  },
+  "fields": {
+    "INTENTION_BEHAVIOR": {
+      "offset": 40,
+      "from": "INextBotEventResponder::FirstContainedResponder() const",
+      "instruction": "mov rax, qword ptr [rdi + 0x28]"
+    },
+    "COMPONENT_BOT": {
+      "offset": 16,
+      "from": "INextBotComponent::GetBot() const",
+      "instruction": "mov rax, qword ptr [rdi + 0x10]"
+    },
+    "BEHAVIOR_ACTION": {
+      "offset": 16,
+      "from": "Behavior<CLuaNextBot>::FirstContainedResponder() const",
+      "instruction": "mov rax, qword ptr [rdi + 0x10]"
+    },
+    "ACTION_CHILD": {
+      "offset": 32,
+      "from": "Action<CLuaNextBot>::FirstContainedResponder() const",
+      "instruction": "mov rax, qword ptr [rdi + 0x20]"
+    },
+    "KNOWN_HANDLE": {
+      "offset": 8,
+      "from": "CKnownEntity::GetEntity() const",
+      "instruction": "mov eax, dword ptr [rdi + 8]"
+    },
+    "KNOWN_POSITION_FIELD": {
+      "offset": 12,
+      "from": "CKnownEntity::GetLastKnownPosition() const",
+      "instruction": "lea rax, [rdi + 0xc]"
+    },
+    "LUA_VISION_RANGE": {
+      "offset": 608,
+      "from": "IVision::GetMaxVisionRange() const",
+      "instruction": "movss xmm0, dword ptr [rdi + 0x260]"
+    }
+  },
+  "subobjects": {
+    "INEXTBOT_OFFSET": 8784,
+    "PLAYER_INEXTBOT_OFFSET": 13072,
+    "INTENTION_QUERY": 32
+  },
+  "not_derived": {
+    "IS_ALIVE": "CBaseEntity's slots differ from TF2's, and the binary has no names",
+    "IS_PLAYER": "CBaseEntity's slots differ from TF2's, and the binary has no names",
+    "EYE_POSITION": "CBaseEntity's slots differ from TF2's, and the binary has no names",
+    "EYE_ANGLES": "CBaseEntity's slots differ from TF2's, and the binary has no names"
+  },
+  "problems": []
+}

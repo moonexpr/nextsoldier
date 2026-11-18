@@ -227,6 +227,49 @@ impl<'a> Image<'a> {
         self.bytes.get(at..at + len)
     }
 
+    /// The RVAs of the NUL-terminated string `text` wherever it stands whole (its byte before a
+    /// NUL too), in any section.
+    pub fn strings(&self, text: &str) -> Vec<usize> {
+        let needle: Vec<u8> = text.bytes().chain(std::iter::once(0)).collect();
+        let mut found = Vec::new();
+        for s in &self.sections {
+            let bytes = &self.bytes[self.range(s)];
+            for at in 1..bytes.len().saturating_sub(needle.len()) {
+                if bytes[at - 1] == 0 && bytes[at..].starts_with(&needle) {
+                    found.push(s.rva + at);
+                }
+            }
+        }
+        found
+    }
+
+    /// The offsets the server's SendProps of the field `name` are made with: a `lea rdx, [rip +
+    /// name]` and, within the next 16 bytes, the `mov r8d, imm32` that is SendPropInt's offset
+    /// argument. A field each send table names apart, read with no Lua and no symbol.
+    pub fn send_prop_offsets(&self, name: &str) -> Vec<u32> {
+        let targets = self.strings(name);
+        let mut offsets = Vec::new();
+        for s in self.sections.iter().filter(|s| s.executable) {
+            let code = &self.bytes[self.range(s)];
+            for at in 0..code.len().saturating_sub(23) {
+                if code[at..at + 3] != [0x48, 0x8D, 0x15] {
+                    continue;
+                }
+                let disp =
+                    i32::from_le_bytes([code[at + 3], code[at + 4], code[at + 5], code[at + 6]]);
+                let target = (s.rva as i64 + at as i64 + 7 + disp as i64) as usize;
+                if !targets.contains(&target) {
+                    continue;
+                }
+                let after = &code[at + 7..at + 23];
+                if let Some(mov) = after.windows(6).find(|w| w[0] == 0x41 && w[1] == 0xB8) {
+                    offsets.push(u32::from_le_bytes([mov[2], mov[3], mov[4], mov[5]]));
+                }
+            }
+        }
+        offsets
+    }
+
     /// Whether the `len` bytes of code at `rva` load the address `target` (an RVA) with a
     /// RIP-relative `lea`, as a constructor loads its class's vtable.
     pub fn loads_address(&self, rva: usize, len: usize, target: usize) -> bool {

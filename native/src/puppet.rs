@@ -12,8 +12,11 @@
 //! The slots are the SDK's `NextBot*Interface.h` (Valve's source-sdk-2013) as MSVC lays them
 //! out: the 42 of `INextBotEventResponder` (Dota's block out), `INextBotComponent`'s `Reset`
 //! (42), `Update` (43), `Upkeep` (44) and `GetBot` (45), then each class's own in declaration
-//! order, a name's overloads together at its first and in reverse. The binding refuses to
-//! puppet a class whose slot count is not [`Kind::slots`] in the running binary.
+//! order, a name's overloads together at its first and in reverse. `IBody`'s and `IVision`'s
+//! are held to `layout`'s, which were read from GMod's binary (`actor.rs`); `ILocomotion`'s are
+//! not yet read from it (it has 103 slots, the SDK's 102), so it is refused until they are
+//! ([`Kind::unverified`], docs/gmod-player-bot.md). The binding refuses a kind whose slot count
+//! is not [`Kind::slots`] in the running binary.
 
 /// A component a Lua table can puppet.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -55,22 +58,33 @@ impl Kind {
         }
     }
 
-    /// How many slots its primary vtable has.
+    /// How many slots its primary vtable has in GMod's binary.
     pub fn slots(self) -> usize {
         match self {
-            Kind::Locomotion => 102,
-            Kind::Body => 82,
-            Kind::Vision => 73,
+            Kind::Locomotion => 103,
+            Kind::Body => crate::layout::BODY_SLOTS,
+            Kind::Vision => crate::layout::VISION_SLOTS,
         }
     }
 
-    /// `INextBot`'s slot that hands it out: `Get{Locomotion,Body,Vision}Interface`, about
-    /// `GetIntentionInterface` (50, `layout::GET_INTENTION`).
+    /// Why its slots cannot be answered yet, when they cannot: what has not been read from the
+    /// binary and held by a test.
+    pub fn unverified(self) -> Option<&'static str> {
+        match self {
+            Kind::Locomotion => Some(
+                "ILocomotion's slot order is not yet read from the binary (103 slots, the SDK's 102)",
+            ),
+            Kind::Body | Kind::Vision => None,
+        }
+    }
+
+    /// `INextBot`'s slot that hands it out: `Get{Locomotion,Body,Vision}Interface`. Body's and
+    /// vision's are `layout`'s; locomotion's, just before them, is inferred.
     pub fn accessor(self) -> usize {
         match self {
-            Kind::Locomotion => 48,
-            Kind::Body => 49,
-            Kind::Vision => 51,
+            Kind::Locomotion => crate::layout::GET_BODY - 1,
+            Kind::Body => crate::layout::GET_BODY,
+            Kind::Vision => crate::layout::GET_VISION,
         }
     }
 
@@ -306,6 +320,54 @@ mod tests {
         assert_eq!(Locomotion.accessor() + 2, crate::layout::GET_INTENTION);
         assert_eq!(Body.accessor() + 1, crate::layout::GET_INTENTION);
         assert_eq!(Vision.accessor() - 1, crate::layout::GET_INTENTION);
+    }
+
+    /// The body's and vision's slots are where the binary has them (`layout`, read by actor.rs).
+    #[test]
+    fn test_slots_body_and_vision_are_the_binarys() {
+        use crate::layout::*;
+        let held = [
+            (Body, BODY_AIM_HEAD, "AimHeadTowardsEntity"),
+            (Body, BODY_HEAD_ON_TARGET, "IsHeadAimingOnTarget"),
+            (Body, BODY_HEAD_STEADY, "IsHeadSteady"),
+            (Body, BODY_START_ACTIVITY, "StartActivity"),
+            (Body, BODY_ACTIVITY, "GetActivity"),
+            (Body, BODY_HULL_WIDTH, "GetHullWidth"),
+            (Body, BODY_HULL_HEIGHT, "GetHullHeight"),
+            (Body, BODY_STAND_HEIGHT, "GetStandHullHeight"),
+            (Body, BODY_CROUCH_HEIGHT, "GetCrouchHullHeight"),
+            (Body, BODY_SOLID_MASK, "GetSolidMask"),
+            (Body, BODY_COLLISION_GROUP, "GetCollisionGroup"),
+            (Vision, VISION_TIME_SINCE_VISIBLE, "GetTimeSinceVisible"),
+            (Vision, VISION_MAX_RANGE, "GetMaxVisionRange"),
+            (Vision, VISION_MIN_RECOGNIZE, "GetMinRecognizeTime"),
+            (Vision, VISION_DEFAULT_FOV, "GetDefaultFieldOfView"),
+            (Vision, VISION_FOV, "GetFieldOfView"),
+            (Vision, VISION_SET_FOV, "SetFieldOfView"),
+            (Vision, VISION_CLEAR_TO_POINT, "IsLineOfSightClear"),
+            (Vision, VISION_CLEAR_TO, "IsLineOfSightClearToEntity"),
+        ];
+        for (kind, index, name) in held {
+            assert_eq!(
+                find(kind, index).map(|s| s.name),
+                Some(name),
+                "{} {index}",
+                kind.name()
+            );
+        }
+        // IsIgnored and IsVisibleEntityNoticed: the two between IsAbleToSee and IsInFieldOfView
+        assert_eq!(VISION_ABLE_TO_SEE + 3, VISION_IN_FOV);
+        assert_eq!(
+            find(Vision, VISION_ABLE_TO_SEE + 1).map(|s| s.name),
+            Some("IsIgnored")
+        );
+    }
+
+    #[test]
+    fn test_kind_only_locomotion_waits_for_the_binary() {
+        assert!(Locomotion.unverified().is_some());
+        assert!(Body.unverified().is_none());
+        assert!(Vision.unverified().is_none());
     }
 
     #[test]

@@ -110,8 +110,15 @@ local function Anywhere (slot) return slot end
 local Order = {}
 Order.__index = Order
 
+-- A squad's battery (nextsoldier.behavior.battery), its effectiveness: what a casualty costs it.
+-- Spent, it musters (Recharge): its mode CLOSE until it has recovered, and Mustering() says so,
+-- for the mode hosting it to give it a Muster to recharge at.
+SQUAD_BATTERY = { capacity = 100, recharge = 2, empty = 10, recovered = 60 }
+CASUALTY_COST = 25
+
 local function NewOrder (class, fields)
 	fields.mode, fields.size, fields.lost, fields.seats = MODE.STATIONARY, 0, 0, {}
+	fields.battery = nextsoldier.behavior.battery.New (SQUAD_BATTERY)
 	return setmetatable (fields, class)
 end
 
@@ -248,8 +255,29 @@ end
 -- A member killed: a casualty, and gone.
 function Order:Casualty (member)
 	self.lost = self.lost + 1
+	if self.battery then self.battery:Draw (nil, CASUALTY_COST) end
 	self:Leave (member)
 end
+
+-- Its battery read at now (its leader's turn): spent, it musters, its mode CLOSE; recovered,
+-- its mode as it was. A routed squad is left to its rout.
+function Order:Recharge (now)
+	local battery = self.battery
+	if not battery then return end
+	if battery:Exhausted (now) then
+		if not self.mustering and not self.routed then
+			self.mustering = { mode = self.mode }
+			self:SetMode (MODE.CLOSE)
+		end
+	elseif self.mustering then
+		local mode = self.mustering.mode
+		self.mustering = nil
+		if not self.routed then self:SetMode (mode) end
+	end
+end
+
+-- Whether it is spent and mustering to recharge (Recharge).
+function Order:Mustering () return self.mustering ~= nil end
 
 -- A full squad (a leader and others to lead) that has lost its share of those it placed.
 function Order:HeavyCasualties ()

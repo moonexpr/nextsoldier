@@ -14,6 +14,8 @@ local max, min, abs, ceil = math.max, math.min, math.abs, math.ceil
 local ipairs = ipairs
 local Grid = world.grid
 local PairMap = world.pairmap
+-- read as it is used: the locomotion collection loads after the world's
+local nextsoldier = nextsoldier
 module ("nextsoldier.world.nav_gaps")
 
 GAP_MAX = 50 -- two of the generator's 25-unit steps
@@ -30,10 +32,10 @@ CELL = 256
 -- Where to cross from a to b along `axis` ("x" or "y"), the seam's width
 -- `gap`, the other axis overlapping by `overlap`; nil, nil when they are
 -- not a seam apart that way.
-local function Crossing (a, b, axis, other)
+local function Crossing (a, b, axis, other, least, most)
 	local gap = max (b.lo [axis] - a.hi [axis], a.lo [axis] - b.hi [axis])
 	local overlap = min (a.hi [other], b.hi [other]) - max (a.lo [other], b.lo [other])
-	if gap <= 0 or gap > GAP_MAX or overlap < OVERLAP_MIN then return nil, nil end
+	if gap <= (least or 0) or gap > (most or GAP_MAX) or overlap < OVERLAP_MIN then return nil, nil end
 	local middle = (max (a.lo [other], b.lo [other]) + min (a.hi [other], b.hi [other])) / 2
 	local from, to = {}, {}
 	from [other], to [other] = middle, middle
@@ -185,3 +187,50 @@ function FallsAway (fromZ, toZ, floorZ)
 	if fromZ - toZ <= STEP_HEIGHT then return true end
 	return floorZ == nil or fromZ - floorZ > STEP_HEIGHT
 end
+
+-- Gaps a sprint jump crosses (nextsoldier.locomotion.leap's SprintFlight): wider than a seam
+-- (GAP_MAX), up to SPRINT_GAP_MAX, between areas side by side as a seam's are, one way at a
+-- time, a jump up not always one back down. limits = { run, height (its jump), gravity, drop
+-- (the fall it survives) }. Each { a, b (ids: from a into b), from, to (the take-off INSIDE
+-- a's edge, the landing INSIDE b's), flight }. A server sweeps a walker's hull along the arc
+-- before it links them (ws/sv_nav.lua), and lays each it links (Lay), so a walker reaching one
+-- jumps it (base_nextbot2's sv_jumps).
+SPRINT_GAP_MAX = 320
+
+function SprintCandidates (areas, zAt, linked, limits)
+	local grid = Grid.New (CELL)
+	for _, area in ipairs (areas) do
+		grid:PutBox ({ x = area.lo.x - SPRINT_GAP_MAX, y = area.lo.y - SPRINT_GAP_MAX },
+			{ x = area.hi.x + SPRINT_GAP_MAX, y = area.hi.y + SPRINT_GAP_MAX }, area)
+	end
+	local seen, found = PairMap.New (), {}
+	local function Try (a, b)
+		if seen:Get (a.id, b.id) then return end
+		seen:Set (a.id, b.id, true)
+		if linked (a.id, b.id) then return end
+		local from, to = Crossing (a, b, "x", "y", GAP_MAX, SPRINT_GAP_MAX)
+		if not from then from, to = Crossing (a, b, "y", "x", GAP_MAX, SPRINT_GAP_MAX) end
+		if not from then return end
+		from.z, to.z = zAt (a.id, from.x, from.y), zAt (b.id, to.x, to.y)
+		if from.z - to.z > limits.drop then return end
+		local flight = nextsoldier.locomotion.leap.SprintFlight (from, to, limits.run, limits.height, limits.gravity)
+		if flight then found [#found + 1] = { a = a.id, b = b.id, from = from, to = to, flight = flight } end
+	end
+	for _, list in grid:Buckets () do
+		for i = 1, #list do
+			for j = i + 1, #list do
+				Try (list [i], list [j])
+				Try (list [j], list [i])
+			end
+		end
+	end
+	return found
+end
+
+-- The sprint jumps laid on the mesh, by the areas they leave and enter: what SprintCandidates
+-- found, its sweep clear. Cleared as the mesh's links are made anew.
+local sprints = PairMap.New ()
+
+function Lay (candidate) sprints:Set (candidate.a, candidate.b, candidate) end
+function SprintOf (fromId, toId) return sprints:Get (fromId, toId) end
+function ClearSprints () sprints:Clear () end

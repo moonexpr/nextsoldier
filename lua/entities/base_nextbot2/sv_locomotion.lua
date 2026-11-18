@@ -11,6 +11,7 @@
 
 local Ladder = nextsoldier.locomotion.ladder
 local Pursuit = nextsoldier.locomotion.pursuit
+local NavGaps = nextsoldier.world.nav_gaps
 local Host = nextsoldier.host
 local Walkable = wetsands.path.Walkable
 
@@ -69,19 +70,21 @@ function Loco.New(bot)
 		-- no path computed again for that goal until then, the last having
 		-- found no way to it (Pursuit.FailWait)
 		failUntil = 0,
+		-- its own scale on its paths' age limit, so a wave does not repath together
+		ageScale = Pursuit.AgeScale(bot:EntIndex()),
 		-- a chased target approached straight on, off its path (Chase), or nil
 		approach = nil,
 		-- when its intention last asked it to move (Move, Chase)
 		followedAt = 0,
 		-- it stands still until then (HoldStill: a taunt played whole)
 		stillUntil = 0,
-		-- slowed until then, recovering from a hard landing (NSImpact)
+		-- slowed until then, recovering from a hard landing (HardLanding)
 		impactUntil = 0,
 		-- the scramble under way (Scramble), or nil
 		scramble = nil,
 		-- no ledge jump or vault tried until then, after one found no way (sv_jumps)
 		leapRetry = 0,
-		-- the hop asked for (NSHop), run at its next step, and why no vault fitted
+		-- the hop asked for (Hop), run at its next step, and why no vault fitted
 		hop = nil,
 		hopWhy = nil,
 	}, Loco)
@@ -127,11 +130,21 @@ function Loco:Repath()
 	self.failUntil = 0
 end
 
--- The path computed, and when a debugger watches (NSDebugPathWatch), its
+-- Its cost bounded (Pursuit.SearchBound): a route already dearer than the bound is no route,
+-- so a search for a goal it cannot reach stops there rather than draining the mesh.
+local function Bounded(generator, bound)
+	if not generator then return nil end
+	return function(area, fromArea, ...)
+		if IsValid(fromArea) and fromArea:GetCostSoFar() > bound then return -1 end
+		return generator(area, fromArea, ...)
+	end
+end
+
+-- The path computed, and when a debugger watches (DebugPathWatch), its
 -- report raised as OnPathComputed: the route, its cost, and how long it took.
 local function ComputePath(bot, path, goal)
-	local generator = bot:GetPathGenerator()
-	local watch = bot.NSDebugPathWatch
+	local generator = Bounded(bot:GetPathGenerator(), Pursuit.SearchBound(bot:GetPos():Distance(goal)))
+	local watch = bot.DebugPathWatch
 	if not watch then return path:Compute(bot, goal, generator) end
 
 	local Debug = Host.current:PathDebug()
@@ -195,6 +208,7 @@ function Loco:Plan(mode, goal, tolerance, now)
 		distance = distance,
 		age = valid and path:GetAge() or math.huge,
 		failing = now < self.failUntil,
+		ageScale = self.ageScale,
 	})
 	if decision == "keep" then return path, false, false end
 	if decision == "retune" then
@@ -207,7 +221,9 @@ function Loco:Plan(mode, goal, tolerance, now)
 	path = Path("Follow")
 	path:SetMinLookAheadDistance(mode.lookahead)
 	path:SetGoalTolerance(tolerance or mode.tolerance)
-	local found = ComputePath(bot, path, goal)
+	-- a goal off the mesh is not searched: it fails at once, and waits as any failure
+	local found = IsValid(navmesh.GetNearestNavArea(goal, false, Pursuit.GOAL_SNAP)) and ComputePath(bot, path, goal)
+	bot:SpendBattery("RepathCost")
 	self.path, self.goal, self.mode = path, goal, mode
 	self.failUntil = found and 0 or now + Pursuit.FailWait(distance)
 	return path, afresh, true
@@ -230,7 +246,7 @@ function Loco:Move(mode, goal, tolerance, now)
 	if planned and afresh and mode.looksAhead then
 		bot:AttendAs("path", path:GetPositionOnPath(mode.lookahead) + LOOK_HEIGHT)
 	end
-	if bot:ClimbPathGoal(path) then return "moving" end
+	if bot:SprintPathGoal(path) or bot:ClimbPathGoal(path) then return "moving" end
 	-- a taunt is played standing still (HoldStill)
 	if now < self.stillUntil then return "moving" end
 	self.followedAt = now
@@ -283,7 +299,7 @@ function Loco:Chase(target, now)
 end
 
 -------------------------------------------------------------------------------
--- The ENT's locomotion (nextsoldier.base's LOCOMOTION methods): its three
+-- The ENT's locomotion (TF2's ILocomotion, as NextBot's): its three
 -- tools, each answering "unreachable", "reached", "obstacle" or "moving".
 
 function ENT:GetPath() return self.state.loco.path end
@@ -306,10 +322,16 @@ function ENT:PrecisePath(goal) return self.state.loco:Move(PRECISE, goal, nil, C
 -- (it plays its jump) }, its momentum stopped each step; nothing else moves
 -- it, and its intention waits, until it ends.
 function ENT:Scramble(motion)
+	self:SpendBattery("ScrambleCost")
+	local done = motion.done
 	self.state.loco.scramble = {
 		duration = motion.duration,
 		at = motion.at,
-		done = motion.done,
+		-- made with no violence about it (unseen, unhurt, fighting no one): clever, rewarded
+		done = function()
+			if self.state.senses:Violence(CurTime()) == 0 then self:RewardBattery("ManeuverReward") end
+			if done then done() end
+		end,
 		act = motion.act,
 		rate = motion.rate,
 		jumps = motion.jumps,
@@ -321,7 +343,7 @@ function ENT:IsScrambling() return self.state.loco.scramble ~= nil end
 function ENT:ScrambleUpdate() return self.state.loco:ScrambleUpdate(CurTime()) end
 
 -- It hit the ground hard: slowed while it recovers (nextsoldier.locomotion).
-function ENT:NSImpact()
+function ENT:HardLanding()
 	self.state.loco.impactUntil = CurTime() + nextsoldier.locomotion.IMPACT_RECOVERY
 end
 
@@ -408,6 +430,10 @@ function ENT:GetPathGenerator(cost)
 		if not IsValid(fromArea) then return 0 end
 		if fits == false then return -1 end
 		if not IsValid(ladder) and not Walkable(fromArea:ComputeAdjacentConnectionHeightChange(area), limits) then return -1 end
+		-- a sprint jump the mesh lays is a link only for a bot that can make it
+		if NavGaps.SprintOf(fromArea:GetID(), area:GetID()) and not self:SprintJumpOf(fromArea:GetID(), area:GetID()) then
+			return -1
+		end
 		local extra = self:OnComputePath(fromArea, area, ladder)
 		if extra ~= nil and extra < 0 then return -1 end
 		local link = IsValid(ladder) and ladder:GetLength()

@@ -83,6 +83,14 @@ mod hooks {
         this: *mut LuaAction,
         _me: *mut c_void,
     ) -> *mut Action {
+        engine::guarded(
+            "TacticalMonitor initial_contained",
+            || initial_contained_body(this, _me),
+            null_mut,
+        )
+    }
+
+    unsafe fn initial_contained_body(this: *mut LuaAction, _me: *mut c_void) -> *mut Action {
         engine::with_config(this, |l| {
             (api().getfield)(l, -1, c"scenario".as_ptr());
             engine::action_from_top(l, this)
@@ -96,9 +104,26 @@ mod hooks {
         me: *mut u8,
         _interval: f32,
     ) -> *mut ActionResult {
-        let answer = engine::behavior_answer(this, me, SHOULD_RETREAT);
+        engine::guarded(
+            "TacticalMonitor update",
+            || update_body(this, ret, me, _interval),
+            || {
+                ret.write(Outcome::Continue.action_result());
+                ret
+            },
+        )
+    }
+
+    unsafe fn update_body(
+        this: *mut LuaAction,
+        ret: *mut ActionResult,
+        me: *mut u8,
+        _interval: f32,
+    ) -> *mut ActionResult {
+        // the intention's, so its legs answer where its main tree has no opinion (§6.2)
+        let answer = engine::intention_answer(me, SHOULD_RETREAT);
         let mut outcome = Outcome::Continue;
-        if step(answer, (*this).state != 0) == Step::Retreat {
+        if step(answer, engine::tail(this).state != 0) == Step::Retreat {
             let action = engine::with_config(this, |l| {
                 (api().getfield)(l, -1, c"retreat".as_ptr());
                 engine::made_by(l, this)
@@ -114,6 +139,22 @@ mod hooks {
     /// The command its config names, suspended for at the next update, over everything
     /// it runs.
     unsafe extern "win64" fn on_command_string(
+        this: *mut LuaAction,
+        ret: *mut EventResult,
+        _me: *mut c_void,
+        command: *const c_char,
+    ) -> *mut EventResult {
+        engine::guarded(
+            "TacticalMonitor on_command_string",
+            || on_command_string_body(this, ret, _me, command),
+            || {
+                ret.write(Outcome::Continue.event_result(0));
+                ret
+            },
+        )
+    }
+
+    unsafe fn on_command_string_body(
         this: *mut LuaAction,
         ret: *mut EventResult,
         _me: *mut c_void,

@@ -172,13 +172,13 @@ function Occupy (room)
 	return Orders.New (Hold, { kind = "Occupy", point = room.center, room = room, exits = room.exits })
 end
 
-LegsOccupy = Action.Extend ("LegsOccupy")
-LegsGuard = Action.Extend ("LegsGuard")
-LegsHold = Action.Extend ("LegsHold")
-LegsStackUp = Action.Extend ("LegsStackUp")
+LegsOccupy = Action.Extend ("LegsOccupy", "Legs")
+LegsGuard = Action.Extend ("LegsGuard", "Legs")
+LegsHold = Action.Extend ("LegsHold", "Legs")
+LegsStackUp = Action.Extend ("LegsStackUp", "Legs")
 
 function LegsOccupy:InitialContainedAction (me)
-	local place = me and me:NSLegsPlace ()
+	local place = me and me:LegsPlace ()
 	if place and self.order:PatrolOf (place) then return LegsGuard:New ({ order = self.order }) end
 	return LegsHold:New ({ order = self.order })
 end
@@ -190,7 +190,7 @@ local function Relief (order, leader)
 	local best
 	for member in pairs (order.holding) do
 		if member ~= leader and not order.guards [member] and stop and (not best
-			or Geometry.Distance2D (member:NSLegsAt (), stop.point) < Geometry.Distance2D (best:NSLegsAt (), stop.point)) then
+			or Geometry.Distance2D (member:LegsAt (), stop.point) < Geometry.Distance2D (best:LegsAt (), stop.point)) then
 				best = member
 			end
 	end
@@ -209,17 +209,20 @@ local function Clearance (order, me, now)
 		local since = order:StagedAt (me)
 		if order:AllStaged () or (since and now - since >= GIB.STACK_PATIENCE) then
 			order:Signal ()
+			Director.Met (order)
 			Legs.Speak (me, order, Radio.SQUAD, "MOVE_IN")
 		end
 	elseif directive.kind == "STANDBY" then
 		local relief = Relief (order, me)
 		order:StandDown ()
+		Director.Met (order)
 		if relief then
 			order:Appoint (relief)
 			Legs.Speak (me, order, relief, "TAKE_PATROL")
 		end
 	elseif not directive.acknowledged then
 		directive.acknowledged = true
+		Director.Met (order)
 		Legs.Speak (me, order, Radio.DIRECTOR, "COPY")
 	end
 end
@@ -243,11 +246,11 @@ function LegsOccupy:Update (me)
 			local heard = order:LastHeard (first)
 			local missing = first
 			while missing do
-				Legs.Speak (me, order, Radio.DIRECTOR, "LOST", me:NSLegsNameOf (missing))
+				Legs.Speak (me, order, Radio.DIRECTOR, "LOST", me:LegsNameOf (missing))
 				order:Miss (missing)
 				missing = order:Silent (now, CHECK_TIMEOUT)
 			end
-			order:Alarm (heard, order.spacing, me:NSLegsAdmit (order.point))
+			order:Alarm (heard, order.spacing, me:LegsAdmit (order.point))
 			Legs.Speak (me, order, Radio.SQUAD, "STACK_UP")
 		end
 	elseif not order:Signalled () and not order:Engaged () then
@@ -259,11 +262,11 @@ end
 -- Holding inside, at its place, ready; the alarm raised, it stacks up.
 function LegsHold:Update (me)
 	local order = self.order
-	if me:NSLegsOrder () ~= order then return self:Continue () end
+	if me:LegsOrder () ~= order then return self:Continue () end
 	order:Holding (me, true)
 	if order.alarm then return self:ChangeTo (LegsStackUp:New ({ order = order }), "Stack up") end
-	local place = me:NSLegsPlace () or me:NSLegsAt ()
-	me:NSLegsHeadFor (place, Geometry.Distance2D (me:NSLegsAt (), place) <= GIB.STAGE_REACH and GIB.GAIT.REST or GIB.GAIT.WALK)
+	local place = me:LegsPlace () or me:LegsAt ()
+	me:LegsHeadFor (place, Geometry.Distance2D (me:LegsAt (), place) <= GIB.STAGE_REACH and GIB.GAIT.REST or GIB.GAIT.WALK)
 	return self:Continue ()
 end
 
@@ -272,14 +275,14 @@ end
 -- contact; the alarm raised, it stacks up.
 function LegsGuard:Update (me)
 	local order = self.order
-	if me:NSLegsOrder () ~= order then return self:Continue () end
+	if me:LegsOrder () ~= order then return self:Continue () end
 	if order.alarm then return self:ChangeTo (LegsStackUp:New ({ order = order }), "Stack up") end
-	local now, at = me:Now (), me:NSLegsAt ()
+	local now, at = me:Now (), me:LegsAt ()
 	order:Holding (me, false)
-	self.stop = self.stop or order:AppointedTo (me) or order:PatrolOf (me:NSLegsPlace ())
+	self.stop = self.stop or order:AppointedTo (me) or order:PatrolOf (me:LegsPlace ())
 	order:OnPatrol (me, at, self.stop)
 	if order:Asked (me) and order.leader then
-		Legs.Speak (me, order, order.leader, me:NSLegsContact () and "CONTACT" or "ALL_CLEAR")
+		Legs.Speak (me, order, order.leader, me:LegsContact () and "CONTACT" or "ALL_CLEAR")
 		order:Answered (me, at)
 	end
 	local stop = order.loop [self.stop]
@@ -287,14 +290,14 @@ function LegsGuard:Update (me)
 		if stop.stop then
 			self.stoppedAt = self.stoppedAt or now
 			if now - self.stoppedAt < PATROL_STOP then
-				me:NSLegsHeadFor (stop.point, GIB.GAIT.WALK)
+				me:LegsHeadFor (stop.point, GIB.GAIT.WALK)
 				return self:Continue ()
 			end
 		end
 		self.stop, self.stoppedAt = self.stop % #order.loop + 1, nil
 		stop = order.loop [self.stop]
 	end
-	me:NSLegsHeadFor (stop.point, GIB.GAIT.WALK)
+	me:LegsHeadFor (stop.point, GIB.GAIT.WALK)
 	return self:Continue ()
 end
 
@@ -303,7 +306,7 @@ end
 -- or to patrol where it was appointed. Falling back, it evacuates.
 function LegsStackUp:Update (me)
 	local order = self.order
-	if me:NSLegsOrder () ~= order then return self:Continue () end
+	if me:LegsOrder () ~= order then return self:Continue () end
 	local fall = Legs.Evacuating (self)
 	if fall then return fall end
 	order:Holding (me, true)
@@ -311,17 +314,17 @@ function LegsStackUp:Update (me)
 		if order:AppointedTo (me) then return self:ChangeTo (LegsGuard:New ({ order = order }), "Take over the patrol") end
 		return self:ChangeTo (LegsHold:New ({ order = order }), "Stand by")
 	end
-	if me:NSLegsContact () then order:Engage () end
+	if me:LegsContact () then order:Engage () end
 	if order:Signalled () then
-		me:NSLegsHeadFor (order.alarm.at, GIB.GAIT.RUN)
+		me:LegsHeadFor (order.alarm.at, GIB.GAIT.RUN)
 		return self:Continue ()
 	end
-	local at, spot = me:NSLegsAt (), order:StackAt (me)
+	local at, spot = me:LegsAt (), order:StackAt (me)
 	if not spot or Geometry.Distance2D (at, spot) <= GIB.STAGE_REACH then
 		order:Staged (me, me:Now ())
-		me:NSLegsHeadFor (spot or at, GIB.GAIT.REST)
+		me:LegsHeadFor (spot or at, GIB.GAIT.REST)
 	else
-		me:NSLegsHeadFor (spot, GIB.GAIT.WALK)
+		me:LegsHeadFor (spot, GIB.GAIT.WALK)
 	end
 	return self:Continue ()
 end

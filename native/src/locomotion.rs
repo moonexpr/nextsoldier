@@ -10,6 +10,16 @@ const TOGETHER: f32 = 1.0;
 /// Radians: successive whole numbers fall well apart around a circle.
 const GOLDEN_ANGLE: f32 = 2.399_963;
 
+/// How many ticks a soldier's separation is spread over: computed on one tick in this many, its
+/// turn by its key, and held between (ARCHITECTURE §7.4 #1), so a wave does not all compute it
+/// on one tick.
+pub const SEPARATION_PHASES: u64 = 4;
+
+/// Whether `key` (a soldier's) has its turn on `tick`, of `phases`.
+pub fn phased(tick: u64, key: usize, phases: u64) -> bool {
+    phases <= 1 || tick.wrapping_add(key as u64).is_multiple_of(phases)
+}
+
 /// Which way, and how hard from 0 to 1, a soldier at `me` is pushed by the teammates at
 /// `others`, across the ground: boids' separation, harder the nearer. `tie` tells apart those
 /// standing exactly together, whom no direction separates otherwise.
@@ -44,6 +54,19 @@ pub fn separation(me: [f32; 3], others: &[[f32; 3]], tie: u32) -> [f32; 2] {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn test_phased_gives_each_key_one_tick_in_its_phases() {
+        for key in 0..8usize {
+            let turns = (0..8u64)
+                .filter(|&tick| super::phased(tick, key, 4))
+                .count();
+            assert_eq!(turns, 2, "key {key}");
+        }
+        let together = (0..4usize).filter(|&key| super::phased(5, key, 4)).count();
+        assert_eq!(together, 1, "one key of four a tick");
+        assert!(super::phased(3, 7, 1), "one phase: every tick");
+    }
+
     use super::*;
 
     const ME: [f32; 3] = [0.0, 0.0, 0.0];
