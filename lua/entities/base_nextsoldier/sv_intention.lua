@@ -9,7 +9,7 @@ local Host = nextsoldier.host
 -- The factions another entity is in, for a disposition toward it.
 local function FactionsOf(other)
 	if other.IsNextSoldier then return other:GetFactions() end
-	if other:IsPlayer() then return Host.current:PlayerFactions(other) end
+	if other:IsPlayer() then return Host.Soldier():PlayerFactions(other) end
 	if other.GetFactions then return other:GetFactions() end
 	return {}
 end
@@ -28,7 +28,7 @@ function Intention.New(bot)
 	})
 	for _, faction in ipairs(nextbot.Factions) do
 		relations:Join(faction)
-		local enemy = Host.current:FactionEnemy(faction)
+		local enemy = Host.Soldier():FactionEnemy(faction)
 		if enemy then relations:SetFaction(enemy, D_HT) end
 	end
 	return setmetatable({
