@@ -140,7 +140,7 @@ engine.Look(bot, { settle = ..., steady_rate = ..., turn_rate = ..., interval = 
 whatever the hosting mode provides. The config fields are documented on the
 constructors
 ([tactical](native/src/behavior/monitor_nextsoldier_tactical.rs#L61-L82),
-[scenario](native/src/behavior/monitor_nextsoldier_scenario.rs#L70-L93),
+[scenario](native/src/behavior/monitor_nextsoldier_scenario.rs#L114-L138),
 [NextLegs](native/src/behavior/main_nextlegs.rs#L32-L45),
 [Look](native/src/engine.rs#L1450-L1480)).
 
