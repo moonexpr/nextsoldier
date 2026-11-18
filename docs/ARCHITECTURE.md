@@ -1013,5 +1013,8 @@ The order follows §5:
    shooter per 0.5 s, `HearShot`; body noises once a source per 0.6 s unless
    louder, `NoticeNoise`), skip the dead (#5: the `StartCommand` hooks and the
    war's look job return for a dead bot, Rust's upkeep and update too), and put
-   paced trees and scans on `list.calendar` budgets (#7). Then devirtualize
+   paced trees and scans on `list.calendar` budgets (#7: the war's bots' looks
+   were the "looks" system already; each soldier's tree is now a job of a
+   "trees" system of its own, sandcastle's `TreeJob`, not run inside the
+   field's 13 to 18 ms think). Then devirtualize
    `teammates()` (#8), and only after that consider threads (#9).
