@@ -38,6 +38,10 @@ const NATIVE_KIND: &CStr = c"_native_kind";
 /// `debug.traceback` as it was at load, in the registry: a hook's error handler, found by one
 /// lookup on every call into Lua instead of two (ARCHITECTURE §8.5).
 const TRACEBACK: &CStr = c"nextsoldier.engine.traceback";
+/// The hooks an action's class inherits without defining (engine.Defaults: the Lua twin's
+/// own, generator.state_chart's), in the registry: a hook that is one of these is no hook of
+/// the class's, so the engine answers it as if undefined rather than calling into Lua.
+const DEFAULTS: &CStr = c"nextsoldier.engine.defaults";
 
 extern "system" {
     fn GetModuleHandleA(name: *const c_char) -> *mut c_void;
@@ -437,7 +441,7 @@ unsafe fn hook(l: L, action: *mut LuaAction, name: &CStr, args: impl FnOnce(L) -
     push_table(l, action.cast());
     let table = (api.gettop)(l);
     (api.getfield)(l, table, name.as_ptr());
-    if (api.type_of)(l, -1) != TFUNCTION {
+    if (api.type_of)(l, -1) != TFUNCTION || is_default(l, name) {
         return false;
     }
     (api.pushvalue)(l, table);
@@ -1361,6 +1365,31 @@ pub(crate) unsafe extern "C-unwind" fn query_hurry(l: L) -> c_int {
     1
 }
 
+/// Whether the function at the top of the stack is the default `name` engine.Defaults gave.
+unsafe fn is_default(l: L, name: &CStr) -> bool {
+    let api = api();
+    (api.getfield)(l, REGISTRY, DEFAULTS.as_ptr());
+    if (api.type_of)(l, -1) != TTABLE {
+        (api.settop)(l, -2);
+        return false;
+    }
+    (api.getfield)(l, -1, name.as_ptr());
+    let same = (api.rawequal)(l, -1, -3) != 0;
+    (api.settop)(l, -3);
+    same
+}
+
+/// engine.Defaults{ name = function, ... }: the hooks every action inherits from the Lua twin
+/// without its class defining them (nextsoldier.behavior.action gives them as it loads). The
+/// engine answers those as undefined, with no call into Lua.
+unsafe extern "C-unwind" fn defaults(l: L) -> c_int {
+    let api = api();
+    (api.settop)(l, 1);
+    (api.checktype)(l, 1, TTABLE);
+    (api.setfield)(l, REGISTRY, DEFAULTS.as_ptr());
+    0
+}
+
 /// engine.Panics() -> the panics hooks caught since it was last asked (each "hook: message",
 /// oldest first), and how many more were caught and not kept. A hook that panics answers as
 /// if undefined; this is where it is seen.
@@ -1853,6 +1882,7 @@ const FUNCTIONS: &[(&CStr, CFunction)] = &[
     (c"ShouldHurry", query_hurry),
     (c"Live", live),
     (c"Panics", panics),
+    (c"Defaults", defaults),
 ];
 
 // Open and close -------------------------------------------------------------------

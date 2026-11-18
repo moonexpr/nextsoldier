@@ -59,13 +59,17 @@ They are not call graphs.
 
 ## In short
 
-- **Deprecate once the war requires the binary:** `behavior.lua`'s chart,
-  `monitor.lua`, `registry.lua` (about 400 lines). NPCs on `base_nextbot2`
-  already never touch them.
+- **Retired:** `behavior.lua`'s chart, `monitor.lua`, `registry.lua`. The war
+  requires the binary (a server whose binding was refused starts no war), its
+  NPC soldiers run on the engine as its bot players do, and its states are
+  registered actions (`Action.Extend`, `Action.Monitor`); the registered root
+  derives from foundation's `generator.state_chart` Action, so where there is
+  no engine at all (the tests) its `Behavior` runs the same classes. The
+  engine skips the hooks a class inherits from it (`engine.Defaults`).
 - **Deprecate in steps, measured:** `senses/vision.lua`, onto the engine's
   `IVision` (`actor.vision`). This is the largest win: it removes both Lua code
   and the costliest per-update Lua work.
-- **Deprecate now:** `base.lua`, the DrGBase catalogue.
+- **Retired:** `base.lua`, the DrGBase catalogue.
 - **Twin, kept:** `body/attention.lua`, no longer sent to clients.
 - **Moved:** `wartactics.scenarios` out of NextSoldier's binary: the native `ScenarioMonitor` takes a plain chooser (`choose(me)`, `monitors[place]`), CTFBot has its own, and the war's Lua module is the one implementation.
 - **Keep:** behaviour content (legs, squads, CTFBot, the path follower), the

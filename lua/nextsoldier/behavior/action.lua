@@ -2,8 +2,13 @@
 -- hooks, which the engine calls with the action, then the soldier and what the hook
 -- is told. OnStart, Update, OnSuspend and OnResume answer a result, an event's hook
 -- (OnInjured) a Try result, a query's (ShouldHurry) an answer. NextBotBehavior.h's.
-local ipairs, setmetatable, type = ipairs, setmetatable, type
-local concat = table.concat
+--
+-- Its root class derives from foundation's generator.state_chart Action, the engine's Lua
+-- twin: what the engine runs on a server, generator.state_chart's Behavior runs where there
+-- is no engine (the tests), the same classes either way. Its results are that Action's.
+local error, ipairs, pairs, pcall, setmetatable, tostring, type = error, ipairs, pairs, pcall, setmetatable, tostring, type
+local StateChart = generator.state_chart
+local concat, sort = table.concat, table.sort
 local Registry = action_registry
 -- read when asked: the binary publishes it after this file loads
 local function Engine () return nextsoldier and nextsoldier.engine end
@@ -13,13 +18,26 @@ CONTINUE, CHANGE_TO, SUSPEND_FOR, DONE = 0, 1, 2, 3
 RESULT_TRY, RESULT_IMPORTANT, RESULT_CRITICAL = 1, 2, 3
 ANSWER_NO, ANSWER_YES, ANSWER_UNDEFINED = 0, 1, 2
 
-local Base = {}
+local Base = setmetatable ({}, StateChart.Action)
 Base.__index = Base
 
 -- The root class of action_registry's, which every registered action derives from: its
 -- results and answers below. Where the registry is not loaded (a test of this file alone),
 -- only Extend's classes have them.
 if Registry then Registry.Register (Registry.ROOT, Base) end
+
+-- The hooks every action inherits from the Lua twin without its class defining them: the
+-- engine is told them (engine.Defaults), so a class without an Update of its own costs no call
+-- into Lua on each of the engine's updates.
+INHERITED_HOOKS = { "OnStart", "Update", "OnEnd", "OnSuspend", "OnResume", "InitialContainedAction" }
+do
+	local engine = Engine ()
+	if engine and engine.Defaults then
+		local defaults = {}
+		for _, name in ipairs (INHERITED_HOOKS) do defaults [name] = StateChart.Action [name] end
+		engine.Defaults (defaults)
+	end
+end
 
 -- Classes by name where the registry is not loaded, so Extend's base is found all the same.
 local Local = {}
@@ -35,23 +53,45 @@ function Extend (name, base)
 	return class
 end
 
-function Base:New (fields)
-	return setmetatable (fields or {}, self)
+-- Class:New(fields) makes an instance with fields its own (the chart's New calls Init with
+-- what it is given); a class with an Init of its own is made as a chart's state is.
+function Base:Init (fields)
+	if type (fields) == "table" then
+		for key, value in pairs (fields) do self [key] = value end
+	end
 end
 
-function Base:Continue () return { type = CONTINUE } end
-function Base:ChangeTo (action, reason) return { type = CHANGE_TO, action = action, reason = reason } end
-function Base:SuspendFor (action, reason) return { type = SUSPEND_FOR, action = action, reason = reason } end
-function Base:Done (reason) return { type = DONE, reason = reason } end
+-- A monitor (TF2's CTFBot*Monitor): an action holding the soldier's state and containing one
+-- action, which contains(state) gives; its own Update changes what it contains when what it
+-- watches changes. Passthrough's is left out of the debug layer's TDBN. A monitor class is not
+-- registered (a mode makes them by the side, and sides share names across doctrines): one a
+-- mode names registers it with action_registry.Register(name, class).
+function Monitor (name, contains)
+	local class = Base:Extend (name)
+	function class:Init (state) self.state = state end
+	function class:InitialContainedAction () return contains (self.state) end
+	return class
+end
 
-function Base:TryContinue () return { type = CONTINUE } end
-function Base:TryChangeTo (action, priority, reason)
-	return { type = CHANGE_TO, action = action, priority = priority, reason = reason }
+function Passthrough (name, contains)
+	local class = Monitor (name, contains)
+	class.passthrough = true
+	return class
 end
-function Base:TrySuspendFor (action, priority, reason)
-	return { type = SUSPEND_FOR, action = action, priority = priority, reason = reason }
+
+-- What a mode's compiled behaviours were, now action_registry's own: Get(name) (an unknown
+-- name refused), Has(name), Names(); what wartactics.scenarios' Compile asks Has of.
+local REGISTERED = {}
+function REGISTERED:Get (name) return Registry.Get (name) end
+function REGISTERED:Has (name) return Registry.Exists (name) end
+function REGISTERED:Names ()
+	local names = {}
+	for name in pairs (Registry.GetAll ()) do names [#names + 1] = name end
+	sort (names)
+	return names
 end
-function Base:TryDone (priority, reason) return { type = DONE, priority = priority, reason = reason } end
+
+function Registered () return REGISTERED end
 
 -- L4D2's SurvivorLegsWait: a main tree's action that moves or holds the body itself (a taunt,
 -- tending a building, the flag) holds the legs beside it for its duration, so they do not walk
@@ -149,15 +189,24 @@ function EngineBehavior (ent, initial, me, kind, engine, paced)
 		}, EngineRoot)
 end
 
+-- Its first action into the engine. An NPC enlisted before its root has started (the engine
+-- refuses an insert until its BehaveStart) is put in on a later update instead.
 function EngineRoot:Start ()
-	self.engine.Insert (self.ent, self.initial, self.me)
+	local ok, why = pcall (self.engine.Insert, self.ent, self.initial, self.me)
+	if not ok then
+		if not tostring (why):find ("has not started", 1, true) then error (why, 2) end
+		self.pending = true
+		return
+	end
+	self.pending = nil
 	if self.paced then self.engine.Pace (self.ent) end
 end
 
 -- Paced, it runs now, for whoever paces it (the AI war, whose orders run only while it has a
 -- field and is not paused); else the engine updates it on its own turn.
 function EngineRoot:Update (_, interval)
-	if self.paced then self.engine.Update (self.ent, interval) end
+	if self.pending then self:Start () end
+	if self.paced and not self.pending then self.engine.Update (self.ent, interval) end
 end
 function EngineRoot:Event (_, name, ...) self.engine.Event (self.ent, name, ...) end
 function EngineRoot:Query (_, name, ...) return self.engine.Query (self.ent, name, ...) end

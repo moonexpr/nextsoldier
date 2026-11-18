@@ -153,10 +153,8 @@ METHODS =
 
 PORT = Port.New ("NextSoldier soldier", METHODS)
 
--- NextSoldier's chart: the contract every behaviour of a soldier is a state
--- of (generator.state_chart's Chart, NextBot's Action/Behavior engine with its
--- stacks). It declares, before any behaviour exists:
---   the port    nextsoldier.behavior's: all a behaviour may ask of its soldier
+-- What a soldier's behaviours hear and are asked (nextsoldier.behavior.action's actions, which
+-- the engine runs; generator.state_chart's Behavior where there is no engine):
 --   EVENTS      what the soldier and the war tell its behaviours: what the
 --               soldier suffers and senses (OnInjured, OnSight, OnLostSight,
 --               OnContact, OnContactLost, OnNavAreaChanged), a shot heard
@@ -164,10 +162,6 @@ PORT = Port.New ("NextSoldier soldier", METHODS)
 --   QUERIES     what the soldier asks them, as TF2's bots' contextual
 --               queries: ShouldAttack, ShouldHurry, ShouldRetreat,
 --               ShouldPickUp, SelectMoreDangerousThreat
--- A behaviour is CHART:State(name), further extended with :Extend(name); one
--- defining an On* that is neither one of these events nor a lifecycle hook
--- (OnStart, OnEnd, OnSuspend, OnResume) is refused as it is written.
--- CHART:New(soldier, first) runs a soldier's chart from its first behaviour.
 EVENTS = { "OnInjured", "OnSight", "OnLostSight", "OnContact", "OnContactLost", "OnNavAreaChanged", "OnHeard",
 	"OnOtherKilled" }
 
@@ -207,16 +201,6 @@ function ResponderClass:Query (name)
 end
 
 function ResponderClass:Event () end
-
-CHART = StateChart.Chart (
-	{
-		name = "NextSoldier",
-		port = PORT,
-		events = EVENTS,
-		queries = QUERIES,
-		initial = function (first) return first end
-	}
-)
 
 -- Whom a soldier fights: its dispositions toward entities and factions,
 -- answered when asked, as TF2's INextBot::IsEnemy and IsFriend are, never

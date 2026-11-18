@@ -52,8 +52,13 @@ end
 -- waiting for it resumed.
 local function Wire (name, class, base)
 	local parent = base ~= nil and Type [base] or nil
-	if parent then Inherit (class, parent) end
-	setmetatable (class, parent and { __index = parent } or nil)
+	-- the root keeps the metatable it was given (nextsoldier.behavior.action's: the chart's Action)
+	-- its base is its metatable, as core.class's Extend makes one (its __index is itself), so
+	-- core.class.IsA sees a class's lineage
+	if parent then
+		Inherit (class, parent)
+		setmetatable (class, parent)
+	end
 	Registered [name] = true
 	local waiting = Waiting [name]
 	Waiting [name] = nil
