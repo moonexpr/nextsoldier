@@ -66,6 +66,9 @@ function Loco.New(bot)
 		path = nil,
 		goal = nil,
 		mode = nil,
+		-- no path computed again for that goal until then, the last having
+		-- found no way to it (Pursuit.FailWait)
+		failUntil = 0,
 		-- a chased target approached straight on, off its path (Chase), or nil
 		approach = nil,
 		-- when its intention last asked it to move (Move, Chase)
@@ -116,10 +119,12 @@ function Loco:ScrambleUpdate(now)
 	return true
 end
 
--- Its path planned again, from where a scramble has set it.
+-- Its path planned again, from where a scramble has set it or it stuck.
 function Loco:Repath()
 	local path = self.path
 	if path and path:IsValid() then path:Invalidate() end
+	-- from where it now stands, a goal it failed may be reached
+	self.failUntil = 0
 end
 
 -- The path computed, and when a debugger watches (NSDebugPathWatch), its
@@ -172,20 +177,39 @@ local function ComputePath(bot, path, goal)
 end
 
 -- Its path to goal in a pursuit mode, planned again as the mode says
--- (Pursuit.Repaths) or for another mode; whether it was made afresh (none,
--- another mode's, or for a goal moved away), and whether it was planned
--- now: planned only, not followed. tolerance, when given, overrides the
--- mode's.
-function Loco:Plan(mode, goal, tolerance)
-	local path = self.path
+-- (Pursuit.Decide): kept while young or failing, retuned for the same goal
+-- by another mode, else computed. Whether it was made afresh (none, another
+-- mode's, or for a goal moved away), and whether it was planned now: planned
+-- only, not followed. tolerance, when given, overrides the mode's. A path
+-- that finds no way holds its goal a while (Pursuit.FailWait): the path
+-- given back stays invalid until then.
+function Loco:Plan(mode, goal, tolerance, now)
+	local path, bot = self.path, self.bot
+	local valid = path and path:IsValid() or false
+	local distance = bot:GetPos():Distance(goal)
 	local moved = self.goal and self.goal:Distance(goal) or math.huge
-	local afresh = not (path and path:IsValid()) or mode ~= self.mode or moved > mode.repathDistance
-	if not afresh and not Pursuit.Repaths(mode, moved, path:GetAge()) then return path, false, false end
+	local decision = Pursuit.Decide(mode, {
+		valid = valid,
+		mode = self.mode,
+		moved = moved,
+		distance = distance,
+		age = valid and path:GetAge() or math.huge,
+		failing = now < self.failUntil,
+	})
+	if decision == "keep" then return path, false, false end
+	if decision == "retune" then
+		path:SetMinLookAheadDistance(mode.lookahead)
+		path:SetGoalTolerance(tolerance or mode.tolerance)
+		self.mode = mode
+		return path, false, false
+	end
+	local afresh = not valid or mode ~= self.mode or Pursuit.Away(mode, moved, distance)
 	path = Path("Follow")
 	path:SetMinLookAheadDistance(mode.lookahead)
 	path:SetGoalTolerance(tolerance or mode.tolerance)
-	ComputePath(self.bot, path, goal)
+	local found = ComputePath(bot, path, goal)
 	self.path, self.goal, self.mode = path, goal, mode
+	self.failUntil = found and 0 or now + Pursuit.FailWait(distance)
 	return path, afresh, true
 end
 
@@ -200,12 +224,11 @@ function Loco:Move(mode, goal, tolerance, now)
 	if self.scramble then return "moving" end
 	self.approach = nil
 	if isentity(goal) then goal = goal:GetPos() end
-	local path, afresh, planned = self:Plan(mode, goal, tolerance)
-	if planned then
-		if not path:IsValid() then return "unreachable" end
-		if afresh and mode.looksAhead then
-			bot:AttendAs("path", path:GetPositionOnPath(mode.lookahead) + LOOK_HEIGHT)
-		end
+	local path, afresh, planned = self:Plan(mode, goal, tolerance, now)
+	-- none found, now or by one held while its goal waits out its failure
+	if not (path and path:IsValid()) then return "unreachable" end
+	if planned and afresh and mode.looksAhead then
+		bot:AttendAs("path", path:GetPositionOnPath(mode.lookahead) + LOOK_HEIGHT)
 	end
 	if bot:ClimbPathGoal(path) then return "moving" end
 	-- a taunt is played standing still (HoldStill)
@@ -219,7 +242,7 @@ function Loco:Move(mode, goal, tolerance, now)
 		-- planned again from where it stands: GMod's locomotion stays stuck
 		-- until told otherwise, as TF2's ClearStuckStatus
 		bot.loco:ClearStuck()
-		path:Invalidate()
+		self:Repath()
 		return "obstacle"
 	end
 	return "moving"
@@ -264,7 +287,7 @@ end
 -- tools, each answering "unreachable", "reached", "obstacle" or "moving".
 
 function ENT:GetPath() return self.state.loco.path end
-function ENT:PlanPath(goal, tolerance) return self.state.loco:Plan(FOLLOW, goal, tolerance) end
+function ENT:PlanPath(goal, tolerance) return self.state.loco:Plan(FOLLOW, goal, tolerance, CurTime()) end
 
 -- To a moving target (an entity): led, repathed often, approached straight
 -- on once close.

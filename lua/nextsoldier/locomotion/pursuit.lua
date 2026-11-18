@@ -10,23 +10,35 @@
 --            units of its goal, cuts no corners, and is kept until the goal
 --            moves at all
 -- Points are tables of x, y, z; distances in units, times in seconds.
-local error, huge, min, tostring = error, math.huge, math.min, tostring
+local error, huge, max, min, tostring = error, math.huge, math.max, math.min, tostring
 module ("nextsoldier.locomotion.pursuit")
 
 -- The most a chased target is led by: where it will be this far ahead.
 LEAD_MAX = 0.5
 
+-- After a path finds no way to its goal, no other is computed for that goal
+-- for this long a unit of the distance to it, as TF2's ChasePath waits
+-- (NextBotChasePath.h, 0.005 × range), but never longer than FAIL_WAIT_MAX:
+-- a follow's goal across the map would else be held for many seconds.
+FAIL_WAIT = 0.005
+FAIL_WAIT_MAX = 2
+
 -- Each mode: its goal tolerance (how near is there), its path's lookahead
 -- (how far ahead it steers: farther cuts corners), how far its goal may move
--- and how old its path may grow before it is made again, whether a new
--- path draws its eyes along its way, and, for a chase, how near and how
--- level its target must be to be approached straight on.
+-- (at least repathDistance, else that share of the distance to it, TF2's
+-- ChasePath tolerance) and how old its path may grow before it is made
+-- again, how young a path is never made again (repathInterval, TF2's
+-- ChasePath throttle), whether a new path draws its eyes along its way, and,
+-- for a chase, how near and how level its target must be to be approached
+-- straight on.
 MODES = {
 	chase = {
 		tolerance = 32,
 		lookahead = 300,
 		repathDistance = 32,
+		repathShare = 0.33,
 		repathAge = 0.5,
+		repathInterval = 0.5,
 		looksAhead = false,
 		direct = 150,
 		directRise = 18,
@@ -35,14 +47,18 @@ MODES = {
 		tolerance = 20,
 		lookahead = 300,
 		repathDistance = 64,
+		repathShare = 0,
 		repathAge = 2,
+		repathInterval = 0,
 		looksAhead = true,
 	},
 	precise = {
 		tolerance = 4,
 		lookahead = 16,
 		repathDistance = 8,
+		repathShare = 0,
 		repathAge = huge,
+		repathInterval = 0,
 		looksAhead = true,
 	},
 }
@@ -62,10 +78,37 @@ function Lead (at, velocity, distance, speed)
 	return { x = at.x + velocity.x * lead, y = at.y + velocity.y * lead, z = at.z }
 end
 
--- Whether a path is made again, its goal having moved `moved` since it was
--- made and it being `age` old.
-function Repaths (mode, moved, age)
-	return moved > mode.repathDistance or age > mode.repathAge
+-- Whether a goal has moved away from the one a path was made for: `moved`
+-- from it, `distance` from the walker.
+function Away (mode, moved, distance)
+	return moved > max (mode.repathDistance, mode.repathShare * distance)
+end
+
+-- How long no path is computed again for a goal `distance` away that none
+-- reached.
+function FailWait (distance)
+	return min (FAIL_WAIT * distance, FAIL_WAIT_MAX)
+end
+
+-- What becomes of a walker's path when asked for one in `mode`:
+--   "keep"    followed as it is
+--   "retune"  the same goal by another mode: its lookahead and tolerance set
+--             to the mode's, nothing computed
+--   "plan"    computed again
+-- `path` is what is known of the one it has: `valid`, the `mode` it was made
+-- in, how far its goal has `moved` since, the `distance` from the walker to
+-- the goal, its `age`, and whether a computation for it lately found no way
+-- (`failing`: its FailWait not out). A failed goal is held until the wait is
+-- out or the goal moves away; a valid path is never made again younger than
+-- its mode's repathInterval.
+function Decide (mode, path)
+	local away = Away (mode, path.moved, path.distance)
+	if path.failing and not away then return "keep" end
+	if not path.valid then return "plan" end
+	if path.mode ~= mode then return away and "plan" or "retune" end
+	if path.age < mode.repathInterval then return "keep" end
+	if away or path.age > mode.repathAge then return "plan" end
+	return "keep"
 end
 
 -- Whether a chaser goes straight at its target, `distance` away and `rise`
