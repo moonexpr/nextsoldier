@@ -15,6 +15,7 @@ pub mod layout;
 pub mod locomotion;
 pub mod outcome;
 pub mod root;
+pub mod roster;
 pub mod scenarios;
 pub mod scenarios_bind;
 pub mod vision;

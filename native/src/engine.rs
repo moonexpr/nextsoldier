@@ -64,6 +64,8 @@ pub(crate) struct Binding {
     /// The CLuaNextBots whose root is one of ours (`engine.Adopt`), by address, until removed:
     /// what unloading gives a CLuaBehaviour back.
     adopted: HashSet<usize>,
+    /// The live players of this tick, read once for every soldier (`teammates`).
+    pub(crate) roster: crate::roster::Roster,
     pub(crate) soldiers: HashMap<usize, Soldier>,
     /// A CLuaNextBot's legs, the tree beside its main one, by its intention's address: its
     /// intention runs them (main_nextbot), released by engine.EndGroup or its removal.
@@ -826,23 +828,24 @@ unsafe fn team_of(entity: usize) -> i32 {
     *((entity + ENTITY_TEAM) as *const i32)
 }
 
-/// Where the eyes of the other live players of `me`'s team are.
+/// Where the eyes of the other live players of `me`'s team are: from this tick's roster, read
+/// the first time a tick asks (`roster.rs`), one walk of the player slots for every soldier.
 pub(crate) unsafe fn teammates(me: usize) -> Vec<Point> {
-    let list = binding().entity_list + ENTITY_LIST_ENTRIES;
-    let team = team_of(me);
-    let mut found = Vec::new();
-    for index in 1..=MAX_PLAYERS {
-        let other = *((list + index * ENTITY_INFO_SIZE) as *const usize);
-        if other != 0
-            && other != me
-            && is_player(other)
-            && team_of(other) == team
-            && is_alive(other)
-        {
-            found.push(eye_position(other));
-        }
+    let b = binding();
+    if b.roster.stale() {
+        let list = b.entity_list + ENTITY_LIST_ENTRIES;
+        let members = (1..=MAX_PLAYERS)
+            .map(|index| *((list + index * ENTITY_INFO_SIZE) as *const usize))
+            .filter(|&other| other != 0 && is_player(other) && is_alive(other))
+            .map(|other| crate::roster::Member {
+                entity: other,
+                team: team_of(other),
+                eye: eye_position(other),
+            })
+            .collect::<Vec<_>>();
+        binding().roster.fill(members);
     }
-    found
+    binding().roster.teammates(me, team_of(me))
 }
 
 pub(crate) unsafe fn release_tree(tree: Tree) {
@@ -1739,6 +1742,7 @@ unsafe fn bind(l: L) -> Result<Binding, String> {
         npc_intention,
         intention_destructor,
         adopted: HashSet::new(),
+        roster: crate::roster::Roster::default(),
         event: None,
     })
 }

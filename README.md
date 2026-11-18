@@ -59,7 +59,7 @@ player, [docs/gmod-player-bot.md](docs/gmod-player-bot.md).
    bytes. If everything matches, it publishes `nextsoldier.engine` and
    `player.CreateNextSoldier`. Otherwise it publishes
    `nextsoldier.engine.refused` with the reason and leaves the engine
-   untouched ([engine.rs L1739-L1778](native/src/engine.rs#L1739-L1778)).
+   untouched ([engine.rs L1742-L1782](native/src/engine.rs#L1742-L1782)).
    Either way it also publishes `wartactics.scenarios` and
    `nextsoldier.body.attention`.
 3. The loader then includes the Lua collections. The native `attention`, if
@@ -119,7 +119,7 @@ The thresholds are in
 **A bot player.** `player.CreateNextSoldier(name)` creates a
 `NextBotPlayer` and swaps its plain `IIntention` vtable for one that owns an
 engine `Behavior`
-([main_nextsoldier.rs L162-L206](native/src/behavior/main_nextsoldier.rs#L162-L206)).
+([main_nextsoldier.rs L164-L208](native/src/behavior/main_nextsoldier.rs#L164-L208)).
 Then:
 
 ```lua
@@ -142,7 +142,7 @@ constructors
 ([tactical](native/src/behavior/monitor_nextsoldier_tactical.rs#L61-L82),
 [scenario](native/src/behavior/monitor_nextsoldier_scenario.rs#L70-L93),
 [NextLegs](native/src/behavior/main_nextlegs.rs#L32-L45),
-[Look](native/src/engine.rs#L1447-L1477)).
+[Look](native/src/engine.rs#L1450-L1480)).
 
 ### `nextsoldier.engine` (bound servers only)
 
@@ -162,7 +162,7 @@ constructors
 | `TacticalMonitor{}`, `ScenarioMonitor{}`, `NextLegs{}` | Configs for the native action kinds |
 
 The function table is at
-[engine.rs L1517-L1540](native/src/engine.rs#L1517-L1540).
+[engine.rs L1520-L1543](native/src/engine.rs#L1520-L1543).
 
 ## Building and testing
 
@@ -189,7 +189,7 @@ The Lua is tested by the host monorepo's LuaJIT harness (jaycemod:
   ([layout.rs L1-L5](native/src/layout.rs#L1-L5)).
 - The engine delivers `OnInjured`, `OnStuck` and `OnCommandString` to Lua
   actions. Of the queries, only `ShouldHurry` and `ShouldRetreat` are wired
-  ([engine.rs L1670-L1695](native/src/engine.rs#L1670-L1695)). Other events
+  ([engine.rs L1673-L1698](native/src/engine.rs#L1673-L1698)). Other events
   go through `engine.Event`. An adopted root keeps `CLuaBehaviour`'s
   handlers, so its own `OnInjured` and `OnStuck` are the bot's `NEXTBOT`
   hooks, not its table's; the actions under it hear them as above.

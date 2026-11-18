@@ -91,6 +91,8 @@ unsafe extern "win64" fn soldier_next_contained(this: usize, current: *mut u64) 
 
 /// INextBot::Upkeep's call on a soldier: its head, with no Lua in between.
 unsafe extern "win64" fn soldier_upkeep(this: usize) {
+    // every bot's upkeep runs once a tick: what tells the roster a new one has begun
+    binding().roster.upkeep(this);
     let b = binding();
     let set_eye_angles = b.set_eye_angles;
     let Some(soldier) = b.soldiers.get_mut(&this) else {
