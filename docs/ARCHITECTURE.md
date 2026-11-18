@@ -937,8 +937,20 @@ distance is now refused; the span is a tuning call.
    `npc_nextbot_unlag` does.
 6. **Binding robustness**: actions.ext reads its offsets from gamedata, and
    NextSoldier reads them from RTTI and refuses to bind if they don't match.
-   A gamedata fallback for the offsets RTTI cannot check (`Action`'s own
-   fields, §2.1) would let a GMod update be fixed without a rebuild.
+   Done for the offsets RTTI cannot check: every field of an `Action` the
+   binding reads or writes goes through `ActionLayout` (`action_layout.rs`),
+   the compiled offsets unless `data/nextsoldier/action_layout.json` moves
+   them (a flat object: `query`, `behavior`, `parent`, `child`, `buried`,
+   `covering`, `actor`, `event`, `started`, `suspended`, `size`), and the
+   binding's own fields sit after `size`. A file that does not fit (unaligned,
+   overlapping, past the size) refuses the binding with its reason. The entity
+   fields are held to the binary statically: `IsAlive` read as
+   `m_lifeState` (0x168) and `IsPlayer` as GMod's two player classes' vtables
+   where both check out at bind (`reach.rs`), and every SendProp of
+   `m_lifeState`/`m_iTeamNum` puts them there (`Image::send_prop_offsets`).
+   `ILocomotion`'s 103 slots are named in `layout.rs` and held to the binary
+   by the code of the recognisable ones; GMod has one virtual the SDK lacks,
+   at 100. Linux's `server.so` is not checked: the binding is win64's.
 
 ### 7.4 sigsegv-mvm, deeper: techniques for many agents at once
 

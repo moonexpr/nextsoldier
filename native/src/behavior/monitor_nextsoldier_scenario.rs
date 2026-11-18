@@ -187,7 +187,7 @@ mod hooks {
 
     unsafe fn initial_contained_body(this: *mut LuaAction, _me: *mut c_void) -> *mut Action {
         let place = chosen(this);
-        (*this).state = encode(place, first_wait((*this).id, rechoose(this)));
+        engine::tail(this).state = encode(place, first_wait(engine::tail(this).id, rechoose(this)));
         engine::with_config(this, |l| {
             let api = api();
             let config = (api.gettop)(l);
@@ -263,11 +263,11 @@ mod hooks {
         _me: *mut u8,
         interval: f32,
     ) -> *mut ActionResult {
-        let (was, wait) = decode((*this).state);
+        let (was, wait) = decode(engine::tail(this).state);
         let (choose, wait) = due(wait, interval, rechoose_when(this, wait, interval));
         // between choices, what it chose stands: only its interrupts are asked
         let now = if choose { chosen(this) } else { was };
-        (*this).state = encode(was, wait);
+        engine::tail(this).state = encode(was, wait);
         let outcome = match step(was, now) {
             Step::StartOver => Made::new(engine::same_again(this))
                 .map_or(Outcome::Continue, |made| {

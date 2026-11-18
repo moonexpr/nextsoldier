@@ -12,6 +12,7 @@
 //! engine, never across one: a hook that re-enters the binding (a Lua hook calling
 //! engine.Event) finds nothing held.
 
+use crate::action_layout::ActionLayout;
 use crate::behavior::main_nextbot::{self, Legs};
 use crate::behavior::main_nextsoldier::{
     self, create_next_soldier, release_soldier, Head, Soldier,
@@ -67,6 +68,10 @@ pub(crate) struct Binding {
     pub(crate) player_intention: Box<[usize]>,
     pub(crate) intention_update: usize,
     pub(crate) set_eye_angles: usize,
+    /// Whether IsAlive is m_lifeState, read as a field (reach.rs).
+    alive_is_field: bool,
+    /// GMod's player classes' vtables, absolute; empty: IsPlayer asked.
+    player_vtables: Vec<usize>,
     intention_query_vtable: usize,
     /// CLuaNextBotIntention::Reset, which builds a Behavior over a fresh CLuaBehaviour.
     intention_reset: usize,
@@ -85,6 +90,8 @@ pub(crate) struct Binding {
     /// CLuaNextBotIntention's own destructor, which a bot with legs ends by.
     pub(crate) intention_destructor: usize,
     event: RefCell<Option<EventCall>>,
+    /// Where an Action's fields are: compiled, or as a gamedata file moves them (action_layout).
+    pub(crate) action: ActionLayout,
 }
 
 impl Binding {
@@ -175,6 +182,49 @@ pub(crate) unsafe fn binding() -> &'static Binding {
         .expect("a hook runs only once the binding is open")
 }
 
+// An Action's fields, by the binding's layout (action_layout): no code of ours reads one by a
+// compiled offset, so a gamedata file can move them.
+unsafe fn field<T>(action: *mut Action, at: usize) -> *mut T {
+    action.cast::<u8>().add(at).cast()
+}
+pub(crate) unsafe fn child_of(action: *mut Action) -> *mut Action {
+    *field(action, binding().action.child)
+}
+unsafe fn set_child(action: *mut Action, child: *mut Action) {
+    *field(action, binding().action.child) = child;
+}
+unsafe fn parent_of(action: *mut Action) -> *mut Action {
+    *field(action, binding().action.parent)
+}
+unsafe fn set_parent(action: *mut Action, parent: *mut Action) {
+    *field(action, binding().action.parent) = parent;
+}
+unsafe fn buried_of(action: *mut Action) -> *mut Action {
+    *field(action, binding().action.buried)
+}
+unsafe fn covering_of(action: *mut Action) -> *mut Action {
+    *field(action, binding().action.covering)
+}
+unsafe fn started_of(action: *mut Action) -> bool {
+    *field::<bool>(action, binding().action.started)
+}
+unsafe fn suspended_of(action: *mut Action) -> bool {
+    *field::<bool>(action, binding().action.suspended)
+}
+
+/// What the binding keeps on an Action of ours, after the engine's fields.
+pub(crate) unsafe fn tail<'a>(action: *mut LuaAction) -> &'a mut Tail {
+    &mut *action
+        .cast::<u8>()
+        .add(binding().action.tail())
+        .cast::<Tail>()
+}
+
+/// An Action of ours in words: the engine's fields, then ours.
+fn action_words(layout: &ActionLayout) -> usize {
+    (layout.tail() + std::mem::size_of::<Tail>()).div_ceil(8)
+}
+
 /// The NextSoldier whose intention is at `intention`, changed by `f` while nothing else
 /// holds the soldiers; None when it is no soldier. `f` must not call into Lua or the engine.
 pub(crate) unsafe fn with_soldier<R>(
@@ -245,7 +295,7 @@ unsafe fn push_table(l: L, action: *mut Action) {
     let api = api();
     if ours(action) {
         push_actions(l);
-        (api.rawgeti)(l, -1, (*action.cast::<LuaAction>()).id as c_int * 2);
+        (api.rawgeti)(l, -1, tail(action.cast()).id as c_int * 2);
         (api.remove)(l, -2);
     } else {
         (api.pushnil)(l);
@@ -255,7 +305,7 @@ unsafe fn push_table(l: L, action: *mut Action) {
 unsafe fn push_me(l: L, action: *mut LuaAction) {
     let api = api();
     push_actions(l);
-    (api.rawgeti)(l, -1, (*action).id as c_int * 2 + 1);
+    (api.rawgeti)(l, -1, tail(action).id as c_int * 2 + 1);
     (api.remove)(l, -2);
 }
 
@@ -302,7 +352,7 @@ unsafe extern "C-unwind" fn chart_query_below(l: L) -> c_int {
     let last = (api.gettop)(l);
     let action = action_of_table(l);
     let name = name_at(l, 3);
-    if !action.is_null() && ask(l, (*action).child, &name, 4, last) {
+    if !action.is_null() && ask(l, child_of(action), &name, 4, last) {
         return 1;
     }
     (api.pushnumber)(l, ANSWER_UNDEFINED as f64);
@@ -315,14 +365,14 @@ unsafe extern "C-unwind" fn chart_buried_under(l: L) -> c_int {
     if action.is_null() {
         return 0;
     }
-    push_table(l, (*action).buried);
+    push_table(l, buried_of(action));
     1
 }
 
 /// action:IsSuspended() -> whether something covers it.
 unsafe extern "C-unwind" fn chart_is_suspended(l: L) -> c_int {
     let action = action_of_table(l);
-    (api().pushboolean)(l, (!action.is_null() && (*action).suspended) as c_int);
+    (api().pushboolean)(l, (!action.is_null() && suspended_of(action)) as c_int);
     1
 }
 
@@ -351,29 +401,19 @@ unsafe fn new_action(l: L, table: c_int, me: c_int) -> *mut LuaAction {
     (api.pushvalue)(l, me);
     (api.rawseti)(l, -2, id as c_int * 2 + 1);
     (api.settop)(l, top);
-    let action = Box::into_raw(Box::new(LuaAction {
-        base: Action {
-            vtable,
-            query_vtable,
-            behavior: null_mut(),
-            parent: null_mut(),
-            child: null_mut(),
-            buried: null_mut(),
-            covering: null_mut(),
-            actor: null_mut(),
-            event: EventResult {
-                kind: CONTINUE,
-                action: null_mut(),
-                reason: std::ptr::null(),
-                priority: 0,
-            },
-            started: false,
-            suspended: false,
-        },
+    // the engine's fields as the layout puts them, zeroed (no parent, child or event: a
+    // Continue), its vtables, then ours
+    let layout = b.action;
+    let words = Box::into_raw(vec![0u64; action_words(&layout)].into_boxed_slice());
+    let action = words.cast::<u64>().cast::<LuaAction>();
+    *action.cast::<*const usize>() = vtable;
+    *field::<*const usize>(action.cast(), layout.query) = query_vtable;
+    (*field::<EventResult>(action.cast(), layout.event)).kind = CONTINUE;
+    *tail(action) = Tail {
         id,
         state,
         ended: false,
-    }));
+    };
     b.live.borrow_mut().insert(action);
     give_chart_methods(l, table, action);
     action
@@ -446,7 +486,7 @@ unsafe fn answered(
     name: &CStr,
     args: impl FnOnce(L) -> c_int,
 ) -> (Outcome, i32) {
-    if (*this).ended {
+    if tail(this).ended {
         return (Outcome::Continue, RESULT_TRY);
     }
     let l = binding().lua;
@@ -488,7 +528,7 @@ unsafe fn destroy_action(this: *mut LuaAction, flags: u32) -> *mut LuaAction {
     let original: unsafe extern "win64" fn(*mut LuaAction, u32) -> *mut LuaAction =
         std::mem::transmute(b.original_destructor);
     original(this, 0);
-    let (l, id) = (b.lua, (*this).id);
+    let (l, id) = (b.lua, tail(this).id);
     let top = (api().gettop)(l);
     push_actions(l);
     (api().pushnil)(l);
@@ -500,7 +540,11 @@ unsafe fn destroy_action(this: *mut LuaAction, flags: u32) -> *mut LuaAction {
     b.free_ids.borrow_mut().push(id);
     b.live.borrow_mut().remove(&this);
     if flags & 1 != 0 {
-        drop(Box::from_raw(this));
+        let words = action_words(&b.action);
+        drop(Box::from_raw(std::ptr::slice_from_raw_parts_mut(
+            this.cast::<u64>(),
+            words,
+        )));
     }
     this
 }
@@ -562,7 +606,7 @@ unsafe extern "win64" fn update(
 }
 
 unsafe extern "win64" fn on_end(this: *mut LuaAction, _me: *mut c_void, next: *mut Action) {
-    if (*this).ended {
+    if tail(this).ended {
         return;
     }
     guarded(
@@ -775,7 +819,7 @@ unsafe fn query_answer(this: *mut u8, name: &CStr) -> i32 {
     guarded(
         "a query",
         || {
-            let action = this.sub(8).cast::<LuaAction>();
+            let action = this.sub(binding().action.query).cast::<LuaAction>();
             let l = binding().lua;
             let top = (api().gettop)(l);
             let mut answer = ANSWER_UNDEFINED;
@@ -1009,13 +1053,24 @@ pub(crate) unsafe fn eye_angles(entity: usize) -> Angles {
     }
 }
 
+/// Whether the entity lives: m_lifeState read as a field where IsAlive was checked to be that
+/// read at bind (reach.rs), else the virtual (ARCHITECTURE §7.4 #8).
 pub(crate) unsafe fn is_alive(entity: usize) -> bool {
+    if binding().alive_is_field {
+        return *((entity + ENTITY_LIFE_STATE) as *const u8) == 0;
+    }
     let get: unsafe extern "win64" fn(usize) -> bool =
         std::mem::transmute(virtual_at(entity, IS_ALIVE));
     get(entity)
 }
 
+/// Whether the entity is a player: its vtable one of GMod's player classes' where they checked
+/// out at bind, else the virtual.
 unsafe fn is_player(entity: usize) -> bool {
+    let tables = &binding().player_vtables;
+    if !tables.is_empty() {
+        return tables.contains(&*(entity as *const usize));
+    }
     let get: unsafe extern "win64" fn(usize) -> bool =
         std::mem::transmute(virtual_at(entity, IS_PLAYER));
     get(entity)
@@ -1100,7 +1155,7 @@ unsafe fn root_of(behavior: *mut u8) -> *mut Action {
 
 /// Whether engine.End has ended this tree, so a new one may take its place.
 unsafe fn is_ended(action: *mut Action) -> bool {
-    ours(action) && (*action.cast::<LuaAction>()).ended
+    ours(action) && tail(action.cast()).ended
 }
 
 /// The engine's own deleting destructor, which takes what the action holds with it.
@@ -1147,24 +1202,24 @@ pub(crate) unsafe extern "C-unwind" fn insert(l: L) -> c_int {
     }
     // its InvokeOnStart sets its child from InitialContainedAction, over any link
     // made before: BehaveStart, which runs just after, is the first moment that holds
-    if !(*root).started {
+    if !started_of(root) {
         foundation::lua::raise_where(
             l,
             "the bot has not started: insert from its BehaveStart or later".into(),
         );
     }
-    let running = (*root).child;
+    let running = child_of(root);
     if !running.is_null() {
         if !is_ended(running) {
             foundation::lua::raise_where(l, "the bot already runs an action".into());
         }
-        (*root).child = null_mut();
-        (*running).parent = null_mut();
+        set_child(root, null_mut());
+        set_parent(running, null_mut());
         delete_action(running);
     }
     let action = new_action(l, 2, me).cast::<Action>();
-    (*action).parent = root;
-    (*root).child = action;
+    set_parent(action, root);
+    set_child(root, action);
     0
 }
 
@@ -1207,7 +1262,7 @@ unsafe extern "C-unwind" fn adopt(l: L) -> c_int {
             "the bot's root is not CLuaBehaviour: it has adopted one already".into(),
         );
     }
-    if !(*root).child.is_null() || !(*root).buried.is_null() || !(*root).covering.is_null() {
+    if !child_of(root).is_null() || !buried_of(root).is_null() || !covering_of(root).is_null() {
         foundation::lua::raise_where(
             l,
             "the bot runs actions under its CLuaBehaviour (engine.Insert): adopt before inserting"
@@ -1224,7 +1279,7 @@ unsafe extern "C-unwind" fn adopt(l: L) -> c_int {
         );
     }
     let action = new_action(l, 2, me);
-    (*action).base.vtable = binding().root_primary.as_ptr();
+    *action.cast::<*const usize>() = binding().root_primary.as_ptr();
     *(behavior.add(BEHAVIOR_ACTION) as *mut *mut Action) = action.cast();
     // nothing links to it now but this: unstarted, or started with nothing under it
     delete_action(root);
@@ -1247,11 +1302,11 @@ unsafe extern "C-unwind" fn adopted(l: L) -> c_int {
 unsafe fn mark_ended(action: *mut Action) {
     let mut at = action;
     while !at.is_null() {
-        mark_ended((*at).child);
+        mark_ended(child_of(at));
         if ours(at) {
-            (*at.cast::<LuaAction>()).ended = true;
+            tail(at.cast()).ended = true;
         }
-        at = (*at).buried;
+        at = buried_of(at);
     }
 }
 
@@ -1269,14 +1324,14 @@ unsafe fn push_frames(l: L, action: *mut Action, depth: f64, frames: c_int, coun
         (api.setfield)(l, -2, c"name".as_ptr());
         (api.pushnumber)(l, depth);
         (api.setfield)(l, -2, c"depth".as_ptr());
-        (api.pushboolean)(l, (*at).started as c_int);
+        (api.pushboolean)(l, started_of(at) as c_int);
         (api.setfield)(l, -2, c"started".as_ptr());
-        (api.pushboolean)(l, (*at).suspended as c_int);
+        (api.pushboolean)(l, suspended_of(at) as c_int);
         (api.setfield)(l, -2, c"suspended".as_ptr());
         *count += 1;
         (api.rawseti)(l, frames, *count);
-        push_frames(l, (*at).child, depth + 1.0, frames, count);
-        at = (*at).buried;
+        push_frames(l, child_of(at), depth + 1.0, frames, count);
+        at = buried_of(at);
     }
 }
 
@@ -1385,10 +1440,10 @@ unsafe fn ask(l: L, action: *mut Action, name: &CStr, first: c_int, last: c_int)
     let api = api();
     let mut at = action;
     while !at.is_null() {
-        if ask(l, (*at).child, name, first, last) {
+        if ask(l, child_of(at), name, first, last) {
             return true;
         }
-        if ours(at) && !(*at.cast::<LuaAction>()).ended {
+        if ours(at) && !tail(at.cast()).ended {
             let top = (api.gettop)(l);
             let hooked = hook(l, at.cast(), name, |l| {
                 for place in first..=last {
@@ -1406,7 +1461,7 @@ unsafe fn ask(l: L, action: *mut Action, name: &CStr, first: c_int, last: c_int)
             }
             (api.settop)(l, top);
         }
-        at = (*at).buried;
+        at = buried_of(at);
     }
     false
 }
@@ -1415,16 +1470,16 @@ unsafe fn ask(l: L, action: *mut Action, name: &CStr, first: c_int, last: c_int)
 unsafe fn end_actions(l: L, action: *mut Action) {
     let mut at = action;
     while !at.is_null() {
-        end_actions(l, (*at).child);
-        if ours(at) && !(*at.cast::<LuaAction>()).ended {
-            if (*at).started {
+        end_actions(l, child_of(at));
+        if ours(at) && !tail(at.cast()).ended {
+            if started_of(at) {
                 let top = (api().gettop)(l);
                 hook(l, at.cast(), c"OnEnd", |_| 0);
                 (api().settop)(l, top);
             }
-            (*at.cast::<LuaAction>()).ended = true;
+            tail(at.cast()).ended = true;
         }
-        at = (*at).buried;
+        at = buried_of(at);
     }
 }
 
@@ -1435,7 +1490,7 @@ unsafe fn end_actions(l: L, action: *mut Action) {
 pub(crate) unsafe extern "C-unwind" fn end(l: L) -> c_int {
     let root = root_of(behavior_of(l, 1).0);
     if !root.is_null() && (*root).vtable == binding().root_primary.as_ptr() {
-        end_actions(l, (*root).child);
+        end_actions(l, child_of(root));
     } else {
         end_actions(l, root);
     }
@@ -1812,8 +1867,45 @@ unsafe fn module_bytes<'a>() -> Option<(&'a [u8], u64)> {
     Some((std::slice::from_raw_parts(base, size), base as u64))
 }
 
+/// Where a gamedata file moving Action's fields lies, in GMod's DATA path (action_layout).
+const ACTION_GAMEDATA: &CStr = c"nextsoldier/action_layout.json";
+
+/// The gamedata file's text, through GMod's own file.Read; None where there is none.
+unsafe fn read_gamedata(l: L, path: &CStr) -> Option<String> {
+    let api = api();
+    let top = (api.gettop)(l);
+    (api.getfield)(l, GLOBALSINDEX, c"file".as_ptr());
+    if (api.type_of)(l, -1) != TTABLE {
+        (api.settop)(l, top);
+        return None;
+    }
+    (api.getfield)(l, -1, c"Read".as_ptr());
+    push_str(l, &path.to_string_lossy());
+    push_str(l, "DATA");
+    let read = (api.pcall)(l, 2, 1, 0) == 0;
+    let text = if read {
+        string_at(l, -1).map(|bytes| String::from_utf8_lossy(bytes).into_owned())
+    } else {
+        None
+    };
+    (api.settop)(l, top);
+    text
+}
+
+/// The layout the binding reads Actions by: compiled, or as the gamedata file moves it. A file
+/// that does not fit refuses the binding, saying why: an Action read at wrong offsets corrupts
+/// the engine's, which is worse than no binding.
+unsafe fn action_layout(l: L) -> Result<ActionLayout, String> {
+    match read_gamedata(l, ACTION_GAMEDATA) {
+        Some(text) => ActionLayout::with_gamedata(&text)
+            .map_err(|why| format!("data/{}: {why}", ACTION_GAMEDATA.to_string_lossy())),
+        None => Ok(ActionLayout::COMPILED),
+    }
+}
+
 /// Reads and checks the running binary: the classes, their shapes.
 unsafe fn bind(l: L) -> Result<Binding, String> {
+    let fields = action_layout(l)?;
     let (bytes, base) = module_bytes().ok_or("server.dll is not loaded")?;
     let image = Image::parse(bytes, Some(base)).map_err(|e| format!("{e:?}"))?;
     let classes = image.classes(&[
@@ -1989,6 +2081,12 @@ unsafe fn bind(l: L) -> Result<Binding, String> {
         player_intention,
         intention_update,
         set_eye_angles: base as usize + reach.set_eye_angles,
+        alive_is_field: reach.alive_is_field,
+        player_vtables: reach
+            .player_vtables
+            .iter()
+            .map(|table| base as usize + table)
+            .collect(),
         intention_query_vtable: base as usize + intention_tables[1].0,
         intention_reset: base as usize + reset,
         behavior_vtables: (
@@ -2002,6 +2100,7 @@ unsafe fn bind(l: L) -> Result<Binding, String> {
         adopted: RefCell::new(HashSet::new()),
         roster: RefCell::new(crate::roster::Roster::default()),
         event: RefCell::new(None),
+        action: fields,
     })
 }
 
@@ -2121,8 +2220,8 @@ unsafe fn unbind() {
             .iter()
             .copied()
             .filter(|&a| {
-                let parent = (*a).base.parent;
-                !parent.is_null() && !ours(parent) && (*a).base.covering.is_null()
+                let parent = parent_of(a.cast());
+                !parent.is_null() && !ours(parent) && covering_of(a.cast()).is_null()
             })
             .collect();
         if tops.is_empty() {

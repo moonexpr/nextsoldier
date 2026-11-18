@@ -4,12 +4,46 @@
 //! SetEyeAngles, which no vtable holds, is read from its.
 
 use crate::image::Image;
-use crate::layout::{ENTITY_TEAM, EYE_ANGLES, EYE_POSITION, IS_ALIVE, IS_PLAYER};
+use crate::layout::{
+    ENTITY_LIFE_STATE, ENTITY_TEAM, EYE_ANGLES, EYE_POSITION, GMOD_PLAYER_CLASS, IS_ALIVE,
+    IS_PLAYER, PLAYER_CLASS,
+};
 
 #[derive(Debug, PartialEq)]
 pub struct Reach {
     /// CBasePlayer's, as an RVA: (this, const QAngle*).
     pub set_eye_angles: usize,
+    /// Whether IsAlive is its field on every class the roster reads (ENTITY_LIFE_STATE): then
+    /// the roster reads the byte, not the virtual.
+    pub alive_is_field: bool,
+    /// The vtables (RVAs) of GMod's player classes, whose IsPlayer answers true and nothing else:
+    /// a player is an entity with one of them. Empty when one did not check out: then the
+    /// virtual is asked.
+    pub player_vtables: Vec<usize>,
+}
+
+/// IsAlive as the field: `cmp byte ptr [rcx + ENTITY_LIFE_STATE], 0; sete al; ret`.
+fn alive_reads_field(code: &[u8]) -> bool {
+    let field = (ENTITY_LIFE_STATE as u32).to_le_bytes();
+    code.len() >= 11
+        && code[..2] == [0x80, 0xB9]
+        && code[2..6] == field
+        && code[6..11] == [0x00, 0x0F, 0x94, 0xC0, 0xC3]
+}
+
+/// IsPlayer's `mov al, 1; ret`.
+const IS_A_PLAYER: [u8; 3] = [0xB0, 0x01, 0xC3];
+
+/// The primary vtable of each class, and the code of its slot.
+fn slot_code<'a>(
+    image: &'a Image,
+    class: &str,
+    slot: usize,
+    len: usize,
+) -> Option<(usize, &'a [u8])> {
+    let table = image.vtables(class).ok()?.first()?.0;
+    let function = *image.slots(table).get(slot)?;
+    Some((table, image.code(function, len)?))
 }
 
 fn method(image: &Image, name: &str, within: usize) -> Result<Vec<u8>, String> {
@@ -76,7 +110,28 @@ pub fn read(image: &Image) -> Result<Reach, String> {
     if !image.is_code(set_eye_angles) {
         return Err("SetEyeAngles's call lands outside code".into());
     }
-    Ok(Reach { set_eye_angles })
+    let players = [GMOD_PLAYER_CLASS, PLAYER_CLASS];
+    let alive_is_field = [".?AVCBaseEntity@@", GMOD_PLAYER_CLASS, PLAYER_CLASS]
+        .iter()
+        .all(|class| {
+            slot_code(image, class, IS_ALIVE, 11).is_some_and(|(_, code)| alive_reads_field(code))
+        });
+    let player_vtables: Vec<usize> = players
+        .iter()
+        .filter_map(|class| slot_code(image, class, IS_PLAYER, IS_A_PLAYER.len()))
+        .filter(|(_, code)| *code == IS_A_PLAYER)
+        .map(|(table, _)| table)
+        .collect();
+    let player_vtables = if player_vtables.len() == players.len() {
+        player_vtables
+    } else {
+        Vec::new()
+    };
+    Ok(Reach {
+        set_eye_angles,
+        alive_is_field,
+        player_vtables,
+    })
 }
 
 #[cfg(test)]
@@ -101,5 +156,45 @@ mod tests {
             reach.set_eye_angles, 0x3F_8390,
             "the build these were read from"
         );
+        assert!(
+            reach.alive_is_field,
+            "IsAlive reads m_lifeState at {ENTITY_LIFE_STATE:#x}"
+        );
+        assert_eq!(
+            reach.player_vtables.len(),
+            2,
+            "CGMOD_Player and the bot player"
+        );
+    }
+
+    /// The entity fields the binding reads, as the server's own send tables make them: every
+    /// SendProp of m_lifeState at ENTITY_LIFE_STATE, and CBaseEntity's m_iTeamNum at ENTITY_TEAM
+    /// (a team entity sends its own m_iTeamNum elsewhere).
+    #[test]
+    fn test_the_send_tables_put_the_fields_where_the_binding_reads_them() {
+        let Some(bytes) = crate::image::server_dll() else {
+            return;
+        };
+        let image = Image::parse(&bytes, None).unwrap();
+        let life = image.send_prop_offsets("m_lifeState");
+        assert!(!life.is_empty(), "m_lifeState is sent");
+        assert!(
+            life.iter().all(|&at| at as usize == ENTITY_LIFE_STATE),
+            "{life:x?}"
+        );
+        let team = image.send_prop_offsets("m_iTeamNum");
+        assert!(team.contains(&(ENTITY_TEAM as u32)), "{team:x?}");
+    }
+
+    #[test]
+    fn test_alive_reads_field_only_the_exact_read() {
+        let exact = [
+            0x80, 0xB9, 0x68, 0x01, 0x00, 0x00, 0x00, 0x0F, 0x94, 0xC0, 0xC3,
+        ];
+        assert!(alive_reads_field(&exact));
+        let mut moved = exact;
+        moved[2] = 0x70;
+        assert!(!alive_reads_field(&moved), "another field");
+        assert!(!alive_reads_field(&exact[..10]), "cut short");
     }
 }

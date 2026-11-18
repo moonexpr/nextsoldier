@@ -69,6 +69,12 @@ pub const IS_PLAYER: usize = 81;
 pub const EYE_POSITION: usize = 132;
 pub const EYE_ANGLES: usize = 133;
 pub const ENTITY_TEAM: usize = 0x2A4;
+// CBaseEntity::m_lifeState (a char, LIFE_ALIVE 0): what IsAlive reads (`cmp byte ptr [rcx+0x168],
+// 0; sete al; ret` on CBaseEntity, CGMOD_Player and the bot player), and where every SendProp of
+// it puts it. reach.rs holds IsAlive to it before the roster reads it as a field.
+pub const ENTITY_LIFE_STATE: usize = 0x168;
+// GMod's player classes, whose IsPlayer answers `mov al, 1; ret`: a real player and a bot player.
+pub const GMOD_PLAYER_CLASS: &str = ".?AVCGMOD_Player@@";
 
 // INextBot, at INEXTBOT_OFFSET in a CLuaNextBot. Its component getters, each making
 // its component the first time it is asked on a player and a CLuaNextBot's vision.
@@ -242,6 +248,17 @@ pub struct Action {
     pub suspended: bool,
 }
 
+/// What the binding keeps on an Action of ours after the engine's own fields: at
+/// `ActionLayout::tail()`, which is `LuaAction`'s `id` in the compiled layout.
+#[repr(C)]
+pub struct Tail {
+    pub id: u32,
+    /// A native action's own (its `Kind` says what it means); nothing for a Lua one.
+    pub state: u64,
+    /// engine.End ran its OnEnd already: the engine's destructor must not again.
+    pub ended: bool,
+}
+
 /// An Action of ours: the engine's, and the slot of its Lua table.
 #[repr(C)]
 pub struct LuaAction {
@@ -251,6 +268,82 @@ pub struct LuaAction {
     pub state: u64,
     /// engine.End has run its OnEnd: the destructor's own, later, is not to.
     pub ended: bool,
+}
+
+// ILocomotion's vtable in GMod's win64 server.dll: INextBotComponent's 46 slots, then its own from
+// LOCOMOTION_FIRST in the SDK's declaration order (NextBotLocomotionInterface.h at source-sdk-2013
+// be57e3d), but for one virtual GMod has that the SDK lacks, at 100, between ShouldCollideWith
+// and AdjustPosture, which answers true; `GModExtra` here. root.rs's test holds the count and the
+// slots whose code is recognisable to the binary.
+pub const LOCOMOTION_CLASS: &str = ".?AVILocomotion@@";
+pub const LOCOMOTION_SLOTS: usize = 103;
+pub const LOCOMOTION_FIRST: usize = 46;
+pub const LOCOMOTION_METHODS: [&str; LOCOMOTION_SLOTS - LOCOMOTION_FIRST] = [
+    "Approach",
+    "DriveTo",
+    "ClimbUpToLedge",
+    "JumpAcrossGap",
+    "Jump",
+    "IsClimbingOrJumping",
+    "IsClimbingUpToLedge",
+    "IsJumpingAcrossGap",
+    "IsScrambling",
+    "Run",
+    "Walk",
+    "Stop",
+    "IsRunning",
+    "SetDesiredSpeed",
+    "GetDesiredSpeed",
+    "SetSpeedLimit",
+    "GetSpeedLimit",
+    "IsOnGround",
+    "GetGround",
+    "GetGroundNormal",
+    "GetGroundSpeed",
+    "GetGroundMotionVector",
+    "ClimbLadder",
+    "DescendLadder",
+    "IsUsingLadder",
+    "IsAscendingOrDescendingLadder",
+    "IsAbleToAutoCenterOnLadder",
+    "FaceTowards",
+    "SetDesiredLean",
+    "GetDesiredLean",
+    "IsAbleToJumpAcrossGaps",
+    "IsAbleToClimb",
+    "GetFeet",
+    "GetStepHeight",
+    "GetMaxJumpHeight",
+    "GetDeathDropHeight",
+    "GetRunSpeed",
+    "GetWalkSpeed",
+    "GetMaxAcceleration",
+    "GetMaxDeceleration",
+    "GetVelocity",
+    "GetSpeed",
+    "GetMotionVector",
+    "IsAreaTraversable",
+    "GetTraversableSlopeLimit",
+    "IsPotentiallyTraversable",
+    "HasPotentialGap",
+    "IsGap",
+    "IsEntityTraversable",
+    "IsStuck",
+    "GetStuckDuration",
+    "ClearStuckStatus",
+    "IsAttemptingToMove",
+    "ShouldCollideWith",
+    "GModExtra",
+    "AdjustPosture",
+    "StuckMonitor",
+];
+
+/// The slot of ILocomotion's method `name`, by LOCOMOTION_METHODS; None for a name it lacks.
+pub fn locomotion_slot(name: &str) -> Option<usize> {
+    LOCOMOTION_METHODS
+        .iter()
+        .position(|method| *method == name)
+        .map(|place| LOCOMOTION_FIRST + place)
 }
 
 #[cfg(test)]

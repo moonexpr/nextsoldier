@@ -215,6 +215,55 @@ mod tests {
         }
     }
 
+    /// ILocomotion's slots as LOCOMOTION_METHODS names them: its count, and each slot whose code
+    /// is recognisable: an empty body, a constant, a field read.
+    #[test]
+    fn test_ilocomotion_is_laid_out_as_named() {
+        use crate::layout::{locomotion_slot, LOCOMOTION_CLASS, LOCOMOTION_SLOTS};
+        let Some(bytes) = crate::image::server_dll() else {
+            return;
+        };
+        let image = Image::parse(&bytes, None).unwrap();
+        let slots = image.slots(image.vtables(LOCOMOTION_CLASS).unwrap()[0].0);
+        assert_eq!(slots.len(), LOCOMOTION_SLOTS);
+        let code = |name: &str| {
+            image
+                .code(slots[locomotion_slot(name).unwrap()], 9)
+                .unwrap()
+        };
+        // `{ }`, returning nothing: ret 0
+        for name in ["JumpAcrossGap", "Jump", "SetDesiredLean"] {
+            assert_eq!(&code(name)[..3], &[0xc2, 0x00, 0x00], "{name}");
+        }
+        // `return false` / `return true`
+        assert_eq!(
+            &code("IsAbleToAutoCenterOnLadder")[..3],
+            &[0x32, 0xc0, 0xc3]
+        );
+        assert_eq!(&code("ShouldCollideWith")[..3], &[0xb0, 0x01, 0xc3]);
+        assert_eq!(&code("GModExtra")[..3], &[0xb0, 0x01, 0xc3]);
+        // the speeds and heights a plain ILocomotion has: 0.0 (xorps xmm0, xmm0; ret)
+        for name in [
+            "GetStepHeight",
+            "GetMaxJumpHeight",
+            "GetDeathDropHeight",
+            "GetRunSpeed",
+            "GetWalkSpeed",
+        ] {
+            assert_eq!(&code(name)[..4], &[0x0f, 0x57, 0xc0, 0xc3], "{name}");
+        }
+        // a constant: GetSpeedLimit's 1000, GetTraversableSlopeLimit's (movss xmm0, [rip+x]; ret)
+        for name in ["GetSpeedLimit", "GetTraversableSlopeLimit"] {
+            assert_eq!(&code(name)[..4], &[0xf3, 0x0f, 0x10, 0x05], "{name}");
+            assert_eq!(code(name)[8], 0xc3, "{name}");
+        }
+        // IsStuck reads its flag: movzx eax, byte [rcx+disp8]; ret
+        assert_eq!(&code("IsStuck")[..3], &[0x0f, 0xb6, 0x41]);
+        assert_eq!(locomotion_slot("Approach"), Some(46));
+        assert_eq!(locomotion_slot("StuckMonitor"), Some(LOCOMOTION_SLOTS - 1));
+        assert_eq!(locomotion_slot("NoSuchMethod"), None);
+    }
+
     /// An entity's handle is its primary vtable's third slot, `lea rax, [rcx+disp32]; ret`, on
     /// CBaseEntity and the classes the binding meets.
     #[test]

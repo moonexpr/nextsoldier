@@ -123,7 +123,7 @@ mod hooks {
         // the intention's, so its legs answer where its main tree has no opinion (§6.2)
         let answer = engine::intention_answer(me, SHOULD_RETREAT);
         let mut outcome = Outcome::Continue;
-        if step(answer, (*this).state != 0) == Step::Retreat {
+        if step(answer, engine::tail(this).state != 0) == Step::Retreat {
             let action = engine::with_config(this, |l| {
                 (api().getfield)(l, -1, c"retreat".as_ptr());
                 engine::made_by(l, this)
