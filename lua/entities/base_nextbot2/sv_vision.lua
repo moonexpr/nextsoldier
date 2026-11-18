@@ -179,9 +179,12 @@ end
 -- (VisionUpdate).
 function Senses:Scan(now)
 	if now < self.nextLook then return end
-	self.nextLook = now + self.bot:ScanInterval(now)
-	self.looks = self.looks + 1
 	local bot = self.bot
+	local interval = bot:ScanInterval(now)
+	self.nextLook = now + interval
+	self.looks = self.looks + 1
+	-- a look costs its battery by how fast it looks: a whole cost at the shortest interval
+	bot:SpendBattery("ScanCost", Vision.SCAN_MIN / interval)
 	bot:VisionTell(self.sight:Prune(Alive, self.better))
 	bot:VisionUpdate(now)
 end
@@ -272,8 +275,11 @@ end
 -- How violent its mode reckons the fight about it, from 0 to 1: none here.
 function ENT:ScenarioViolence(now) return 0 end
 
--- Seconds until its next look.
-function ENT:ScanInterval(now) return Vision.ScanInterval(self:ScanFactors(now)) end
+-- Seconds until its next look: its slowest while its battery is exhausted.
+function ENT:ScanInterval(now)
+	if self:IsExhausted() then return Vision.SCAN_MAX end
+	return Vision.ScanInterval(self:ScanFactors(now))
+end
 
 function ENT:IsDeaf() return false end
 function ENT:GetHearingCoefficient() return self:IsDeaf() and 0 or 1 end

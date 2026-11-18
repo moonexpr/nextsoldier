@@ -211,6 +211,7 @@ function Loco:Plan(mode, goal, tolerance, now)
 	path:SetMinLookAheadDistance(mode.lookahead)
 	path:SetGoalTolerance(tolerance or mode.tolerance)
 	local found = ComputePath(bot, path, goal)
+	bot:SpendBattery("RepathCost")
 	self.path, self.goal, self.mode = path, goal, mode
 	self.failUntil = found and 0 or now + Pursuit.FailWait(distance)
 	return path, afresh, true
@@ -309,10 +310,16 @@ function ENT:PrecisePath(goal) return self.state.loco:Move(PRECISE, goal, nil, C
 -- (it plays its jump) }, its momentum stopped each step; nothing else moves
 -- it, and its intention waits, until it ends.
 function ENT:Scramble(motion)
+	self:SpendBattery("ScrambleCost")
+	local done = motion.done
 	self.state.loco.scramble = {
 		duration = motion.duration,
 		at = motion.at,
-		done = motion.done,
+		-- made with no violence about it (unseen, unhurt, fighting no one): clever, rewarded
+		done = function()
+			if self.state.senses:Violence(CurTime()) == 0 then self:RewardBattery("ManeuverReward") end
+			if done then done() end
+		end,
 		act = motion.act,
 		rate = motion.rate,
 		jumps = motion.jumps,

@@ -27,8 +27,10 @@ PORT = Port.New ("SquadDirector", { "Request" })
 
 ANSWERS = { VACATE = true, DEFEND = true, ATTACK = true, STANDBY = true }
 
--- Seconds a directive may stand unmet before its squad counts as failing it wholly.
+-- Seconds a directive may stand unmet before its squad counts as failing it wholly; what its
+-- squad's battery gains as one is met, and loses the once one is failed wholly.
 ADHERENCE_GRACE = 10
+MET_REWARD, FAILED_COST = 15, 20
 
 function Set (order, director)
 	PORT:Check (director)
@@ -62,12 +64,20 @@ function Requested (order) return order.requested == true end
 function Forget (order) order.requested, order.directive = nil, nil end
 
 function Met (order)
-	if order.directive then order.directive.met = true end
+	local directive = order.directive
+	if not directive or directive.met then return end
+	directive.met = true
+	if order.battery then order.battery:Reward (nil, MET_REWARD) end
 end
 
 function Adherence (order, now)
 	local directive = order and order.directive
 	if not directive or directive.met then return 1 end
 	directive.since = directive.since or now
-	return 1 - min (1, (now - directive.since) / ADHERENCE_GRACE)
+	local adherence = 1 - min (1, (now - directive.since) / ADHERENCE_GRACE)
+	if adherence <= 0 and not directive.failed then
+		directive.failed = true
+		if order.battery then order.battery:Draw (now, FAILED_COST) end
+	end
+	return adherence
 end

@@ -23,7 +23,8 @@ projects that push NextBot further (sigsegv-mvm, Actions, CBaseNPC, NavBot), see
 **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**.
 What the native side has replaced of the Lua, module by module, is
 [docs/lua-audit.md](docs/lua-audit.md); a CTFBot-like consumer of GMod's bot
-player, [docs/gmod-player-bot.md](docs/gmod-player-bot.md).
+player, [docs/gmod-player-bot.md](docs/gmod-player-bot.md); the actor, squad and team
+batteries, [docs/batteries.md](docs/batteries.md).
 
 ## Layout
 

@@ -19,6 +19,7 @@ local Senses = include("sv_vision.lua")
 include("sv_main.lua")
 
 local Action = nextsoldier.behavior.action
+local Battery = nextsoldier.behavior.battery
 -- The mode hosting the bot gives what NextSoldier does not read for itself.
 local Host = nextsoldier.host
 -- The live bots on the base, which others' noises reach.
@@ -45,6 +46,17 @@ ENT.Legs = nil
 -- Whether its looks skip tracing for what its PVS leaves out (sv_vision; nextbot2_vision_pvs
 -- turns it off for every bot).
 ENT.CullByPVS = true
+
+-- A full battery of its profile's (BatteryDefaults).
+local function NewBattery(bot)
+	local profile = bot.BatteryDefaults
+	return Battery.New({
+		capacity = profile.Capacity,
+		recharge = profile.Recharge,
+		empty = profile.Empty,
+		recovered = profile.Recovered,
+	})
+end
 
 -- Says why a bot cannot be one and has it removed next tick: what it needs is missing.
 local function Refuse(bot, why)
@@ -85,6 +97,7 @@ function ENT:Initialize()
 	state.life = Life()
 	state.loco = Loco.Initialize(self)
 	state.senses = Senses.New(self)
+	state.battery = NewBattery(self)
 	-- its engine components as GMod gives it loco: self.body, self.vision and
 	-- self.intention (addons/nextsoldier/native), where the binary bound them
 	if engine.Components then engine.Components(self) end
@@ -125,7 +138,27 @@ function ENT:Reset()
 	state.life = Life()
 	state.loco = Loco.New(self)
 	state.senses = Senses.New(self)
+	state.battery = NewBattery(self)
 	self:SetupNWProps()
+end
+
+-- Its battery (nextsoldier.behavior.battery), and whether it is spent and not yet recovered:
+-- then it walks, looks at its slowest, would rather retreat (its root's ShouldRetreat), and a
+-- class backs off (base_nextsoldier's intention).
+function ENT:Battery() return self.state.battery end
+function ENT:IsExhausted() return self.state.battery:Exhausted(CurTime()) end
+
+-- An action's cost drawn from its battery: a BatteryDefaults name (SprintCost) or an amount,
+-- scaled; what it spent.
+function ENT:SpendBattery(cost, scale)
+	local amount = type(cost) == "string" and self.BatteryDefaults[cost] or cost
+	return self.state.battery:Draw(CurTime(), (amount or 0) * (scale or 1))
+end
+
+-- Clever play rewarded: a BatteryDefaults name (ManeuverReward) or an amount.
+function ENT:RewardBattery(reward)
+	local amount = type(reward) == "string" and self.BatteryDefaults[reward] or reward
+	self.state.battery:Reward(CurTime(), amount or 0)
 end
 
 function ENT:IsAlive() return self.state.life.alive end

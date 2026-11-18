@@ -14,6 +14,9 @@ local function FactionsOf(other)
 	return {}
 end
 
+-- How far it backs off from its enemy while its battery is exhausted.
+local RETREAT = 300
+
 local Intention = {}
 Intention.__index = Intention
 
@@ -59,7 +62,11 @@ function Intention:Update(now)
 	local distance = bot:GetRangeTo(enemy)
 	local stage = Ranges.Stage(distance, ranges)
 	self.stage = stage
-	if stage == Ranges.CHASE then
+	if bot:IsExhausted() then
+		-- spent, it backs off a while whatever the range, still fighting, as its battery recharges
+		local away = bot:GetPos() + (bot:GetPos() - enemy:GetPos()):GetNormalized() * RETREAT
+		bot:FollowPath(away)
+	elseif stage == Ranges.CHASE then
 		if not bot:OnChaseEnemy(enemy) then bot:ChasePath(enemy) end
 	elseif stage == Ranges.AVOID then
 		if not bot:OnAvoidEnemy(enemy) then

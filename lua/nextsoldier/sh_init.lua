@@ -71,6 +71,7 @@ Load("nextsoldier/senses/vision.lua")
 
 Load("nextsoldier/behavior.lua")
 Load("nextsoldier/behavior/intention.lua")
+Load("nextsoldier/behavior/battery.lua")
 Load("nextsoldier/behavior/monitor.lua")
 Load("nextsoldier/behavior/registry.lua")
 Load("nextsoldier/behavior/action.lua")

@@ -19,6 +19,8 @@ module ("nextsoldier.squad.behaviors.ambush")
 
 -- How far from the entrance its members lie in wait, and how near it an enemy springs it.
 AMBUSH_REACH, SPRING_RANGE = 320, 300
+-- What a squad's battery gains from an ambush sprung on sight.
+AMBUSH_REWARD = 30
 
 local Lurk = Orders.Kind ()
 
@@ -66,8 +68,20 @@ function LegsAmbush:Update (me)
 	if fall then return fall end
 	if not order:Sprung () then
 		local enemy = me:NSLegsEnemyAt ()
-		if (enemy and Geometry.Distance2D (enemy, order.entrance) <= SPRING_RANGE) or me:NSLegsHurt () then order.reported = true end
-		if order.reported and order.leader == me and order:Spring () then Legs.Speak (me, order, Radio.SQUAD, "NOW") end
+		local sighted = enemy and Geometry.Distance2D (enemy, order.entrance) <= SPRING_RANGE
+		if sighted then
+			order.reported = order.reported or "sighted"
+		elseif me:NSLegsHurt () then
+			order.reported = order.reported or "hurt"
+		end
+		if order.reported and order.leader == me and order:Spring () then
+			Legs.Speak (me, order, Radio.SQUAD, "NOW")
+			-- sprung on sight, not hurt into it: an ambush made, which recharges the squad and its leader
+			if order.reported == "sighted" then
+				if order.battery then order.battery:Reward (me:Now (), AMBUSH_REWARD) end
+				if me.RewardBattery then me:RewardBattery ("AmbushReward") end
+			end
+		end
 	end
 	local place = me:NSLegsPlace () or me:NSLegsAt ()
 	local there = Geometry.Distance2D (me:NSLegsAt (), place) <= GIB.STAGE_REACH

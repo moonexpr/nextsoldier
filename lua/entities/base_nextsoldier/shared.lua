@@ -57,7 +57,7 @@ ENT.IntentionDefaults = {
 }
 
 -- The profile's tables: base_nextbot2's and the soldier's intention.
-ENT.ProfileTables = { "NextBotDefaults", "LocomotionDefaults", "BodyDefaults", "IntentionDefaults" }
+ENT.ProfileTables = { "NextBotDefaults", "LocomotionDefaults", "BodyDefaults", "BatteryDefaults", "IntentionDefaults" }
 
 local BaseClass = baseclass.Get("base_nextbot2")
 

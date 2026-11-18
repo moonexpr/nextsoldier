@@ -57,8 +57,25 @@ ENT.BodyDefaults = {
 	Model = "models/player/kleiner.mdl",
 }
 
+-- Its battery (nextsoldier.behavior.battery: its fatigue, and the budget of its costly work):
+-- its capacity, recharge a second, the charge it is spent at and the one it recovers at; what
+-- its actions cost (a sprint a second above its walk, a look at the shortest interval, a path
+-- computed, a scramble) and what clever play gives back (a manoeuvre made unseen, an ambush).
+ENT.BatteryDefaults = {
+	Capacity = 100,
+	Recharge = 8,
+	Empty = 5,
+	Recovered = 50,
+	SprintCost = 10,
+	ScanCost = 1,
+	RepathCost = 3,
+	ScrambleCost = 8,
+	ManeuverReward = 12,
+	AmbushReward = 25,
+}
+
 -- The profile's tables: a class with more lists them all.
-ENT.ProfileTables = { "NextBotDefaults", "LocomotionDefaults", "BodyDefaults" }
+ENT.ProfileTables = { "NextBotDefaults", "LocomotionDefaults", "BodyDefaults", "BatteryDefaults" }
 
 -- Its hull's height crouching; routes measure it crouched in a crouch area.
 ENT.CrouchHeight = 36

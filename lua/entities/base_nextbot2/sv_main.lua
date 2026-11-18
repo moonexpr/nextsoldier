@@ -19,17 +19,28 @@
 --   ENT.Behavior = "Mine"
 
 local Locomotion = nextsoldier.locomotion
+local Action = nextsoldier.behavior.action
 
 local Root = action_registry.Register("NextBot2", {})
 
 -- Alive and not scrambling, its pace: the class's, slowed while it recovers from a hard
--- landing.
+-- landing, and to its walk while its battery is exhausted; faster than its walk, a sprint, which
+-- its battery pays for by the second.
 function Root:Update(me, interval)
 	if me:IsAlive() and not me:IsScrambling() then
+		local walk = me.LocomotionDefaults.WalkSpeed
 		local speed = me:CalcDesiredSpeed()
+		if me:IsExhausted() then speed = math.min(speed, walk) end
+		if speed > walk then me:SpendBattery("SprintCost", interval) end
 		me.loco:SetDesiredSpeed(Locomotion.Recovering(speed, CurTime(), me.state.loco.impactUntil))
 	end
 	return self:Continue()
+end
+
+-- Its battery exhausted, it would rather retreat a while (its tactical monitor's question):
+-- asked last, so what it runs answers first.
+function Root:ShouldRetreat(me)
+	if me:IsExhausted() then return Action.ANSWER_YES end
 end
 
 function Root:InitialContainedAction(me) return me:InitialAction() end

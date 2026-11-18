@@ -34,6 +34,7 @@ function OnOrders (self, me)
 	end
 	if order.leader == nil then order:Lead (me) end
 	if order.leader ~= me then return self:Continue () end
+	order:Recharge (me:Now ())
 	local danger = not order.routed and me:NSLegsDanger (order.point)
 	if (danger and order:Endanger (danger)) or order:Rout () then Speak (me, order, Radio.SQUAD, "FALL_BACK") end
 	return self:Continue ()
