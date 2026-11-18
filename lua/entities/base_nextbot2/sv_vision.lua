@@ -183,8 +183,10 @@ function Senses:Scan(now)
 	local interval = bot:ScanInterval(now)
 	self.nextLook = now + interval
 	self.looks = self.looks + 1
-	-- a look costs its battery by how fast it looks: a whole cost at the shortest interval
-	bot:SpendBattery("ScanCost", Vision.SCAN_MIN / interval)
+	-- a look costs its battery by how fast it looks: a whole ScanCost at the shortest interval,
+	-- less the longer it waits, by ScanCurve (1: 5 a second at 0.2 s, 0.2 a second at 1 s)
+	local curve = bot.BatteryDefaults.ScanCurve or 1
+	bot:SpendBattery("ScanCost", (Vision.SCAN_MIN / interval) ^ curve)
 	bot:VisionTell(self.sight:Prune(Alive, self.better))
 	bot:VisionUpdate(now)
 end

@@ -9,13 +9,14 @@ what it forces ends once rather than flapping at the line.
 
 | Level | Holds it | Measures | Drawn by | Recharged by | Spent, it forces |
 |---|---|---|---|---|---|
-| **Actor** | `base_nextbot2` (`state.battery`, `ENT:Battery()`) | its tactical monitor's means | sprinting (a second above its walk), each look (a whole cost at 0.2 s, a fifth at 1 s), each path computed, each scramble | time; a manoeuvre made unseen (a scramble, hop, vault, ledge or ladder finished with no violence about it); an ambush it springs on sight | its walk, its slowest look (1 s), `ShouldRetreat` answered yes by its root (asked last, so what it runs answers first), and a soldier backs off its enemy (300 u) while still fighting |
+| **Actor** | `base_nextbot2` (`state.battery`, `ENT:Battery()`) | its tactical monitor's means | sprinting (a second above its walk), each look (`ScanCost × (0.2 s / interval)^ScanCurve`: at the default curve 5 a second looking every 0.2 s, 0.2 a second every 1 s, so long looks cost 25 times less), each path computed, each scramble, each sprint jump | time; a manoeuvre made unseen (a scramble, hop, vault, ledge or ladder finished with no violence about it); an ambush it springs on sight | its walk, no sprint jump (it holds at the take-off and recharges), its slowest look (1 s), `ShouldRetreat` answered yes by its root (asked last, so what it runs answers first), and a soldier backs off its enemy (300 u) while still fighting |
 | **Squad** | its order (`group_identity`'s `order.battery`) | its effectiveness | each casualty; a director's command left unmet past its grace (once) | time; a director's command met (`Director.Met`); an ambush sprung on sight | it musters: its mode `CLOSE` until it recovers, and `order:Mustering()` says so, for the mode hosting it to give it a `Muster` to recharge at |
 | **Team** | the mode hosting the soldiers (below) | its mission's performance | (the mode's) | (the mode's) | (the mode's) |
 
 Costs and rewards are tunable. An actor's are its profile's
 `BatteryDefaults` (`Capacity`, `Recharge`, `Empty`, `Recovered`,
-`SprintCost`, `ScanCost`, `RepathCost`, `ScrambleCost`, `ManeuverReward`,
+`SprintCost`, `ScanCost`, `ScanCurve`, `RepathCost`, `ScrambleCost`,
+`SprintJumpCost`, `ManeuverReward`,
 `AmbushReward`), which a class overrides like its paces. A squad's are
 `group_identity.SQUAD_BATTERY` and `CASUALTY_COST`,
 `Director.MET_REWARD` and `FAILED_COST`, and `ambush.AMBUSH_REWARD`.

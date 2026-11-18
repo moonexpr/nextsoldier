@@ -3,6 +3,7 @@
 -- (sv_locomotion); the retry and the hop asked for are self.state.loco's.
 
 local Leap = nextsoldier.locomotion.leap
+local NavGaps = nextsoldier.world.nav_gaps
 local Host = nextsoldier.host
 
 -- A path segment's type (GMod's PathFollower goals, NextBot's SegmentType).
@@ -26,6 +27,63 @@ local HOP_SPEED = 200
 
 -- A model's point (x, y, z) as an engine Vector.
 local function V(p) return Vector(p.x, p.y, p.z) end
+
+-- A sprint jump begins this near its take-off; spent at it, the bot holds this long a time,
+-- recharging, rather than leap short.
+local TAKEOFF_REACH, SPENT_HOLD = 48, 0.5
+
+-- Its own limits for a sprint jump: its run, its jump, its gravity.
+function ENT:SprintLimits()
+	return self.LocomotionDefaults.RunSpeed, self.loco:GetJumpHeight(), self.loco:GetGravity()
+end
+
+-- The sprint jump the mesh lays from area fromId into toId (nextsoldier.world.nav_gaps), when it
+-- can make it itself (SprintJumps, and its own run, jump and gravity carry it); else nil. Its
+-- path's cost refuses the link where it cannot (GetPathGenerator).
+function ENT:SprintJumpOf(fromId, toId)
+	if not self.LocomotionDefaults.SprintJumps then return nil end
+	local jump = NavGaps.SprintOf(fromId, toId)
+	if not jump then return nil end
+	local run, height, gravity = self:SprintLimits()
+	if not Leap.SprintFlight(jump.from, jump.to, run, height, gravity) then return nil end
+	return jump
+end
+
+-- A sprint jump its path crosses next (nextsoldier.locomotion.leap's SprintFlight), begun
+-- within TAKEOFF_REACH of its take-off: from where it stands, along a real arc onto the
+-- landing, playing its jump, its path planned again from there; it costs its battery
+-- (SprintJumpCost, beside a scramble's), and made unseen it rewards it. Spent, it holds and
+-- recharges instead. Whether it did either.
+function ENT:SprintPathGoal(path)
+	local goal = path:GetCurrentGoal()
+	if not goal or not IsValid(goal.area) then return false end
+	local prior = path:PriorSegment(goal)
+	if not prior or not IsValid(prior.area) then return false end
+	local jump = self:SprintJumpOf(prior.area:GetID(), goal.area:GetID())
+	if not jump then return false end
+	local pos = self:GetPos()
+	if (pos - V(jump.from)):Length2D() > TAKEOFF_REACH then return false end
+	if self:IsExhausted() then
+		self:HoldStill(SPENT_HOLD)
+		return true
+	end
+	local run, height, gravity = self:SprintLimits()
+	local from = { x = pos.x, y = pos.y, z = pos.z }
+	local flight = Leap.SprintFlight(from, jump.to, run, height, gravity)
+	if not flight then
+		-- from where it stands it falls short: from the take-off the mesh swept
+		from, flight = jump.from, Leap.SprintFlight(jump.from, jump.to, run, height, gravity)
+	end
+	self:SpendBattery("SprintJumpCost")
+	self:FaceTowards(V(jump.to))
+	self:Scramble({
+		duration = flight.duration,
+		at = function(t) return V(Leap.SprintArc(from, jump.to, flight, gravity, t)) end,
+		jumps = true,
+		done = function() self.state.loco:Repath() end,
+	})
+	return true
+end
 
 -- Its hull drawn in by LEAP_INSET, from step height up: a sloped floor is
 -- no wall, nor the wall it stands against.

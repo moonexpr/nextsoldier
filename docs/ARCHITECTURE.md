@@ -269,9 +269,9 @@ soldier's `intention` and its body's weapons and aim in base_nextsoldier's
 `Reset` rebuilds `life`, `loco` and `senses` for each life
 ([L116-L122](../lua/entities/base_nextbot2/init.lua#L116-L122)). Every repath
 allocates a new GMod `PathFollower`
-([sv_locomotion.lua L210](../lua/entities/base_nextbot2/sv_locomotion.lua#L210)).
+([sv_locomotion.lua L211](../lua/entities/base_nextbot2/sv_locomotion.lua#L211)).
 Vision builds a new `seen` table on every look
-([sv_vision.lua L274](../lua/entities/base_nextbot2/sv_vision.lua#L274)).
+([sv_vision.lua L276](../lua/entities/base_nextbot2/sv_vision.lua#L276)).
 One process-wide combatant list is rebuilt at most once a second
 ([sv_vision.lua L70-L80](../lua/entities/base_nextbot2/sv_vision.lua#L70-L80)).
 
@@ -422,7 +422,7 @@ processes ticked in `ILocomotion::Update` and by behaviours that wait in
 `IIntention::Update` ([base.lua L175-L186](../lua/nextsoldier/base.lua#L175-L186);
 [shared.lua L3-L4](../lua/entities/base_nextbot2/shared.lua#L3-L4)). A scramble
 (ledge climb, vault, ladder) is a parametric motion `at(t)` advanced on every
-`Think` ([sv_locomotion.lua L109-L122](../lua/entities/base_nextbot2/sv_locomotion.lua#L109-L122)).
+`Think` ([sv_locomotion.lua L110-L123](../lua/entities/base_nextbot2/sv_locomotion.lua#L110-L123)).
 
 **Re-entrancy is the real hazard.** A hook calls Lua. That Lua can call
 `nextsoldier.engine.*` (`Insert`, `Event`, `Query`), which calls `binding()`
@@ -471,9 +471,9 @@ About 9 updates per second per tree were observed on GMod
 | Surface | Language | Work | Source |
 |---|---|---|---|
 | `soldier_upkeep` (bot players with a head) | Rust | `IsAlive` (virtual), `EyePosition` (virtual), `Look::upkeep`, `EyeAngles`, and `SetEyeAngles` if the angles changed. When a friend look is due, `teammates()` too (below) | [main_nextsoldier.rs L92-L129](../native/src/behavior/main_nextsoldier.rs#L92-L129) |
-| `ENT:Think` → `Loco:Update` | Lua | a scramble step, *or* `path:Update(bot)` (GMod's `PathFollower`), within 0.5 s of the intention's last request; `ClimbPathLadder`'s look-ahead; `FaceTowards` the visible enemy. `NextThink(CurTime())` makes it every tick | [init.lua L198-L211](../lua/entities/base_nextbot2/init.lua#L198-L211), [sv_locomotion.lua L92-L107](../lua/entities/base_nextbot2/sv_locomotion.lua#L92-L107) |
+| `ENT:Think` → `Loco:Update` | Lua | a scramble step, *or* `path:Update(bot)` (GMod's `PathFollower`), within 0.5 s of the intention's last request; `ClimbPathLadder`'s look-ahead; `FaceTowards` the visible enemy. `NextThink(CurTime())` makes it every tick | [init.lua L198-L211](../lua/entities/base_nextbot2/init.lua#L198-L211), [sv_locomotion.lua L93-L108](../lua/entities/base_nextbot2/sv_locomotion.lua#L93-L108) |
 | `ENT:Think` → `Senses:Update` | Lua | a timer check every tick; the work runs every 0.2 s (`attention:Focus`, a linear scan in Rust) | [sv_vision.lua L136-L151](../lua/entities/base_nextbot2/sv_vision.lua#L136-L151) |
-| `ENT:BodyUpdate` → `Body:Update` | Lua | `RefreshCache` (compares the model string), `Aim` (vision estimate, the hand's pan), activity selection, `BodyMoveXY` / `FrameAdvance` | [sv_body.lua L72-L92](../lua/entities/base_nextbot2/sv_body.lua#L72-L92), [shared.lua L177-L179](../lua/entities/base_nextbot2/shared.lua#L177-L179) |
+| `ENT:BodyUpdate` → `Body:Update` | Lua | `RefreshCache` (compares the model string), `Aim` (vision estimate, the hand's pan), activity selection, `BodyMoveXY` / `FrameAdvance` | [sv_body.lua L72-L92](../lua/entities/base_nextbot2/sv_body.lua#L72-L92), [shared.lua L183-L185](../lua/entities/base_nextbot2/shared.lua#L183-L185) |
 
 ### 5.2 Every update, per soldier
 
@@ -484,7 +484,7 @@ About 9 updates per second per tree were observed on GMod
 | `TacticalMonitor::Update` | Rust | the engine's `ShouldRetreat` query walk, which calls **every** action's `ShouldRetreat` hook from the inside out (one `hook()` each) | [monitor_nextsoldier_tactical.rs L91-L115](../native/src/behavior/monitor_nextsoldier_tactical.rs#L91-L115), [engine.rs L608-L610](../native/src/engine.rs#L608-L610) |
 | `ScenarioMonitor::Update` | Rust → Lua | runs `context(me)` (Lua), then each candidate scenario's `active(context)` (Lua) until one holds, then each interrupt's `when(me)` (Lua) in order. The choice (`context`, then each `active`) is made again only every `rechoose` seconds (1 s by default; the first wait phased by action id, so a wave does not choose on one tick); the interrupts are asked every update, a flag picked up being heard at once. So O(interrupts) Lua calls per update, and O(scenarios) once a second. It was O(scenarios + interrupts) on every update | [monitor_nextsoldier_scenario.rs L110-L118, L152-L196](../native/src/behavior/monitor_nextsoldier_scenario.rs#L155-L172), [scenarios_bind.rs L254-L274](../native/src/scenarios_bind.rs#L254-L274) |
 | `NextSoldier:Update` (its root) → `Intention:Update` (Lua-run NPCs) | Lua | `Senses:Scan` (below), choose a stage, then `ChasePath` / `FollowPath` / `FaceTowards`, then an attack (`LineOfFire`: one `TraceHull`) | [sv_intention.lua L48-L82](../lua/entities/base_nextsoldier/sv_intention.lua#L48-L82), [sv_weapons.lua L126-L132](../lua/entities/base_nextsoldier/sv_weapons.lua#L126-L132) |
-| `Senses:Scan` → `VisionUpdate` (every 0.2 to 1 s, by urgency) | Lua | for every combatant on the map: a distance check, `Disposition`, `TestPVS`, and then **up to 2 `util.TraceLine`s** for what its PVS holds (each bot's scan and look-round phased by entity index over eighths of their interval, so a wave does not scan on one tick). That is O(N·M) traces per 0.2 s, where M counts every player, NPC and NextBot. The combatant list itself is an `ents.Iterator()` sweep over all entities, at most once a second | [sv_vision.lua L52-L74, L153-L162, L233-L250](../lua/entities/base_nextbot2/sv_vision.lua#L271-L288) |
+| `Senses:Scan` → `VisionUpdate` (every 0.2 to 1 s, by urgency) | Lua | for every combatant on the map: a distance check, `Disposition`, `TestPVS`, and then **up to 2 `util.TraceLine`s** for what its PVS holds (each bot's scan and look-round phased by entity index over eighths of their interval, so a wave does not scan on one tick). That is O(N·M) traces per 0.2 s, where M counts every player, NPC and NextBot. The combatant list itself is an `ents.Iterator()` sweep over all entities, at most once a second | [sv_vision.lua L53-L74, L153-L162, L180-L224](../lua/entities/base_nextbot2/sv_vision.lua#L53-L74) |
 
 ### 5.3 Repathing: what can recompute often
 
@@ -503,10 +503,10 @@ generator, and that generator:
    class hook
 3. returns `costSoFar + length + extra`
 
-([sv_locomotion.lua L404-L428](../lua/entities/base_nextbot2/sv_locomotion.lua#L404-L428)).
+([sv_locomotion.lua L405-L433](../lua/entities/base_nextbot2/sv_locomotion.lua#L405-L433)).
 `GetPathGenerator` builds two new closures and asks the host for a clearance
 object **on every repath**
-([sv_locomotion.lua L134-L137](../lua/entities/base_nextbot2/sv_locomotion.lua#L134-L137)).
+([sv_locomotion.lua L135-L138](../lua/entities/base_nextbot2/sv_locomotion.lua#L135-L138)).
 A one-second stall on combat repaths was reported in the AI war's bot-player
 navigator, which uses the same shape. It has not been profiled since the
 cache was added
@@ -518,14 +518,14 @@ limits, each expansion cost about 100 µs live against 4 µs offline
 
 `Loco:Plan` decides when to repath, by `Pursuit.Decide`, which answers
 keep, retune or plan
-([sv_locomotion.lua L181-L217](../lua/entities/base_nextbot2/sv_locomotion.lua#L181-L217);
+([sv_locomotion.lua L182-L218](../lua/entities/base_nextbot2/sv_locomotion.lua#L182-L218);
 [pursuit.lua L99-L125](../lua/nextsoldier/locomotion/pursuit.lua#L99-L125)). The checks run in this order, and
 the first that holds decides:
 
 | Trigger | Condition | How often it can fire | Notes |
 |---|---|---|---|
-| Failed lately | the last `Compute` found no way, its wait not out, and the goal not moved away | holds: **no compute** | the wait is `0.005 × distance` seconds, TF2's `ChasePath` back-off ([SDK NextBotChasePath.h L250](https://github.com/ValveSoftware/source-sdk-2013/blob/e1f1fd42271805072f052051c26c21caa2c87b04/src/game/server/NextBot/Path/NextBotChasePath.h#L250)), capped at 2 s (`FAIL_WAIT_MAX`, ours: a follow goal across the map would else be held for many seconds) ([pursuit.lua L19-L24, L87-L91](../lua/nextsoldier/locomotion/pursuit.lua#L19-L24)). A goal moved away (below) is computed at once, so a new order is not held. A scramble or `Move`'s stuck branch clears the wait through `Loco:Repath()` ([L122-L127, L240-L247](../lua/entities/base_nextbot2/sv_locomotion.lua#L243-L250)) |
-| No valid path | `not path:IsValid()` | once per reached goal, finished scramble ([sv_jumps.lua L49](../lua/entities/base_nextbot2/sv_jumps.lua#L49)), stuck, or wait out | an unreachable goal now costs one compute per wait, not one per call; `Move` answers "unreachable" while the held path is invalid |
+| Failed lately | the last `Compute` found no way, its wait not out, and the goal not moved away | holds: **no compute** | the wait is `0.005 × distance` seconds, TF2's `ChasePath` back-off ([SDK NextBotChasePath.h L250](https://github.com/ValveSoftware/source-sdk-2013/blob/e1f1fd42271805072f052051c26c21caa2c87b04/src/game/server/NextBot/Path/NextBotChasePath.h#L250)), capped at 2 s (`FAIL_WAIT_MAX`, ours: a follow goal across the map would else be held for many seconds) ([pursuit.lua L19-L24, L87-L91](../lua/nextsoldier/locomotion/pursuit.lua#L19-L24)). A goal moved away (below) is computed at once, so a new order is not held. A scramble or `Move`'s stuck branch clears the wait through `Loco:Repath()` ([L125-L131, L244-L251](../lua/entities/base_nextbot2/sv_locomotion.lua#L125-L131)) |
+| No valid path | `not path:IsValid()` | once per reached goal, finished scramble ([sv_jumps.lua L107](../lua/entities/base_nextbot2/sv_jumps.lua#L107)), stuck, or wait out | an unreachable goal now costs one compute per wait, not one per call; `Move` answers "unreachable" while the held path is invalid |
 | Mode changed | `mode ~= self.mode` | only for a goal moved away | the same goal by another tool is **retuned**, not computed: the path's lookahead and goal tolerance are set to the new mode's, since the follower reads both in `Update`, not in `Compute`. *Verified* in the SDK (`m_goalTolerance` only in `IsAtGoal`, `m_minLookAheadRange` only in `CheckProgress`, both from `PathFollower::Update`: [SDK NextBotPathFollow.cpp L253, L469-L475](https://github.com/ValveSoftware/source-sdk-2013/blob/e1f1fd42271805072f052051c26c21caa2c87b04/src/game/server/NextBot/Path/NextBotPathFollow.cpp#L253)) and in GMod's x64 `server.dll` (Steam build 25375525, file version 2026.09.16): the Lua setters write `+0x56e8` (tolerance) and, through the SDK virtual, `+0x5678` (lookahead), whose constructor defaults are the SDK's 25 and -1; every instruction in `.text` addressing either offset is in the constructor, the Lua getters and setter, or the two readers `CheckProgress` and `IsAtGoal`, none of them in `PathFollower:Compute` (`0x1801af760`) or the path build it calls (`0x1801ae0c0`). Alternating `ChasePath` and `FollowPath`/`PrecisePath` on one goal (two actions, or the base intention's CHASE and AVOID stages, which `Ranges.Stage` separates with no hysteresis: [intention.lua L29-L33](../lua/nextsoldier/behavior/intention.lua#L29-L33)) no longer recomputes on each call |
 | Too young | `path:GetAge() < mode.repathInterval` | holds: **no compute** | chase 0.5 s, TF2's `ChasePath` minimum interval ([SDK NextBotChasePath.h L185, L232-L234](https://github.com/ValveSoftware/source-sdk-2013/blob/e1f1fd42271805072f052051c26c21caa2c87b04/src/game/server/NextBot/Path/NextBotChasePath.h#L185)); follow and precise 0 |
 | Goal moved away | `moved > max(repathDistance, repathShare × distance)` | chase at most every 0.5 s | the chase threshold is 32 u or a third of the distance, TF2's tolerance ([SDK L115-L127](https://github.com/ValveSoftware/source-sdk-2013/blob/e1f1fd42271805072f052051c26c21caa2c87b04/src/game/server/NextBot/Path/NextBotChasePath.h#L115-L127)); follow 64 u, precise 8 u. The chase goal is the **led** point `at + velocity × min(d/speed, 0.5)` ([pursuit.lua L79-L86](../lua/nextsoldier/locomotion/pursuit.lua#L79-L86)), which moves more than 32 u between 0.1 s updates on a running target: before the interval it recomputed **on every update** |
@@ -538,9 +538,9 @@ followed while the wait holds. Ages are not yet jittered (§7.4 #10), so
 soldiers that began a chase together still repath together. **Hidden
 per-tick work:** the chase/approach decision in `Loco:Chase` runs a
 `TraceHull` (`Clear`) on every call made inside 150 u
-([sv_locomotion.lua L256-L286](../lua/entities/base_nextbot2/sv_locomotion.lua#L256-L286)),
+([sv_locomotion.lua L257-L287](../lua/entities/base_nextbot2/sv_locomotion.lua#L257-L287)),
 and an out-of-range lead point costs a `navmesh.GetNearestNavArea`
-([L284](../lua/entities/base_nextbot2/sv_locomotion.lua#L284)).
+([L285](../lua/entities/base_nextbot2/sv_locomotion.lua#L285)).
 
 ### 5.4 Spikes, not steady cost
 
@@ -634,7 +634,7 @@ missing component itself:
 
 | Missing in GMod | NextSoldier's own | Source |
 |---|---|---|
-| `IVision` with known entities | `nextsoldier.senses.vision`: seen or heard, recognized after a reaction time, remembered, and ranked by danger; the contact pursued out of sight. `ENT:VisionUpdate` traces for it | [sv_vision.lua L1-L3, L229-L250](../lua/entities/base_nextbot2/sv_vision.lua#L267-L288) |
+| `IVision` with known entities | `nextsoldier.senses.vision`: seen or heard, recognized after a reaction time, remembered, and ranked by danger; the contact pursued out of sight. `ENT:VisionUpdate` traces for it | [sv_vision.lua L1-L3, L302-L346](../lua/entities/base_nextbot2/sv_vision.lua#L302-L346) |
 | `IVision::GetClosestKnown` | `vision::closest_known` (Rust) | [vision.rs L5-L20](../native/src/vision.rs#L5-L20) |
 | `IBody::AimHeadTowards` | `body/look.rs` for bot players, run from `Upkeep`; `nextsoldier.body.attention` plus a client-side gaze for NPCs | [look.rs L1-L4](../native/src/body/look.rs#L1-L4), [sv_vision.lua L5-L17](../lua/entities/base_nextbot2/sv_vision.lua#L5-L17) |
 | `IBody` posture, aim and activity | base_nextbot2's `sv_body.lua`: hull, posture, animation; the soldier's `sv_aim.lua`: the upper body's aim and hold | [sv_body.lua L72-L92](../lua/entities/base_nextbot2/sv_body.lua#L72-L92), [sv_aim.lua L34-L78](../lua/entities/base_nextsoldier/sv_aim.lua#L34-L78) |
@@ -658,7 +658,7 @@ with the SDK interface
 
 | | Methods |
 |---|---|
-| Exposed and used by NextSoldier | `SetStepHeight`, `SetJumpHeight`, `SetDeathDropHeight`, `SetGravity`, `SetDesiredSpeed`, `SetAcceleration`, `SetDeceleration`, `SetMaxYawRate` (all once, at spawn: [sv_locomotion.lua L46-L58](../lua/entities/base_nextbot2/sv_locomotion.lua#L46-L58)); `Approach` ([L101](../lua/entities/base_nextbot2/sv_locomotion.lua#L101)); `FaceTowards` ([L106](../lua/entities/base_nextbot2/sv_locomotion.lua#L106)); `SetVelocity` (stopping its momentum during a scramble, [L115](../lua/entities/base_nextbot2/sv_locomotion.lua#L115)); `IsStuck` / `ClearStuck` ([L243-L247](../lua/entities/base_nextbot2/sv_locomotion.lua#L243-L247)); `Jump`, `GetGravity` (a hop, [sv_jumps.lua L223-L225](../lua/entities/base_nextbot2/sv_jumps.lua#L223-L225)); `IsOnGround`, `GetVelocity` ([sv_body.lua L57, L189](../lua/entities/base_nextbot2/sv_body.lua#L57); [sv_aim.lua L58](../lua/entities/base_nextsoldier/sv_aim.lua#L58)) |
+| Exposed and used by NextSoldier | `SetStepHeight`, `SetJumpHeight`, `SetDeathDropHeight`, `SetGravity`, `SetDesiredSpeed`, `SetAcceleration`, `SetDeceleration`, `SetMaxYawRate` (all once, at spawn: [sv_locomotion.lua L47-L59](../lua/entities/base_nextbot2/sv_locomotion.lua#L47-L59)); `Approach` ([L102](../lua/entities/base_nextbot2/sv_locomotion.lua#L102)); `FaceTowards` ([L107](../lua/entities/base_nextbot2/sv_locomotion.lua#L107)); `SetVelocity` (stopping its momentum during a scramble, [L116](../lua/entities/base_nextbot2/sv_locomotion.lua#L116)); `IsStuck` / `ClearStuck` ([L244-L248](../lua/entities/base_nextbot2/sv_locomotion.lua#L244-L248)); `Jump`, `GetGravity` (a hop, [sv_jumps.lua L281-L283](../lua/entities/base_nextbot2/sv_jumps.lua#L281-L283)); `IsOnGround`, `GetVelocity` ([sv_body.lua L57, L189](../lua/entities/base_nextbot2/sv_body.lua#L57); [sv_aim.lua L58](../lua/entities/base_nextsoldier/sv_aim.lua#L58)) |
 | Exposed, not used | `JumpAcrossGap` (needs `ACT_JUMP` on the model: [Wiki](https://wiki.facepunch.com/gmod/CLuaLocomotion:JumpAcrossGap)); `IsUsingLadder`; `IsClimbingOrJumping`; `Set`/`GetClimbAllowed`, `Set`/`GetJumpGapsAllowed`, `Set`/`GetAvoidAllowed` (path-generation switches: [Wiki SetClimbAllowed](https://wiki.facepunch.com/gmod/CLuaLocomotion:SetClimbAllowed)); `IsAreaTraversable`; `GetGroundMotionVector`, `GetGroundNormal`, `GetCurrentAcceleration`, `IsAttemptingToMove`, `GetNextBot` |
 | In `ILocomotion`, not exposed | `DriveTo`; `ClimbUpToLedge`, `IsClimbingUpToLedge`, `IsJumpingAcrossGap`, `IsScrambling`; `ClimbLadder`, `DescendLadder`, `IsAscendingOrDescendingLadder`; `Run`, `Walk`, `Stop`, `IsRunning`, `GetRunSpeed`, `GetWalkSpeed`, `SetSpeedLimit`; `GetGround`, `GetGroundSpeed`, `GetSpeed`, `GetMotionVector`, `GetFeet`; `SetDesiredLean`; `IsPotentiallyTraversable`, `HasPotentialGap`, `IsGap`, `IsEntityTraversable`, `GetTraversableSlopeLimit`; `GetStuckDuration`; `ShouldCollideWith`; the `OnLeaveGround` / `OnLandOnGround` callbacks as methods (GMod exposes them as `NEXTBOT` hooks) |
 
@@ -667,13 +667,32 @@ NextSoldier fills these gaps in Lua:
 - **Ledges, gaps and ladders.** It runs them as **scrambles**: parametric
   motions advanced on each `Think`, with velocity zeroed. They stand in for
   `ClimbUpToLedge` / `JumpAcrossGap`
-  ([sv_locomotion.lua L306-L321](../lua/entities/base_nextbot2/sv_locomotion.lua#L306-L321)).
+  ([sv_locomotion.lua L307-L322](../lua/entities/base_nextbot2/sv_locomotion.lua#L307-L322)).
   For ladders, GMod's locomotion "takes hold of a ladder a PathFollower
   reaches, and never moves up it", so NextSoldier climbs them itself
   ([ladder.lua L1-L5](../lua/nextsoldier/locomotion/ladder.lua#L1-L5)).
+- **Sprint jumps.** A gap wider than a seam, which a body makes only at a
+  run (the last point of cp_steel), is a one-way nav link laid with its
+  flight: `nav_gaps.SprintCandidates` finds the pairs a running jump
+  crosses by `leap.SprintFlight` (its run across, the least upward speed
+  that lands it, refused above its jump), the mode sweeps the arc with its
+  hull and links what is clear (sandcastle's `sv_nav.lua`
+  `BridgeSprintJumps`), and `nav_gaps.Lay`/`SprintOf` keep each by its two
+  areas ([nav_gaps.lua L191-L236](../lua/nextsoldier/world/nav_gaps.lua#L191-L236),
+  [leap.lua L93-L129](../lua/nextsoldier/locomotion/leap.lua#L93-L129)). A bot
+  whose run and jump make the flight flies it as a scramble from its
+  take-off, paying `SprintJumpCost`; spent, it holds and recharges rather
+  than leap short; a class turns them off with `SprintJumps = false`
+  ([sv_jumps.lua L33-L86](../lua/entities/base_nextbot2/sv_jumps.lua#L33-L86)).
+  Links are laid at a run of 300; a bot whose own run and jump fall short
+  has the link priced impassable (`GetPathGenerator`), and the mode's other
+  walkers (bot players, HL2 routes, its lanes) are refused it
+  (`WS.NavLinkCrossable`), since only `base_nextbot2` flies the arc. Not
+  yet tried on cp_steel itself: whether its last point's gap falls within
+  `SPRINT_GAP_MAX` (320) and a 72-unit jump is unverified.
 - **Traversability and gaps.** It answers these through the host's clearance
   traces in the path cost, not through `IsPotentiallyTraversable`
-  ([sv_locomotion.lua L397-L428](../lua/entities/base_nextbot2/sv_locomotion.lua#L397-L428)).
+  ([sv_locomotion.lua L398-L433](../lua/entities/base_nextbot2/sv_locomotion.lua#L398-L433)).
 - **Run and walk.** It sets the speed itself each update (`CalcDesiredSpeed`,
   with the slowdown after a hard landing) rather than calling `Run` / `Walk`
   ([sv_main.lua L27-L33](../lua/entities/base_nextbot2/sv_main.lua#L27-L33)).
@@ -878,7 +897,7 @@ no `maxPathLength` (0, the default) keeps going until its open list is empty
 ([SDK nav_pathfind.h L96, L150, L414](https://github.com/ValveSoftware/source-sdk-2013/blob/e1f1fd42271805072f052051c26c21caa2c87b04/src/game/server/nav_pathfind.h#L150)).
 A goal it cannot reach therefore expands every area reachable from the start,
 and in GMod each expanded link is a Lua cost call. `Loco:Plan` passes no length
-limit ([sv_locomotion.lua L137](../lua/entities/base_nextbot2/sv_locomotion.lua#L137)),
+limit ([sv_locomotion.lua L138](../lua/entities/base_nextbot2/sv_locomotion.lua#L138)),
 so each failed search can be a whole-region search. Before the fail wait
 (§5.3) it ran on every update; now once a wait (`0.005 × distance`, at most
 2 s) per goal. The search itself is still unbounded: a `maxPathLength`, or a
@@ -917,8 +936,8 @@ NextSoldier can use the technique from Lua or Rust without detouring GMod.
 |---|---|---|---|---|
 | 1 | **Stagger, then reuse the last answer.** An expensive per-bot step runs on one tick in 8, phased by entity index. In between, the bot replays its last result | `CTFBot::AvoidPlayers` runs when `(entindex + tickcount) % 8 == 0`; on other ticks it adds the stored forward/side deltas to the command ([func_optimize.cpp L474-L491](https://github.com/rafradek/sigsegv-mvm/blob/3ec830cdca755834a0fa69ff187cdde4a2591289/src/mod/perf/func_optimize.cpp#L474-L491)) | `soldier_update`'s separation push and its 128-slot `teammates()` walk (§5.2); the friend look in `soldier_upkeep`. Vision's 0.2 s timer starts from each bot's spawn, so a **respawn wave** puts a whole wave's scans on the same tick ([sv_vision.lua L160-L169](../lua/entities/base_nextbot2/sv_vision.lua#L160-L169)). Phase by entity index instead | Rust and Lua, directly |
 | 2 | **Incremental visibility sets.** Each nav area keeps the actors that could see into it. Moving to a new area updates only the difference between the old area's potentially visible set and the new one's | `CTFPlayer::OnNavAreaChanged` rewritten: collect the entered area's PVS, drop those shared with the left area, remove the player from the rest, add it to the new ones ([func_optimize.cpp L493-L556](https://github.com/rafradek/sigsegv-mvm/blob/3ec830cdca755834a0fa69ff187cdde4a2591289/src/mod/perf/func_optimize.cpp#L493-L556)) | `VisionUpdate`'s loop over **every** combatant with up to two traces each (§5.2). With per-area actor lists, a scan considers only actors in areas its own area can potentially see. GMod has `CNavArea:IsPotentiallyVisible` ([Wiki](https://wiki.facepunch.com/gmod/CNavArea:IsPotentiallyVisible)). *Inference:* it needs the mesh's visibility data, which `nav_analyze` computes, so check a generated mesh has it before relying on it | Lua; the set kept in Rust when it pays |
-| 3 | **A PVS test before any trace**, and approximate body points | CS:S bots: the eye's PVS is built once per threat search (`ResetPVS`, `AddOriginToPVS`). Each candidate is refused by `CheckBoxInPVS` before a ray is cast, and the gut/head/side/feet points come from origin and angles, not bones ([css_bot_vision_optimize.cpp L82-L111](https://github.com/rafradek/sigsegv-mvm/blob/3ec830cdca755834a0fa69ff187cdde4a2591289/src/mod/perf/css_bot_vision_optimize.cpp#L82-L111)). Its convar admits it makes vision "slighty less accurate" | the same loop: test `Entity:TestPVS` ([Wiki](https://wiki.facepunch.com/gmod/Entity:TestPVS)) before `Clear`'s `TraceLine`s ([sv_vision.lua L80-L83, L237-L247](../lua/entities/base_nextbot2/sv_vision.lua#L275-L285)). It is cheaper than #2 and needs no nav data | Lua, directly |
-| 4 | **Rate-limit an O(N) fan-out per source** | `NextBotManager::OnWeaponFired` (which tells every bot of every shot) passed at most once per shooter per 0.6 s ([func_optimize.cpp L672-L683](https://github.com/rafradek/sigsegv-mvm/blob/3ec830cdca755834a0fa69ff187cdde4a2591289/src/mod/perf/func_optimize.cpp#L672-L683)). *As written, the test returns early when **0.6 s or more** have passed, the opposite of its comment, so read it for the idea, not the code* | hearing: `OnSound` runs per bot per noise ([sv_vision.lua L319-L330](../lua/entities/base_nextbot2/sv_vision.lua#L319-L330)). In a firefight, N soldiers each hearing N guns is O(N²) per volley. The dispatch is the host's, so rate-limit it there per source entity, and let `noticed`'s 2 s hold cover the gap | the host's Lua |
+| 3 | **A PVS test before any trace**, and approximate body points | CS:S bots: the eye's PVS is built once per threat search (`ResetPVS`, `AddOriginToPVS`). Each candidate is refused by `CheckBoxInPVS` before a ray is cast, and the gut/head/side/feet points come from origin and angles, not bones ([css_bot_vision_optimize.cpp L82-L111](https://github.com/rafradek/sigsegv-mvm/blob/3ec830cdca755834a0fa69ff187cdde4a2591289/src/mod/perf/css_bot_vision_optimize.cpp#L82-L111)). Its convar admits it makes vision "slighty less accurate" | the same loop: test `Entity:TestPVS` ([Wiki](https://wiki.facepunch.com/gmod/Entity:TestPVS)) before `Clear`'s `TraceLine`s ([sv_vision.lua L80-L91, L302-L323](../lua/entities/base_nextbot2/sv_vision.lua#L302-L323)). It is cheaper than #2 and needs no nav data | Lua, directly |
+| 4 | **Rate-limit an O(N) fan-out per source** | `NextBotManager::OnWeaponFired` (which tells every bot of every shot) passed at most once per shooter per 0.6 s ([func_optimize.cpp L672-L683](https://github.com/rafradek/sigsegv-mvm/blob/3ec830cdca755834a0fa69ff187cdde4a2591289/src/mod/perf/func_optimize.cpp#L672-L683)). *As written, the test returns early when **0.6 s or more** have passed, the opposite of its comment, so read it for the idea, not the code* | hearing: `OnSound` runs per bot per noise ([sv_vision.lua L321-L332](../lua/entities/base_nextbot2/sv_vision.lua#L321-L332)). In a firefight, N soldiers each hearing N guns is O(N²) per volley. The dispatch is the host's, so rate-limit it there per source entity, and let `noticed`'s 2 s hold cover the gap | the host's Lua |
 | 5 | **The dead and the idle go dormant** | Spectator-team NextBot players dead for over 1 s are simulated once in 64 ticks ([hltv_optimize.cpp L169-L176](https://github.com/rafradek/sigsegv-mvm/blob/3ec830cdca755834a0fa69ff187cdde4a2591289/src/mod/perf/hltv_optimize.cpp#L169-L176)). The SDK already skips a dormant-when-dead bot's update (§6.2) | Per-tick Lua on bot players that are dead or spectating (their `StartCommand` keys, `player_body`). Rust's `soldier_upkeep` already returns early when dead ([main_nextsoldier.rs L105-L107](../native/src/behavior/main_nextsoldier.rs#L105-L107)); the Lua hooks should too | Lua, directly |
 | 6 | **Pace one costly action, not the whole tree** | `Perf:Squad_Escort_Optimize` runs `CTFBotEscortSquadLeader::Update` from its own think functions and leaves the manager's flag as it was (§7.1) | `engine.Pace` paces a whole main tree. `ScenarioMonitor`'s unthrottled Lua calls (§5.2) are the one costly action: give it its own period inside `update` and return `Continue` between | Rust (the native kind's `state`) |
 | 7 | **Budget classes, not one budget** | `NextBotManager::ShouldUpdate` answers yes for every non-player NextBot when a popfile asks for fast NPC updates ([popmgr_extensions.cpp L4375-L4385](https://github.com/rafradek/sigsegv-mvm/blob/3ec830cdca755834a0fa69ff187cdde4a2591289/src/mod/pop/popmgr_extensions.cpp#L4375-L4385)): one class of bot is taken out of the shared frame budget | Paced trees leave the engine's budget entirely (§4). The host's `list.calendar` already runs "recurring jobs … a budget at a time", weighted by system ([jaycemod CLAUDE.md](https://github.com/moonexpr/jaycemod/blob/e68ff5fd8128463b0f61543972d2b1dd021bb76e/CLAUDE.md)). Put each soldier's paced `engine.Update`, and the vision scans, on it as weighted systems, so many agents degrade by running later rather than by overrunning the tick | Lua, on foundation |
@@ -943,7 +962,7 @@ The order follows §5:
    interval, and a path retuned when only the mode changed. Not yet measured
    live: confirm with `DebugPathWatch`, which reports every compute with
    its microseconds
-   ([sv_locomotion.lua L132-L179](../lua/entities/base_nextbot2/sv_locomotion.lua#L132-L179)).
+   ([sv_locomotion.lua L133-L180](../lua/entities/base_nextbot2/sv_locomotion.lua#L133-L180)).
 2. ~~**`teammates()`**~~ (done, §5.2): one walk of the 128 slots a tick for
    every soldier (`roster.rs`), in place of one per soldier per call.
 3. ~~**`ScenarioMonitor`**~~ (done, §5.2): the choice made again every

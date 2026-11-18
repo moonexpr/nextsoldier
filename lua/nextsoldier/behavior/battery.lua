@@ -42,7 +42,7 @@ function New (spec)
 			charge = capacity,
 			-- the time it was last brought up to; nil before its first read
 			at = nil,
-			exhausted = false,
+			exhausted = false
 		}, Battery)
 end
 

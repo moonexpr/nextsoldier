@@ -50,6 +50,8 @@ ENT.LocomotionDefaults = {
 	ClimbLedges = false,
 	ClimbLedgesMaxHeight = 64,
 	DeathDropHeight = 200,
+	-- whether it makes the sprint jumps the mesh lays (sv_jumps), as its run and jump allow
+	SprintJumps = true,
 }
 -- None by default: BloodColor, CollisionBounds (its half width and height, else a player's
 -- hull: _Hull), IdleAnimation, WalkAnimation, RunAnimation (else a player model's acts).
@@ -68,8 +70,12 @@ ENT.BatteryDefaults = {
 	Recovered = 50,
 	SprintCost = 10,
 	ScanCost = 1,
+	-- how much cheaper a longer look is: a look costs ScanCost x (0.2 s / its interval) ^ this,
+	-- so a second costs ScanCost x 5 x that; at 1, the 1 s look spends 25 times less a second
+	ScanCurve = 1,
 	RepathCost = 3,
 	ScrambleCost = 8,
+	SprintJumpCost = 6,
 	ManeuverReward = 12,
 	AmbushReward = 25,
 }

@@ -7,7 +7,7 @@
 -- (above the lip for any ledge up to 7 * CLEARANCE), and it crosses in the
 -- second half, ending OVER past the lip.
 local sqrt = math.sqrt
-local min = math.min
+local max, min = math.max, math.min
 local Lerp = math.scalar.Lerp
 module ("nextsoldier.locomotion.leap")
 
@@ -81,4 +81,49 @@ function Vault (from, top, land, t)
 	end
 	local s = (t - VAULT_CROSS) / (1 - VAULT_CROSS)
 	return { x = Lerp (overX, land.x, s), y = Lerp (overY, land.y, s), z = Lerp (apex, land.z, s * s) }
+end
+
+-- A sprint jump: a running jump across what a step does not cross, onto a ledge or across a
+-- gap, as a player sprint-jumps onto cp_steel's last point. It flies a real arc: across at
+-- most `run` (its run speed), up at most what its jump `height` gives under `gravity`
+-- (sqrt(2 * gravity * height)), landing `rise` above where it left (below: negative). Where
+-- it can land, the flight takes the least upward speed it can (the slowest it may cross, at
+-- most its run), so it clears no higher than it must.
+--
+-- SprintFlight(from, to, run, height, gravity) -> { duration, across (speed), up (speed) }, or
+-- nil where the jump falls short; SprintArc(from, to, flight, gravity, t) -> the point at t,
+-- the share of its duration gone; SprintReach(run, height, gravity, rise) -> how far across
+-- the farthest such jump carries, nil for a rise above its jump.
+function SprintFlight (from, to, run, height, gravity)
+	local dx, dy = to.x - from.x, to.y - from.y
+	local distance = sqrt (dx * dx + dy * dy)
+	local rise = to.z - from.z
+	local most = sqrt (2 * gravity * height)
+	if rise > height or run <= 0 then return nil end
+	-- no slower across than its run allows; for a rise, no quicker than the climb wants
+	local duration = distance / run
+	if rise > 0 then duration = max (duration, sqrt (2 * rise / gravity)) end
+	if duration <= 0 then return nil end
+	local up = rise / duration + gravity * duration / 2
+	if up > most then return nil end
+	return { duration = duration, across = distance / duration, up = up }
+end
+
+function SprintArc (from, to, flight, gravity, t)
+	t = max (0, min (t, 1))
+	local time = flight.duration * t
+	return
+	{
+		x = Lerp (from.x, to.x, t),
+		y = Lerp (from.y, to.y, t),
+		z = from.z + flight.up * time - gravity * time * time / 2
+	}
+end
+
+function SprintReach (run, height, gravity, rise)
+	if rise > height then return nil end
+	local most = sqrt (2 * gravity * height)
+	-- the later of the two times the flight passes the landing's height
+	local duration = (most + sqrt (most * most - 2 * gravity * rise)) / gravity
+	return run * duration
 end

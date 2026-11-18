@@ -11,6 +11,7 @@
 
 local Ladder = nextsoldier.locomotion.ladder
 local Pursuit = nextsoldier.locomotion.pursuit
+local NavGaps = nextsoldier.world.nav_gaps
 local Host = nextsoldier.host
 local Walkable = wetsands.path.Walkable
 
@@ -234,7 +235,7 @@ function Loco:Move(mode, goal, tolerance, now)
 	if planned and afresh and mode.looksAhead then
 		bot:AttendAs("path", path:GetPositionOnPath(mode.lookahead) + LOOK_HEIGHT)
 	end
-	if bot:ClimbPathGoal(path) then return "moving" end
+	if bot:SprintPathGoal(path) or bot:ClimbPathGoal(path) then return "moving" end
 	-- a taunt is played standing still (HoldStill)
 	if now < self.stillUntil then return "moving" end
 	self.followedAt = now
@@ -418,6 +419,10 @@ function ENT:GetPathGenerator(cost)
 		if not IsValid(fromArea) then return 0 end
 		if fits == false then return -1 end
 		if not IsValid(ladder) and not Walkable(fromArea:ComputeAdjacentConnectionHeightChange(area), limits) then return -1 end
+		-- a sprint jump the mesh lays is a link only for a bot that can make it
+		if NavGaps.SprintOf(fromArea:GetID(), area:GetID()) and not self:SprintJumpOf(fromArea:GetID(), area:GetID()) then
+			return -1
+		end
 		local extra = self:OnComputePath(fromArea, area, ladder)
 		if extra ~= nil and extra < 0 then return -1 end
 		local link = IsValid(ladder) and ladder:GetLength()

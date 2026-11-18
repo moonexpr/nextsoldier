@@ -26,8 +26,8 @@
 -- refilled in place, so the classes deriving from it read the new one.
 --
 -- Loaded with require("action_registry"); a global, as player_manager is.
-local error, ipairs, next, pairs, rawget, setmetatable, tostring, type = error, ipairs, next, pairs, rawget,
-	setmetatable, tostring, type
+local error, ipairs, next, pairs = error, ipairs, next, pairs
+local rawget, setmetatable, tostring, type = rawget, setmetatable, tostring, type
 local coroutine = coroutine
 module ("action_registry")
 
