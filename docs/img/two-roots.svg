@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 470" width="980" height="470" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" role="img" aria-labelledby="title desc">
+  <title id="title">Two root behaviours: L4D2's SurvivorIntention and NextSoldier's intention</title>
+  <desc id="desc">Both intentions hold a primary Behavior and a legs Behavior beside it. Events reach the primary first, then the legs; queries take the first definitive answer in the same order. L4D2 keeps a stack of legs Behaviors that primary actions push and pop; NextSoldier keeps one legs tree whose actions suspend for each other.</desc>
+  <style>
+    /* one palette for light and dark pages alike, as architecture-shape.svg */
+    .panel { fill: rgba(128, 128, 128, 0.07); stroke: rgba(128, 128, 128, 0.45); }
+    .group { fill: rgba(128, 128, 128, 0.06); stroke: rgba(128, 128, 128, 0.55); }
+    .head { fill: #6e7781; font-size: 15px; font-weight: 700; }
+    .t { fill: #6e7781; font-size: 12px; font-weight: 600; }
+    .dim { fill: #6e7781; font-size: 11px; }
+    .prim { fill: rgba(128, 128, 128, 0.12); stroke: rgba(128, 128, 128, 0.7); }
+    .legs { fill: rgba(65, 132, 228, 0.14); stroke: #4184e4; }
+    .stack { fill: rgba(65, 132, 228, 0.07); stroke: #4184e4; stroke-dasharray: 4 3; }
+    .ours { fill: rgba(217, 105, 43, 0.14); stroke: #d9692b; }
+    .ev { stroke: #d9692b; fill: none; stroke-width: 2; }
+    .hE { fill: #d9692b; }
+    .lb { fill: #d9692b; font-size: 11px; font-weight: 600; }
+  </style>
+  <defs>
+    <marker id="mE" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="hE"/></marker>
+  </defs>
+
+  <!-- L4D2 -->
+  <rect class="panel" x="16" y="16" width="462" height="390" rx="8"/>
+  <text class="head" x="32" y="42">L4D2: SurvivorIntention</text>
+  <text class="dim" x="32" y="60">reconstructed by Improved Survivor Bots (wrappers.h)</text>
+
+  <rect class="prim" x="40" y="80" width="200" height="132" rx="5"/>
+  <text class="t" x="52" y="100">m_behavior</text>
+  <text class="dim" x="52" y="116">FirstContainedResponder</text>
+  <text class="dim" x="52" y="142">SurvivorBehavior</text>
+  <text class="dim" x="64" y="160">SurvivorAttack</text>
+  <text class="dim" x="64" y="176">SurvivorUseObject</text>
+  <text class="dim" x="64" y="192">SurvivorDispatchEnemy …</text>
+
+  <rect class="stack" x="262" y="80" width="198" height="190" rx="5"/>
+  <text class="t" x="274" y="100">m_behaviorLegsStack</text>
+  <text class="dim" x="274" y="116">up to 16, iLegsStackTop</text>
+  <rect class="legs" x="276" y="128" width="170" height="38" rx="4"/>
+  <text class="t" x="286" y="144">[top]</text>
+  <text class="dim" x="286" y="159">SurvivorLegsWait</text>
+  <rect class="legs" x="276" y="174" width="170" height="38" rx="4" opacity="0.7"/>
+  <text class="t" x="286" y="190">…</text>
+  <rect class="legs" x="276" y="220" width="170" height="42" rx="4"/>
+  <text class="t" x="286" y="236">[0]  NextContained</text>
+  <text class="dim" x="286" y="252">LegsMoveOn / StayClose …</text>
+
+  <path class="ev" d="M240,170 C254,170 258,146 272,146" marker-end="url(#mE)"/>
+  <text class="lb" x="40" y="232">DispatchEnemy:OnStart</text>
+  <text class="lb" x="40" y="248">→ PushLegsStack(LegsWait)</text>
+  <text class="lb" x="40" y="264">OnEnd → PopLegsStack()</text>
+
+  <text class="dim" x="40" y="300">SurvivorIntention::Update runs each Behavior's</text>
+  <text class="dim" x="40" y="316">actions itself (Action::InvokeUpdate in the</text>
+  <text class="dim" x="40" y="332">crash trace), from INextBot::Update, from</text>
+  <text class="dim" x="40" y="348">NextBotPlayer::PhysicsSimulate when the</text>
+  <text class="dim" x="40" y="364">manager's budget lets it (BeginUpdate).</text>
+  <text class="dim" x="40" y="390">Legs keep moving unless a primary action pushes Wait.</text>
+
+  <!-- NextSoldier -->
+  <rect class="panel" x="502" y="16" width="462" height="390" rx="8"/>
+  <text class="head" x="518" y="42">NextSoldier: a soldier's intention</text>
+  <text class="dim" x="518" y="60">main_nextsoldier.rs, a swapped IIntention vtable</text>
+
+  <rect class="ours" x="526" y="80" width="200" height="132" rx="5"/>
+  <text class="t" x="538" y="100">behavior</text>
+  <text class="dim" x="538" y="116">FirstContainedResponder</text>
+  <text class="dim" x="538" y="142">TacticalMonitor</text>
+  <text class="dim" x="550" y="160">ScenarioMonitor</text>
+  <text class="dim" x="562" y="176">FetchFlag …</text>
+
+  <rect class="legs" x="748" y="80" width="198" height="132" rx="5"/>
+  <text class="t" x="760" y="100">group (one tree)</text>
+  <text class="dim" x="760" y="116">NextContainedResponder</text>
+  <text class="dim" x="760" y="142">NextLegs</text>
+  <text class="dim" x="772" y="160">LegsMuster / LegsAssault</text>
+  <text class="dim" x="784" y="176">LegsStationary …</text>
+  <text class="dim" x="760" y="200">suspends within itself</text>
+
+  <text class="dim" x="526" y="300">soldier_update runs both shadows through</text>
+  <text class="dim" x="526" y="316">CLuaNextBotIntention::Update: main (unless</text>
+  <text class="dim" x="526" y="332">paced), then legs. One legs tree, no stack:</text>
+  <text class="dim" x="526" y="348">an order changes or suspends its actions.</text>
+  <text class="dim" x="526" y="374">TacticalMonitor's ShouldRetreat walk asks</text>
+  <text class="dim" x="526" y="390">the main Behavior only, not the intention.</text>
+
+  <!-- shared rule -->
+  <text class="dim" x="16" y="432">Both: events go to the primary, then the legs; IIntention's queries take the first definitive answer in that order.</text>
+  <rect class="prim" x="16" y="446" width="18" height="14" rx="3"/>
+  <text class="dim" x="40" y="457">the engine's own</text>
+  <rect class="ours" x="190" y="446" width="18" height="14" rx="3"/>
+  <text class="dim" x="214" y="457">native kinds (Rust)</text>
+  <rect class="legs" x="390" y="446" width="18" height="14" rx="3"/>
+  <text class="dim" x="414" y="457">the legs</text>
+</svg>

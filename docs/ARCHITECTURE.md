@@ -534,6 +534,103 @@ NextSoldier fills these gaps in Lua:
   `PlayerLocomotion`. Their feet are keys sent through `StartCommand` (§6
   table).
 
+### 6.2 Two root behaviours: how L4D2's survivors do it
+
+A L4D2 survivor bot runs two behaviour trees at once: what it is doing
+(attack, heal, use an object) and where its legs take it (move on, stay
+close, battle stations, regroup). NextLegs copies that idea (§1, §4). L4D2's
+server source is not public. What follows comes from the NextBot SDK's own
+design, from a crash trace Valve's tracker shows, and from the class layout
+that the Improved Survivor Bots extension reconstructed and ran against the
+game (§7.1).
+
+![L4D2's SurvivorIntention holds m_behavior and a stack of legs Behaviors that primary actions push and pop; NextSoldier's intention holds a main Behavior and one legs tree; in both, events reach the primary then the legs, and queries take the first definitive answer in that order](img/two-roots.svg)
+
+**1. The intention is built to hold several Behaviors.** The SDK says so in
+`IIntention`'s own comment: "a container for one or more concurrent
+Behaviors. The 'primary' Behavior is the FirstContainedResponder, and so
+on"
+([SDK NextBotIntentionInterface.h L63-L71](https://github.com/ValveSoftware/source-sdk-2013/blob/e1f1fd42271805072f052051c26c21caa2c87b04/src/game/server/NextBot/NextBotIntentionInterface.h#L63-L71)).
+Nothing new is needed in the engine. Two mechanisms do the work:
+
+- **Events fan out.** Every `INextBotEventResponder` event walks
+  `FirstContainedResponder`, then `NextContainedResponder`, so each Behavior
+  in turn gets every event
+  ([SDK NextBotEventResponderInterface.h L120-L135](https://github.com/ValveSoftware/source-sdk-2013/blob/e1f1fd42271805072f052051c26c21caa2c87b04/src/game/server/NextBot/NextBotEventResponderInterface.h#L120-L135)).
+- **Queries have an order.** `IIntention::ShouldHurry`, `ShouldRetreat`, and
+  the rest ask each contained Behavior in the same order and return the first
+  answer that is not `ANSWER_UNDEFINED`
+  ([SDK NextBotIntentionInterface.h L95-L150](https://github.com/ValveSoftware/source-sdk-2013/blob/e1f1fd42271805072f052051c26c21caa2c87b04/src/game/server/NextBot/NextBotIntentionInterface.h#L95-L150)).
+  The primary therefore wins any question both trees answer. Within one
+  Behavior, the innermost action is asked first. The legs speak only where
+  the primary has no opinion.
+
+The stock macro `DECLARE_INTENTION_INTERFACE` gives a bot one Behavior and a
+`NextContainedResponder` that returns `NULL`
+([L19-L35](https://github.com/ValveSoftware/source-sdk-2013/blob/e1f1fd42271805072f052051c26c21caa2c87b04/src/game/server/NextBot/NextBotIntentionInterface.h#L19-L35)).
+A second root is just a hand-written intention that answers that slot.
+
+**2. `SurvivorIntention` answers it with a stack of legs.** As reconstructed,
+it holds `m_behavior`, the primary (its root action is `SurvivorBehavior`),
+and `m_behaviorLegsStack`: up to 16 legs Behaviors with a top index. It also
+has a known-threats vector
+([wrappers.h L611-L742](https://github.com/justin-chellah/improved-survivor-bots/blob/4331d6ff589c608033f422a40623b02a41f2eb71/wrappers.h#L611-L742)).
+The extension treats the stack's base as the next contained responder
+([extension.cpp L405-L415](https://github.com/justin-chellah/improved-survivor-bots/blob/4331d6ff589c608033f422a40623b02a41f2eb71/extension.cpp#L405-L415)).
+The legs' own actions are `SurvivorLegsMoveOn`, `SurvivorLegsStayClose`,
+`SurvivorLegsBattleStations` (and an `L4D1` variant), `SurvivorLegsRegroup`
+and `SurvivorLegsWait`
+([L1283-L1340](https://github.com/justin-chellah/improved-survivor-bots/blob/4331d6ff589c608033f422a40623b02a41f2eb71/extension.cpp#L1283-L1340)).
+
+**3. It updates both trees itself, on the player's schedule.** Valve's
+tracker has a Linux crash trace that runs `SurvivorUseObject::Update`
+← `Action<SurvivorBot>::InvokeUpdate` ← `SurvivorIntention::Update`
+← `INextBot::Update` ← `SurvivorBot::Update`
+← `NextBotPlayer<CTerrorPlayer>::PhysicsSimulate`
+([Source-1-Games #8331](https://github.com/ValveSoftware/Source-1-Games/issues/8331)).
+So the intention drives its Behaviors' actions directly. A player bot is
+updated from its own `PhysicsSimulate`, and only when `BeginUpdate` gets
+past the manager's budget. It is not updated at all once dead, if it is
+dormant when dead
+([SDK NextBotPlayer.h L577-L607](https://github.com/ValveSoftware/source-sdk-2013/blob/e1f1fd42271805072f052051c26c21caa2c87b04/src/game/server/NextBot/Player/NextBotPlayer.h#L577-L607),
+[NextBotInterface.cpp L97-L105](https://github.com/ValveSoftware/source-sdk-2013/blob/e1f1fd42271805072f052051c26c21caa2c87b04/src/game/server/NextBot/NextBotInterface.cpp#L97-L105)).
+That is also why a NextSoldier player's actions are not updated while it is
+dead (§7.1).
+
+**4. Coordination is explicit, by pushing and popping legs.** The two trees
+share one body, and the engine does not arbitrate between them: the legs
+keep walking whatever the primary is doing. Improved Survivor Bots fixes
+"bots would still move around while saving another survivor from Charger".
+When the primary's `SurvivorDispatchEnemy` starts, it pushes a
+`SurvivorLegsWait` onto the legs stack, and when it ends it pops that
+Behavior off, which resumes the one beneath
+([extension.cpp L1463-L1472, L2010-L2024](https://github.com/justin-chellah/improved-survivor-bots/blob/4331d6ff589c608033f422a40623b02a41f2eb71/extension.cpp#L1463-L1472);
+`PopLegsStack` calls `Resume` on the uncovered Behavior,
+[wrappers.h L717-L741](https://github.com/justin-chellah/improved-survivor-bots/blob/4331d6ff589c608033f422a40623b02a41f2eb71/wrappers.h#L717-L741)).
+The legs also take commands: `SurvivorLegsWait` handles `OnCommandPause` and
+`OnCommandResume`
+([SurvivorLegsWait.h L61-L74](https://github.com/justin-chellah/improved-survivor-bots/blob/4331d6ff589c608033f422a40623b02a41f2eb71/SurvivorLegsWait.h#L61-L74)).
+
+**5. It is fragile from outside.** The extension's push indexes the stack
+differently on Linux and Windows, and every push and pop is compiled out on
+Windows because it "causes a server crash"
+([wrappers.h L697-L715](https://github.com/justin-chellah/improved-survivor-bots/blob/4331d6ff589c608033f422a40623b02a41f2eb71/wrappers.h#L697-L715);
+[README](https://github.com/justin-chellah/improved-survivor-bots/blob/4331d6ff589c608033f422a40623b02a41f2eb71/README.md)).
+*Inference:* the reconstructed `[16][1]` layout is close to the real
+container but not exact, and stack depth and ownership are where it
+breaks.
+
+**NextSoldier against it:**
+
+| | L4D2 `SurvivorIntention` | NextSoldier |
+|---|---|---|
+| Where the second root lives | a hand-written intention answering `NextContainedResponder` | the same, by vtable swap: `soldier_next_contained` returns the legs tree after the main one ([main_nextsoldier.rs L81-L90](../native/src/behavior/main_nextsoldier.rs#L81-L90)) |
+| Legs | a **stack** of Behaviors, pushed and popped by primary actions | **one** tree (NextLegs). An order changes its actions, or suspends one for another inside it, so there is no stack of Behaviors to own |
+| Who updates | `SurvivorIntention::Update`, both trees, on the player's schedule | `soldier_update`, both shadows through `CLuaNextBotIntention::Update`, the main tree only unless paced ([L56-L79](../native/src/behavior/main_nextsoldier.rs#L56-L79)) |
+| Events | primary, then legs | the same on a player. A `CLuaNextBot`'s legs tree is kept apart and hears none of the main tree's events, because its intention is GMod's own ([JM … L196-L200](https://github.com/moonexpr/jaycemod/blob/e68ff5fd8128463b0f61543972d2b1dd021bb76e/docs/nextsoldier-engine-behaviors.md#L196-L200)). *Inference:* that intention answers the next responder as the stock macro does, with `NULL` ([SDK L29](https://github.com/ValveSoftware/source-sdk-2013/blob/e1f1fd42271805072f052051c26c21caa2c87b04/src/game/server/NextBot/NextBotIntentionInterface.h#L29)) |
+| Queries | the intention asks primary, then legs | **differs.** `TacticalMonitor` asks its own `Behavior`'s query (`behavior_answer`), not the intention, so the legs never answer `ShouldRetreat` ([engine.rs L671-L679](../native/src/engine.rs#L671-L679)). Asking the intention's `IContextualQuery` instead would give L4D2's order |
+| Arbitration of the body | explicit: push `LegsWait` | explicit through orders (`group_identity`), plus the separation push both trees read (`GroupPush`). No primary action yet stops the legs for its duration. L4D2's `DispatchEnemy` bug shows why one should |
+
 ### What NextSoldier does that neither does
 
 - Runs scripted Lua actions **inside** the engine's real statechart rather
