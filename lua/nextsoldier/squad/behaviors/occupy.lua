@@ -209,17 +209,20 @@ local function Clearance (order, me, now)
 		local since = order:StagedAt (me)
 		if order:AllStaged () or (since and now - since >= GIB.STACK_PATIENCE) then
 			order:Signal ()
+			Director.Met (order)
 			Legs.Speak (me, order, Radio.SQUAD, "MOVE_IN")
 		end
 	elseif directive.kind == "STANDBY" then
 		local relief = Relief (order, me)
 		order:StandDown ()
+		Director.Met (order)
 		if relief then
 			order:Appoint (relief)
 			Legs.Speak (me, order, relief, "TAKE_PATROL")
 		end
 	elseif not directive.acknowledged then
 		directive.acknowledged = true
+		Director.Met (order)
 		Legs.Speak (me, order, Radio.DIRECTOR, "COPY")
 	end
 end

@@ -135,6 +135,7 @@ function ENT:OnInjured(dmg)
 	local attacker = dmg:GetAttacker()
 	if IsValid(attacker) and attacker ~= self then
 		self.state.senses.attacker = attacker
+		self.state.senses.hurtAt = CurTime()
 		self:AttendAs("hurt", attacker)
 		self:Refocus()
 	end

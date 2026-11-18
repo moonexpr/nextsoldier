@@ -11,6 +11,7 @@ include("sv_weapons.lua")
 local Intention = include("sv_intention.lua")
 
 local PlayerBody = nextsoldier.body.player_body
+local Director = nextsoldier.squad.interactions.director
 local BaseClass = baseclass.Get("base_nextbot2")
 
 -------------------------------------------------------------------------------
@@ -42,6 +43,14 @@ function ENT:Initialize()
 	local weapons = self.BodyDefaults.Weapons
 	if #weapons > 0 then self:SelectWeapon(self:GiveWeapon(weapons[math.random(#weapons)])) end
 	self:CustomInitialize()
+end
+
+-- Its looks' factors (base_nextbot2's), with its squad's adherence to its director: a squad whose
+-- commander fails the director's commands looks the harder, every member of it.
+function ENT:ScanFactors(now)
+	local hurry, violence = BaseClass.ScanFactors(self, now)
+	local order = self.NSLegsOrder and self:NSLegsOrder()
+	return hurry, violence, Director.Adherence(order, now)
 end
 
 -- The team it fights for: the one its host set (its ws_team), read through

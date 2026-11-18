@@ -20,6 +20,7 @@ local Attention = nextsoldier.body.attention
 local Gaze = nextsoldier.body.gaze
 local Vision = nextsoldier.senses.vision
 local Intention = nextsoldier.behavior.intention
+local ANSWER_YES = nextsoldier.behavior.action.ANSWER_YES
 local Host = nextsoldier.host
 
 -- The key attention keeps a place under, apart from every entity's: the
@@ -51,7 +52,12 @@ function DefaultAttention:Notice(bot, now) end
 -- were tuned against.
 local SIGHT_RANGE, FOV_COS = 15000, math.cos(math.rad(150 / 2))
 local NOTICE_NEAR = 200
-local LOOK_INTERVAL = 0.2
+-- Its looks come every Vision.ScanInterval of its ScanFactors, from SCAN_MIN to SCAN_MAX
+-- seconds; the first is phased within the shortest.
+local LOOK_INTERVAL = Vision.SCAN_MIN
+-- How long being hurt keeps it violent about it, falling off over the span; how violent a
+-- hostile it heard lately counts, and an enemy fought in sight.
+local HURT_SPAN, HEARD_VIOLENCE, FIGHT_VIOLENCE = 5, 0.5, 1
 -- Periodic steps are phased by entity index over this many parts of their interval, so bots
 -- made together (a respawn wave) do not all look on one tick (ARCHITECTURE §7.4 #1).
 local PHASES = 8
@@ -123,8 +129,9 @@ function Senses.New(bot)
 		nextFocus = Phased(bot, bot:AttentionStrategy().interval),
 		-- the hostile it heard, each noticed wherever it stands until its time
 		noticed = setmetatable({}, { __mode = "k" }),
-		-- who last hurt it, noticed wherever it stands
+		-- who last hurt it, noticed wherever it stands, and when it was hurt
 		attacker = nil,
+		hurtAt = -math.huge,
 		-- the enemy it settled on (vision's contact), or nil
 		enemy = nil,
 		-- which of two is the more dangerous, as vision ranks them
@@ -164,10 +171,25 @@ end
 -- (VisionUpdate).
 function Senses:Scan(now)
 	if now < self.nextLook then return end
-	self.nextLook = now + LOOK_INTERVAL
+	self.nextLook = now + self.bot:ScanInterval(now)
 	local bot = self.bot
 	bot:VisionTell(self.sight:Prune(Alive, self.better))
 	bot:VisionUpdate(now)
+end
+
+-- How violent it is about it now, from 0 to 1: an enemy fought in sight, being hurt lately
+-- (falling off over HURT_SPAN), a hostile heard lately.
+function Senses:Violence(now)
+	local violence = math.max(0, 1 - (now - self.hurtAt) / HURT_SPAN)
+	local enemy = self.enemy
+	if IsValid(enemy) and self.sight:Visible(enemy) then violence = math.max(violence, FIGHT_VIOLENCE) end
+	for _, untilAt in pairs(self.noticed) do
+		if untilAt > now then
+			violence = math.max(violence, HEARD_VIOLENCE)
+			break
+		end
+	end
+	return violence
 end
 
 -- Whether it notices other wherever it faces: its enemy (looked for
@@ -222,6 +244,22 @@ function ENT:HasEnemy() return self:GetEnemy() ~= nil end
 -- go by, only the hostile (D_HT, D_FR) seen or heard. Neutral to everyone here; a
 -- class with relations says otherwise (base_nextsoldier's factions).
 function ENT:Disposition(other) return D_NU, 0 end
+
+-- What its looks' interval is of (Vision.ScanInterval), each from 0 to 1: hurry, its
+-- behaviour's ShouldHurry answer; violence, its own fighting or its mode's
+-- (ScenarioViolence), the greater; adherence, full here (a class in a squad has its
+-- director's: base_nextsoldier).
+function ENT:ScanFactors(now)
+	local engine, hurry = nextsoldier.engine, 0
+	if self.state.debug and engine and engine.ShouldHurry(self) == ANSWER_YES then hurry = 1 end
+	return hurry, math.max(self.state.senses:Violence(now), self:ScenarioViolence(now)), 1
+end
+
+-- How violent its mode reckons the fight about it, from 0 to 1: none here.
+function ENT:ScenarioViolence(now) return 0 end
+
+-- Seconds until its next look.
+function ENT:ScanInterval(now) return Vision.ScanInterval(self:ScanFactors(now)) end
 
 function ENT:IsDeaf() return false end
 function ENT:GetHearingCoefficient() return self:IsDeaf() and 0 or 1 end

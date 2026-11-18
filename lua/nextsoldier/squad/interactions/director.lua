@@ -13,15 +13,22 @@
 -- (cleared); Answer(order, kind, decision) -> the radio's entry, the director to the leader, kept as
 -- the order's directive (an unknown kind refused); Directive(order) -> the answer, or nil while none
 -- is given; Requested(order) whether it has been asked; Forget(order) the request and its answer, to
--- ask again.
+-- ask again. Met(order) once the leader carries its directive out (occupy's leader: VACATE as the
+-- squad moves in, STANDBY as it stands down, DEFEND and ATTACK as it acknowledges);
+-- Adherence(order, now) -> 1 with no directive or one met, else falling to 0 over
+-- ADHERENCE_GRACE seconds from when it was first asked of (a commander failing its director,
+-- and its squad with it).
 local Port = core.port
 local Radio = nextsoldier.squad.comms.radio
-local error, tostring, pairs = error, tostring, pairs
+local error, tostring, pairs, min = error, tostring, pairs, math.min
 module ("nextsoldier.squad.interactions.director")
 
 PORT = Port.New ("SquadDirector", { "Request" })
 
 ANSWERS = { VACATE = true, DEFEND = true, ATTACK = true, STANDBY = true }
+
+-- Seconds a directive may stand unmet before its squad counts as failing it wholly.
+ADHERENCE_GRACE = 10
 
 function Set (order, director)
 	PORT:Check (director)
@@ -53,3 +60,14 @@ function Directive (order) return order.directive end
 function Requested (order) return order.requested == true end
 
 function Forget (order) order.requested, order.directive = nil, nil end
+
+function Met (order)
+	if order.directive then order.directive.met = true end
+end
+
+function Adherence (order, now)
+	local directive = order and order.directive
+	if not directive or directive.met then return 1 end
+	directive.since = directive.since or now
+	return 1 - min (1, (now - directive.since) / ADHERENCE_GRACE)
+end
