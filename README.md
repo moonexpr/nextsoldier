@@ -21,6 +21,9 @@ comparison with GMod's NextBot, the SDK 2013 `CTFBot` and Left 4 Dead 2's bots,
 and the community
 projects that push NextBot further (sigsegv-mvm, Actions, CBaseNPC, NavBot), see
 **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**.
+What the native side has replaced of the Lua, module by module, is
+[docs/lua-audit.md](docs/lua-audit.md); a CTFBot-like consumer of GMod's bot
+player, [docs/gmod-player-bot.md](docs/gmod-player-bot.md).
 
 ## Layout
 
