@@ -169,6 +169,11 @@ mod tests {
             Ok(())
         );
         let intention = image.vtables(INTENTION_CLASS).unwrap();
+        // main_nextbot copies all of it for a bot's legs
+        assert_eq!(
+            image.slots(intention[0].0).len(),
+            crate::layout::INTENTION_SLOTS
+        );
         let reset = image.slots(intention[0].0)[INTENTION_RESET];
         assert!(image.loads_address(reset, RESET_SCAN, root[0].0));
     }

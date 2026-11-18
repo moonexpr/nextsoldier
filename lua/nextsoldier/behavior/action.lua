@@ -4,6 +4,7 @@
 -- (OnInjured) a Try result, a query's (ShouldHurry) an answer. NextBotBehavior.h's.
 local ipairs, setmetatable = ipairs, setmetatable
 local concat = table.concat
+local Registry = action_registry
 module ("nextsoldier.behavior.action")
 
 CONTINUE, CHANGE_TO, SUSPEND_FOR, DONE = 0, 1, 2, 3
@@ -13,8 +14,16 @@ ANSWER_NO, ANSWER_YES, ANSWER_UNDEFINED = 0, 1, 2
 local Base = {}
 Base.__index = Base
 
--- A class of action named for the engine's debug output and stack.
+-- The root class of action_registry's, which every registered action derives from: its
+-- results and answers below. Where the registry is not loaded (a test of this file alone),
+-- only Extend's classes have them.
+if Registry then Registry.Register (Registry.ROOT, Base) end
+
+-- A class of action named for the engine's debug output and stack: registered by that name
+-- (action_registry, deriving from Action), so a name is one class wherever it is asked for,
+-- and a file loaded again refills its classes in place.
 function Extend (name)
+	if Registry then return Registry.Register (name, {}) end
 	local class = setmetatable ({ name = name }, Base)
 	class.__index = class
 	return class

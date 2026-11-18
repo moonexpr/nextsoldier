@@ -5,7 +5,8 @@
 --   loco    sv_locomotion   the path followed, scrambles, jumps (sv_jumps)
 --   body    sv_body         hull, posture, animation, eyes
 --   senses  sv_vision       what it sees and hears, its enemy, its attention
---   root    sv_main         the engine Action at its Behavior's top
+--   root    sv_main         its behaviour, at its Behavior's top (ENT.Behavior), and its
+--                           legs beside it (ENT.Legs)
 --   life    here            alive, lingering, its death sequence
 AddCSLuaFile("cl_init.lua")
 AddCSLuaFile("shared.lua")
@@ -15,10 +16,9 @@ local Loco = include("sv_locomotion.lua")
 include("sv_jumps.lua")
 local Body = include("sv_body.lua")
 local Senses = include("sv_vision.lua")
-local Root = include("sv_main.lua")
+include("sv_main.lua")
 
 local Action = nextsoldier.behavior.action
-local Locomotion = nextsoldier.locomotion
 -- The mode hosting the bot gives what NextSoldier does not read for itself.
 local Host = nextsoldier.host
 -- The live bots on the base, which others' noises reach.
@@ -34,6 +34,13 @@ local function Life()
 		deathSequence = nil,
 	}
 end
+
+-- What it runs, by name in action_registry: its behaviour, the action at its Behavior's root
+-- (sv_main's NextBot2, or a class's deriving from it), and its legs', the tree beside it
+-- (L4D2's survivors' legs: its intention runs them after its behaviour and tells them the
+-- engine's events after it), or none.
+ENT.Behavior = "NextBot2"
+ENT.Legs = nil
 
 -- Says why a bot cannot be one and has it removed next tick: what it needs is missing.
 local function Refuse(bot, why)
@@ -75,22 +82,32 @@ function ENT:Initialize()
 	state.loco = Loco.Initialize(self)
 	state.senses = Senses.New(self)
 	Bots[self] = true
-	-- its root, in CLuaBehaviour's place: CLuaNextBot::Spawn resets the intention before it
-	-- calls this, so the root holds for the bot's life
+	-- its behaviour, in CLuaBehaviour's place: CLuaNextBot::Spawn resets the intention before
+	-- it calls this, so the root holds for the bot's life; then its legs
 	local adopted, why = pcall(engine.Adopt, self, self:RootAction(), self)
+	if adopted then
+		local legs = self:LegsAction()
+		if legs then adopted, why = pcall(engine.InsertGroup, self, legs, self) end
+	end
 	if not adopted then
-		Refuse(self, "its root was refused: " .. tostring(why))
+		Refuse(self, "its behaviour was refused: " .. tostring(why))
 		return
 	end
 	state.debug = Action.DebugNpc(self, engine.Stack, engine.GroupStack)
 end
 
--- Its root (sv_main), one per bot, named for its class on the stack: a class with a root of
--- its own returns its own.
-function ENT:RootAction() return Root:New({ name = self:GetClass() }) end
+-- Its behaviour (ENT.Behavior), one per bot: a class whose root takes more than its name
+-- returns its own.
+function ENT:RootAction() return action_registry.New(self.Behavior) end
+
+-- Its legs' first action (ENT.Legs), or none: a class whose legs take more than a name (a
+-- native kind's config: engine.NextLegs) returns its own.
+function ENT:LegsAction()
+	if self.Legs then return action_registry.New(self.Legs) end
+end
 
 -- Its first behaviour, an engine action contained under its root, started by the engine
--- before BehaveStart; none by default (a class's own, or what it inserts).
+-- before the root; none by default.
 function ENT:InitialAction() end
 
 -- Begins again (TF2's INextBot::Reset): a new life, its senses, path, scramble and jumps
@@ -153,30 +170,26 @@ function ENT:DeathSequence(sequence)
 	return self:SequenceDuration(sequence)
 end
 
--- No longer one of the live bots others' noises reach; what its root holds ends now, while it
--- is whole (the engine's own end comes from its destructor, when an OnEnd could no longer use
--- it). Its root goes with it.
+-- No longer one of the live bots others' noises reach; what its root holds and its legs end
+-- now, while it is whole (the engine's own end comes from its destructor, when an OnEnd could
+-- no longer use it). Its root goes with it.
 function ENT:OnRemove()
 	Bots[self] = nil
-	if self.state and self.state.debug then nextsoldier.engine.End(self) end
+	if self.state and self.state.debug then
+		nextsoldier.engine.End(self)
+		nextsoldier.engine.EndGroup(self)
+	end
 end
 
 -------------------------------------------------------------------------------
 -- The update: no coroutine. The engine's hooks update its components each tick, as TF2's
--- INextBot::Update does: Think its locomotion and senses, BodyUpdate its body, and its root
--- (the engine's Behavior) BehaveStart once and BehaveUpdate each update.
+-- INextBot::Update does: Think its locomotion and senses, BodyUpdate its body, and its
+-- intention its behaviour (the root, sv_main) and then its legs.
 
--- Once, as its root starts (after what it contains has): nothing of its own, its components
--- fresh from Initialize. A class begins its own here.
+-- Only CLuaBehaviour calls these, on a bot whose behaviour was refused and is about to go:
+-- nothing.
 function ENT:BehaveStart() end
-
--- Each update, from its root: alive and not scrambling, its pace (the class's, slowed while it
--- recovers from a hard landing). A class decides what it does here, or in its actions.
-function ENT:BehaveUpdate(interval)
-	if not self.state or not self:IsAlive() or self:IsScrambling() then return end
-	local speed = self:CalcDesiredSpeed()
-	self.loco:SetDesiredSpeed(Locomotion.Recovering(speed, CurTime(), self.state.loco.impactUntil))
-end
+function ENT:BehaveUpdate(interval) end
 
 -- How fast it wants to go now: its walk (a class weighs its own state).
 function ENT:CalcDesiredSpeed() return self.LocomotionDefaults.WalkSpeed end
@@ -230,9 +243,8 @@ function ENT:NSDebugBehaviorChanged(from, to)
 	end
 end
 
--- Whether its root is still the one it adopted: false once something reset its intention,
--- which put a CLuaBehaviour back (it then runs BehaveStart and BehaveUpdate as any GMod
--- NextBot's).
+-- Whether its root is still its behaviour: false once something reset its intention, which
+-- put a CLuaBehaviour back.
 function ENT:IsAdopted() return nextsoldier.engine.Adopted(self) end
 
 -------------------------------------------------------------------------------

@@ -7,6 +7,7 @@
 //! The engine's frames do not expect a Lua error to pass through them, so each
 //! hook is a pcall: a hook that fails is reported and answers as if undefined.
 
+use crate::behavior::main_nextbot::{self, Legs};
 use crate::behavior::main_nextsoldier::{
     self, create_next_soldier, release_soldier, Head, Soldier,
 };
@@ -41,7 +42,7 @@ pub(crate) struct Binding {
     original_destructor: usize,
     bot_vtable: usize,
     root_vtable: usize,
-    intention_vtable: usize,
+    pub(crate) intention_vtable: usize,
     entity_list: usize,
     next_id: u32,
     free_ids: Vec<u32>,
@@ -61,9 +62,13 @@ pub(crate) struct Binding {
     /// what unloading gives a CLuaBehaviour back.
     adopted: HashSet<usize>,
     pub(crate) soldiers: HashMap<usize, Soldier>,
-    /// A CLuaNextBot's tree beside its main one, by the bot's address: updated when
-    /// engine.UpdateGroup says (its BehaveUpdate), released by engine.EndGroup (its OnRemove).
-    bot_groups: HashMap<usize, Tree>,
+    /// A CLuaNextBot's legs, the tree beside its main one, by its intention's address: its
+    /// intention runs them (main_nextbot), released by engine.EndGroup or its removal.
+    pub(crate) npc_legs: HashMap<usize, Legs>,
+    /// CLuaNextBotIntention's slots with the legs' over them (main_nextbot::install).
+    npc_intention: Box<[usize]>,
+    /// CLuaNextBotIntention's own destructor, which a bot with legs ends by.
+    pub(crate) intention_destructor: usize,
     event: Option<EventCall>,
 }
 
@@ -741,7 +746,7 @@ unsafe fn behavior_of(l: L, index: c_int) -> (*mut u8, bool) {
     };
     if vtable == b.bot_vtable {
         let intention = intention_of(entity + INEXTBOT_OFFSET);
-        if intention == 0 || *(intention as *const usize) != b.intention_vtable {
+        if intention == 0 || !is_bot_intention(intention) {
             foundation::lua::raise_where(
                 l,
                 format!("entity {entindex}'s intention is not CLuaNextBotIntention"),
@@ -763,6 +768,14 @@ unsafe fn behavior_of(l: L, index: c_int) -> (*mut u8, bool) {
         l,
         format!("entity {entindex} is not a CLuaNextBot or a NextSoldier"),
     )
+}
+
+/// Whether the intention at `intention` is a CLuaNextBotIntention: GMod's vtable, or its copy
+/// with legs (main_nextbot).
+unsafe fn is_bot_intention(intention: usize) -> bool {
+    let b = binding();
+    let vtable = *(intention as *const usize);
+    vtable == b.intention_vtable || vtable == b.npc_intention.as_ptr() as usize
 }
 
 // A NextSoldier: a player bot's intention, with a Behavior ----------------------------
@@ -842,17 +855,19 @@ pub(crate) unsafe fn release_tree(tree: Tree) {
 /// EntityRemoved: a NextSoldier's actions end while the player is still whole.
 unsafe extern "C-unwind" fn entity_removed(l: L) -> c_int {
     let b = binding();
-    if b.soldiers.is_empty() && b.bot_groups.is_empty() && b.adopted.is_empty() {
+    if b.soldiers.is_empty() && b.npc_legs.is_empty() && b.adopted.is_empty() {
         return 0;
     }
     let (entity, _) = entity_at(l, 1);
     // its root goes with it, by the engine's own destructors; a bot made later at the same
     // address is not taken for it
     b.adopted.remove(&entity);
-    // a CLuaNextBot's tree beside its main one, whatever its Lua did as it went: a bot made
-    // later at the same address starts without it
-    if let Some(tree) = b.bot_groups.remove(&entity) {
-        release_tree(tree);
+    // a CLuaNextBot's legs, while it is whole, whatever its Lua did as it went
+    if entity != 0 && *(entity as *const usize) == b.bot_vtable {
+        let intention = intention_of(entity + INEXTBOT_OFFSET);
+        if intention != 0 {
+            main_nextbot::detach(intention);
+        }
         return 0;
     }
     if entity == 0 || *(entity as *const usize) != b.player_vtable {
@@ -1229,9 +1244,10 @@ unsafe extern "C-unwind" fn update_now(l: L) -> c_int {
     0
 }
 
-/// engine.InsertGroup(soldier, action[, me]): the tree beside its main one, as its next
-/// update: the engine starts it. A player's runs on the engine's turn, after its main tree; a
-/// CLuaNextBot's when engine.UpdateGroup says. Refused on a soldier that has one.
+/// engine.InsertGroup(soldier, action[, me]): its legs, the tree beside its main one, as its
+/// next update: the engine starts it, and runs it on the bot's own turn after its main tree,
+/// hearing the engine's events after it (L4D2's survivors' legs). A CLuaNextBot's intention
+/// takes main_nextbot's vtable for it. Refused on a soldier that has one.
 unsafe extern "C-unwind" fn insert_group(l: L) -> c_int {
     let api = api();
     (api.settop)(l, 3);
@@ -1243,13 +1259,17 @@ unsafe extern "C-unwind" fn insert_group(l: L) -> c_int {
     };
     let (entity, _) = entity_at(l, 1);
     if entity != 0 && *(entity as *const usize) == binding().bot_vtable {
-        if binding().bot_groups.contains_key(&entity) {
-            foundation::lua::raise_where(l, "the bot already runs a group's tree".into());
+        behavior_of(l, 1);
+        let intention = intention_of(entity + INEXTBOT_OFFSET);
+        if binding().npc_legs.contains_key(&intention) {
+            foundation::lua::raise_where(l, "the bot already runs its legs".into());
         }
         let tree = new_tree(entity + INEXTBOT_OFFSET);
         let action = new_action(l, 2, me).cast::<Action>();
         *(tree.behavior.cast::<u8>().add(BEHAVIOR_ACTION) as *mut *mut Action) = action;
-        binding().bot_groups.insert(entity, tree);
+        let b = binding();
+        b.npc_legs.insert(intention, Legs { tree });
+        *(intention as *mut usize) = b.npc_intention.as_ptr() as usize;
         return 0;
     }
     let soldier = soldier_at(l, 1);
@@ -1263,34 +1283,16 @@ unsafe extern "C-unwind" fn insert_group(l: L) -> c_int {
     0
 }
 
-/// The CLuaNextBot at `index`'s tree beside its main one, or a Lua error.
-unsafe fn bot_group_at<'a>(l: L, index: c_int) -> (usize, &'a Tree) {
-    let (entity, entindex) = entity_at(l, index);
-    match binding().bot_groups.get(&entity) {
-        Some(tree) => (entity, tree),
-        None => foundation::lua::raise_where(l, format!("entity {entindex} runs no group's tree")),
-    }
-}
-
-/// engine.UpdateGroup(bot): a CLuaNextBot's tree beside its main one, now, at its main
-/// tree's interval.
-unsafe extern "C-unwind" fn update_group(l: L) -> c_int {
-    let (entity, tree) = bot_group_at(l, 1);
-    let shadow = tree.shadow;
-    let intention = intention_of(entity + INEXTBOT_OFFSET);
-    let interval = *((intention + COMPONENT_INTERVAL) as *const f32);
-    *(shadow.cast::<u8>().add(COMPONENT_INTERVAL).cast::<f32>()) = interval;
-    let run: unsafe extern "win64" fn(*mut u64) = std::mem::transmute(binding().intention_update);
-    run(shadow);
-    0
-}
-
-/// engine.EndGroup(bot): a CLuaNextBot's tree beside its main one ended, while the bot is
-/// whole (its OnRemove), and let go; nothing for a bot without one.
+/// engine.EndGroup(bot): a CLuaNextBot's legs ended, while the bot is whole, and let go, its
+/// intention GMod's again; nothing for a bot without them. Never from inside the legs' own
+/// hooks: they run on the tree this deletes.
 unsafe extern "C-unwind" fn end_group(l: L) -> c_int {
     let (entity, _) = entity_at(l, 1);
-    if let Some(tree) = binding().bot_groups.remove(&entity) {
-        release_tree(tree);
+    if entity != 0 && *(entity as *const usize) == binding().bot_vtable {
+        let intention = intention_of(entity + INEXTBOT_OFFSET);
+        if intention != 0 {
+            main_nextbot::detach(intention);
+        }
     }
     0
 }
@@ -1365,8 +1367,11 @@ unsafe extern "C-unwind" fn group_stack(l: L) -> c_int {
             .soldiers
             .get(&intention)
             .and_then(|s| s.group.as_ref())
+    } else if *(entity as *const usize) == binding().bot_vtable {
+        let intention = intention_of(entity + INEXTBOT_OFFSET);
+        binding().npc_legs.get(&intention).map(|legs| &legs.tree)
     } else {
-        binding().bot_groups.get(&entity)
+        None
     };
     let Some(tree) = tree else {
         return 1;
@@ -1513,7 +1518,6 @@ const FUNCTIONS: &[(&CStr, CFunction)] = &[
     (c"Pace", pace),
     (c"Update", update_now),
     (c"InsertGroup", insert_group),
-    (c"UpdateGroup", update_group),
     (c"EndGroup", end_group),
     (c"GroupStack", group_stack),
     (c"GroupPush", group_push),
@@ -1624,6 +1628,19 @@ unsafe fn bind(l: L) -> Result<Binding, String> {
         return Err("Behavior<CLuaNextBot> is not an event responder and a query at +8".into());
     }
     let intention_update = base as usize + image.slots(intention)[INTENTION_UPDATE];
+    let mut npc_intention: Box<[usize]> = image
+        .slots(intention)
+        .iter()
+        .map(|rva| base as usize + rva)
+        .collect();
+    if npc_intention.len() != INTENTION_SLOTS {
+        return Err(format!(
+            "CLuaNextBotIntention has {} slots, not {INTENTION_SLOTS}",
+            npc_intention.len()
+        ));
+    }
+    let intention_destructor = npc_intention[DESTRUCTOR];
+    main_nextbot::install(&mut npc_intention);
 
     let absolute_slots =
         |slots: &[usize]| -> Box<[usize]> { slots.iter().map(|rva| base as usize + rva).collect() };
@@ -1708,7 +1725,9 @@ unsafe fn bind(l: L) -> Result<Binding, String> {
             base as usize + behaviors[1].0,
         ),
         soldiers: HashMap::new(),
-        bot_groups: HashMap::new(),
+        npc_legs: HashMap::new(),
+        npc_intention,
+        intention_destructor,
         adopted: HashSet::new(),
         event: None,
     })
@@ -1773,6 +1792,15 @@ pub unsafe extern "C-unwind" fn gmod13_close(_l: L) -> c_int {
         }
         *(intention as *mut usize) = b.base_intention_vtable;
     }
+    // every CLuaNextBot's legs, its intention GMod's again, while the code they point at is here
+    let legged: Vec<usize> = b.npc_legs.keys().copied().collect();
+    for intention in legged {
+        if let Some(legs) = binding().npc_legs.get(&intention) {
+            mark_ended(root_of(legs.tree.behavior.cast()));
+        }
+        main_nextbot::detach(intention);
+    }
+    let b = binding();
     // an adopted root has no parent for the loop below to find it by; Reset deletes the
     // Behavior through the destructors still loaded and builds its own with the engine's
     // allocator, which is the only one a CLuaBehaviour may come from

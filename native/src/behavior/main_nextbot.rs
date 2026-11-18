@@ -1,0 +1,83 @@
+//! A CLuaNextBot's intention with legs: L4D2's SurvivorIntention on GMod's own. The SDK's
+//! IIntention is "a container for one or more concurrent Behaviors", the primary its
+//! FirstContainedResponder and the rest after it; GMod's CLuaNextBotIntention answers one,
+//! as the stock macro does. Its legs (engine.InsertGroup) give it a copy of that intention's
+//! vtable whose NextContainedResponder answers the legs tree after the main one, so the
+//! engine's events reach the main tree then the legs and its queries ask the main tree first,
+//! and whose Update runs GMod's own (the main tree) and then the legs, on the bot's own
+//! schedule: nothing in Lua updates them. The copy is shared; each bot's legs are found by
+//! its intention's address. A bot player's are main_nextsoldier's.
+
+use crate::engine::{binding, release_tree, Tree};
+use crate::layout::*;
+use std::ptr::null_mut;
+
+/// A CLuaNextBot's legs: the tree beside its main one.
+pub(crate) struct Legs {
+    pub(crate) tree: Tree,
+}
+
+/// CLuaNextBotIntention's slots (absolute), with the legs' answers over them.
+pub(crate) fn install(intention: &mut [usize]) {
+    intention[DESTRUCTOR] = legs_destructor as *const () as usize;
+    intention[NEXT_CONTAINED] = legs_next_contained as *const () as usize;
+    intention[INTENTION_UPDATE] = legs_update as *const () as usize;
+}
+
+/// The main tree, GMod's own Behavior, which FIRST_CONTAINED answers.
+unsafe fn main_behavior(this: usize) -> *mut u64 {
+    *((this + INTENTION_BEHAVIOR) as *const *mut u64)
+}
+
+unsafe extern "win64" fn legs_next_contained(this: usize, current: *mut u64) -> *mut u64 {
+    match binding().npc_legs.get(&this) {
+        Some(legs) if current == main_behavior(this) => legs.tree.behavior,
+        _ => null_mut(),
+    }
+}
+
+/// GMod's Update (the main tree), then the legs' at the same interval. A Lua hook that lets
+/// the legs go (engine.EndGroup) from inside the main tree's update is seen here: they are
+/// looked up after it.
+unsafe extern "win64" fn legs_update(this: usize) {
+    let run: unsafe extern "win64" fn(*mut u64) = std::mem::transmute(binding().intention_update);
+    run(this as *mut u64);
+    let Some(legs) = binding().npc_legs.get(&this) else {
+        return;
+    };
+    let shadow = legs.tree.shadow;
+    let interval = *((this + COMPONENT_INTERVAL) as *const f32);
+    *(shadow.cast::<u8>().add(COMPONENT_INTERVAL).cast::<f32>()) = interval;
+    run(shadow);
+}
+
+/// The bot is going without EntityRemoved having let its legs go: they go first, with no
+/// OnEnd on a half-destroyed bot (their Behavior's actor cleared), then GMod's own.
+unsafe extern "win64" fn legs_destructor(this: usize, flags: u32) -> usize {
+    let b = binding();
+    if let Some(legs) = b.npc_legs.remove(&this) {
+        *(legs
+            .tree
+            .behavior
+            .cast::<u8>()
+            .add(BEHAVIOR_ME)
+            .cast::<usize>()) = 0;
+        release_tree(legs.tree);
+    }
+    *(this as *mut usize) = b.intention_vtable;
+    let destroy: unsafe extern "win64" fn(usize, u32) -> usize =
+        std::mem::transmute(b.intention_destructor);
+    destroy(this, flags)
+}
+
+/// Lets a bot's legs go while it is whole (their OnEnd run), its intention GMod's again:
+/// whether it had any.
+pub(crate) unsafe fn detach(intention: usize) -> bool {
+    let b = binding();
+    let Some(legs) = b.npc_legs.remove(&intention) else {
+        return false;
+    };
+    *(intention as *mut usize) = b.intention_vtable;
+    release_tree(legs.tree);
+    true
+}

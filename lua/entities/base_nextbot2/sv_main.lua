@@ -1,29 +1,35 @@
--- The root a bot adopts in place of GMod's CLuaBehaviour (nextsoldier.engine.Adopt): an engine
--- Action at the top of its Behavior, a substitute that does what CLuaBehaviour did and more.
--- As CLuaBehaviour's, its start calls the bot's BehaveStart and each update its BehaveUpdate,
--- and the NEXTBOT hooks (OnInjured, OnKilled, OnContact, ...) fire from CLuaBehaviour's own
--- handlers, which the binary keeps on it. Unlike it, it is an Action of ours: it contains the
--- class's first behaviour from the start (InitialAction, started by the engine before
--- BehaveStart), holds what engine.Insert puts under it, answers the engine's queries and
--- hears engine.Event's events through what it contains, and shows its name on the stack.
+-- NextBot2: the action at the root of a bot's Behavior (ENT.Behavior names it, in
+-- action_registry), which the bot adopts in place of GMod's CLuaBehaviour
+-- (nextsoldier.engine.Adopt). The root is the entity's own behaviour, not a way into Lua
+-- hooks: each update it does what a NextBot does every update (its pace), and it contains
+-- the class's first behaviour (ENT:InitialAction), which the engine starts before it. The
+-- NEXTBOT hooks (ENT:OnInjured, OnKilled, OnContact, ...) still fire: the binary keeps
+-- CLuaBehaviour's handlers on the root.
 --
--- One per bot (ENT:RootAction): a class with a root of its own returns an instance of its own
--- class of action, whose hooks call through these.
+-- A class with more to do each update registers its own, deriving from this one, and names
+-- it (base_nextsoldier's NextSoldier):
+--
+--   local Base = action_registry.Get("NextBot2")
+--   local Mine = action_registry.Register("Mine", {}, "NextBot2")
+--   function Mine:Update(me, interval)
+--       Base.Update(self, me, interval)
+--       ...
+--       return self:Continue()
+--   end
+--   ENT.Behavior = "Mine"
 
-local Action = nextsoldier.behavior.action
+local Locomotion = nextsoldier.locomotion
 
-local Root = Action.Extend("NextBot2")
+local Root = action_registry.Register("NextBot2", {})
 
-function Root:OnStart(me)
-	me:BehaveStart()
-	return self:Continue()
-end
-
+-- Alive and not scrambling, its pace: the class's, slowed while it recovers from a hard
+-- landing.
 function Root:Update(me, interval)
-	me:BehaveUpdate(interval)
+	if me:IsAlive() and not me:IsScrambling() then
+		local speed = me:CalcDesiredSpeed()
+		me.loco:SetDesiredSpeed(Locomotion.Recovering(speed, CurTime(), me.state.loco.impactUntil))
+	end
 	return self:Continue()
 end
 
 function Root:InitialContainedAction(me) return me:InitialAction() end
-
-return Root

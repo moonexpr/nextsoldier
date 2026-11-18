@@ -11,8 +11,11 @@
 //!   TacticalMonitor (monitor_nextsoldier_tactical)
 //!     ScenarioMonitor (monitor_nextsoldier_scenario) > ...   what it is doing
 //! main_nextlegs      NextLegs, the stack beside it   who it is with, where it stands
+//! main_nextbot       a CLuaNextBot's intention with legs: GMod's own, its legs after it
 //! ```
 
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub(crate) mod main_nextbot;
 pub mod main_nextlegs;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub(crate) mod main_nextsoldier;
