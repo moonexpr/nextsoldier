@@ -28,9 +28,10 @@ local function Load(path)
 	include(path)
 end
 
--- A file only the server runs: not sent to clients.
+-- A file only the server runs: not sent to clients, nor run on one (a harness outside GMod,
+-- neither realm, runs it as the server does).
 local function LoadServer(path)
-	if SERVER then include(path) end
+	if not CLIENT then include(path) end
 end
 
 if SERVER then AddCSLuaFile("nextsoldier/sh_init.lua") end
