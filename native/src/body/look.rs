@@ -268,6 +268,19 @@ impl Look {
         self.target
     }
 
+    /// The source a caller asks through by its reason: an `Asked` one, since the others
+    /// are the model's own.
+    pub fn asked(&self, reason: &str) -> Option<usize> {
+        self.sources
+            .iter()
+            .position(|source| source.kind == Kind::Asked && source.reason == reason)
+    }
+
+    /// PlayerBody::IsHeadSteady: turning slower than the steady rate, or nothing to turn to.
+    pub fn is_steady(&self) -> bool {
+        self.target.is_none() || self.steady_since.is_some()
+    }
+
     /// While watched, each new point it comes to look at is logged; unwatched, the log is let go.
     pub fn watch(&mut self, watched: bool) {
         self.watched = watched;
@@ -357,6 +370,39 @@ mod tests {
             now += 0.015;
         }
         now
+    }
+
+    #[test]
+    fn test_asked_finds_an_asked_source_by_its_reason() {
+        assert_eq!(look().asked("Looking at threat"), Some(THREAT));
+    }
+
+    #[test]
+    fn test_asked_refuses_a_source_that_only_its_model_asks_by() {
+        assert_eq!(look().asked("Body facing"), None);
+        assert_eq!(look().asked("Looking around at friend"), None);
+        assert_eq!(look().asked("No such source"), None);
+    }
+
+    #[test]
+    fn test_is_steady_not_while_turning_toward_a_new_target() {
+        let mut look = look();
+        look.aim(0.0, THREAT, LEFT);
+        look.turn(0.0, 0.015, EYE, AHEAD);
+        assert!(!look.is_steady());
+    }
+
+    #[test]
+    fn test_is_steady_once_on_target() {
+        let mut look = look();
+        look.aim(0.0, THREAT, FAR);
+        settled(&mut look, 0.0);
+        assert!(look.is_steady());
+    }
+
+    #[test]
+    fn test_is_steady_with_nothing_to_look_at() {
+        assert!(look().is_steady());
     }
 
     #[test]

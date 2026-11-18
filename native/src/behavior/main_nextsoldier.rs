@@ -202,5 +202,8 @@ pub(crate) unsafe extern "C-unwind" fn create_next_soldier(l: L) -> c_int {
     );
     *(intention as *mut usize) = b.player_intention.as_ptr() as usize;
     (api.settop)(l, player);
+    if b.components.is_ok() {
+        crate::actor_bind::attach(l, player);
+    }
     1
 }

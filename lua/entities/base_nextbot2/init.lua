@@ -74,6 +74,9 @@ function ENT:Initialize()
 	state.life = Life()
 	state.loco = Loco.Initialize(self)
 	state.senses = Senses.New(self)
+	-- its engine components as GMod gives it loco: self.body, self.vision and
+	-- self.intention (addons/nextsoldier/native), where the binary bound them
+	if engine.Components then engine.Components(self) end
 	Bots[self] = true
 	-- its root, in CLuaBehaviour's place: CLuaNextBot::Spawn resets the intention before it
 	-- calls this, so the root holds for the bot's life
