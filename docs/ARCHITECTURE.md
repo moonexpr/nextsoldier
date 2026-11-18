@@ -121,6 +121,71 @@ build they were read from
 machine code, and refuses to bind if they have moved
 ([reach.rs L52-L82](../native/src/body/reach.rs#L52-L82)).
 
+**What `actor.rs` checks in the code.** The components' slots (`actor.body`,
+`actor.vision`, `actor.intention`) were read from `server.dll`'s code, not
+from the SDK's headers, because MSVC reorders overloads (below). `actor::read`
+checks the slot counts, then holds each slot whose meaning a GMod update could
+move to what its machine code does
+([actor.rs L18-L29, L64-L131](../native/src/actor.rs#L18-L29)). A check that
+fails refuses only `Components` (`engine.componentsRefused`), not the
+binding. Each slot's first 400 bytes are searched (`CODE_BYTES`).
+
+| Check | Bytes (win64) | Where | What it proves |
+|---|---|---|---|
+| `COMPARES_TEAM_ANY` | `41 83 FE FE`, `cmp r14d, -2` | `IVision` slot 51 | 51 is the `GetClosestKnown` that takes a team (it compares with `TEAM_ANY`); the offline test also checks that 50, the filter overload, does not |
+| entity overload calls its point twin | `call [reg+slot*8]` to the twin (`reach::calls_slot`) | `IVision` 61 → 64, 60 → 65, 64 → 65, 71 → 72 | which of each pair takes an entity: `IsAbleToSee`, `IsInFieldOfView` and `IsLookingAt` each build a point and call the other overload, never the reverse |
+| `HANDLE_MASK`, `HANDLE_SERIAL` | `81 E1 FF 3F 00 00` (`and ecx, 0x3fff`), `C1 EA 0E` (`shr edx, 14`) | `CKnownEntity` slot 3, `GetEntity` | a known entity's handle keeps its index in its low 14 bits and its serial above them, as `actor::handle_index` decodes it |
+| `RETURNS_POSITION` | `48 8D 41 0C C3`, `lea rax, [rcx + 0xc]; ret` | `CKnownEntity` slot 4 | the last known position is a field at `+0xC`, returned by address |
+| `GETS_RANGE`, `SETS_RANGE` | `F3 0F 10 81 60 02 00 00 C3`, `F3 0F 11 89 60 02 00 00 C3` | `CLuaNextBotVision` slots 58 and 73 | a `CLuaNextBot`'s vision range is a float at `+0x260`, and 73 is the one slot `CLuaNextBotVision` adds: `SetMaxVisionRange` |
+| `ALWAYS_YES` | `B0 01 C3`, `mov al, 1; ret` | `IBody` slot 52, `IsHeadSteady` | GMod's body never turns its head, so head aim is ours (`body::look`), not the engine's |
+
+**Offline: the layout records.** Every slot and field above is also saved
+per platform, with the binary it was read from (size and SHA-256), in
+[`native/layout/linux64.json`](../native/layout/linux64.json) and
+[`native/layout/win64.json`](../native/layout/win64.json). jaycemod's
+`.devtools/bin/nextbot_layout.py` writes them and checks a new build against
+them without running it:
+
+    uv run --with capstone .devtools/bin/nextbot_layout.py read  SERVER_SO TF2_SERVER_SO SERVER_DLL --write DIR
+    uv run --with capstone .devtools/bin/nextbot_layout.py check DIR SERVER_SO TF2_SERVER_SO SERVER_DLL
+
+GMod's linux64 `server.so` has no C++ symbols, but it keeps its Itanium
+RTTI, so each class's vtables are found the way `image.rs` finds them in
+`server.dll`: name string, then typeinfo, then the tables that point at it
+(`.devtools/bin/elf_vtables.py`). Its slots are named from TF2's linux64
+`server_srv.so`, which keeps its symbols and is built on the same NextBot
+SDK. Each GMod table is lined up with TF2's once TF2's VScript slots
+(`GetScriptDesc`) are dropped, and only when the two counts then agree.
+
+win64's slots are then **predicted** from the named linux64 tables and held
+against `layout.rs`. The prediction applies three rules:
+
+1. Itanium gives a virtual destructor two slots (complete and deleting);
+   MSVC gives it one.
+2. Itanium adds a primary-table entry for a function that overrides a
+   secondary base's virtual (`IIntention`'s `IContextualQuery` answers);
+   MSVC does not.
+3. MSVC groups a class's overloads of one name where the first is declared,
+   in reverse order. That is why `IBody` slot 49 (`BODY_AIM_HEAD`) is the
+   overload taking an **entity**, and the point's comes after it.
+
+All 79 slots and slot counts `layout.rs` names agree. The fields read from
+the virtual getters' code (`+0x28`, `+0x10`, `+0x20`, `+0x8`, `+0xC`,
+`+0x260`) are the same on both platforms. The subobjects are not:
+
+| | linux64 | win64 |
+|---|---|---|
+| `INextBot` in a `CLuaNextBot` | `+0x2250` | `+0x2240` |
+| `INextBot` in a `NextBotPlayer<CGMOD_Player>` | `+0x3310` | `+0x32C0` |
+| `IContextualQuery` in an `IIntention` | `+0x20` | `+0x20` |
+| `Action` and `IVision` slots | win64's + 1 past the destructor | as `layout.rs` |
+
+The records do not derive `CBaseEntity`'s slots on linux64 (GMod's and
+TF2's differ too much to line up), nor the fields that only non-virtual
+code reads (`Action`'s other links, `m_iTeamNum`, the entity list). The
+server's datamaps hold field names next to their offsets as static data, so
+reading those is the next step for the entity fields.
+
 ### 2.2 Who owns what
 
 | Allocation | Allocator | Freed by | Source |
@@ -542,9 +607,16 @@ missing component itself:
 | `IIntention` statechart | the engine's own `Behavior`, through the binding (§1), or the Lua chart | [engine.rs L1-L8](../native/src/engine.rs#L1-L8) |
 
 Building vision in Lua avoids the lazily created interface, but the cost
-moves to Lua traces instead (§5.2). A known-entity set read from
-`CLuaNextBotVision` through the binding is the native alternative; it is not
-built.
+moves to Lua traces instead (§5.2). The native alternative is now bound:
+`actor.vision` is the engine's own `IVision`, its known-entity set scanned and
+remembered in C++ at the bot's update rate (`GetPrimaryKnownThreat`,
+`GetClosestKnown`, `GetKnown`, `GetKnownEntities`, `AddKnownEntity`,
+`ForgetEntity`, the lines of sight), set on every bot by `base_nextbot2`'s
+`Initialize` through `engine.Components`
+([actor_bind.rs](../native/src/actor_bind.rs)). As in the SDK, a heard entity
+is a known one whose last known position has not been seen
+(`HasLastKnownPositionBeenSeen`); `senses` does not yet feed its noises to
+the engine's set (`AddKnownEntity`).
 
 **`CLuaLocomotion` against `ILocomotion`.** Comparing the wiki's method list
 with the SDK interface
