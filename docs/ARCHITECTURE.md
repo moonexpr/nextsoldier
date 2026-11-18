@@ -68,11 +68,94 @@ NextSoldier has two kinds of soldier:
   The copy owns an engine `Behavior` (the main tree), optionally a second one
   (NextLegs), and a head that turns in Rust
   ([main_nextsoldier.rs L1-L25](../native/src/behavior/main_nextsoldier.rs#L1-L25)).
+- **A CLuaNextBotPlayer** (`nextsoldier.player`): that bot player run by a Lua
+  class, as a `CLuaNextBot` is by its `ENT`. It is to
+  `NextBotPlayer<CGMOD_Player>` what `CTFBot` is to `NextBotPlayer<CTFPlayer>`.
+  It appears in the game as a regular player, and it is to replace the bot
+  players the modes make and drive by hand. §1.1 says how far that has got.
 
 The binary patches no engine code and writes no shared vtable. It changes one
-child link on a NextBot and one vtable pointer on a player's intention
-([engine.rs L1-L8](../native/src/engine.rs#L1-L8);
+child link on a NextBot, one vtable pointer on a player's intention, and one
+vtable pointer on each component of a bot player that Lua puppets
+([engine.rs L1-L9](../native/src/engine.rs#L1-L9);
 [JM nextsoldier-engine-behaviors.md L31-L38](https://github.com/moonexpr/jaycemod/blob/e68ff5fd8128463b0f61543972d2b1dd021bb76e/docs/nextsoldier-engine-behaviors.md#L31-L38)).
+
+### 1.1 Adopting the CLuaNextBotPlayer
+
+[gmod-player-bot.md](gmod-player-bot.md) asks whether NextSoldier can build a
+consumer of GMod's bot player to match TF2's `CTFBot`, and lays out the work.
+This section says how far that work has got, as of the merge of the
+CLuaNextBotPlayer into `main`. Until now, each mode that wanted bot players
+made them itself: with `player.CreateNextSoldier` where the binary is bound,
+else with `player.CreateNextBot`. It then drove each one through its own
+`StartCommand`, `PlayerSpawn` and `PlayerDeath` hooks, which turn
+`player_body`'s output into keys. The CLuaNextBotPlayer is to replace that
+with one mechanism: a class registered with `nextsoldier.player`, made by
+`nextsoldier.player.Create`, whose user command the class builds.
+
+**What is in place.**
+
+| Part | What it does | Where |
+|---|---|---|
+| Classes | `Register(name, class)`, `Get(name)`: a class reads through to its `Base`, profile tables included. `Attach` copies the class into the player's entity table, where a player's own reads find it, then runs `Initialize` | [player.lua L50-L116](../lua/nextsoldier/player.lua#L50-L116) |
+| Making one | `Create(class, botName)` asks the installed services' `CreateBot`: `player.CreateNextSoldier` where the binary is bound, else `player.CreateNextBot`, as the modes did | [player.lua L121-L127](../lua/nextsoldier/player.lua#L121-L127), [sh_init.lua L100-L110](../lua/nextsoldier/sh_init.lua#L100-L110) |
+| A regular player | Its team, spawns, health, model, loadout and death stay the gamemode's. The module's hooks only tell the class (`OnSpawn`, `OnInjured`, `OnKilled`, `OnRemove`) and return nothing, so the gamemode's own run as for any player | [player.lua L136-L181](../lua/nextsoldier/player.lua#L136-L181) |
+| `base_nextbot2`'s interface | As `base_nextbot2` now has it: its behaviour is the action `PLAYER.Behavior` names in `action_registry` (`NextBotPlayer`, which sets its pace each update and contains `InitialAction`, or a class's deriving from it), its legs `PLAYER.Legs`, a battery (`BatteryDefaults`, `IsExhausted`, `SpendBattery`, `RewardBattery`: exhausted, it walks and would rather retreat), the profile, its life, `Think`/`BodyUpdate`, `DebugStack`. Bound, its behaviour is the main tree's top; unbound, `Think` starts and updates it (`UpdateUnbound`), and `state.unbound` says why | [base_nextbot_player.lua L99-L193, L248-L264](../lua/nextsoldier/player/base_nextbot_player.lua#L99-L193) |
+| Console commands | `RunCommand(text)`: the class's `OnCommand`, then `+`/`-` keys held, a player's own (`say`, `say_team`, `kill`, `use`, `impulse`), then `concommand.Run`. `nb_command` reaches it through its root | [base_nextbot_player.lua L317-L350](../lua/nextsoldier/player/base_nextbot_player.lua#L317-L350), [commands.lua](../lua/nextsoldier/player/commands.lua) |
+| User commands | `SetUserCmd(fields)` parses a `usercmd` (refused whole when any field is not one) for the next tick. Otherwise `ComposeUserCmd` builds one from what its components were asked, at its root's pace. Held keys are added and `OnUserCmd` has the last word | [base_nextbot_player.lua L355-L427](../lua/nextsoldier/player/base_nextbot_player.lua#L355-L427), [usercmd.lua](../lua/nextsoldier/player/usercmd.lua) |
+| Puppets | `engine.Puppet(ply, kind, table)` gives the bot player's `IBody` or `IVision` a copy of its vtable. Each slot the table defines gets a hook that calls it, under `hook::guard`; nil, a Lua error or a panic leaves the call to the component's own slot. The default puppets keep what the engine asks on `state.{loco, body, vision}`, which `ComposeUserCmd` reads. `actor.body` and `actor.vision` call through the same vtables, so they reach a puppet too | [puppet.rs L165-L264](../native/src/puppet.rs#L165-L264), [puppet_bind.rs L116-L165, L609-L668](../native/src/puppet_bind.rs#L116-L165), [puppets.lua](../lua/nextsoldier/player/puppets.lua) |
+
+**What is verified, and what is not.** `IBody`'s and `IVision`'s puppet slots
+are the SDK's as MSVC lays them out. A test holds them to `layout.rs`'s, which
+`actor.rs` reads from the binary: `AimHeadTowards` (the entity overload at 49,
+the vector one at 50), the head, activity, hull and mask slots, and vision's
+range, field of view and line-of-sight slots. `IsIgnored` and
+`IsVisibleEntityNoticed` are the two slots between `IsAbleToSee` and
+`IsInFieldOfView`. `bind` also holds each class to its slot count.
+
+`ILocomotion` is refused. The binary's has 103 slots and the SDK's 102, so
+its order is not the SDK's, and
+[gmod-player-bot.md](gmod-player-bot.md#what-is-not-known-yet-and-how-to-settle-it)
+asks for it to be read and held by a test first. Until it is,
+`engine.Puppet(ply, "locomotion", …)` refuses with that reason, and
+`engine.puppet_refused.locomotion` carries it
+([puppet.rs L72-L80](../native/src/puppet.rs#L72-L80),
+[puppet_bind.rs L58-L87](../native/src/puppet_bind.rs#L58-L87)). The bot's
+locomotion is then Lua's alone: its class's `Locomotion` puppet, called from
+Lua, feeds its user command, but GMod's `PathFollower` cannot drive it through
+the engine.
+
+`Get{Locomotion,Body,Vision}Interface` are `layout.rs`'s `GET_BODY` and
+`GET_VISION`; locomotion's, the slot before them, is inferred. No
+CLuaNextBotPlayer has run on a live server. The Lua is tested over fakes
+([JM tests/nextsoldier_player_test.lua](https://github.com/moonexpr/jaycemod/blob/main/tests/nextsoldier_player_test.lua)).
+
+**What still drives bot players by hand.**
+
+| Consumer | How it makes and drives them | What adopting it takes |
+|---|---|---|
+| The AI war's bots ([sandcastle `features/aiwar/sv_bots.lua` L155-L176, L520-L578](https://github.com/moonexpr/sandcastle/blob/dbd4664ac111ada864fc1dc7500f1e200c6e34dc/gamemodes/wetsands/gamemode/features/aiwar/sv_bots.lua#L155-L176); its soldier port, `sv_bot_soldier.lua`) | `player.CreateNextSoldier or player.CreateNextBot`, `group_identity.Give`, a paced engine tree (`EngineBehaviorFor(..., true)`), keys pressed by `Controller:Drive` from its own `StartCommand` | A class whose `InitialAction` (or `Behavior`) is the war's tree, whose `Legs` are `group_identity`'s, whose `OnUserCmd` or `ComposeUserCmd` is `Drive`, and whose `OnSpawn`/`OnKilled`/`OnInjured` take over its `PlayerSpawn`/`PlayerDeath`/`PlayerHurt` hooks. `bot_mimic` has to keep bypassing it |
+| The ctfbot soldiers ([sandcastle `sv_next_soldiers.lua` L261-L287, L304-L319](https://github.com/moonexpr/sandcastle/blob/dbd4664ac111ada864fc1dc7500f1e200c6e34dc/gamemodes/wetsands/gamemode/sv_next_soldiers.lua#L261-L287)) | `player.CreateNextSoldier`, `engine.Insert` of `CTFBot.InitialAction`, `engine.Look` for the head, keys from `Soldier:Drive`, the wrench given on `PlayerSpawn` | A class whose `InitialAction` is the ctfbot tree, whose user command is `Drive`'s, and whose `OnSpawn` gives the wrench |
+| Dev tools (jaycemod's `.devtools/bin/nextsoldier_engine_check.lua`, `nextsoldier_components_check.lua`; `sandcastle_dev`'s easylua) | Call `player.CreateNextSoldier` directly to probe the engine | Can stay as they are: they check the engine below the class |
+
+Three constraints apply to every consumer that adopts it:
+- **Its tree goes in under the class's root.** The root is the main tree's
+  top, and a second `engine.Insert` on a NextSoldier is refused ("the bot
+  already runs an action"). So the consumer's tree is its `InitialAction`, or
+  a root of its own deriving from `NextBotPlayer` and named in `Behavior`.
+- **One driver for the head.** `engine.Look` turns the head in `Upkeep`, while
+  `ComposeUserCmd` sets the view angles from the body puppet's aim. A class
+  that keeps `engine.Look` must leave the angles out of its user command.
+- **Unbound, its tree does not run.** Without the binary only its root runs,
+  from Lua; an `InitialAction` (an engine Action) does not. NextSoldier now
+  requires the binary for the war, so this matters only to modes that fall
+  back to plain bots.
+
+**Where the host monorepo stands.** jaycemod's `addons/nextsoldier` pins
+`97f94c6`. Its harness does not yet put `lua/includes/modules/` on the path,
+so it cannot load a NextSoldier whose `sh_init.lua` requires `action_registry`;
+the CLuaNextBotPlayer's tests pass with that path given (`LUA_PATH`). Many of
+its other NextSoldier tests still name modules `main` has retired.
 
 ---
 
@@ -227,6 +310,8 @@ static data, so reading those is the next step for the entity fields.
 | Cloned vtables (`primary`, `query`, one pair per native kind, the player intention) | `Box<[usize]>` in the `Binding` | never; they live as long as the module. `gmod13_close` first deletes every live action and restores every swapped intention | [engine.rs L1659-L1712](../native/src/engine.rs#L1659-L1712), [L1805-L1851](../native/src/engine.rs#L1805-L1851) |
 | Reason and name strings the engine keeps by pointer | `Box::leak(CString)` in an intern map | **never** (by design). A reason built from a changing value grows without bound | [engine.rs L146-L164](../native/src/engine.rs#L146-L164); [JM … L256](https://github.com/moonexpr/jaycemod/blob/e68ff5fd8128463b0f61543972d2b1dd021bb76e/docs/nextsoldier-engine-behaviors.md#L256) |
 | An action's Lua table and its `me` | the Lua registry table `nextsoldier.engine.actions`, at `[id*2]` and `[id*2+1]` | set to nil by the destructor hook; `id` goes back on a free list | [engine.rs L274-L297](../native/src/engine.rs#L274-L297), [L431-L441](../native/src/engine.rs#L431-L441) |
+| A puppet's vtable (a copy of `ILocomotion`'s, `IBody`'s or `IVision`'s, hooks in the slots its table defines) | `Box<[usize]>` in its entry, keyed by the component's address | `release`: the component's own vtable pointer is put back first, on `engine.Unpuppet`, `EntityRemoved`, its destructor (slot 0, hooked) or unload | [puppet_bind.rs L456-L509](../native/src/puppet_bind.rs#L456-L509) |
+| A puppet's Lua table and its player | the Lua registry table `nextsoldier.engine.puppets`, at `[id*2]` and `[id*2+1]` | set to nil by `release` | [puppet_bind.rs L22, L471-L487](../native/src/puppet_bind.rs#L471-L487) |
 | `nextsoldier.body.attention`, compiled scenarios | foundation userdata (`userdata::push`) | Lua's GC | [attention_bind.rs L46-L54](../native/src/body/attention_bind.rs#L46-L54) |
 
 Every action table also gets `_engine_action`, the address stored as a Lua
@@ -249,6 +334,9 @@ There is one global, `static mut BINDING: Option<Binding>`, and
   `CLuaNextBot`**. It is cleared on `EntityRemoved`, so a new bot allocated at
   the same address starts without the old tree
   ([engine.rs L869-L896](../native/src/engine.rs#L869-L896))
+- `puppets`: the components' own vtables as read at bind time (or why there are
+  none to puppet with), and the puppeted components by address
+  ([puppet_bind.rs L24-L64](../native/src/puppet_bind.rs#L24-L64))
 - the vtable addresses read at bind time and `reasons: HashMap<Vec<u8>, &'static CStr>`
 
 A `Soldier` holds `head: Option<Head>`. A `Head` is a `Look` (its sources as

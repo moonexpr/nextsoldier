@@ -87,3 +87,24 @@ Load("nextsoldier/squad/behaviors/ambush.lua")
 Load("nextsoldier/squad/behaviors/occupy.lua")
 Load("nextsoldier/squad/behaviors/fortify.lua")
 Load("nextsoldier/squad/behaviors/member.lua")
+
+-- The CLuaNextBotPlayer: a bot player run by a Lua class, as a CLuaNextBot is by its ENT; its
+-- components answer the engine from Lua (nextsoldier.engine.Puppet)
+Load("nextsoldier/player.lua")
+Load("nextsoldier/player/usercmd.lua")
+Load("nextsoldier/player/commands.lua")
+Load("nextsoldier/player/puppets.lua")
+Load("nextsoldier/player/base_nextbot_player.lua")
+
+-- What its bots reach the game through, on the server: the engine's bot players where the binary
+-- is bound, else plain ones run from Lua alone
+if SERVER then
+	nextsoldier.player.Install({
+		CreateBot = function(name) return (player.CreateNextSoldier or player.CreateNextBot)(name) end,
+		Engine = nextsoldier.engine or { refused = "gmsv_nextsoldier is not installed" },
+		Now = CurTime,
+		Angle = Angle,
+		RunConCommand = concommand.Run,
+		AddHook = hook.Add,
+	})
+end

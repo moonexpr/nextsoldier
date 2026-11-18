@@ -18,6 +18,7 @@ pub mod image;
 pub mod layout;
 pub mod locomotion;
 pub mod outcome;
+pub mod puppet;
 pub mod root;
 pub mod roster;
 pub mod vision;
@@ -27,6 +28,9 @@ pub(crate) mod engine;
 
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub(crate) mod actor_bind;
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub(crate) mod puppet_bind;
 
 #[cfg(not(all(windows, target_arch = "x86_64")))]
 pub mod unbound;

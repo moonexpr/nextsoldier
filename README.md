@@ -31,9 +31,10 @@ batteries, [docs/batteries.md](docs/batteries.md).
 | Path | What |
 |---|---|
 | `lua/nextsoldier/sh_init.lua` | The loader. It `require`s the binary when it is installed and includes every file on a line of its own, in dependency order ([L13-L82](lua/nextsoldier/sh_init.lua#L13-L82)) |
-| `lua/nextsoldier/` | The soldier's collections: `world`, `body`, `locomotion`, `senses`, `behavior`, `squad`, plus `host` (the port a mode implements) and `base` (the DrGBase interface the base entity reimplements) |
+| `lua/nextsoldier/` | The soldier's collections: `world`, `body`, `locomotion`, `senses`, `behavior`, `squad`, `player`, plus `host` (the port a mode implements) and `base` (the DrGBase interface the base entity reimplements) |
 | `lua/entities/base_nextbot2/` | The NextBot base: GMod's `base_nextbot` remade on NextSoldier, TF2-shaped (no coroutine, no `MoveToPos`). `init.lua` builds `self.state.{body, life, loco, senses, net, cache}` and adopts its behaviour (`ENT.Behavior`, an engine `Action` registered by name) at its root in place of `CLuaBehaviour`, its legs (`ENT.Legs`) beside it (`sv_main.lua`); each component's update lives in its own `sv_*.lua` ([init.lua L1-L10](lua/entities/base_nextbot2/init.lua#L1-L10)). Needs the binary |
 | `lua/entities/base_nextsoldier/` | The soldier on it: relations and factions, its intention, weapons and aim (`sv_intention`, `sv_weapons`, `sv_aim`) ([init.lua L1-L5](lua/entities/base_nextsoldier/init.lua#L1-L5)) |
+| `lua/nextsoldier/player.lua`, `lua/nextsoldier/player/` | The CLuaNextBotPlayer: a bot player run by a Lua class, as a CLuaNextBot is by its ENT. `nextsoldier.player` registers classes (`Register`, `Get`) and makes bots of them (`Create`, `Attach`); `base_nextbot_player` is `base_nextbot2`'s interface on a player, plus console commands (`RunCommand`, `commands`) and a user command it is given (`SetUserCmd`, `usercmd`); `puppets` are what its locomotion, body and vision answer the engine |
 | `lua/includes/modules/responserules*.lua`, `scripts/responserules/` | Response rules: what a soldier says, and when |
 | `native/` | The Rust crate (`cdylib` + `rlib`). It depends on foundation's crate by path at `../../foundation/native` ([Cargo.toml](native/Cargo.toml#L12)) |
 | `native/src/layout.rs` | GMod's win64 NextBot object layout: slots, offsets and `#[repr(C)]` structs |
@@ -45,6 +46,7 @@ batteries, [docs/batteries.md](docs/batteries.md).
 | `native/src/body/` | `look` (IBody head aim, run every tick), `attention` (the focus model, which also has a Lua twin), `reach` (engine functions read from the Lua glue) |
 | `native/src/{locomotion,vision,outcome,scenarios}.rs` | Plain-Rust models that the tests cover: group separation, closest known entity, action results, the scenario registry |
 | `native/src/unbound.rs` | The entry point on any build other than win64. It publishes `nextsoldier.engine` as refused and gives the reason |
+| `native/src/puppet.rs`, `native/src/puppet_bind.rs` | A bot player's `ILocomotion`, `IBody` and `IVision` answering from Lua (`engine.Puppet`): the slots a puppet may take, as MSVC lays out the SDK's interfaces, and a hook per slot that asks Lua and otherwise falls back to the component's own slot |
 
 ## How it loads
 
@@ -160,6 +162,7 @@ constructors
 | `Look`, `LookWatch`, `LookClock`, `LookLines` | Configure the head once. After that, Rust turns it every tick |
 | `GroupPush`, `GroupSpacing`, `Separation` | The boids separation push |
 | `Stack(bot)`, `Live()`, `ShouldHurry(bot)` | Debugging: the engine's own stack, the live action count, the engine's query walk |
+| `Puppet(ply, kind, table)` / `Unpuppet(ply, kind)` / `Puppets(ply)` | A bot player's `"locomotion"`, `"body"` or `"vision"` answers the engine from `table`: each method it defines (`puppet.rs`'s `SLOTS`) takes its slot in a copy of the component's vtable and is called `(table, ply, ...)`; answering nil leaves the call to the component. `puppet_refused[kind]` says why a kind is not puppeted on this binary (locomotion, until its slots are read) |
 | `TacticalMonitor{}`, `ScenarioMonitor{}`, `NextLegs{}` | Configs for the native action kinds |
 
 The function table is at
@@ -185,6 +188,11 @@ The Lua is tested by the host monorepo's LuaJIT harness (jaycemod:
 
 ## Status
 
+- `engine.Puppet` answers a bot player's `IBody` and `IVision` from Lua, their slots held
+  by a test to those `actor.rs` reads from the binary. Its `ILocomotion` is refused
+  (`engine.puppet_refused.locomotion`) until that class's slot order (103 slots, the SDK's 102)
+  is read from the binary ([gmod-player-bot.md](docs/gmod-player-bot.md)). No
+  CLuaNextBotPlayer has run on a live server yet ([ARCHITECTURE §1.1](docs/ARCHITECTURE.md#11-adopting-the-cluanextbotplayer)).
 - Only win64 binds. A GMod update can move a checked offset, and the binding
   then refuses at load
   ([layout.rs L1-L5](native/src/layout.rs#L1-L5)).
