@@ -1,5 +1,5 @@
 -- The base's own helpers, on both realms: what DrGBase's soldiers called as
--- Timer, TraceHull and TraceLine (nextsoldier.base's REPLACED), named apart
+-- Timer, TraceHull and TraceLine (DrGBase's names, which the base dropped), named apart
 -- with a leading _ as the base's, not the interface's.
 
 -- Its hull standing (half its width, its height): DrGBase's soldiers' size,

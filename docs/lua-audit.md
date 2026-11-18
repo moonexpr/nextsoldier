@@ -29,7 +29,7 @@ They are not call graphs.
 | `behavior/intention.lua` (51: `Ranges`, `Stage`, `Better`) | none | `base_nextsoldier`'s intention | **keep** (port candidate: pure arithmetic) |
 | `behavior/group_identity.lua` (827), `gib_behaviors.lua` (437), `squad/*` | `main_nextlegs.rs` is the legs' **root** only (`engine.NextLegs`) | the legs' actions and orders themselves | **keep**. They are behaviour content on the native root, not a twin of anything |
 | `behavior/ctfbot.lua`, `behavior/pathfollower.lua` | the native monitors they configure | their trees | **keep** |
-| `base.lua` (197: the DrGBase interface catalogue, `COMPONENTS`, `HOOKS`, `FIELDS`, `REPLACED`) | none needed: `base_nextbot2` is the interface, and the native components (`actor_bind`) are its objects | jaycemod's `nextsoldier_base_test` and `.devtools/bin/drg_interface.py` | **deprecate**. It exists to keep DrGBase's names in check, and nothing on `base_nextbot2` is DrGBase's any more |
+| `base.lua` (197: the DrGBase interface catalogue, `COMPONENTS`, `HOOKS`, `FIELDS`, `REPLACED`) | none needed: `base_nextbot2` is the interface, and the native components (`actor_bind`) are its objects | jaycemod's `nextsoldier_base_test` and `.devtools/bin/drg_interface.py` | **deprecate**. It exists to keep DrGBase's names in check, and nothing on `base_nextbot2` is DrGBase's any more. **Retired**, with jaycemod's test and tool |
 
 ## The senses and the body
 

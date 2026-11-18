@@ -1,5 +1,5 @@
 -- base_nextsoldier: the soldier (issue #8 L1, docs/base-nextsoldier-plan.md) on
--- base_nextbot2, implementing the interface our code keeps of DrGBase's (nextsoldier.base)
+-- base_nextbot2, implementing what our code kept of DrGBase's interface
 -- from scratch. base_nextbot2 is the bot: its life, locomotion, body, vision and its root in
 -- the engine's Behavior; this adds what a soldier is: its relations and factions, whom it
 -- fights and how (its intention), what it holds and where it aims. No coroutine runs: TF2
@@ -7,7 +7,7 @@
 --
 -- A soldier class sets ENT.Base = "base_nextsoldier", the profile values it
 -- changes (the *Defaults tables below) and defines the hooks it wants
--- (nextsoldier.base's HOOKS); the base raises them and keeps its own
+-- (its own hooks); the base raises them and keeps its own
 -- defaults for the ones a class calls through.
 --
 -- Files: shared.lua (this: the soldier's profile and networked fields), cl_init.lua (its
@@ -23,7 +23,7 @@ ENT.PrintName = "NextSoldier"
 ENT.Spawnable = false
 ENT.IsNextSoldier = true
 
--- The profile's defaults (nextsoldier.base's FIELDS), by component. A class
+-- The profile's defaults (the base's fields), by component. A class
 -- sets only the values it changes, in a table of the same name
 -- (ENT.LocomotionDefaults = { WalkSpeed = 75 }); the rest are its base
 -- class's. Each bot reads its own copy under the same name

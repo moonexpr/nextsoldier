@@ -219,7 +219,7 @@ function Senses:Notices(other, now)
 end
 
 -------------------------------------------------------------------------------
--- The ENT's vision (nextsoldier.base's VISION methods)
+-- The ENT's vision (TF2's IVision, as NextBot's)
 
 -- Its attention strategy (see the top of this file): the base's, unless the
 -- class has its own.

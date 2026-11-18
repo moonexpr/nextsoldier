@@ -299,7 +299,7 @@ function Loco:Chase(target, now)
 end
 
 -------------------------------------------------------------------------------
--- The ENT's locomotion (nextsoldier.base's LOCOMOTION methods): its three
+-- The ENT's locomotion (TF2's ILocomotion, as NextBot's): its three
 -- tools, each answering "unreachable", "reached", "obstacle" or "moving".
 
 function ENT:GetPath() return self.state.loco.path end

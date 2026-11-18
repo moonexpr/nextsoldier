@@ -87,7 +87,7 @@ function Intention:Update(now)
 end
 
 -------------------------------------------------------------------------------
--- The ENT's intention and relations (nextsoldier.base's INTENTION and NEXTBOT
+-- The ENT's intention and relations (TF2's IIntention and INextBot's
 -- methods)
 
 function ENT:IntentionUpdate(interval) self.state.intention:Update(CurTime()) end

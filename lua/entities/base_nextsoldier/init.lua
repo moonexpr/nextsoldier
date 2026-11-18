@@ -84,7 +84,7 @@ function ENT:MayAct()
 end
 
 -------------------------------------------------------------------------------
--- The soldier's hooks' defaults (nextsoldier.base's HOOKS; the rest are base_nextbot2's), for
+-- The soldier's hooks' defaults (the soldier's own; the rest are base_nextbot2's), for
 -- a class that does not define one or calls this one through. The ones with work of their own
 -- are their component's: CalcDesiredSpeed (sv_intention), and base_nextbot2's OnStartClimbing
 -- and CustomClimbing (sv_jumps), OnSound (sv_vision), GetPathGenerator (sv_locomotion).

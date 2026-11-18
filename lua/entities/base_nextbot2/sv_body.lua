@@ -92,7 +92,7 @@ function Body:Update(now)
 end
 
 -------------------------------------------------------------------------------
--- The ENT's body (nextsoldier.base's BODY and POSTURE methods)
+-- The ENT's body (TF2's IBody and its posture, as NextBot's)
 
 function ENT:SetScale(scale) self:SetModelScale(scale) end
 
