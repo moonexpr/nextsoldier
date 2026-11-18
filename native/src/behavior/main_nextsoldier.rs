@@ -66,7 +66,10 @@ unsafe extern "win64" fn soldier_update(this: usize) {
             (entity >> 4) as u32,
         );
     }
-    let soldier = &binding().soldiers[&this];
+    // looked up again: what ran above may have let it go, and a panic here would abort srcds
+    let Some(soldier) = binding().soldiers.get(&this) else {
+        return;
+    };
     let main = (!soldier.paced).then_some(soldier.shadow);
     let group = soldier.group.as_ref().map(|tree| tree.shadow);
     // what INextBot::Update computed for the component, for the shadow it runs on
