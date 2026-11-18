@@ -2,7 +2,7 @@
 -- call over the radio said aloud, orders heard as the base's actions hear them, and where on a
 -- room's floor members are placed.
 --
--- Speak(me, order, to, call, ...) -> the radio's entry, said aloud (me:NSLegsSay(text, entry)).
+-- Speak(me, order, to, call, ...) -> the radio's entry, said aloud (me:LegsSay(text, entry)).
 -- OnOrders(self, me) -> a result: a new order (or none) changes the action back to ease, where the
 -- base's leggings take it up; the first to see its leader lost takes the lead; the leader calls the
 -- fall back on a danger near or heavy casualties. Evacuating(self) -> a change to evacuating once
@@ -22,20 +22,20 @@ module ("nextsoldier.squad.behaviors.legs")
 
 function Speak (me, order, to, call, ...)
 	local entry = Radio.Say (order, me, to, call, ...)
-	me:NSLegsSay (entry.text, entry)
+	me:LegsSay (entry.text, entry)
 	return entry
 end
 
 function OnOrders (self, me)
-	me:NSLegsSense ()
-	local order = me:NSLegsOrder ()
+	me:LegsSense ()
+	local order = me:LegsOrder ()
 	if order ~= self.order then
 		return self:ChangeTo (GIB.LegsAtEase:New (), order and ("Told to " .. order.kind) or "Dissolved")
 	end
 	if order.leader == nil then order:Lead (me) end
 	if order.leader ~= me then return self:Continue () end
 	order:Recharge (me:Now ())
-	local danger = not order.routed and me:NSLegsDanger (order.point)
+	local danger = not order.routed and me:LegsDanger (order.point)
 	if (danger and order:Endanger (danger)) or order:Rout () then Speak (me, order, Radio.SQUAD, "FALL_BACK") end
 	return self:Continue ()
 end

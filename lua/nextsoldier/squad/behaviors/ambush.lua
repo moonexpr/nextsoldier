@@ -67,11 +67,11 @@ function LegsAmbush:Update (me)
 	local fall = Legs.Evacuating (self)
 	if fall then return fall end
 	if not order:Sprung () then
-		local enemy = me:NSLegsEnemyAt ()
+		local enemy = me:LegsEnemyAt ()
 		local sighted = enemy and Geometry.Distance2D (enemy, order.entrance) <= SPRING_RANGE
 		if sighted then
 			order.reported = order.reported or "sighted"
-		elseif me:NSLegsHurt () then
+		elseif me:LegsHurt () then
 			order.reported = order.reported or "hurt"
 		end
 		if order.reported and order.leader == me and order:Spring () then
@@ -83,9 +83,9 @@ function LegsAmbush:Update (me)
 			end
 		end
 	end
-	local place = me:NSLegsPlace () or me:NSLegsAt ()
-	local there = Geometry.Distance2D (me:NSLegsAt (), place) <= GIB.STAGE_REACH
-	me:NSLegsHeadFor (place, there and GIB.GAIT.REST or GIB.GAIT.RUN)
+	local place = me:LegsPlace () or me:LegsAt ()
+	local there = Geometry.Distance2D (me:LegsAt (), place) <= GIB.STAGE_REACH
+	me:LegsHeadFor (place, there and GIB.GAIT.REST or GIB.GAIT.RUN)
 	return self:Continue ()
 end
 

@@ -13,13 +13,13 @@
 --             (group_identity's Hidden; Places' admitAt the map's word outside); else inside, out
 --             of sight of the enemy's ways in (room.watched), the furthest from them within
 --             EXIT_REACH of the objective; else EXIT_BESIDE to the sentry's left
--- Each work is claimed by one builder, the first member able to build it (me:NSLegsBuilds(kind))
+-- Each work is claimed by one builder, the first member able to build it (me:LegsBuilds(kind))
 -- to ask while it is free, one work at a time; it sets it down from its stand (BUILD_STANDOFF
--- behind it: me:NSLegsBuild(kind, at, facing) -> what stands, or nil), again BUILD_RETRY after a
--- refusal, then takes the next; one destroyed (me:NSLegsStands(handle) false) is built again, and a
+-- behind it: me:LegsBuild(kind, at, facing) -> what stands, or nil), again BUILD_RETRY after a
+-- refusal, then takes the next; one destroyed (me:LegsStands(handle) false) is built again, and a
 -- member gone leaves its claims to the others; a teleporter's end goes to the builder of its other end,
--- once that stands (me:NSLegsOwns(handle)). With none left it keeps its team's buildings up (me:NSLegsTend() ->
--- where the one needing it most stands, or nil; me:NSLegsWrench() -> whether it is within its
+-- once that stands (me:LegsOwns(handle)). With none left it keeps its team's buildings up (me:LegsTend() ->
+-- where the one needing it most stands, or nil; me:LegsWrench() -> whether it is within its
 -- wrench's reach, swinging when it is), and with all whole it takes its place. It is no mission awaiting its
 -- leader: its members fight as any.
 --
@@ -234,7 +234,7 @@ LegsFortify = Action.Extend ("LegsFortify", "Legs")
 -- It contains nothing: building and holding is all it does.
 function LegsFortify:InitialContainedAction () return nil end
 
--- A teleporter's other end, standing, is another's: its ends are one builder's (me:NSLegsOwns(handle)),
+-- A teleporter's other end, standing, is another's: its ends are one builder's (me:LegsOwns(handle)),
 -- as TF2's are an engineer's.
 local OTHER_END = { [ENTRANCE] = EXIT, [EXIT] = ENTRANCE }
 
@@ -242,7 +242,7 @@ local function OthersEnd (order, me, work)
 	local other = OTHER_END [work.kind]
 	if not other then return false end
 	for _, end_ in ipairs (order:WorksOf (other)) do
-		if order:Built (end_.id) and not me:NSLegsOwns (order:Object (end_.id)) then return true end
+		if order:Built (end_.id) and not me:LegsOwns (order:Object (end_.id)) then return true end
 	end
 	return false
 end
@@ -251,14 +251,14 @@ end
 -- one it can build.
 local function Job (order, me)
 	for _, work in ipairs (order:Works ()) do
-		if order:Built (work.id) and not me:NSLegsStands (order:Object (work.id)) then order:SetBuilt (work.id, nil) end
+		if order:Built (work.id) and not me:LegsStands (order:Object (work.id)) then order:SetBuilt (work.id, nil) end
 	end
 	for _, work in ipairs (order:Works ()) do
 		if not order:Built (work.id) and order:Builder (work.id) == me then return work end
 	end
 	for _, work in ipairs (order:Works ()) do
-		if not order:Built (work.id) and order:Builder (work.id) == nil and me:NSLegsBuilds (work.kind)
-			and (work.kind ~= ENTRANCE or Geometry.Distance2D (me:NSLegsAt (), work.at) <= ENTRANCE_REACH)
+		if not order:Built (work.id) and order:Builder (work.id) == nil and me:LegsBuilds (work.kind)
+			and (work.kind ~= ENTRANCE or Geometry.Distance2D (me:LegsAt (), work.at) <= ENTRANCE_REACH)
 			and not OthersEnd (order, me, work) then
 			order:Claim (work.id, me)
 			return work
@@ -275,19 +275,19 @@ function LegsFortify:Update (me)
 	local order = self.order
 	local work = Job (order, me)
 	-- its works up, its team's building needing it most: wrenched within reach, else run to
-	local tend = not work and me:NSLegsTend ()
+	local tend = not work and me:LegsTend ()
 	if tend then
-		local reached = me:NSLegsWrench ()
-		me:NSLegsHeadFor (reached and me:NSLegsAt () or tend, reached and GIB.GAIT.REST or GIB.GAIT.RUN)
+		local reached = me:LegsWrench ()
+		me:LegsHeadFor (reached and me:LegsAt () or tend, reached and GIB.GAIT.REST or GIB.GAIT.RUN)
 		return self:Continue ()
 	end
-	local place = work and work.stand or me:NSLegsPlace () or me:NSLegsAt ()
-	local at = me:NSLegsAt ()
+	local place = work and work.stand or me:LegsPlace () or me:LegsAt ()
+	local at = me:LegsAt ()
 	local there = Geometry.Distance2D (at, place) <= GIB.STAGE_REACH
 		or (work ~= nil and Geometry.Distance2D (at, work.at) <= BUILD_REACH)
-	me:NSLegsHeadFor (place, there and GIB.GAIT.REST or GIB.GAIT.RUN)
+	me:LegsHeadFor (place, there and GIB.GAIT.REST or GIB.GAIT.RUN)
 	if work and there and me:Now () >= (self.retryAt or 0) then
-		local handle = me:NSLegsBuild (work.kind, work.at, work.facing)
+		local handle = me:LegsBuild (work.kind, work.at, work.facing)
 		if handle then
 			order:SetBuilt (work.id, handle)
 		else

@@ -1011,7 +1011,7 @@ The order follows §5:
    its interval by address), jitter repath ages (#10), `TestPVS` before vision
    traces (#3), rate-limit the hearing fan-out per source (#4: gunfire once a
    shooter per 0.5 s, `HearShot`; body noises once a source per 0.6 s unless
-   louder, `NSNotice`), skip the dead (#5: the `StartCommand` hooks and the
+   louder, `NoticeNoise`), skip the dead (#5: the `StartCommand` hooks and the
    war's look job return for a dead bot, Rust's upkeep and update too), and put
    paced trees and scans on `list.calendar` budgets (#7). Then devirtualize
    `teammates()` (#8), and only after that consider threads (#9).

@@ -175,7 +175,7 @@ QUERIES = { "ShouldAttack", "ShouldHurry", "ShouldRetreat", "ShouldPickUp", "Sel
 -- Those answered yes or no (SelectMoreDangerousThreat picks between two threats).
 YES_NO_QUERIES = { "ShouldAttack", "ShouldHurry", "ShouldRetreat", "ShouldPickUp" }
 
--- A brain with no chart behind it (a soldier's NSBrain): it answers the
+-- A brain with no chart behind it (a soldier's Brain): it answers the
 -- yes-or-no queries as it is set, no until then, and hears events as nothing.
 -- The path follower tool's checkboxes set it.
 local ResponderClass = {}
