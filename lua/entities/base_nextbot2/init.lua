@@ -42,6 +42,10 @@ end
 ENT.Behavior = "NextBot2"
 ENT.Legs = nil
 
+-- Whether its looks skip tracing for what its PVS leaves out (sv_vision; nextbot2_vision_pvs
+-- turns it off for every bot).
+ENT.CullByPVS = true
+
 -- Says why a bot cannot be one and has it removed next tick: what it needs is missing.
 local function Refuse(bot, why)
 	ErrorNoHalt(bot:GetClass() .. ": " .. why .. "; removed\n")

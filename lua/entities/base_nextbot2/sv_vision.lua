@@ -58,6 +58,13 @@ local LOOK_INTERVAL = Vision.SCAN_MIN
 -- How long being hurt keeps it violent about it, falling off over the span; how violent a
 -- hostile it heard lately counts, and an enemy fought in sight.
 local HURT_SPAN, HEARD_VIOLENCE, FIGHT_VIOLENCE = 5, 0.5, 1
+-- A look skips tracing what its PVS leaves out (TestPVS, from where it stands, not its eyes),
+-- with ways back should that cull what it could see: never what it already knows of (its
+-- enemy, who hurt it, what it heard), never on every FULL_LOOK-th look, never in a class
+-- with ENT.CullByPVS false, and not at all while nextbot2_vision_pvs is 0.
+local FULL_LOOK = 5
+local PVS_CULL = CreateConVar("nextbot2_vision_pvs", "1", FCVAR_ARCHIVE,
+	"Whether NextBot2 bots skip tracing for what their PVS leaves out (0: trace for all)", 0, 1)
 -- Periodic steps are phased by entity index over this many parts of their interval, so bots
 -- made together (a respawn wave) do not all look on one tick (ARCHITECTURE §7.4 #1).
 local PHASES = 8
@@ -119,8 +126,9 @@ function Senses.New(bot)
 			unseen = true,
 			track = Host.current:Marksmanship().track,
 		}),
-		-- the next look for enemies (Scan)
+		-- the next look for enemies (Scan), and how many it has made
 		nextLook = Phased(bot, LOOK_INTERVAL),
+		looks = 0,
 		-- what its head looks at, as its strategy asks, the priority each was
 		-- asked at, by key, and the next look round (Update)
 		attention = Attention.New(),
@@ -172,9 +180,15 @@ end
 function Senses:Scan(now)
 	if now < self.nextLook then return end
 	self.nextLook = now + self.bot:ScanInterval(now)
+	self.looks = self.looks + 1
 	local bot = self.bot
 	bot:VisionTell(self.sight:Prune(Alive, self.better))
 	bot:VisionUpdate(now)
+end
+
+-- Whether this look may skip tracing for what its PVS leaves out (see FULL_LOOK).
+function Senses:Culls()
+	return PVS_CULL:GetBool() and self.bot.CullByPVS and self.looks % FULL_LOOK ~= 0
 end
 
 -- How violent it is about it now, from 0 to 1: an enemy fought in sight, being hurt lately
@@ -281,15 +295,18 @@ function ENT:VisionUpdate(now)
 	local senses = self.state.senses
 	local eye, facing = self:GetEyePosition(), self:GetForward()
 	local seen = {}
+	local culls = senses:Culls()
 	for _, other in ipairs(Combatants(now)) do
 		if other ~= self and IsValid(other) and other:Health() > 0 and not other:IsFlagSet(FL_NOTARGET)
 			and other:GetPos():DistToSqr(eye) <= SIGHT_RANGE * SIGHT_RANGE and Hostile(self:Disposition(other)) then
 			local center = other:WorldSpaceCenter()
 			local to = center - eye
 			local distance = to:Length()
-			if (distance <= NOTICE_NEAR or senses:Notices(other, now) or to:Dot(facing) >= FOV_COS * distance)
-				-- what its PVS leaves out it cannot see: no trace for it (ARCHITECTURE §7.4 #3)
-				and self:TestPVS(other)
+			local noticed = senses:Notices(other, now)
+			if (distance <= NOTICE_NEAR or noticed or to:Dot(facing) >= FOV_COS * distance)
+				-- what its PVS leaves out it cannot see: no trace for it (ARCHITECTURE §7.4 #3), but
+				-- for what it knows of, and on its full looks (Culls)
+				and (not culls or noticed or self:TestPVS(other))
 				and (Clear(eye, center, self, other) or Clear(eye, EyesOf(other), self, other)) then
 				seen[other] = other:GetPos()
 			end
