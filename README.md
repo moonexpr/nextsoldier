@@ -17,7 +17,8 @@ the job of whatever mode hosts the soldiers. The two addons meet only in
 ([jaycemod `docs/ns-split.md`](https://github.com/moonexpr/jaycemod/blob/e68ff5fd8128463b0f61543972d2b1dd021bb76e/docs/ns-split.md#L10-L20)).
 
 For memory layout, FFI, concurrency, the per-tick costs and a feature
-comparison with GMod's NextBot and the SDK 2013 `CTFBot`, see
+comparison with GMod's NextBot and the SDK 2013 `CTFBot`, and the community
+projects that push NextBot further (sigsegv-mvm, Actions, CBaseNPC, NavBot), see
 **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**.
 
 ## Layout

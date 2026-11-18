@@ -558,7 +558,75 @@ NextSoldier fills these gaps in Lua:
 
 ---
 
-## 7. Where to start if it gets slow
+## 7. Prior art: community work on NextBot
+
+These are projects that patch, extend or reimplement NextBot. Most of them
+use the same engine-side tricks as NextSoldier: detours, cloned vtables, and
+offsets read from the binary. Each repository is pinned to the commit that
+was read. Workshop and forum sources are cited as changelogs or comments, and
+were read on 2026-11-18. A claim found only in a search summary, and not on
+its page, is left out.
+
+### 7.1 SourceMod extensions (TF2, L4D, L4D2, other Source games)
+
+| Project | What it is | How it reaches NextBot | NextBot-relevant parts |
+|---|---|---|---|
+| **sigsegv-mvm** ([rafradek fork @ `3ec830c`](https://github.com/rafradek/sigsegv-mvm/tree/3ec830cdca755834a0fa69ff187cdde4a2591289); original [sigsegv-mvm](https://github.com/sigsegv-mvm/sigsegv-mvm)) | A large SourceMod extension of TF2 mods, mostly for MvM, each one switched by a `sig_*` convar | function detours (`DETOUR_DECL_MEMBER`) and direct vtable slot writes, found from symbols and RTTI | see the table below |
+| **Actions** ([Vinillia/actions.ext @ `eb17018`](https://github.com/Vinillia/actions.ext/tree/eb170184c0db6f5e1e7c3a1548e55202ab28dd7c); [AlliedModders thread](https://forums.alliedmods.net/archive/index.php/t-336374.html)) | Lets SourcePawn hook any action's event handlers and create custom actions. Covers TF2, L4D and L4D2 (its `source/sdk/{tf2,l4d,l4d2}/nextbot/`) | **per-action vtable swap**: each hooked action gets copies of its two vtables (primary and `IContextualQuery`), sized from gamedata ([`processor/vtableswap.h`](https://github.com/Vinillia/actions.ext/blob/eb170184c0db6f5e1e7c3a1548e55202ab28dd7c/source/actions/processor/vtableswap.h)) | `OnActionCreated`, `OnActionDestroyed` and `OnActionTransition` forwards, every handler hookable, custom actions ([`actions.inc` L290-L315](https://github.com/Vinillia/actions.ext/blob/eb170184c0db6f5e1e7c3a1548e55202ab28dd7c/sourcemod/include/actions.inc#L290-L315)). **The closest relative of NextSoldier's binding (§3.2)**: same technique, but offsets come from gamedata instead of from RTTI read at load |
+| **CBaseNPC** ([TF2-DMB/CBaseNPC @ `9b6b503`](https://github.com/TF2-DMB/CBaseNPC/tree/9b6b503bdd7ff3103bd9e7f519ad181e63f82d73); [AlliedModders thread](https://forums.alliedmods.net/showthread.php?p=2763133)) | A custom NPC entity (`base_npc`) on Valve's NextBot for TF2, with the brain written in SourcePawn | natives over the engine's own interfaces | `INextBot`, `ILocomotion`, `IBody`, `IVision` with `CKnownEntity`, `IIntention`, behaviours, `Path` and `ChasePath` ([`extension/natives/nextbot/`](https://github.com/TF2-DMB/CBaseNPC/tree/9b6b503bdd7ff3103bd9e7f519ad181e63f82d73/extension/natives/nextbot)). This is the body and vision surface GMod does not expose (§6.1). A closed report: crash on quit and on load ([issue #47](https://github.com/TF2-DMB/CBaseNPC/issues/47)) |
+| **NavBot** ([caxanga334/NavBot @ `282356e`](https://github.com/caxanga334/NavBot/tree/282356ee1ffbf26425d7b8f3fbe3d2b8112978c3)) | A third-party player bot for TF2, Black Mesa, DoD:S, ZPS, Insurgency (MIC), HLDM:S and CS:S | **reimplements** NextBot's design (behaviour interface, decision queries, known entities) on a standalone port of Valve's nav mesh, so it does not depend on a game shipping NextBot ([`bot/interfaces/behavior.h`](https://github.com/caxanga334/NavBot/blob/282356ee1ffbf26425d7b8f3fbe3d2b8112978c3/extension/bot/interfaces/behavior.h)) | an A* search whose g and h costs are SourcePawn callbacks ([`nav_astar_search.inc`](https://github.com/caxanga334/NavBot/blob/282356ee1ffbf26425d7b8f3fbe3d2b8112978c3/scripting/include/navbot/nav_astar_search.inc)), the same shape as NextSoldier's Lua cost generator (§5.3) |
+| **Improved Survivor Bots** ([justin-chellah @ `4331d6f`](https://github.com/justin-chellah/improved-survivor-bots/tree/4331d6ff589c608033f422a40623b02a41f2eb71)), L4D2, abandoned | Fixes and improves `SurvivorBot` behaviours | detours (`CDetour/`) over NextBot headers vendored from the SDK | It fixes bots that ignored nav attributes (`AVOID`, `STOP`, `JUMP`, `NO_JUMP`), and bots that "repeatedly move from left to right when they're unable to find a path". Its author warns that custom behaviours crash on Windows ([README](https://github.com/justin-chellah/improved-survivor-bots/blob/4331d6ff589c608033f422a40623b02a41f2eb71/README.md)) |
+
+**sigsegv-mvm's NextBot mods**, read from source:
+
+| Mod (convar) | What it does | Mechanism | For NextSoldier |
+|---|---|---|---|
+| `AI:Prevent_Postmortem_Updates` (`sig_ai_prevent_postmortem_updates`) | "fix bugs caused by CTFBot AI Update functions being called after bots have died" | detours `Action<CTFBot>::OnKilled`: on the main action it answers `ChangeTo(CTFBotDead)` ([source](https://github.com/rafradek/sigsegv-mvm/blob/3ec830cdca755834a0fa69ff187cdde4a2591289/src/mod/ai/prevent_postmortem_updates.cpp)) | A near relative is open here. A NextSoldier player's actions are not updated while it is dead, but they pick up again after the respawn with nothing reset ([JM … L261-L262](https://github.com/moonexpr/jaycemod/blob/e68ff5fd8128463b0f61543972d2b1dd021bb76e/docs/nextsoldier-engine-behaviors.md#L261-L262)). Changing to a `Dead` action on `OnKilled`, as sigsegv-mvm does, would make the respawn start clean |
+| `Perf:Squad_Escort_Optimize` (`sig_perf_squad_escort_optimize`) | "improve squad escort performance by reducing update frequency" | takes `CTFBotEscortSquadLeader::Update` off the manager's turn: it runs it from the bot's own think functions at +0.03, +0.06 and +0.09 s, with the movement buttons released, and puts back the manager's `m_bScheduledForNextTick` ([source](https://github.com/rafradek/sigsegv-mvm/blob/3ec830cdca755834a0fa69ff187cdde4a2591289/src/mod/perf/squad_escort_optimize.cpp#L42-L113)) | the same idea as `engine.Pace` (§4): one tree run on a cadence the caller picks, instead of the manager's |
+| `Etc:Nav_UpdateBlocked` (`sig_etc_nav_updateblocked`) | "make `CTFNavArea::UpdateBlocked` chain to `CNavArea::UpdateBlocked` instead of doing NOTHING" | writes one slot of `CTFNavArea`'s vtable, and restores it when disabled ([source](https://github.com/rafradek/sigsegv-mvm/blob/3ec830cdca755834a0fa69ff187cdde4a2591289/src/mod/etc/nav_updateblocked.cpp#L41-L58)) | The war ran into stale blocked flags too: door areas stay `IsBlocked` after the door opens, so Lua clears them ([JM … L107-L109](https://github.com/moonexpr/jaycemod/blob/e68ff5fd8128463b0f61543972d2b1dd021bb76e/docs/nextsoldier-engine-behaviors.md#L107-L109)) |
+| `AI:My_Nextbot` (`sig_ai_my_nextbot`) | A custom NPC NextBot on `CBotNPCArcher`, with its own body, locomotion and vision hooks | vtable hooks per component ([`npc_nextbot/`](https://github.com/rafradek/sigsegv-mvm/tree/3ec830cdca755834a0fa69ff187cdde4a2591289/src/mod/ai/npc_nextbot)) | It ports `PlayerBody`'s head aim (look-at priority, tracking timer, the `nb_head_aim_*` convars), much as `look.rs` does. It also adds **lag compensation** for NPC NextBots (`npc_nextbot_unlag`). NextSoldier's base has none (no lag-compensation code under `lua/`) |
+| `nextboteventresponder_hooks` | a test record of which `INextBotEventResponder` events actually fire in TF2, and from where | comments, per event ([source L7-L39](https://github.com/rafradek/sigsegv-mvm/blob/3ec830cdca755834a0fa69ff187cdde4a2591289/src/mod/ai/nextboteventresponder_hooks.cpp#L7-L39)) | In TF2, `OnSound` and `OnSpokeConcept` never fire, and `OnLeaveGround`/`OnLandOnGround` do not reach actions. That fits NextSoldier routing `OnHeard` through `engine.Event` (§6). A checklist for wiring the rest |
+
+### 7.2 Garry's Mod
+
+| Project | What it is | Note on performance | Source |
+|---|---|---|---|
+| **DrGBase** | The NextBot base NextSoldier's base replaces; `nextsoldier.base` keeps its names and hook contracts ([base.lua L175-L186](../lua/nextsoldier/base.lua#L175-L186)) | changelog, 2025-06-15: "Optimized pathfinding." | [Workshop changelog](https://steamcommunity.com/sharedfiles/filedetails/changelog/1560118657?p=2) |
+| **Terminator Nextbot** | A Lua NextBot on the coroutine model | its changelog adds coroutine yields inside nav searches ("More yields in findValidNavResult"), so a search spreads over ticks, and rewrites hearing for "Huge savings for hearing bots" | [Workshop changelog p5-p6](https://steamcommunity.com/sharedfiles/filedetails/changelog/2944078031?p=5) |
+| **SB Advanced Nextbots** | A NextBot base with soldiers and an optional node-graph module | 2024-06-19: "Slightly optimized A* algorithm"; "Disabled visibility test in nearest node search because of big performance hit" | [Workshop changelog](https://steamcommunity.com/sharedfiles/filedetails/changelog/2148063174) |
+
+**An unreachable goal is the worst case for §5.3.** `NavAreaBuildPath` with
+no `maxPathLength` (0, the default) keeps going until its open list is empty
+([SDK nav_pathfind.h L96, L150, L414](https://github.com/ValveSoftware/source-sdk-2013/blob/e1f1fd42271805072f052051c26c21caa2c87b04/src/game/server/nav_pathfind.h#L150)).
+A goal it cannot reach therefore expands every area reachable from the start,
+and in GMod each expanded link is a Lua cost call. `Loco:Plan` passes no length
+limit ([sv_locomotion.lua L130](../lua/entities/base_nextsoldier/sv_locomotion.lua#L130)),
+so NextSoldier's "no valid path → repath on every call" row can mean a
+whole-region search on every update.
+
+### 7.3 What to take from them
+
+1. **Death resets the tree** (sigsegv-mvm's postmortem fix). Change to a
+   `Dead` action, or `engine.End`, when a soldier dies, and insert afresh on
+   spawn.
+2. **Check that a goal is on the mesh before searching**, and back off a
+   failed repath. This is TF2's `ChasePath` fail timer (§5.3), and it guards
+   against the open-list drain above. A `maxPathLength` would bound that
+   drain too.
+3. **Pace by cadence**: `engine.Pace` already does this. sigsegv-mvm shows the
+   same thing done for one costly action only.
+4. **Event coverage**: wire the remaining `INextBotEventResponder` events
+   using sigsegv-mvm's record of which ones actually fire.
+5. **Lag compensation** for NPC soldiers that players shoot at, as
+   `npc_nextbot_unlag` does.
+6. **Binding robustness**: actions.ext reads its offsets from gamedata, and
+   NextSoldier reads them from RTTI and refuses to bind if they don't match.
+   A gamedata fallback for the offsets RTTI cannot check (`Action`'s own
+   fields, §2.1) would let a GMod update be fixed without a rebuild.
+
+---
+
+## 8. Where to start if it gets slow
 
 The order follows §5:
 
