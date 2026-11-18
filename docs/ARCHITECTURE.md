@@ -180,11 +180,36 @@ the virtual getters' code (`+0x28`, `+0x10`, `+0x20`, `+0x8`, `+0xC`,
 | `IContextualQuery` in an `IIntention` | `+0x20` | `+0x20` |
 | `Action` and `IVision` slots | win64's + 1 past the destructor | as `layout.rs` |
 
-The records do not derive `CBaseEntity`'s slots on linux64 (GMod's and
-TF2's differ too much to line up), nor the fields that only non-virtual
-code reads (`Action`'s other links, `m_iTeamNum`, the entity list). The
-server's datamaps hold field names next to their offsets as static data, so
-reading those is the next step for the entity fields.
+**Compiled from the SDK.** The binaries are one witness; the compiler is
+another. jaycemod's `.devtools/bin/sdk_layout.py` compiles a probe of the
+SDK's NextBot headers (`~/Repositories/source-sdk-2013`) with clang, twice,
+never linking: as MSVC (`x86_64-pc-windows-msvc`) and as Itanium
+(`x86_64-apple-darwin` with the SDK's own macOS configuration: LP64 Itanium,
+which lays these classes out as x86-64 Linux does). clang's
+`-fdump-record-layouts` and `-fdump-vtable-layouts` give every field offset
+and every slot. The SDK is the 2025 TF2 update, so the probe compiles through
+an overlay that takes its VScript out of NextBot (the `GetScriptDesc` slot
+and `INextBotComponent`'s `HSCRIPT` field), which GMod's build lacks.
+Without it, `INextBotComponent` is `0x28` bytes, not GMod's `0x20`. The
+result is saved in [`native/layout/sdk2013.json`](../native/layout/sdk2013.json).
+
+    uv run .devtools/bin/sdk_layout.py [--write addons/nextsoldier/native/layout]
+
+On both ABIs, the compiler agrees with all 69 slot constants it can name and
+with every field and size `layout.rs` holds for the SDK's classes: `Action`
+(`0x68`, its ten members as `layout.rs`'s `offset_of!` assertions have them),
+`Behavior` (`0x70`, `m_action` `0x10`, `m_me` `0x48`),
+`INextBotComponent`'s interval and bot, `IIntention`'s query base, and
+`CKnownEntity`'s handle. That confirms `BEHAVIOR_ME` and `Action`'s links,
+which the linux64 binary alone could not, and it states MSVC's overload
+order from the compiler rather than from a reading. GMod's own classes
+(`CLuaNextBot`, its components, `NextBotPlayer<CGMOD_Player>`) are not in the
+SDK, so where their subobjects sit comes only from the binaries.
+
+Neither source derives `CBaseEntity`'s slots on linux64 (GMod's and TF2's
+differ too much to line up), nor `m_iTeamNum` or the entity list in GMod's
+build. The server's datamaps hold field names next to their offsets as
+static data, so reading those is the next step for the entity fields.
 
 ### 2.2 Who owns what
 
