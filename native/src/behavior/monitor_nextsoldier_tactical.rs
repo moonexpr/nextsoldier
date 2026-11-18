@@ -96,7 +96,8 @@ mod hooks {
         me: *mut u8,
         _interval: f32,
     ) -> *mut ActionResult {
-        let answer = engine::behavior_answer(this, me, SHOULD_RETREAT);
+        // the intention's, so its legs answer where its main tree has no opinion (§6.2)
+        let answer = engine::intention_answer(me, SHOULD_RETREAT);
         let mut outcome = Outcome::Continue;
         if step(answer, (*this).state != 0) == Step::Retreat {
             let action = engine::with_config(this, |l| {

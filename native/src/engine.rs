@@ -692,12 +692,21 @@ pub(crate) unsafe fn made_by(l: L, this: *mut LuaAction) -> *mut Action {
 
 /// What the engine's Behavior answers to the IContextualQuery at `slot`, walking from
 /// the innermost action out. `me` is the actor the action was handed.
-pub(crate) unsafe fn behavior_answer(this: *mut LuaAction, me: *mut u8, slot: usize) -> i32 {
-    let query = (*this).base.behavior.cast::<u8>().add(8);
+/// The intention's answer to the query at `slot` (IContextualQuery's) for the actor at `me`:
+/// IIntention asks each Behavior it holds in turn, the primary then the legs (main_nextsoldier,
+/// main_nextbot), and takes the first that is not ANSWER_UNDEFINED, as L4D2's survivors' does.
+/// The legs speak only where the primary has no opinion.
+pub(crate) unsafe fn intention_answer(me: *mut u8, slot: usize) -> i32 {
+    let nextbot = me.add(INEXTBOT_OFFSET);
+    let intention = intention_of(nextbot as usize);
+    if intention == 0 {
+        return ANSWER_UNDEFINED;
+    }
+    let query = (intention + INTENTION_QUERY) as *mut u8;
     let table = *(query as *const *const usize);
     let ask: unsafe extern "win64" fn(*mut u8, *const c_void) -> i32 =
         std::mem::transmute(*table.add(slot));
-    ask(query, me.add(INEXTBOT_OFFSET).cast())
+    ask(query, nextbot.cast())
 }
 
 /// Marks the table at 1 as a config of `kind`.
