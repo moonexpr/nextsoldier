@@ -1,8 +1,9 @@
 //! The binding: finds the classes in the running server.dll, clones
 //! Action<CLuaNextBot>'s vtable with hooks that call Lua, and links Actions under a
 //! bot's CLuaBehaviour, or puts one of ours in its place (`engine.Adopt`, `root`). No engine
-//! code or shared vtable is written: what changes is one link on a NextBot, and one
-//! intention's vtable pointer on a NextSoldier.
+//! code or shared vtable is written: what changes is one link on a NextBot, one
+//! intention's vtable pointer on a NextSoldier, and a puppeted component's vtable pointer on
+//! a bot player (`engine.Puppet`, `puppet_bind`).
 //!
 //! The engine's frames do not expect a Lua error to pass through them, so each
 //! hook is a pcall: a hook that fails is reported and answers as if undefined.
@@ -32,7 +33,7 @@ extern "system" {
 }
 
 pub(crate) struct Binding {
-    lua: L,
+    pub(crate) lua: L,
     primary: Box<[usize]>,
     query: Box<[usize]>,
     /// An adopted root's: CLuaBehaviour's handlers, our lifecycle (`root::compose`).
@@ -65,6 +66,8 @@ pub(crate) struct Binding {
     /// engine.UpdateGroup says (its BehaveUpdate), released by engine.EndGroup (its OnRemove).
     bot_groups: HashMap<usize, Tree>,
     event: Option<EventCall>,
+    /// A bot player's components answering from Lua (`engine.Puppet`).
+    pub(crate) puppets: crate::puppet_bind::Puppets,
 }
 
 /// An event from Lua on its way through the engine's OnCommandString, which carries its
@@ -721,6 +724,39 @@ pub(crate) unsafe fn entity_at(l: L, index: c_int) -> (usize, usize) {
     (*(info as *const usize), entindex)
 }
 
+/// Pushes the entity at `entity` as Lua has it (`Entity(index)`), found in the entity list by
+/// its address; nil for null or one not in it.
+pub(crate) unsafe fn push_entity(l: L, entity: usize) {
+    let api = api();
+    let list = binding().entity_list + ENTITY_LIST_ENTRIES;
+    let found = (entity != 0)
+        .then(|| {
+            (0..MAX_EDICTS).find(|&i| *((list + i * ENTITY_INFO_SIZE) as *const usize) == entity)
+        })
+        .flatten();
+    let Some(index) = found else {
+        (api.pushnil)(l);
+        return;
+    };
+    (api.getfield)(l, GLOBALSINDEX, c"Entity".as_ptr());
+    (api.pushnumber)(l, index as f64);
+    (api.call)(l, 1, 1);
+}
+
+/// Pushes the Vector at `at` as Lua has it (`Vector(x, y, z)`); nil for null.
+pub(crate) unsafe fn push_vector(l: L, at: *const [f32; 3]) {
+    let api = api();
+    if at.is_null() {
+        (api.pushnil)(l);
+        return;
+    }
+    (api.getfield)(l, GLOBALSINDEX, c"Vector".as_ptr());
+    for axis in *at {
+        (api.pushnumber)(l, axis as f64);
+    }
+    (api.call)(l, 3, 1);
+}
+
 /// The INextBot at `nextbot`'s intention.
 pub(crate) unsafe fn intention_of(nextbot: usize) -> usize {
     let table = *(nextbot as *const *const usize);
@@ -842,10 +878,16 @@ pub(crate) unsafe fn release_tree(tree: Tree) {
 /// EntityRemoved: a NextSoldier's actions end while the player is still whole.
 unsafe extern "C-unwind" fn entity_removed(l: L) -> c_int {
     let b = binding();
-    if b.soldiers.is_empty() && b.bot_groups.is_empty() && b.adopted.is_empty() {
+    if b.soldiers.is_empty()
+        && b.bot_groups.is_empty()
+        && b.adopted.is_empty()
+        && b.puppets.is_empty()
+    {
         return 0;
     }
     let (entity, _) = entity_at(l, 1);
+    // its components are their own again before ~INextBot deletes them
+    crate::puppet_bind::entity_removed(b, entity);
     // its root goes with it, by the engine's own destructors; a bot made later at the same
     // address is not taken for it
     b.adopted.remove(&entity);
@@ -1533,6 +1575,9 @@ const FUNCTIONS: &[(&CStr, CFunction)] = &[
     (c"Stack", stack),
     (c"ShouldHurry", query_hurry),
     (c"Live", live),
+    (c"Puppet", crate::puppet_bind::puppet),
+    (c"Unpuppet", crate::puppet_bind::unpuppet),
+    (c"Puppets", crate::puppet_bind::puppets),
 ];
 
 // Open and close -------------------------------------------------------------------
@@ -1680,6 +1725,7 @@ unsafe fn bind(l: L) -> Result<Binding, String> {
     let base_intention_destructor = player_intention[DESTRUCTOR];
     main_nextsoldier::install(&mut player_intention);
     let reach = crate::body::reach::read(&image)?;
+    let puppets = crate::puppet_bind::read(&image, base);
     Ok(Binding {
         lua: l,
         primary,
@@ -1711,6 +1757,7 @@ unsafe fn bind(l: L) -> Result<Binding, String> {
         bot_groups: HashMap::new(),
         adopted: HashSet::new(),
         event: None,
+        puppets,
     })
 }
 
@@ -1729,6 +1776,8 @@ pub unsafe extern "C-unwind" fn gmod13_open(l: L) -> c_int {
             BINDING = Some(binding);
             (api.createtable)(l, 0, 0);
             (api.setfield)(l, REGISTRY, ACTIONS.as_ptr());
+            crate::puppet_bind::open(l);
+            crate::puppet_bind::publish_refusal(l, &crate::engine::binding().puppets);
             for (name, function) in FUNCTIONS {
                 set_function(l, name, *function);
             }
@@ -1766,6 +1815,7 @@ pub unsafe extern "C-unwind" fn gmod13_open(l: L) -> c_int {
 #[allow(static_mut_refs)]
 pub unsafe extern "C-unwind" fn gmod13_close(_l: L) -> c_int {
     let Some(b) = BINDING.as_mut() else { return 0 };
+    crate::puppet_bind::close(b);
     let intentions: Vec<usize> = b.soldiers.keys().copied().collect();
     for intention in intentions {
         if let Some(soldier) = b.soldiers.remove(&intention) {

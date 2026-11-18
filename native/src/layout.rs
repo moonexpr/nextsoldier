@@ -91,6 +91,9 @@ pub const ENTITY_LIST_ENTRIES: usize = 8;
 pub const ENTITY_INFO_SIZE: usize = 0x20;
 /// A player's entity index is at most this: Source's MAX_PLAYERS, as GMod has it.
 pub const MAX_PLAYERS: usize = 128;
+/// An entity's index is below this: GMod's MAX_EDICTS (8192, 1 << 13); the list has at least
+/// as many entries.
+pub const MAX_EDICTS: usize = 8192;
 
 // ActionResultType, EventResultPriorityType, QueryResultType
 pub const CONTINUE: i32 = 0;
