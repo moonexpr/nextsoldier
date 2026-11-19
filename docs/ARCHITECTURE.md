@@ -1106,3 +1106,42 @@ The order follows §5:
    "trees" system of its own, sandcastle's `TreeJob`, not run inside the
    field's 13 to 18 ms think). Then devirtualize
    `teammates()` (#8), and only after that consider threads (#9).
+
+### 8.1 The reference: 32 active agents
+
+The target is 32 agents active at once (`nextsoldier.bots.ACTIVE_TARGET`), a reference to measure
+against, not a gate: nothing refuses the 33rd. What is held to it is the frame, not the mean:
+a tick (15 ms at 66 Hz) a player feels is one that runs over, so a single search or scan that
+takes a tick whole matters more than the steady cost.
+
+The workload is a horde's, the case the reference is for: 32 plain `base_nextbot2` agents, no
+class cost (`OnComputePath` the default, so `engine.ComputePath` prices every search with no Lua
+a link), each chasing one of four targets that move every 2 s (`ChasePath`), on gm_construct
+(2271 areas), measured on win64 srcds under Wine over 20 s windows. Wine inflates every
+engine call; read the numbers relative to each other and to the idle server.
+
+| Step | CPU (idle 7.5%) | Frame p99 | Frame max | Path search mean | Search time |
+|---|---|---|---|---|---|
+| Before | 25.5% | 19.8 ms | 199 ms | 807 µs | 41.9 ms/s |
+| A search prices at most `SEARCH_LINKS` (3000) links | 22.8% | 17.9 ms | 28.7 ms | 327 µs | 16.7 ms/s |
+| A path's ladders, climbs and sprint jumps found once a path (`Loco:Traits`); a path followed once a tick | 20.6% | 17.3 ms | 33.6 ms | 383 µs | 19.2 ms/s |
+
+The idle server's own p99 under Wine is about 17.5 ms, so the frame is at its floor; the
+remaining long ticks (7 in 40 s past 19 ms) are the engine's and the collector's, with 2 ms or
+less of ours in each, but for an odd one.
+
+1. **The search's links** (`Pursuit.SEARCH_LINKS`, `nextbot2_path_links`): the floods were
+   searches for a goal across a wall or a detour of four times the distance, 7 to 11 ms each
+   inside the cost bound (§5.3), and one of 75 ms on a hull clearance not yet traced. Past its
+   links a search refuses every link, and the engine builds the path to the area nearest the
+   goal it reached, as for a goal it cannot reach: a chase made again within a second walks on
+   from nearer. About 1 µs a link under Wine, so 3000 is a search of 3 ms at most.
+2. **The tick's searches** (`Pursuit.PATH_BUDGET`, `nextbot2_path_budget_ms`, 2 ms): a search
+   starts while the tick has spent less, the tick's first always; the rest wait a tick.
+3. **What follows a path**: `GetCurrentGoal`/`NextSegment` build a table a segment, and the
+   ladder, ledge and sprint checks asked them every tick for every walker; now a path's
+   segments are read once, when first followed.
+
+What is left is the engine's: `PathFollower::Update` (a third of what remains, its feelers'
+traces) and the cost of the engine calling into Lua for each `Think` and `BodyUpdate`. The next
+lever is L4D2's: a walker far from every player followed less often.

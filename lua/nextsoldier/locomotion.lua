@@ -5,7 +5,7 @@ local Geometry = math.geometry
 local Noise = nextsoldier.body.noise
 local Select = list.select
 local Walkable = wetsands.path.Walkable
-local ipairs, sqrt = ipairs, math.sqrt
+local ipairs, sqrt, huge = ipairs, math.sqrt, math.huge
 module ("nextsoldier.locomotion")
 
 DETOUR_MARGIN = 8 -- room past the blocker and the walker's own width
@@ -277,6 +277,8 @@ function PricedInLua (spec)
 	local limits = { jumpHeight = spec.jumpHeight, deathDropHeight = spec.deathDropHeight }
 	local bound, clearance, cost, sprints = spec.bound, spec.clearance, spec.cost, spec.sprints
 	local sprintJump, sprintTold, extra = spec.sprintJump, spec.sprintTold, spec.extra
+	-- the links this search may still price (spec.links): past them each is refused
+	local links = spec.links or huge
 	-- whether the bot makes the laid jump: told before (sprintTold, kept across its searches),
 	-- else asked and kept
 	local function Makes (fromId, toId)
@@ -294,6 +296,8 @@ function PricedInLua (spec)
 	end
 	return function (area, fromArea, ladder, elevator, length)
 		if not Valid (fromArea) then return 0 end
+		if links < 1 then return -1 end
+		links = links - 1
 		local soFar = fromArea:GetCostSoFar ()
 		if bound and soFar > bound then return -1 end
 		local climbs = Valid (ladder)

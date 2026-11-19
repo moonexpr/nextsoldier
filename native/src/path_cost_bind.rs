@@ -8,6 +8,8 @@
 //!
 //! `spec` (read once, at New):
 //!   bound            a route dearer than this is refused (nil: none)
+//!   links            the most links one search prices: past it each is refused, so the
+//!                    engine builds its path to the closest area reached (nil: no limit)
 //!   clearance        the hull's clearance (nav_clearance): its memo tables `areas[id]` and
 //!                    `links[fromId][toId]` read directly; a miss asks its `Area`/`Link`, which
 //!                    fill them (nil: every move fits)
@@ -87,6 +89,8 @@ pub(crate) fn direct() -> Option<&'static Direct> {
 #[derive(Clone, Copy)]
 struct Spec {
     bound: f64,
+    /// Links still to be priced before each is refused (f64: nil is infinity).
+    links: f64,
     limits: Option<Limits>,
     clearance: bool,
     cost: bool,
@@ -164,6 +168,7 @@ unsafe extern "C-unwind" fn new(l: L) -> c_int {
     };
     let spec = Spec {
         bound: spec_number(l, c"bound", Some(f64::INFINITY)),
+        links: spec_number(l, c"links", Some(f64::INFINITY)),
         limits,
         clearance: spec_given(l, c"clearance", TTABLE, "a clearance"),
         cost,
@@ -439,7 +444,8 @@ unsafe fn answer(l: L, cost: f64) -> c_int {
 unsafe extern "C-unwind" fn price(l: L) -> c_int {
     let api = api();
     (api.settop)(l, 5);
-    let spec = *(api.touserdata)(l, SPEC).cast::<Spec>();
+    let held = (api.touserdata)(l, SPEC).cast::<Spec>();
+    let spec = *held;
     if (api.type_of)(l, FROM) == TNIL {
         return answer(l, 0.0);
     }
@@ -447,6 +453,10 @@ unsafe extern "C-unwind" fn price(l: L) -> c_int {
     if matches!(areas, Areas::Methods) && !valid(l, FROM) {
         return answer(l, 0.0);
     }
+    if spec.links < 1.0 {
+        return answer(l, IMPASSABLE);
+    }
+    (*held).links = spec.links - 1.0;
     let so_far = areas.so_far(l);
     if past_bound(so_far, spec.bound) {
         return answer(l, IMPASSABLE);

@@ -10,7 +10,7 @@
 --            units of its goal, cuts no corners, and is kept until the goal
 --            moves at all
 -- Points are tables of x, y, z; distances in units, times in seconds.
-local error, huge, max, min, tostring = error, math.huge, math.max, math.min, tostring
+local error, huge, max, min, setmetatable, tostring = error, math.huge, math.max, math.min, setmetatable, tostring
 module ("nextsoldier.locomotion.pursuit")
 
 -- The most a chased target is led by: where it will be this far ahead.
@@ -29,6 +29,10 @@ FAIL_WAIT_MAX = 2
 -- SEARCH_MIN (TF2's maxPathLength, made relative). A goal farther than GOAL_SNAP from any nav
 -- area is not searched at all.
 SEARCH_SPAN, SEARCH_MIN = 4, 4096
+-- And on what it does: it prices at most SEARCH_LINKS links, past which each is refused and the
+-- path is made to the area nearest its goal it reached, so no one search takes a tick whole
+-- (ARCHITECTURE §8). A chase made again within a second walks on from nearer.
+SEARCH_LINKS = 3000
 GOAL_SNAP = 128
 
 -- A walker's path ages out at its mode's repathAge times its own scale, from 1 up to
@@ -45,8 +49,10 @@ local AGE_PHASES = 8
 -- ChasePath throttle), whether a new path draws its eyes along its way, and,
 -- for a chase, how near and how level its target must be to be approached
 -- straight on.
-MODES = {
-	chase = {
+MODES =
+{
+	chase =
+	{
 		tolerance = 32,
 		lookahead = 300,
 		repathDistance = 32,
@@ -55,31 +61,33 @@ MODES = {
 		repathInterval = 0.5,
 		looksAhead = false,
 		direct = 150,
-		directRise = 18,
+		directRise = 18
 	},
-	follow = {
+	follow =
+	{
 		tolerance = 20,
 		lookahead = 300,
 		repathDistance = 64,
 		repathShare = 0,
 		repathAge = 2,
 		repathInterval = 0,
-		looksAhead = true,
+		looksAhead = true
 	},
-	precise = {
+	precise =
+	{
 		tolerance = 4,
 		lookahead = 16,
 		repathDistance = 8,
 		repathShare = 0,
 		repathAge = huge,
 		repathInterval = 0,
-		looksAhead = true,
-	},
+		looksAhead = true
+	}
 }
 
 -- The mode named, or an error for a name not one of the three.
 function Mode (name)
-	local mode = MODES[name]
+	local mode = MODES [name]
 	if not mode then error ("no pursuit mode " .. tostring (name), 2) end
 	return mode
 end
@@ -129,6 +137,38 @@ function Decide (mode, path)
 	if path.age < mode.repathInterval then return "keep" end
 	if away or path.age > mode.repathAge * (path.ageScale or 1) then return "plan" end
 	return "keep"
+end
+
+-- What the path searches of one tick may spend together, shared by every walker: a search starts
+-- only while the tick has spent less, the tick's first always, so a wave of repaths (a respawn
+-- wave, a squad's new goal) spreads over ticks rather than taking one whole (ARCHITECTURE §8: a
+-- spike, not the steady cost, is what a player feels). A walker refused keeps the path it has and
+-- asks again next tick. Seconds; 0 or less, no limit.
+PATH_BUDGET = 0.002
+
+local Budget = {}
+Budget.__index = Budget
+
+-- NewBudget(seconds) -> a tick's budget: Allows(tick), Spend(tick, seconds); a new tick starts
+-- it afresh.
+function NewBudget (seconds)
+	return setmetatable ({ seconds = seconds or PATH_BUDGET, tick = nil, spent = 0 }, Budget)
+end
+
+local function Turn (budget, tick)
+	if budget.tick ~= tick then budget.tick, budget.spent = tick, 0 end
+end
+
+-- Whether a search may start in `tick`.
+function Budget:Allows (tick)
+	Turn (self, tick)
+	return self.seconds <= 0 or self.spent < self.seconds
+end
+
+-- A search of `seconds` spent in `tick`.
+function Budget:Spend (tick, seconds)
+	Turn (self, tick)
+	self.spent = self.spent + seconds
 end
 
 -- A walker's scale on its paths' age limit, from its index (an entity's): one of

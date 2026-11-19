@@ -16,6 +16,8 @@ local NavGaps = nextsoldier.world.nav_gaps
 local Host = nextsoldier.host
 
 local CHASE, FOLLOW, PRECISE = Pursuit.Mode("chase"), Pursuit.Mode("follow"), Pursuit.Mode("precise")
+-- A path's segment types (Path:GetAllSegments) climbed or jumped (sv_jumps).
+local CLIMB_UP, JUMP_OVER_GAP = 2, 3
 -- A chased target's lead point is kept only on the nav mesh this near it;
 -- else the target itself is chased.
 local LEAD_ON_MESH = 64
@@ -76,6 +78,8 @@ function Loco.New(bot)
 		approach = nil,
 		-- when its intention last asked it to move (Move, Chase)
 		followedAt = 0,
+		-- when Move last followed its path (not again that tick), and what its path asks (Traits)
+		followed = 0,
 		-- it stands still until then (HoldStill: a taunt played whole)
 		stillUntil = 0,
 		-- slowed until then, recovering from a hard landing (HardLanding)
@@ -100,7 +104,9 @@ function Loco:Update(now)
 	local asked = now - self.followedAt <= FOLLOW_HOLD
 	if asked and approach and IsValid(approach) then
 		bot.loco:Approach(approach:GetPos(), 1)
-	elseif asked and path and path:IsValid() and not bot:ClimbPathLadder(path) then
+	elseif asked and path and self.followed ~= now and path:IsValid()
+		and not (self:Traits(path).ladder and bot:ClimbPathLadder(path)) then
+		-- not twice a tick: Move, its intention's, may have followed it already
 		path:Update(bot)
 	end
 	local enemy = bot:GetEnemy()
@@ -122,6 +128,28 @@ function Loco:ScrambleUpdate(now)
 	return true
 end
 
+-- What a path asks of its walker beyond walking it, found once a path (its segments read once,
+-- not each tick): `ladder`, a ladder climbed; `climb`, a ledge climbed or a gap jumped; `sprint`,
+-- a sprint jump the mesh lays. A path computed again is a path anew (its age).
+function Loco:Traits(path)
+	local traits, born = self.traits, CurTime() - path:GetAge()
+	if traits and traits.path == path and math.abs(traits.born - born) < 0.001 then return traits end
+	traits = { path = path, born = born, ladder = false, climb = false, sprint = false }
+	local sprints, prior = NavGaps.SprintLinks(), nil
+	for _, segment in ipairs(path:GetAllSegments() or {}) do
+		if IsValid(segment.ladder) then traits.ladder = true end
+		if segment.type == CLIMB_UP or segment.type == JUMP_OVER_GAP then traits.climb = true end
+		local area = segment.area
+		if IsValid(area) then
+			local laid = prior and sprints[prior:GetID()]
+			if laid and laid[area:GetID()] then traits.sprint = true end
+			prior = area
+		end
+	end
+	self.traits = traits
+	return traits
+end
+
 -- Its path planned again, from where a scramble has set it or it stuck.
 function Loco:Repath()
 	local path = self.path
@@ -130,18 +158,26 @@ function Loco:Repath()
 	self.failUntil = 0
 end
 
+-- The most links one search prices (Pursuit.SEARCH_LINKS): nextbot2_path_links.
+local PATH_LINKS = CreateConVar("nextbot2_path_links", tostring(Pursuit.SEARCH_LINKS), FCVAR_ARCHIVE,
+	"The most links one NextBot2 path search prices before it gives up (0: no limit)", 0)
+
 -- The path computed, and when a debugger watches (DebugPathWatch), its
 -- report raised as OnPathComputed: the route, its cost, and how long it took.
 local function ComputePath(bot, path, goal)
 	-- its cost bounded (Pursuit.SearchBound): a route already dearer than the bound is no
 	-- route, so a search for a goal it cannot reach stops there rather than draining the mesh
 	local bound = Pursuit.SearchBound(bot:GetPos():Distance(goal))
+	-- and its links counted (nextbot2_path_links): past them each is refused, and the path is
+	-- made to the area nearest its goal the search reached, as for a goal it cannot reach
+	local links = PATH_LINKS:GetInt()
+	links = links > 0 and links or nil
 	local watch = bot.DebugPathWatch
 	-- priced by the engine's own search with no Lua a link (engine.ComputePath), where its cost
 	-- needs none and no debugger records each link's cost
 	local engine = nextsoldier.engine
-	local spec = engine.ComputePath and not (watch and watch.costs) and bot:NativePathSpec(bound)
-	local generator = not spec and bot:GetPathGenerator(nil, bound) or nil
+	local spec = engine.ComputePath and not (watch and watch.costs) and bot:NativePathSpec(bound, links)
+	local generator = not spec and bot:GetPathGenerator(nil, bound, links) or nil
 	local function Compute()
 		if spec then return engine.ComputePath(path, bot, goal, spec) end
 		return path:Compute(bot, goal, generator)
@@ -191,13 +227,23 @@ local function ComputePath(bot, path, goal)
 	return found
 end
 
+-- The path searches every bot's ticks share (Pursuit's budget): nextbot2_path_budget_ms a tick.
+local PATH_BUDGET = CreateConVar("nextbot2_path_budget_ms", tostring(Pursuit.PATH_BUDGET * 1000), FCVAR_ARCHIVE,
+	"What NextBot2 bots' path searches may spend together in one tick, in ms; the rest wait a tick (0: no limit)",
+	0, 1000)
+local budget = Pursuit.NewBudget()
+-- What a bot with no path yet is given while its search waits its turn: never computed, so never
+-- valid.
+local waiting
+
 -- Its path to goal in a pursuit mode, planned again as the mode says
 -- (Pursuit.Decide): kept while young or failing, retuned for the same goal
 -- by another mode, else computed. Whether it was made afresh (none, another
 -- mode's, or for a goal moved away), and whether it was planned now: planned
 -- only, not followed. tolerance, when given, overrides the mode's. A path
 -- that finds no way holds its goal a while (Pursuit.FailWait): the path
--- given back stays invalid until then.
+-- given back stays invalid until then. A search the tick's budget refuses waits a tick: the path
+-- it has is given back (or one never valid), and the fourth result says it waits.
 function Loco:Plan(mode, goal, tolerance, now)
 	local path, bot = self.path, self.bot
 	local valid = path and path:IsValid() or false
@@ -219,12 +265,23 @@ function Loco:Plan(mode, goal, tolerance, now)
 		self.mode = mode
 		return path, false, false
 	end
+	budget.seconds = PATH_BUDGET:GetFloat() / 1000
+	local tick = engine.TickCount()
+	if not budget:Allows(tick) then
+		if not path then
+			waiting = waiting or Path("Follow")
+			path = waiting
+		end
+		return path, false, false, true
+	end
 	local afresh = not valid or mode ~= self.mode or Pursuit.Away(mode, moved, distance)
 	path = Path("Follow")
 	path:SetMinLookAheadDistance(mode.lookahead)
 	path:SetGoalTolerance(tolerance or mode.tolerance)
 	-- a goal off the mesh is not searched: it fails at once, and waits as any failure
+	local began = SysTime()
 	local found = IsValid(navmesh.GetNearestNavArea(goal, false, Pursuit.GOAL_SNAP)) and ComputePath(bot, path, goal)
+	budget:Spend(tick, SysTime() - began)
 	bot:SpendBattery("RepathCost")
 	self.path, self.goal, self.mode = path, goal, mode
 	self.failUntil = found and 0 or now + Pursuit.FailWait(distance)
@@ -242,18 +299,23 @@ function Loco:Move(mode, goal, tolerance, now)
 	if self.scramble then return "moving" end
 	self.approach = nil
 	if isentity(goal) then goal = goal:GetPos() end
-	local path, afresh, planned = self:Plan(mode, goal, tolerance, now)
-	-- none found, now or by one held while its goal waits out its failure
-	if not (path and path:IsValid()) then return "unreachable" end
+	local path, afresh, planned, waits = self:Plan(mode, goal, tolerance, now)
+	-- none found, now or by one held while its goal waits out its failure; none yet while its
+	-- search waits its turn, so it holds a tick
+	if not (path and path:IsValid()) then return waits and "moving" or "unreachable" end
 	if planned and afresh and mode.looksAhead then
 		bot:AttendAs("path", path:GetPositionOnPath(mode.lookahead) + LOOK_HEIGHT)
 	end
-	if bot:SprintPathGoal(path) or bot:ClimbPathGoal(path) then return "moving" end
+	local traits = self:Traits(path)
+	if traits.sprint and bot:SprintPathGoal(path) or traits.climb and bot:ClimbPathGoal(path) then
+		return "moving"
+	end
 	-- a taunt is played standing still (HoldStill)
 	if now < self.stillUntil then return "moving" end
 	self.followedAt = now
-	if bot:ClimbPathLadder(path) then return "moving" end
+	if traits.ladder and bot:ClimbPathLadder(path) then return "moving" end
 	path:Update(bot)
+	self.followed = now
 	if not path:IsValid() then return "reached" end
 	if bot.loco:IsStuck() then
 		-- reported once (the class may vault or hop), then cleared, its path
@@ -426,11 +488,13 @@ local DEFAULT_ON_COMPUTE_PATH = ENT.OnComputePath
 -- hull, the verdict kept); the mode's strategy (cost), else the base rule: the length of each
 -- link or the ladder it climbs, plus OnComputePath, a link rising past its jump or falling
 -- past its death drop refused (the mesh links a slope up to a deck no body climbs), and a
--- sprint jump the mesh lays refused to a bot that cannot make it; and the search's bound.
-function ENT:PathCostSpec(cost, bound)
+-- sprint jump the mesh lays refused to a bot that cannot make it; and the search's bound, on
+-- its cost and on the links it prices (nil: none).
+function ENT:PathCostSpec(cost, bound, links)
 	local sprintJumps = self.LocomotionDefaults.SprintJumps
 	return {
 		bound = bound,
+		links = links,
 		clearance = Host.current:PathClearance(self),
 		cost = cost,
 		jumpHeight = self.loco:GetJumpHeight(),
@@ -446,14 +510,14 @@ end
 -- Its path's cost as a spec the engine's own search prices with no Lua a link
 -- (engine.ComputePath), or nil where pricing it calls Lua a link: a class that adds to a link
 -- (OnComputePath), or a mode's strategy (the AI war's, WS.WarSoldier's own NativePathSpec).
-function ENT:NativePathSpec(bound)
-	local spec = self:PathCostSpec(nil, bound)
+function ENT:NativePathSpec(bound, links)
+	local spec = self:PathCostSpec(nil, bound, links)
 	if spec.extra then return nil end
 	return spec
 end
 
 -- The cost its path search takes (Path:Compute's generator): cost, the mode's strategy (nil:
--- the base rule), within bound (nil: none). The Lua twin, unless the class asks for the native
+-- the base rule), within bound and links (nil: none). The Lua twin, unless the class asks for the native
 -- (ENT.NativePathCost) and the binary reads the engine's areas directly
 -- (nextsoldier.locomotion.path_cost.Direct). Live, the two price a full-mesh search alike
 -- (2.0 against 2.1 ms warm, the same routes), the native's first runs slower, and what a link
@@ -461,8 +525,8 @@ end
 -- twin stays the default until the native beats it.
 ENT.NativePathCost = false
 
-function ENT:GetPathGenerator(cost, bound)
-	local spec = self:PathCostSpec(cost, bound)
+function ENT:GetPathGenerator(cost, bound, links)
+	local spec = self:PathCostSpec(cost, bound, links)
 	local native = nextsoldier.locomotion.path_cost
 	if self.NativePathCost and native and native.Direct then return native.New(spec) end
 	return Locomotion.PricedInLua(spec)

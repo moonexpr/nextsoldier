@@ -75,6 +75,8 @@ struct NativeCost {
     direct: &'static Direct,
     ladder_length: usize,
     bound: f64,
+    /// Links still to be priced before each is refused (spec.links; nil: no limit).
+    links: f64,
     limits: Limits,
     /// Absolute stack indices, resolved once a search (0: none): the spec, the sprint jumps
     /// the bot was asked of, the clearance and its two memos, the laid sprint links.
@@ -286,6 +288,10 @@ unsafe fn price(
     }
     let l = cost.l;
     let layout = cost.direct.layout;
+    if cost.links < 1.0 {
+        return IMPASSABLE;
+    }
+    cost.links -= 1.0;
     let so_far = f64::from(field::<f32>(from, layout.cost_so_far));
     if past_bound(so_far, cost.bound) {
         return IMPASSABLE;
@@ -411,6 +417,7 @@ unsafe extern "C-unwind" fn compute_path(l: L) -> c_int {
         );
     }
     let bound = spec_number(l, 4, c"bound", Some(f64::INFINITY));
+    let links = spec_number(l, 4, c"links", Some(f64::INFINITY));
     let limits = Limits {
         jump_height: spec_number(l, 4, c"jumpHeight", None),
         death_drop_height: spec_number(l, 4, c"deathDropHeight", None),
@@ -445,6 +452,7 @@ unsafe extern "C-unwind" fn compute_path(l: L) -> c_int {
         direct,
         ladder_length: layout.ladder_length,
         bound,
+        links,
         limits,
         spec: 4,
         told: 5,
