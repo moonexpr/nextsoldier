@@ -18,7 +18,6 @@ use crate::behavior::main_nextbot::{self, Legs};
 use crate::behavior::main_nextsoldier::{
     self, create_next_soldier, release_soldier, Head, Soldier,
 };
-use crate::behavior::{main_nextlegs, monitor_nextsoldier_scenario, monitor_nextsoldier_tactical};
 use crate::body::look::{Angles, Kind as SourceKind, Look, Point, Priority, Source, Tuning};
 use crate::hook::{guard, Swap};
 use crate::image::Image;
@@ -157,28 +156,26 @@ pub(crate) unsafe fn new_tree(nextbot: usize) -> Tree {
     Tree { behavior, shadow }
 }
 
-/// A kind of action implemented in Rust. Its Lua table is only its config; what it
-/// overrides of Action<CLuaNextBot> is its own module's. `engine.<name>` makes a config.
+/// A kind of action implemented in Rust: a pure `Act` (`crate::behavior::act`), bound by
+/// `crate::act_bind`. Its Lua table is only its config; `engine.<name>` makes a config. A
+/// new action of a kind starts with its state 0, which its act unpacks fresh.
 pub(crate) struct Kind {
     pub name: &'static CStr,
     /// (slot of the primary vtable, what answers it)
     pub slots: fn() -> Vec<(usize, usize)>,
-    /// The action's `state`, from its config at the given index.
-    pub init: unsafe fn(L, c_int) -> u64,
     pub constructor: CFunction,
 }
 
 const KINDS: &[&Kind] = &[
-    &monitor_nextsoldier_tactical::KIND,
-    &monitor_nextsoldier_scenario::KIND,
-    &main_nextlegs::KIND,
+    &crate::act_bind::TACTICAL,
+    &crate::act_bind::SCENARIO,
+    &crate::act_bind::LEGS,
 ];
 
 struct NativeTables {
     name: &'static CStr,
     primary: Box<[usize]>,
     query: Box<[usize]>,
-    init: unsafe fn(L, c_int) -> u64,
 }
 
 static mut BINDING: Option<Binding> = None;
@@ -401,9 +398,9 @@ unsafe fn new_action(l: L, table: c_int, me: c_int) -> *mut LuaAction {
     (api.getfield)(l, table, NATIVE_KIND.as_ptr());
     let kind = string_at(l, -1);
     let native = b.natives.iter().find(|n| kind == Some(n.name.to_bytes()));
-    let (vtable, query_vtable, state) = match native {
-        Some(n) => (n.primary.as_ptr(), n.query.as_ptr(), (n.init)(l, table)),
-        None => (b.primary.as_ptr(), b.query.as_ptr(), 0),
+    let (vtable, query_vtable) = match native {
+        Some(n) => (n.primary.as_ptr(), n.query.as_ptr()),
+        None => (b.primary.as_ptr(), b.query.as_ptr()),
     };
     (api.settop)(l, top);
     push_actions(l);
@@ -422,7 +419,7 @@ unsafe fn new_action(l: L, table: c_int, me: c_int) -> *mut LuaAction {
     (*field::<EventResult>(action.cast(), layout.event)).kind = CONTINUE;
     *tail(action) = Tail {
         id,
-        state,
+        state: 0,
         ended: false,
     };
     b.live.borrow_mut().insert(action);
@@ -2157,7 +2154,6 @@ unsafe fn bind(l: L) -> Result<Binding, String> {
                 name: kind.name,
                 primary: own,
                 query: query.clone(),
-                init: kind.init,
             }
         })
         .collect();

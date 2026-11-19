@@ -1,64 +1,45 @@
 //! The root of the tree a soldier runs beside its main one, as L4D2's survivors run their
 //! legs: NextLegs. It runs what its config starts it on; how a group keeps apart
 //! is the soldier's locomotion (`crate::locomotion`).
+//!
+//! A pure `Act`: the binding (`crate::act_bind`) makes what it names from its config.
 
-#[cfg(all(windows, target_arch = "x86_64"))]
-pub(crate) use hooks::KIND;
+use super::act::{Act, Event};
+use std::ffi::CStr;
 
-#[cfg(all(windows, target_arch = "x86_64"))]
-mod hooks {
-    use crate::engine::{self, Kind};
-    use crate::layout::*;
-    use foundation::lua::{api, raise_where, L, TTABLE};
-    use std::ffi::{c_int, c_void, CStr};
+/// What NextLegs asks to have made.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LegsMake {
+    /// Its config's `initial`, the action it runs first.
+    Initial,
+}
 
-    const NAME: &CStr = c"NextLegs";
+/// NextLegs: it reads nothing of the world and keeps nothing.
+pub struct NextLegs;
 
-    pub(crate) const KIND: Kind = Kind {
-        name: NAME,
-        slots,
-        init,
-        constructor,
-    };
+impl Act for NextLegs {
+    const NAME: &'static CStr = c"NextLegs";
+    const EVENTS: &'static [Event] = &[Event::InitialContained];
+    type Port = ();
+    type State = ();
+    type Make = LegsMake;
 
-    fn slots() -> Vec<(usize, usize)> {
-        vec![(INITIAL_CONTAINED, initial_contained as *const () as usize)]
+    fn initial(_port: &mut ()) -> ((), Option<LegsMake>) {
+        ((), Some(LegsMake::Initial))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_initial_runs_what_its_config_starts_it_on() {
+        assert_eq!(NextLegs::initial(&mut ()), ((), Some(LegsMake::Initial)));
     }
 
-    unsafe fn init(_l: L, _config: c_int) -> u64 {
-        0
-    }
-
-    /// engine.NextLegs{ initial } -> the root, for engine.InsertGroup: `initial`
-    /// the action it runs first.
-    unsafe extern "C-unwind" fn constructor(l: L) -> c_int {
-        let api = api();
-        (api.settop)(l, 1);
-        (api.checktype)(l, 1, TTABLE);
-        (api.getfield)(l, 1, c"initial".as_ptr());
-        if (api.type_of)(l, -1) != TTABLE {
-            raise_where(l, "NextLegs needs the action it runs first".into());
-        }
-        (api.settop)(l, 1);
-        engine::mark_config(l, NAME);
-        1
-    }
-
-    unsafe extern "win64" fn initial_contained(
-        this: *mut LuaAction,
-        _me: *mut c_void,
-    ) -> *mut Action {
-        engine::guarded(
-            "NextLegs initial_contained",
-            || initial_contained_body(this, _me),
-            std::ptr::null_mut,
-        )
-    }
-
-    unsafe fn initial_contained_body(this: *mut LuaAction, _me: *mut c_void) -> *mut Action {
-        engine::with_config(this, |l| {
-            (api().getfield)(l, -1, c"initial".as_ptr());
-            engine::action_from_top(l, this)
-        })
+    #[test]
+    fn test_events_are_only_its_start() {
+        assert_eq!(NextLegs::EVENTS, &[Event::InitialContained]);
     }
 }

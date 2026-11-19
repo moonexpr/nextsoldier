@@ -32,6 +32,9 @@ pub mod vision;
 pub(crate) mod engine;
 
 #[cfg(all(windows, target_arch = "x86_64"))]
+pub(crate) mod act_bind;
+
+#[cfg(all(windows, target_arch = "x86_64"))]
 pub(crate) mod actor_bind;
 
 #[cfg(all(windows, target_arch = "x86_64"))]

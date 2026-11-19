@@ -30,6 +30,11 @@ impl Made {
     pub fn new(action: *mut Action) -> Option<Self> {
         NonNull::new(action).map(Made)
     }
+
+    /// The action, for an engine slot that answers with one.
+    pub fn as_ptr(self) -> *mut Action {
+        self.0.as_ptr()
+    }
 }
 
 /// NextBotBehavior.h's ActionResultType, each with what it needs.

@@ -44,7 +44,7 @@ batteries, [docs/batteries.md](docs/batteries.md).
 | `native/src/engine.rs` | The binding: cloned vtables, hooks that call Lua, and the `nextsoldier.engine` library |
 | `lua/includes/modules/action_registry.lua` | The actions a NextBot runs, registered by name as player classes are (`Register`, `Get`, `New`): a global, loaded with `require("action_registry")` |
 | `native/src/root.rs` | The root a NextBot adopts in `CLuaBehaviour`'s place: which of `CLuaBehaviour`'s slots it keeps (the `NEXTBOT` hooks' handlers) and which are ours, checked slot by slot against the running binary |
-| `native/src/behavior/` | `main_nextsoldier` (a bot player's intention), `main_nextbot` (a NextBot's intention with legs), `main_nextlegs` (the tree that runs beside them), and the native `TacticalMonitor` and `ScenarioMonitor` |
+| `native/src/behavior/` | `main_nextsoldier` (a bot player's intention), `main_nextbot` (a NextBot's intention with legs), `main_nextlegs` (the tree that runs beside them), and the native `TacticalMonitor` and `ScenarioMonitor`. These three are pure `Act`s (`act.rs`): decisions only, no vtable, pointer or Lua stack; `native/src/act_bind.rs` binds every `Act` to the engine |
 | `native/src/body/` | `look` (IBody head aim, run every tick), `attention` (the focus model, which also has a Lua twin), `reach` (engine functions read from the Lua glue) |
 | `native/src/{locomotion,vision,outcome,scenarios}.rs` | Plain-Rust models that the tests cover: group separation, closest known entity, action results, the scenario registry |
 | `native/src/unbound.rs` | The entry point on any build other than win64. It publishes `nextsoldier.engine` as refused and gives the reason |
@@ -144,9 +144,9 @@ engine.Look(bot, { settle = ..., steady_rate = ..., turn_rate = ..., interval = 
 `compiled`, `ContextOf`, `SidesOf`, `MakeRetreat` and `LegsAtEase` stand for
 whatever the hosting mode provides. The config fields are documented on the
 constructors
-([tactical](native/src/behavior/monitor_nextsoldier_tactical.rs#L61-L82),
-[scenario](native/src/behavior/monitor_nextsoldier_scenario.rs#L114-L138),
-[NextLegs](native/src/behavior/main_nextlegs.rs#L32-L45),
+([tactical](native/src/act_bind.rs#L255-L257),
+[scenario](native/src/act_bind.rs#L380-L385),
+[NextLegs](native/src/act_bind.rs#L435-L436),
 [Look](native/src/engine.rs#L1461-L1491)).
 
 ### `nextsoldier.engine` (bound servers only)

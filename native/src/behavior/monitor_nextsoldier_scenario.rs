@@ -9,6 +9,11 @@
 //! only every `rechoose` seconds (PERFORMANCE §3.1 #3), its first wait phased by the action's
 //! id so a wave does not choose on one tick; its interrupts are asked every update, as a
 //! flag picked up must be heard at once.
+//!
+//! A pure `Act`: the binding (`crate::act_bind`) reads its config and calls its Lua for it.
+
+use super::act::{Act, Decision, Event, Pack, Why};
+use std::ffi::CStr;
 
 /// What its Update does, in TF2's order.
 #[derive(Debug, PartialEq)]
@@ -63,217 +68,111 @@ pub fn first_wait(id: u32, rechoose: f32) -> f32 {
     rechoose * (1.0 + (id % PHASES) as f32 / PHASES as f32)
 }
 
-#[cfg(all(windows, target_arch = "x86_64"))]
-pub(crate) use hooks::KIND;
+/// What a scenario monitor reads of the world.
+pub trait ScenarioPort {
+    /// The action's id, which phases its first wait.
+    fn id(&mut self) -> u32;
+    /// Its config's `rechoose`, when it is a number.
+    fn rechoose(&mut self) -> Option<f32>;
+    /// Its config's `choose(me)`: the place chosen now; nil and a failure alike are none.
+    fn choose(&mut self) -> Option<u32>;
+    /// Whether its config's `monitors[place]` names a behaviour.
+    fn names_behavior(&mut self, place: u32) -> bool;
+    /// Whether the interrupt at `index` (from 0, in its config's order) holds now: its
+    /// `when(me)`, a failure false; none past the list's end.
+    fn interrupt_holds(&mut self, index: u32) -> Option<bool>;
+}
 
-#[cfg(all(windows, target_arch = "x86_64"))]
-mod hooks {
-    use super::{decode, due, encode, first_wait, step, Step, RECHOOSE};
-    use crate::engine::{self, Kind};
-    use crate::layout::*;
-    use crate::outcome::{Made, Outcome, Reason};
-    use foundation::lua::{api, raise_where, string_at, L, TFUNCTION, TNUMBER, TTABLE};
-    use std::ffi::{c_int, c_void, CStr};
-    use std::ptr::null_mut;
+/// What a scenario monitor asks to have made.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ScenarioMake {
+    /// `behaviors[monitors[place]](me)`.
+    Named(u32),
+    /// `sides(me)`, for a place naming no behaviour.
+    Sides,
+    /// Another of itself, with its config: starting over.
+    Again,
+    /// `interrupts[index].action(me)`, its reason the interrupt's.
+    Interrupt(u32),
+}
 
-    const NAME: &CStr = c"ScenarioMonitor";
+/// What it keeps between updates: the place it chose, and the seconds until it chooses
+/// again.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Chosen {
+    pub place: Option<u32>,
+    pub wait: f32,
+}
 
-    pub(crate) const KIND: Kind = Kind {
-        name: NAME,
-        slots,
-        init,
-        constructor,
-    };
+impl Pack for Chosen {
+    fn pack(self) -> u64 {
+        encode(self.place, self.wait)
+    }
+    fn unpack(bits: u64) -> Self {
+        let (place, wait) = decode(bits);
+        Chosen { place, wait }
+    }
+}
 
-    fn slots() -> Vec<(usize, usize)> {
-        vec![
-            (UPDATE, update as *const () as usize),
-            (INITIAL_CONTAINED, initial_contained as *const () as usize),
-        ]
+/// Its seconds between choices: its config's when positive, else RECHOOSE.
+fn rechoose(port: &mut dyn ScenarioPort) -> f32 {
+    port.rechoose()
+        .filter(|given| *given > 0.0)
+        .unwrap_or(RECHOOSE)
+}
+
+/// The first interrupt that holds, in order.
+fn interrupted(port: &mut dyn ScenarioPort) -> Option<u32> {
+    (0..)
+        .map_while(|index| port.interrupt_holds(index).map(|holds| (index, holds)))
+        .find_map(|(index, holds)| holds.then_some(index))
+}
+
+/// The scenario monitor.
+pub struct ScenarioMonitor;
+
+impl Act for ScenarioMonitor {
+    const NAME: &'static CStr = c"ScenarioMonitor";
+    const EVENTS: &'static [Event] = &[Event::InitialContained, Event::Update];
+    type Port = dyn ScenarioPort;
+    type State = Chosen;
+    type Make = ScenarioMake;
+
+    /// Chooses, and runs the behaviour the chosen place names, else the sides.
+    fn initial(port: &mut Self::Port) -> (Chosen, Option<ScenarioMake>) {
+        let place = port.choose();
+        let wait = first_wait(port.id(), rechoose(port));
+        let make = match place {
+            Some(place) if port.names_behavior(place) => ScenarioMake::Named(place),
+            _ => ScenarioMake::Sides,
+        };
+        (Chosen { place, wait }, Some(make))
     }
 
-    /// The seconds between its choices: its config's `rechoose`, else RECHOOSE.
-    unsafe fn rechoose(this: *mut LuaAction) -> f32 {
-        engine::with_config(this, |l| {
-            let api = api();
-            (api.getfield)(l, -1, c"rechoose".as_ptr());
-            let given = (api.tonumber)(l, -1) as f32;
-            if (api.type_of)(l, -1) == TNUMBER && given > 0.0 {
-                given
-            } else {
-                RECHOOSE
-            }
-        })
-    }
-
-    /// Chosen when it starts (InitialContainedAction).
-    unsafe fn init(_l: L, _config: c_int) -> u64 {
-        0
-    }
-
-    /// engine.ScenarioMonitor{ choose, monitors, behaviors, sides, interrupts } -> the
-    /// monitor, as a TacticalMonitor's `scenario`: `choose(me)` the place chosen (a whole
-    /// number) or nil, `monitors` place -> the name of the behaviour it runs (none: the
-    /// sides), `behaviors` name -> a function of the soldier making it, `sides(me)` what it
-    /// runs for a place naming none, `interrupts` a list, in order, of { when(me),
-    /// action(me), reason }, and `rechoose`, the seconds between its choices (RECHOOSE when
-    /// none).
-    unsafe extern "C-unwind" fn constructor(l: L) -> c_int {
-        let api = api();
-        (api.settop)(l, 1);
-        (api.checktype)(l, 1, TTABLE);
-        (api.getfield)(l, 1, c"choose".as_ptr());
-        if (api.type_of)(l, -1) != TFUNCTION {
-            raise_where(
-                l,
-                "ScenarioMonitor needs choose(me), the place it runs".into(),
-            );
-        }
-        (api.settop)(l, 1);
-        engine::mark_config(l, NAME);
-        1
-    }
-
-    /// choose(config, me) -> config.choose(me): a C function, so that what it calls of Lua
-    /// runs protected.
-    unsafe extern "C-unwind" fn choose(l: L) -> c_int {
-        let api = api();
-        (api.settop)(l, 2);
-        (api.getfield)(l, 1, c"choose".as_ptr());
-        (api.pushvalue)(l, 2);
-        (api.call)(l, 1, 1);
-        1
-    }
-
-    /// Its rechoose, read only on the update that chooses: none of its config is read between.
-    unsafe fn rechoose_when(this: *mut LuaAction, wait: f32, interval: f32) -> f32 {
-        if wait - interval <= 0.0 {
-            rechoose(this)
+    /// Between choices what it chose stands, and only its interrupts are asked; its
+    /// rechoose is read only on the update that chooses.
+    fn update(
+        state: Chosen,
+        port: &mut Self::Port,
+        interval: f32,
+    ) -> (Chosen, Decision<ScenarioMake>) {
+        let was = state.place;
+        let every = if state.wait - interval <= 0.0 {
+            rechoose(port)
         } else {
             RECHOOSE
-        }
-    }
-
-    /// The place chosen now; nil and a failure alike are none.
-    unsafe fn chosen(this: *mut LuaAction) -> Option<u32> {
-        engine::with_config(this, |l| {
-            let api = api();
-            let config = (api.gettop)(l);
-            (api.pushcclosure)(l, choose, 0);
-            let called = engine::call_with_config(l, this, config);
-            (called && (api.type_of)(l, -1) == TNUMBER).then(|| (api.tonumber)(l, -1) as u32)
-        })
-    }
-
-    /// What the entry at `place` runs: the behaviour its monitor names, else the sides.
-    unsafe extern "win64" fn initial_contained(
-        this: *mut LuaAction,
-        _me: *mut c_void,
-    ) -> *mut Action {
-        engine::guarded(
-            "ScenarioMonitor initial_contained",
-            || initial_contained_body(this, _me),
-            null_mut,
-        )
-    }
-
-    unsafe fn initial_contained_body(this: *mut LuaAction, _me: *mut c_void) -> *mut Action {
-        let place = chosen(this);
-        engine::tail(this).state = encode(place, first_wait(engine::tail(this).id, rechoose(this)));
-        engine::with_config(this, |l| {
-            let api = api();
-            let config = (api.gettop)(l);
-            if let Some(place) = place {
-                (api.getfield)(l, config, c"monitors".as_ptr());
-                if (api.type_of)(l, -1) == TTABLE {
-                    (api.rawgeti)(l, -1, place as c_int);
-                } else {
-                    (api.pushnil)(l);
-                }
-                if string_at(l, -1).is_some() {
-                    let monitor = (api.gettop)(l);
-                    (api.getfield)(l, config, c"behaviors".as_ptr());
-                    if (api.type_of)(l, -1) == TTABLE {
-                        (api.pushvalue)(l, monitor);
-                        (api.rawget)(l, -2);
-                        return engine::made_by(l, this);
-                    }
-                    return null_mut();
-                }
+        };
+        let (choose, wait) = due(state.wait, interval, every);
+        let now = if choose { port.choose() } else { was };
+        let decision = match step(was, now) {
+            Step::StartOver => {
+                Decision::ChangeTo(ScenarioMake::Again, Why::Text(c"scenario changed"))
             }
-            (api.getfield)(l, config, c"sides".as_ptr());
-            engine::made_by(l, this)
-        })
-    }
-
-    /// The first interrupt whose `when` holds: its action, and its reason.
-    unsafe fn interrupted(this: *mut LuaAction) -> Option<(Made, Reason)> {
-        engine::with_config(this, |l| {
-            let api = api();
-            (api.getfield)(l, -1, c"interrupts".as_ptr());
-            let list = (api.gettop)(l);
-            if (api.type_of)(l, list) != TTABLE {
-                return None;
-            }
-            let mut i = 1;
-            loop {
-                (api.settop)(l, list);
-                (api.rawgeti)(l, list, i);
-                let interrupt = (api.gettop)(l);
-                if (api.type_of)(l, interrupt) != TTABLE {
-                    return None;
-                }
-                (api.getfield)(l, interrupt, c"when".as_ptr());
-                if engine::call_with_me(l, this, |_| 0) && (api.toboolean)(l, -1) != 0 {
-                    (api.getfield)(l, interrupt, c"action".as_ptr());
-                    let made = Made::new(engine::made_by(l, this))?;
-                    (api.getfield)(l, interrupt, c"reason".as_ptr());
-                    let reason = string_at(l, -1).map_or(Reason::NONE, engine::interned);
-                    return Some((made, reason));
-                }
-                i += 1;
-            }
-        })
-    }
-
-    unsafe extern "win64" fn update(
-        this: *mut LuaAction,
-        ret: *mut ActionResult,
-        _me: *mut u8,
-        interval: f32,
-    ) -> *mut ActionResult {
-        engine::guarded(
-            "ScenarioMonitor update",
-            || update_body(this, ret, _me, interval),
-            || {
-                ret.write(Outcome::Continue.action_result());
-                ret
-            },
-        )
-    }
-
-    unsafe fn update_body(
-        this: *mut LuaAction,
-        ret: *mut ActionResult,
-        _me: *mut u8,
-        interval: f32,
-    ) -> *mut ActionResult {
-        let (was, wait) = decode(engine::tail(this).state);
-        let (choose, wait) = due(wait, interval, rechoose_when(this, wait, interval));
-        // between choices, what it chose stands: only its interrupts are asked
-        let now = if choose { chosen(this) } else { was };
-        engine::tail(this).state = encode(was, wait);
-        let outcome = match step(was, now) {
-            Step::StartOver => Made::new(engine::same_again(this))
-                .map_or(Outcome::Continue, |made| {
-                    Outcome::ChangeTo(made, Reason::of(c"scenario changed"))
-                }),
-            Step::Interrupts => interrupted(this).map_or(Outcome::Continue, |(made, reason)| {
-                Outcome::SuspendFor(made, reason)
+            Step::Interrupts => interrupted(port).map_or(Decision::Continue, |index| {
+                Decision::SuspendFor(ScenarioMake::Interrupt(index), Why::Given)
             }),
         };
-        ret.write(outcome.action_result());
-        ret
+        (Chosen { place: was, wait }, decision)
     }
 }
 
@@ -351,5 +250,169 @@ mod tests {
         assert_eq!(waits[0], 1.0);
         assert!(waits.windows(2).all(|w| w[0] < w[1]), "{waits:?}");
         assert_eq!(first_wait(8, 1.0), 1.0, "the phases come round");
+    }
+    /// A world of plain values: what it chooses, its config, and its interrupts' answers.
+    #[derive(Default)]
+    struct Fake {
+        id: u32,
+        rechoose: Option<f32>,
+        choice: Option<u32>,
+        named: Vec<u32>,
+        holds: Vec<bool>,
+        chose: u32,
+        read_rechoose: u32,
+        asked: Vec<u32>,
+    }
+
+    impl ScenarioPort for Fake {
+        fn id(&mut self) -> u32 {
+            self.id
+        }
+        fn rechoose(&mut self) -> Option<f32> {
+            self.read_rechoose += 1;
+            self.rechoose
+        }
+        fn choose(&mut self) -> Option<u32> {
+            self.chose += 1;
+            self.choice
+        }
+        fn names_behavior(&mut self, place: u32) -> bool {
+            self.named.contains(&place)
+        }
+        fn interrupt_holds(&mut self, index: u32) -> Option<bool> {
+            self.asked.push(index);
+            self.holds.get(index as usize).copied()
+        }
+    }
+
+    fn chosen(place: Option<u32>, wait: f32) -> Chosen {
+        Chosen { place, wait }
+    }
+
+    #[test]
+    fn test_chosen_survives_its_bits() {
+        let state = chosen(Some(4), 0.25);
+        assert_eq!(Chosen::unpack(state.pack()), state);
+        assert_eq!(Chosen::unpack(0), chosen(None, 0.0));
+    }
+
+    #[test]
+    fn test_initial_runs_the_behaviour_its_place_names() {
+        let mut port = Fake {
+            choice: Some(2),
+            named: vec![2],
+            ..Fake::default()
+        };
+        let (state, make) = ScenarioMonitor::initial(&mut port);
+        assert_eq!(make, Some(ScenarioMake::Named(2)));
+        assert_eq!(state, chosen(Some(2), first_wait(0, RECHOOSE)));
+    }
+
+    #[test]
+    fn test_initial_a_place_naming_nothing_runs_the_sides() {
+        let mut port = Fake {
+            choice: Some(2),
+            ..Fake::default()
+        };
+        assert_eq!(
+            ScenarioMonitor::initial(&mut port).1,
+            Some(ScenarioMake::Sides)
+        );
+        let mut port = Fake::default();
+        assert_eq!(
+            ScenarioMonitor::initial(&mut port).1,
+            Some(ScenarioMake::Sides),
+            "no choice"
+        );
+    }
+
+    #[test]
+    fn test_initial_phases_its_first_wait_by_its_id_and_rechoose() {
+        let mut port = Fake {
+            id: 3,
+            rechoose: Some(2.0),
+            ..Fake::default()
+        };
+        assert_eq!(
+            ScenarioMonitor::initial(&mut port).0.wait,
+            first_wait(3, 2.0)
+        );
+    }
+
+    #[test]
+    fn test_initial_a_rechoose_not_positive_is_none() {
+        for given in [Some(0.0), Some(-1.0), None] {
+            let mut port = Fake {
+                rechoose: given,
+                ..Fake::default()
+            };
+            assert_eq!(
+                ScenarioMonitor::initial(&mut port).0.wait,
+                first_wait(0, RECHOOSE),
+                "{given:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_update_between_choices_asks_only_its_interrupts() {
+        let mut port = Fake {
+            choice: Some(9),
+            ..Fake::default()
+        };
+        let (state, decision) = ScenarioMonitor::update(chosen(Some(1), 1.0), &mut port, 0.1);
+        assert_eq!((port.chose, port.read_rechoose), (0, 0));
+        assert_eq!(state, chosen(Some(1), 0.9));
+        assert_eq!(decision, Decision::Continue);
+    }
+
+    #[test]
+    fn test_update_a_changed_choice_starts_it_over() {
+        let mut port = Fake {
+            choice: Some(2),
+            rechoose: Some(3.0),
+            ..Fake::default()
+        };
+        let (state, decision) = ScenarioMonitor::update(chosen(Some(1), 0.1), &mut port, 0.1);
+        assert_eq!(
+            decision,
+            Decision::ChangeTo(ScenarioMake::Again, Why::Text(c"scenario changed"))
+        );
+        assert_eq!(
+            state,
+            chosen(Some(1), 3.0),
+            "the place it started with, a whole wait"
+        );
+        assert_eq!(
+            port.asked,
+            Vec::<u32>::new(),
+            "starting over asks no interrupt"
+        );
+    }
+
+    #[test]
+    fn test_update_the_same_choice_suspends_for_the_first_interrupt_that_holds() {
+        let mut port = Fake {
+            choice: Some(1),
+            holds: vec![false, true, true],
+            ..Fake::default()
+        };
+        let (_, decision) = ScenarioMonitor::update(chosen(Some(1), 0.0), &mut port, 0.1);
+        assert_eq!(
+            decision,
+            Decision::SuspendFor(ScenarioMake::Interrupt(1), Why::Given)
+        );
+        assert_eq!(port.asked, vec![0, 1], "none asked after one holds");
+    }
+
+    #[test]
+    fn test_update_no_interrupt_holding_continues() {
+        let mut port = Fake {
+            holds: vec![false, false],
+            ..Fake::default()
+        };
+        let (_, decision) = ScenarioMonitor::update(chosen(None, 1.0), &mut port, 0.1);
+        assert_eq!(decision, Decision::Continue);
+        assert_eq!(port.asked, vec![0, 1, 2], "to the list's end");
     }
 }
