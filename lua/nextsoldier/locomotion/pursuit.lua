@@ -24,20 +24,20 @@ FAIL_WAIT = 0.005
 FAIL_WAIT_MAX = 2
 
 -- A search is bounded, so a goal it cannot reach does not drain every area reachable from
--- its start, each a Lua cost call (ARCHITECTURE §7.2): it gives up on a route that has cost
+-- its start, each a Lua cost call (PERFORMANCE §1.3): it gives up on a route that has cost
 -- more than SEARCH_SPAN times the straight distance to its goal, and never less than
 -- SEARCH_MIN (TF2's maxPathLength, made relative). A goal farther than GOAL_SNAP from any nav
 -- area is not searched at all.
 SEARCH_SPAN, SEARCH_MIN = 4, 4096
 -- And on what it does: it prices at most SEARCH_LINKS links, past which each is refused and the
 -- path is made to the area nearest its goal it reached, so no one search takes a tick whole
--- (ARCHITECTURE §8). A chase made again within a second walks on from nearer.
+-- (PERFORMANCE §3.2). A chase made again within a second walks on from nearer.
 SEARCH_LINKS = 3000
 GOAL_SNAP = 128
 
 -- A walker's path ages out at its mode's repathAge times its own scale, from 1 up to
 -- 1 + AGE_JITTER, so walkers made together (a respawn wave) do not all repath on one update,
--- as TF2's bots replan every 1 to 2 seconds (ARCHITECTURE §7.4 #10).
+-- as TF2's bots replan every 1 to 2 seconds (PERFORMANCE §2.2 #10).
 AGE_JITTER = 0.25
 local AGE_PHASES = 8
 
@@ -141,7 +141,7 @@ end
 
 -- What the path searches of one tick may spend together, shared by every walker: a search starts
 -- only while the tick has spent less, the tick's first always, so a wave of repaths (a respawn
--- wave, a squad's new goal) spreads over ticks rather than taking one whole (ARCHITECTURE §8: a
+-- wave, a squad's new goal) spreads over ticks rather than taking one whole (PERFORMANCE §3.2: a
 -- spike, not the steady cost, is what a player feels). A walker refused keeps the path it has and
 -- asks again next tick. Seconds; 0 or less, no limit.
 PATH_BUDGET = 0.002

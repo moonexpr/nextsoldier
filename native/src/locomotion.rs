@@ -11,7 +11,7 @@ const TOGETHER: f32 = 1.0;
 const GOLDEN_ANGLE: f32 = 2.399_963;
 
 /// How many ticks a soldier's separation is spread over: computed on one tick in this many, its
-/// turn by its key, and held between (ARCHITECTURE §7.4 #1), so a wave does not all compute it
+/// turn by its key, and held between (PERFORMANCE §2.2 #1), so a wave does not all compute it
 /// on one tick.
 pub const SEPARATION_PHASES: u64 = 4;
 

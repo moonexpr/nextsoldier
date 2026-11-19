@@ -22,7 +22,7 @@ require("action_registry")
 
 -- The live bots on this base, which others' noises reach; and, read through its metatable so
 -- it is no key among them, ACTIVE_TARGET: how many agents active at once NextSoldier is built and
--- measured for, the reference its per-agent budgets are set against (docs/ARCHITECTURE.md §8).
+-- measured for, the reference its per-agent budgets are set against (docs/PERFORMANCE.md §3.2).
 -- Nothing is refused past it.
 nextsoldier.bots = nextsoldier.bots or setmetatable({}, { __mode = "k", __index = { ACTIVE_TARGET = 32 } })
 

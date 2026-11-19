@@ -154,7 +154,7 @@ impl Look {
     }
 
     /// Its first friend look put off by `share` (0 to 1) of its interval, so heads configured
-    /// together do not all look round on one tick (ARCHITECTURE §7.4 #1).
+    /// together do not all look round on one tick (PERFORMANCE §2.2 #1).
     pub fn phase_friend(&mut self, share: f32) {
         let every = self.sources.iter().find_map(|source| match source.kind {
             Kind::Friend { every, .. } => Some(every),

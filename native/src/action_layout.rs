@@ -1,5 +1,5 @@
 //! Where `Action<CLuaNextBot>`'s fields are, which RTTI cannot check: a GMod update could move
-//! them and nothing at bind would say so (ARCHITECTURE §7.3 #6, §2.1). The binding reads and
+//! them and nothing at bind would say so (ARCHITECTURE §6.3 #6, §2.1). The binding reads and
 //! writes them through this layout rather than a compiled struct, so a moved field is fixed by a
 //! gamedata file (`data/nextsoldier/action_layout.json`, read as the module opens), not a
 //! rebuild, as sourcemod's actions.ext reads its offsets from gamedata.

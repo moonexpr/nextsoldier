@@ -6,7 +6,7 @@
 //! registry is NextSoldier's (wartactics.scenarios is the war's, and answers as a chooser).
 //!
 //! The choice (its `choose(me)`, Lua) is made again
-//! only every `rechoose` seconds (ARCHITECTURE §8.3), its first wait phased by the action's
+//! only every `rechoose` seconds (PERFORMANCE §3.1 #3), its first wait phased by the action's
 //! id so a wave does not choose on one tick; its interrupts are asked every update, as a
 //! flag picked up must be heard at once.
 

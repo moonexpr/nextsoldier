@@ -16,11 +16,13 @@ the job of whatever mode hosts the soldiers. The two addons meet only in
 `wartactics.bridge`
 ([jaycemod `docs/ns-split.md`](https://github.com/moonexpr/jaycemod/blob/e68ff5fd8128463b0f61543972d2b1dd021bb76e/docs/ns-split.md#L10-L20)).
 
-For memory layout, FFI, concurrency, the per-tick costs and a feature
-comparison with GMod's NextBot, the SDK 2013 `CTFBot` and Left 4 Dead 2's bots,
-and the community
-projects that push NextBot further (sigsegv-mvm, Actions, CBaseNPC, NavBot), see
-**[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**.
+For memory layout, FFI, concurrency, a feature comparison with GMod's NextBot,
+the SDK 2013 `CTFBot` and Left 4 Dead 2's bots, and the community projects that
+push NextBot further (sigsegv-mvm, Actions, CBaseNPC, NavBot), see
+**[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**. For what a soldier costs per
+tick, what many-agent NextBot work elsewhere does about it, and what has been
+done here, measured against 32 active agents, see
+**[docs/PERFORMANCE.md](docs/PERFORMANCE.md)**.
 What the native side has replaced of the Lua, module by module, is
 [docs/lua-audit.md](docs/lua-audit.md); a CTFBot-like consumer of GMod's bot
 player, [docs/gmod-player-bot.md](docs/gmod-player-bot.md); the actor, squad and team
@@ -208,5 +210,5 @@ The Lua is tested by the host monorepo's LuaJIT harness (jaycemod:
 - The per-update cost of the engine-run trees has not been measured against
   the Lua chart
   ([jaycemod `docs/nextsoldier-engine-behaviors.md` L149-L151, L265](https://github.com/moonexpr/jaycemod/blob/e68ff5fd8128463b0f61543972d2b1dd021bb76e/docs/nextsoldier-engine-behaviors.md#L149-L151)).
-  [docs/ARCHITECTURE.md § Hot surfaces](docs/ARCHITECTURE.md#5-hot-surfaces)
+  [docs/PERFORMANCE.md § Hot surfaces](docs/PERFORMANCE.md#1-hot-surfaces)
   lists where to look.

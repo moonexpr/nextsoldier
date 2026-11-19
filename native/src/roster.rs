@@ -1,5 +1,5 @@
 //! Who stands on which team this tick: the live players of the engine's entity list, read once a
-//! tick for every soldier (ARCHITECTURE §8.2) in place of one walk of its 128 slots, with up to
+//! tick for every soldier (PERFORMANCE §3.1 #2) in place of one walk of its 128 slots, with up to
 //! three virtual calls each, per soldier per upkeep and per update.
 //!
 //! The engine runs every bot's Upkeep once a tick, before any Update, so a tick is told without

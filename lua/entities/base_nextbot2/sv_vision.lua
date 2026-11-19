@@ -66,7 +66,7 @@ local FULL_LOOK = 5
 local PVS_CULL = CreateConVar("nextbot2_vision_pvs", "1", FCVAR_ARCHIVE,
 	"Whether NextBot2 bots skip tracing for what their PVS leaves out (0: trace for all)", 0, 1)
 -- Periodic steps are phased by entity index over this many parts of their interval, so bots
--- made together (a respawn wave) do not all look on one tick (ARCHITECTURE §7.4 #1).
+-- made together (a respawn wave) do not all look on one tick (PERFORMANCE §2.2 #1).
 local PHASES = 8
 -- It pursues an enemy out of sight, the most dangerous it remembers, and
 -- remembers one for DrGBase's SpotDuration, which the war's orders were
@@ -312,7 +312,7 @@ function ENT:VisionUpdate(now)
 			local distance = to:Length()
 			local noticed = senses:Notices(other, now)
 			if (distance <= NOTICE_NEAR or noticed or to:Dot(facing) >= FOV_COS * distance)
-				-- what its PVS leaves out it cannot see: no trace for it (ARCHITECTURE §7.4 #3), but
+				-- what its PVS leaves out it cannot see: no trace for it (PERFORMANCE §2.2 #3), but
 				-- for what it knows of, and on its full looks (Culls)
 				and (not culls or noticed or self:TestPVS(other))
 				and (Clear(eye, center, self, other) or Clear(eye, EyesOf(other), self, other)) then

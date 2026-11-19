@@ -37,7 +37,7 @@ const REGISTRY: c_int = -10000;
 const ACTIONS: &CStr = c"nextsoldier.engine.actions";
 const NATIVE_KIND: &CStr = c"_native_kind";
 /// `debug.traceback` as it was at load, in the registry: a hook's error handler, found by one
-/// lookup on every call into Lua instead of two (ARCHITECTURE §8.5).
+/// lookup on every call into Lua instead of two (PERFORMANCE §3.1 #5).
 const TRACEBACK: &CStr = c"nextsoldier.engine.traceback";
 /// The hooks an action's class inherits without defining (engine.Defaults: the Lua twin's
 /// own, generator.state_chart's), in the registry: a hook that is one of these is no hook of
@@ -742,7 +742,7 @@ macro_rules! event_hook {
 // GMod raises as NEXTBOT hooks (OnSight, OnKilled, OnContact...) reach them through the mode
 // (an ENT hook's npc:Event, the war's own vision), with the damage and what NextSoldier means
 // by them (its OnContact is an enemy settled on, not a touch): sent here too, each would arrive
-// twice. OnWeaponFired and OnSound are the manager's fan-out to every bot (ARCHITECTURE §7.4
+// twice. OnWeaponFired and OnSound are the manager's fan-out to every bot (PERFORMANCE §2.2
 // #4), left to the host's rate limit. A Path is not told: its layout is held by no check.
 event_hook!(on_move_to_success, "OnMoveToSuccess", (path: usize), |l| 0);
 event_hook!(on_move_to_failure, "OnMoveToFailure", (path: usize, reason: i32), |l| {
@@ -1098,7 +1098,7 @@ pub(crate) unsafe fn eye_angles(entity: usize) -> Angles {
 }
 
 /// Whether the entity lives: m_lifeState read as a field where IsAlive was checked to be that
-/// read at bind (reach.rs), else the virtual (ARCHITECTURE §7.4 #8).
+/// read at bind (reach.rs), else the virtual (PERFORMANCE §2.2 #8).
 pub(crate) unsafe fn is_alive(entity: usize) -> bool {
     if binding().alive_is_field {
         return *((entity + ENTITY_LIFE_STATE) as *const u8) == 0;
