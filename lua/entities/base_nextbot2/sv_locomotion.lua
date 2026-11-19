@@ -425,7 +425,7 @@ function ENT:PathCostSpec(cost, bound)
 		cost = cost,
 		jumpHeight = self.loco:GetJumpHeight(),
 		deathDropHeight = self.loco:GetDeathDropHeight(),
-		sprints = NavGaps.Sprints(),
+		sprints = NavGaps.SprintLinks(),
 		sprintJump = sprintJumps and function(fromId, toId) return self:SprintJumpOf(fromId, toId) ~= nil end or nil,
 		extra = self.OnComputePath ~= DEFAULT_ON_COMPUTE_PATH
 			and function(from, to, ladder) return self:OnComputePath(from, to, ladder) end or nil,
@@ -433,13 +433,18 @@ function ENT:PathCostSpec(cost, bound)
 end
 
 -- The cost its path search takes (Path:Compute's generator): cost, the mode's strategy (nil:
--- the base rule), within bound (nil: none). Native where the binary reads the engine's areas
--- directly (nextsoldier.locomotion.path_cost.Direct): asking their methods through Lua's C API
--- costs more a link than the Lua twin does (4.6 against 4.0 us, live), so until then the twin.
+-- the base rule), within bound (nil: none). The Lua twin, unless the class asks for the native
+-- (ENT.NativePathCost) and the binary reads the engine's areas directly
+-- (nextsoldier.locomotion.path_cost.Direct). Live, the two price a full-mesh search alike
+-- (2.0 against 2.1 ms warm, the same routes), the native's first runs slower, and what a link
+-- still costs is the Lua each calls (the class's OnComputePath, a ladder's IsValid): so the
+-- twin stays the default until the native beats it.
+ENT.NativePathCost = false
+
 function ENT:GetPathGenerator(cost, bound)
 	local spec = self:PathCostSpec(cost, bound)
 	local native = nextsoldier.locomotion.path_cost
-	if native and native.Direct then return native.New(spec) end
+	if self.NativePathCost and native and native.Direct then return native.New(spec) end
 	return Locomotion.PricedInLua(spec)
 end
 

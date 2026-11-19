@@ -230,10 +230,18 @@ end
 -- The sprint jumps laid on the mesh, by the areas they leave and enter: what SprintCandidates
 -- found, its sweep clear. Cleared as the mesh's links are made anew.
 local sprints = PairMap.New ()
+-- the same links as a plain table, links [fromId] [toId] = true: what a path's cost reads raw,
+-- with no call a link (nextsoldier.locomotion.path_cost, and its Lua twin)
+local links = {}
 
-function Lay (candidate) sprints:Set (candidate.a, candidate.b, candidate) end
+function Lay (candidate)
+	sprints:Set (candidate.a, candidate.b, candidate)
+	links [candidate.a] = links [candidate.a] or {}
+	links [candidate.a] [candidate.b] = true
+end
 function SprintOf (fromId, toId) return sprints:Get (fromId, toId) end
--- The laid sprint jumps themselves (a world.pairmap): what a path's native cost asks Get of
--- (nextsoldier.locomotion.path_cost), with no Lua frame between where the pairmap is native.
-function Sprints () return sprints end
-function ClearSprints () sprints:Clear () end
+function SprintLinks () return links end
+function ClearSprints ()
+	sprints:Clear ()
+	links = {}
+end

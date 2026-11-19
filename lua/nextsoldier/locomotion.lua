@@ -292,7 +292,8 @@ function PricedInLua (spec)
 		if not climbs and not Walkable (fromArea:ComputeAdjacentConnectionHeightChange (area), limits) then return -1 end
 		if sprints then
 			local fromId, toId = fromArea:GetID (), area:GetID ()
-			if sprints:Get (fromId, toId) ~= nil and not (sprintJump and sprintJump (fromId, toId)) then return -1 end
+			local laid = sprints [fromId]
+			if laid and laid [toId] and not (sprintJump and sprintJump (fromId, toId)) then return -1 end
 		end
 		local more = extra and extra (fromArea, area, ladder)
 		if more ~= nil and more < 0 then return -1 end

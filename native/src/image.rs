@@ -205,6 +205,33 @@ impl<'a> Image<'a> {
         None
     }
 
+    /// The C functions of every class's Lua method `name`, as RVAs: each entry of every class's
+    /// static table that points at the name (`lua_method` gives the first alone; a name such as
+    /// GetID is several classes').
+    pub fn lua_methods(&self, name: &str) -> Vec<usize> {
+        const FUNCTION_AFTER_NAME: usize = 16;
+        let mut found = Vec::new();
+        for string in self.strings(name) {
+            let value = self.base + string as u64;
+            for s in self.sections.iter().filter(|s| !s.executable) {
+                let bytes = &self.bytes[self.range(s)];
+                for at in (0..bytes.len().saturating_sub(8)).step_by(8) {
+                    if u64_at(bytes, at) != Some(value) {
+                        continue;
+                    }
+                    let Some(function) = u64_at(bytes, at + FUNCTION_AFTER_NAME) else {
+                        continue;
+                    };
+                    let function = function.wrapping_sub(self.base) as usize;
+                    if self.is_code(function) {
+                        found.push(function);
+                    }
+                }
+            }
+        }
+        found
+    }
+
     /// The slots of the vtable at `rva`, as RVAs, up to the first not in code.
     pub fn slots(&self, rva: usize) -> Vec<usize> {
         let mut found = Vec::new();

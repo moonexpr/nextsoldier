@@ -9,6 +9,7 @@
 
 pub mod action_layout;
 pub mod actor;
+pub mod area_layout;
 pub mod behavior;
 pub mod body;
 // only the win64 binding hooks the engine; other builds compile it for its tests

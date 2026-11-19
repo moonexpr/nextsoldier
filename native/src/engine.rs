@@ -2204,6 +2204,8 @@ unsafe fn bind(l: L) -> Result<Binding, String> {
     let components = crate::actor::read(&image).map(|c| base as usize + c.lua_vision);
     let puppets = crate::puppet_bind::read(&image, base);
     let player_input = crate::player_input::read(&image).map(|rva| base as usize + rva);
+    // a path's native cost reads the engine's areas directly where their layout is as read
+    crate::path_cost_bind::set_direct(base as usize, crate::area_layout::read(&image));
     Ok(Binding {
         lua: l,
         primary,

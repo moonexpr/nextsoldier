@@ -3,6 +3,8 @@
 //! its twin and oracle), with no Lua run per link once the hull's clearance is known.
 //!
 //!   nextsoldier.locomotion.path_cost.New(spec) -> cost(area, fromArea, ladder, elevator, length)
+//!   nextsoldier.locomotion.path_cost.Direct     whether it reads the engine's areas directly
+//!   nextsoldier.locomotion.path_cost.DirectRefused   why not, where the binding said
 //!
 //! `spec` (read once, at New):
 //!   bound            a route dearer than this is refused (nil: none)
@@ -13,22 +15,73 @@
 //!                    fits) in place of the base rule below (nil: the base rule)
 //!   jumpHeight, deathDropHeight
 //!                    the base rule's walkable rise (required without `cost`)
-//!   sprints          the laid sprint jumps, an object answering `Get(fromId, toId)` (nil: none)
+//!   sprints          the laid sprint jumps, a plain table `sprints[fromId][toId]` (nav_gaps'
+//!                    SprintLinks), read raw (nil: none)
 //!   sprintJump       (fromId, toId) -> whether the bot makes that sprint jump, asked once a
 //!                    link and remembered (nil: it makes none, and a laid one is refused)
 //!   extra            (fromArea, area, ladder) -> what its class adds to a move, or below 0 to
 //!                    refuse it (`OnComputePath`; nil: nothing)
 //!
-//! The engine's areas, ladders and vectors are asked through their own methods (`IsValid`,
-//! `GetCostSoFar`, `GetID`, `ComputeAdjacentConnectionHeightChange`, `GetLength`, `GetCenter`,
-//! `Distance`): C functions on a server, read by no offset of ours.
+//! An area is read one of two ways. Direct, where the binding read GMod's NavArea layout at bind
+//! (`area_layout`, win64's): GMod's own getter gives the CNavArea at the stack index, its id,
+//! cost so far and centre are read as fields, and the rise is the engine's own
+//! `ComputeAdjacentConnectionHeightChange`. Else through the area's methods, as the Lua twin asks
+//! them: what every other build does, the tests' fake areas among them. Asked through the C API,
+//! the methods cost more a link than the twin (live, 4.6 against 4.0 us), so the base takes the
+//! native only Direct.
 
+use crate::area_layout::AreaLayout;
 use crate::path_cost::{base_price, link_length, past_bound, Limits, IMPASSABLE};
 use foundation::lua::{
-    api, raise_where, CFunction, GLOBALSINDEX, L, TBOOLEAN, TFUNCTION, TNIL, TNUMBER, TTABLE,
+    api, push_str, raise_where, CFunction, GLOBALSINDEX, L, TBOOLEAN, TFUNCTION, TNIL, TNUMBER,
+    TTABLE,
 };
 use foundation::module;
 use std::ffi::{c_int, CStr};
+use std::sync::OnceLock;
+
+/// The engine's functions as the binding calls them: win64's ABI where there is a binding; a
+/// stand-in elsewhere, where none is ever set.
+#[cfg(all(windows, target_arch = "x86_64"))]
+mod abi {
+    pub type GetArea = unsafe extern "win64" fn(std::ffi::c_int) -> *const u8;
+    pub type HeightChange = unsafe extern "win64" fn(*const u8, *const u8) -> f32;
+}
+#[cfg(not(all(windows, target_arch = "x86_64")))]
+mod abi {
+    pub type GetArea = unsafe extern "C" fn(std::ffi::c_int) -> *const u8;
+    pub type HeightChange = unsafe extern "C" fn(*const u8, *const u8) -> f32;
+}
+
+/// The engine's areas as the binding read them: GMod's getter, the engine's rise, the fields.
+#[cfg_attr(not(all(windows, target_arch = "x86_64")), allow(dead_code))]
+struct Direct {
+    get_area: abi::GetArea,
+    height_change: abi::HeightChange,
+    layout: AreaLayout,
+}
+
+/// Set once, by the binding, before the module is published: the layout, or why not.
+static DIRECT: OnceLock<Result<Direct, String>> = OnceLock::new();
+
+/// The binding's word on the areas (`area_layout::read` over the running server.dll, at
+/// `base`): read directly from now on, or the reason it is not.
+///
+/// # Safety
+/// `base` is server.dll's load address, the layout read from that same image.
+#[cfg_attr(not(all(windows, target_arch = "x86_64")), allow(dead_code))]
+pub(crate) unsafe fn set_direct(base: usize, layout: Result<AreaLayout, String>) {
+    let direct = layout.map(|layout| Direct {
+        get_area: std::mem::transmute::<usize, abi::GetArea>(base + layout.get_area),
+        height_change: std::mem::transmute::<usize, abi::HeightChange>(base + layout.height_change),
+        layout,
+    });
+    let _ = DIRECT.set(direct);
+}
+
+fn direct() -> Option<&'static Direct> {
+    DIRECT.get().and_then(|direct| direct.as_ref().ok())
+}
 
 /// What `New` read of its spec, kept in the cost function's first upvalue.
 #[derive(Clone, Copy)]
@@ -52,6 +105,9 @@ const AREA: c_int = 1;
 const FROM: c_int = 2;
 const LADDER: c_int = 3;
 const LENGTH: c_int = 5;
+
+/// Lua 5.1's LUA_REGISTRYINDEX: indices at or below it are pseudo-indices.
+const REGISTRYINDEX: c_int = -10000;
 
 unsafe fn kind_of(l: L, table: c_int, name: &CStr) -> c_int {
     let api = api();
@@ -78,13 +134,13 @@ unsafe fn spec_number(l: L, name: &CStr, absent: Option<f64>) -> f64 {
     }
 }
 
-/// Whether the spec's field `name` is given, held to `kinds` (nil is always allowed).
-unsafe fn spec_given(l: L, name: &CStr, kinds: &[c_int], what: &str) -> bool {
-    let kind = kind_of(l, 1, name);
-    if kind == TNIL {
+/// Whether the spec's field `name` is given, held to `kind` (nil is always allowed).
+unsafe fn spec_given(l: L, name: &CStr, kind: c_int, what: &str) -> bool {
+    let given = kind_of(l, 1, name);
+    if given == TNIL {
         return false;
     }
-    if !kinds.contains(&kind) {
+    if given != kind {
         raise_where(
             l,
             format!("path_cost.New: spec.{} is {what}", name.to_string_lossy()),
@@ -97,7 +153,7 @@ unsafe fn spec_given(l: L, name: &CStr, kinds: &[c_int], what: &str) -> bool {
 unsafe extern "C-unwind" fn new(l: L) -> c_int {
     let api = api();
     (api.checktype)(l, 1, TTABLE);
-    let cost = spec_given(l, c"cost", &[TFUNCTION], "a function");
+    let cost = spec_given(l, c"cost", TFUNCTION, "a function");
     let limits = if cost {
         None
     } else {
@@ -109,16 +165,11 @@ unsafe extern "C-unwind" fn new(l: L) -> c_int {
     let spec = Spec {
         bound: spec_number(l, c"bound", Some(f64::INFINITY)),
         limits,
-        clearance: spec_given(l, c"clearance", &[TTABLE], "a clearance"),
+        clearance: spec_given(l, c"clearance", TTABLE, "a clearance"),
         cost,
-        sprints: spec_given(
-            l,
-            c"sprints",
-            &[TTABLE, foundation::lua::TUSERDATA],
-            "an object answering Get",
-        ),
-        sprint_jump: spec_given(l, c"sprintJump", &[TFUNCTION], "a function"),
-        extra: spec_given(l, c"extra", &[TFUNCTION], "a function"),
+        sprints: spec_given(l, c"sprints", TTABLE, "a table of tables"),
+        sprint_jump: spec_given(l, c"sprintJump", TFUNCTION, "a function"),
+        extra: spec_given(l, c"extra", TFUNCTION, "a function"),
     };
     (api.settop)(l, 1);
     let data = (api.newuserdata)(l, std::mem::size_of::<Spec>()).cast::<Spec>();
@@ -172,14 +223,8 @@ unsafe fn valid(l: L, index: c_int) -> bool {
     }
 }
 
-unsafe fn id_of(l: L, area: c_int) -> f64 {
-    method(l, area, c"GetID", || 0);
-    pop_number(l, "an area's GetID")
-}
-
-/// Pushes `table[key]`, raw (nil, true or false; a table for a nested memo). `table` may be
-/// relative: it is made absolute before the key is pushed over it. Pseudo-indices (upvalues,
-/// the globals) stay as they are.
+/// Pushes `table[key]`, raw. `table` may be relative: it is made absolute before the key is
+/// pushed over it. Pseudo-indices (upvalues, the globals) stay as they are.
 unsafe fn memo(l: L, table: c_int, key: f64) {
     let api = api();
     let table = if table < 0 && table > REGISTRYINDEX {
@@ -191,25 +236,117 @@ unsafe fn memo(l: L, table: c_int, key: f64) {
     (api.rawget)(l, table);
 }
 
-/// Lua 5.1's LUA_REGISTRYINDEX: indices at or below it are pseudo-indices.
-const REGISTRYINDEX: c_int = -10000;
+/// The two areas of a move, read directly or through their methods.
+enum Areas {
+    Direct {
+        from: *const u8,
+        to: *const u8,
+        direct: &'static Direct,
+    },
+    Methods,
+}
 
-/// Whether the hull fits `area` (the clearance's `areas[id]`, else its `Area`).
-unsafe fn area_fits(l: L, clearance: c_int) -> bool {
+impl Areas {
+    /// The areas at FROM and AREA, directly where the binding reads them and GMod's getter
+    /// knows both; else through their methods.
+    unsafe fn of(_l: L) -> Areas {
+        if let Some(direct) = direct() {
+            let from = (direct.get_area)(FROM);
+            let to = (direct.get_area)(AREA);
+            if !from.is_null() && !to.is_null() {
+                return Areas::Direct { from, to, direct };
+            }
+        }
+        Areas::Methods
+    }
+
+    unsafe fn field<T: Copy>(area: *const u8, at: usize) -> T {
+        area.add(at).cast::<T>().read_unaligned()
+    }
+
+    unsafe fn so_far(&self, l: L) -> f64 {
+        match self {
+            Areas::Direct { from, direct, .. } => {
+                f64::from(Self::field::<f32>(*from, direct.layout.cost_so_far))
+            }
+            Areas::Methods => {
+                method(l, FROM, c"GetCostSoFar", || 0);
+                pop_number(l, "an area's GetCostSoFar")
+            }
+        }
+    }
+
+    /// The ids of the area moved from and into.
+    unsafe fn ids(&self, l: L) -> (f64, f64) {
+        match self {
+            Areas::Direct { from, to, direct } => (
+                f64::from(Self::field::<u32>(*from, direct.layout.id)),
+                f64::from(Self::field::<u32>(*to, direct.layout.id)),
+            ),
+            Areas::Methods => {
+                method(l, FROM, c"GetID", || 0);
+                let from = pop_number(l, "an area's GetID");
+                method(l, AREA, c"GetID", || 0);
+                (from, pop_number(l, "an area's GetID"))
+            }
+        }
+    }
+
+    /// The height the link changes by, as the engine computes it.
+    unsafe fn rise(&self, l: L) -> f64 {
+        match self {
+            Areas::Direct { from, to, direct } => f64::from((direct.height_change)(*from, *to)),
+            Areas::Methods => {
+                let api = api();
+                method(l, FROM, c"ComputeAdjacentConnectionHeightChange", || {
+                    (api.pushvalue)(l, AREA);
+                    1
+                });
+                pop_number(l, "ComputeAdjacentConnectionHeightChange")
+            }
+        }
+    }
+
+    /// The distance between the two areas' centres.
+    unsafe fn centres(&self, l: L) -> f64 {
+        match self {
+            Areas::Direct { from, to, direct } => {
+                let at = direct.layout.center;
+                let a: [f32; 3] = Self::field(*from, at);
+                let b: [f32; 3] = Self::field(*to, at);
+                let d = [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+                f64::from(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt()
+            }
+            Areas::Methods => {
+                let api = api();
+                method(l, AREA, c"GetCenter", || 0);
+                let centre = (api.gettop)(l);
+                method(l, centre, c"Distance", || {
+                    method(l, FROM, c"GetCenter", || 0);
+                    1
+                });
+                let distance = pop_number(l, "a centre's Distance");
+                (api.settop)(l, centre - 1);
+                distance
+            }
+        }
+    }
+}
+
+/// Whether the hull fits the area `to` (the clearance's `areas[to]`, else its `Area`).
+unsafe fn area_fits(l: L, clearance: c_int, to: f64) -> bool {
     let api = api();
-    let id = id_of(l, AREA);
+    let top = (api.gettop)(l);
     (api.getfield)(l, clearance, c"areas".as_ptr());
     if (api.type_of)(l, -1) == TTABLE {
-        memo(l, -1, id);
+        memo(l, -1, to);
         if (api.type_of)(l, -1) == TBOOLEAN {
-            let fits = pop_truth(l);
-            (api.settop)(l, -2);
+            let fits = (api.toboolean)(l, -1) != 0;
+            (api.settop)(l, top);
             return fits;
         }
-        (api.settop)(l, -3);
-    } else {
-        (api.settop)(l, -2);
     }
+    (api.settop)(l, top);
     method(l, clearance, c"Area", || {
         (api.pushvalue)(l, AREA);
         1
@@ -217,11 +354,10 @@ unsafe fn area_fits(l: L, clearance: c_int) -> bool {
     pop_truth(l)
 }
 
-/// Whether the hull crosses from `FROM` into `AREA` (the clearance's `links[from][to]`, else
-/// its `Link`).
-unsafe fn link_fits(l: L, clearance: c_int) -> bool {
+/// Whether the hull crosses from `from` into `to` (the clearance's `links[from][to]`, else its
+/// `Link`).
+unsafe fn link_fits(l: L, clearance: c_int, (from, to): (f64, f64)) -> bool {
     let api = api();
-    let (from, to) = (id_of(l, FROM), id_of(l, AREA));
     let top = (api.gettop)(l);
     (api.getfield)(l, clearance, c"links".as_ptr());
     if (api.type_of)(l, -1) == TTABLE {
@@ -229,7 +365,7 @@ unsafe fn link_fits(l: L, clearance: c_int) -> bool {
         if (api.type_of)(l, -1) == TTABLE {
             memo(l, -1, to);
             if (api.type_of)(l, -1) == TBOOLEAN {
-                let fits = pop_truth(l);
+                let fits = (api.toboolean)(l, -1) != 0;
                 (api.settop)(l, top);
                 return fits;
             }
@@ -244,20 +380,20 @@ unsafe fn link_fits(l: L, clearance: c_int) -> bool {
     pop_truth(l)
 }
 
-/// Whether the bot may take the link from `FROM` into `AREA` as far as sprint jumps go: a link
+/// Whether the bot may take the link from `from` into `to` as far as sprint jumps go: a link
 /// that is no laid sprint jump is taken; one that is, only where the bot makes it.
-unsafe fn sprint_allowed(l: L, spec: &Spec) -> bool {
+unsafe fn sprint_allowed(l: L, spec: &Spec, (from, to): (f64, f64)) -> bool {
     let api = api();
-    let (from, to) = (id_of(l, FROM), id_of(l, AREA));
+    let top = (api.gettop)(l);
     (api.getfield)(l, TABLE, c"sprints".as_ptr());
-    let sprints = (api.gettop)(l);
-    method(l, sprints, c"Get", || {
-        (api.pushnumber)(l, from);
-        (api.pushnumber)(l, to);
-        2
-    });
-    let laid = (api.type_of)(l, -1) != TNIL;
-    (api.settop)(l, sprints - 1);
+    memo(l, -1, from);
+    let laid = if (api.type_of)(l, -1) == TTABLE {
+        memo(l, -1, to);
+        !matches!((api.type_of)(l, -1), TNIL) && (api.toboolean)(l, -1) != 0
+    } else {
+        false
+    };
+    (api.settop)(l, top);
     if !laid {
         return true;
     }
@@ -267,7 +403,7 @@ unsafe fn sprint_allowed(l: L, spec: &Spec) -> bool {
     // told once a link: the bot's verdict for (from, to)
     memo(l, SPRINTS_TOLD, from);
     if (api.type_of)(l, -1) != TTABLE {
-        (api.settop)(l, -2);
+        (api.settop)(l, top);
         (api.createtable)(l, 0, 4);
         (api.pushnumber)(l, from);
         (api.pushvalue)(l, -2);
@@ -276,8 +412,8 @@ unsafe fn sprint_allowed(l: L, spec: &Spec) -> bool {
     let told = (api.gettop)(l);
     memo(l, told, to);
     if (api.type_of)(l, -1) == TBOOLEAN {
-        let allowed = pop_truth(l);
-        (api.settop)(l, told - 1);
+        let allowed = (api.toboolean)(l, -1) != 0;
+        (api.settop)(l, top);
         return allowed;
     }
     (api.settop)(l, told);
@@ -290,7 +426,7 @@ unsafe fn sprint_allowed(l: L, spec: &Spec) -> bool {
     (api.pushnumber)(l, to);
     (api.pushboolean)(l, allowed as c_int);
     (api.rawset)(l, told);
-    (api.settop)(l, told - 1);
+    (api.settop)(l, top);
     allowed
 }
 
@@ -304,22 +440,30 @@ unsafe extern "C-unwind" fn price(l: L) -> c_int {
     let api = api();
     (api.settop)(l, 5);
     let spec = *(api.touserdata)(l, SPEC).cast::<Spec>();
-    if !valid(l, FROM) {
+    if (api.type_of)(l, FROM) == TNIL {
         return answer(l, 0.0);
     }
-    method(l, FROM, c"GetCostSoFar", || 0);
-    let so_far = pop_number(l, "an area's GetCostSoFar");
+    let areas = Areas::of(l);
+    if matches!(areas, Areas::Methods) && !valid(l, FROM) {
+        return answer(l, 0.0);
+    }
+    let so_far = areas.so_far(l);
     if past_bound(so_far, spec.bound) {
         return answer(l, IMPASSABLE);
     }
     let ladder = valid(l, LADDER);
+    let ids = if spec.clearance || (spec.sprints && spec.cost.eq(&false)) {
+        Some(areas.ids(l))
+    } else {
+        None
+    };
     let mut fits = None;
-    if spec.clearance {
+    if let (true, Some(ids)) = (spec.clearance, ids) {
         (api.getfield)(l, TABLE, c"clearance".as_ptr());
         let clearance = (api.gettop)(l);
-        let mut verdict = area_fits(l, clearance);
+        let mut verdict = area_fits(l, clearance, ids.1);
         if verdict && !ladder {
-            verdict = link_fits(l, clearance);
+            verdict = link_fits(l, clearance, ids);
         }
         (api.settop)(l, clearance - 1);
         fits = Some(verdict);
@@ -342,18 +486,13 @@ unsafe extern "C-unwind" fn price(l: L) -> c_int {
     let Some(limits) = spec.limits else {
         return answer(l, IMPASSABLE);
     };
-    if !ladder {
-        method(l, FROM, c"ComputeAdjacentConnectionHeightChange", || {
-            (api.pushvalue)(l, AREA);
-            1
-        });
-        let rise = pop_number(l, "ComputeAdjacentConnectionHeightChange");
-        if !limits.walkable(rise) {
+    if !ladder && !limits.walkable(areas.rise(l)) {
+        return answer(l, IMPASSABLE);
+    }
+    if let (true, Some(ids)) = (spec.sprints, ids) {
+        if !sprint_allowed(l, &spec, ids) {
             return answer(l, IMPASSABLE);
         }
-    }
-    if spec.sprints && !sprint_allowed(l, &spec) {
-        return answer(l, IMPASSABLE);
     }
     let extra = if spec.extra {
         (api.getfield)(l, TABLE, c"extra".as_ptr());
@@ -377,17 +516,7 @@ unsafe extern "C-unwind" fn price(l: L) -> c_int {
         None
     };
     let length = ((api.type_of)(l, LENGTH) == TNUMBER).then(|| (api.tonumber)(l, LENGTH));
-    let link = link_length(ladder_length, length, || {
-        method(l, AREA, c"GetCenter", || 0);
-        let centre = (api.gettop)(l);
-        method(l, centre, c"Distance", || {
-            method(l, FROM, c"GetCenter", || 0);
-            1
-        });
-        let distance = pop_number(l, "a centre's Distance");
-        (api.settop)(l, centre - 1);
-        distance
-    });
+    let link = link_length(ladder_length, length, || areas.centres(l));
     answer(l, base_price(so_far, link, extra))
 }
 
@@ -403,7 +532,8 @@ unsafe fn subtable(l: L, name: &CStr) {
     }
 }
 
-/// Publishes the module at `nextsoldier.locomotion.path_cost` (the tables made when absent).
+/// Publishes the module at `nextsoldier.locomotion.path_cost` (the tables made when absent),
+/// `Direct` as the binding left it (`set_direct`, before this).
 ///
 /// # Safety
 /// `l` is a live state, after `lua::open`.
@@ -414,6 +544,12 @@ pub unsafe fn provide(l: L) {
     subtable(l, c"locomotion");
     let functions: &[(&CStr, CFunction)] = &[(c"New", new)];
     module::push(l, functions, None);
+    (api.pushboolean)(l, direct().is_some() as c_int);
+    (api.setfield)(l, -2, c"Direct".as_ptr());
+    if let Some(Err(why)) = DIRECT.get() {
+        push_str(l, why);
+        (api.setfield)(l, -2, c"DirectRefused".as_ptr());
+    }
     (api.setfield)(l, -2, c"path_cost".as_ptr());
     (api.settop)(l, -4);
 }
