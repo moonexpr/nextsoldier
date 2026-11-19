@@ -23,7 +23,9 @@
 -- class whose base is not registered yet waits for it, a coroutine resumed as the base is
 -- registered, and is registered then (its hooks may be defined on the table Register returns
 -- meanwhile; Get and New refuse it until then). A name registered again (a live reload) is
--- refilled in place, so the classes deriving from it read the new one.
+-- refilled in place, so the classes deriving from it read the new one; again from another base
+-- it is refused, as two classes claiming one name are (refilled, the second would take the
+-- first's place under every entity naming it).
 --
 -- Loaded with require("action_registry"); a global, as player_manager is.
 local error, ipairs, next, pairs = error, ipairs, next, pairs
@@ -72,6 +74,10 @@ function Register (name, class, base)
 	if base == name then error ("action_registry.Register: " .. name .. " derives from itself", 2) end
 	-- the table the name already has (the class before a reload) is refilled
 	local target = Type [name]
+	if target and Base [name] ~= base then
+		error ("action_registry.Register: " .. name .. " is registered already, deriving from "
+			.. tostring (Base [name]) .. ", not " .. tostring (base), 2)
+	end
 	if target and target ~= class then
 		for key in pairs (target) do target [key] = nil end
 		for key, value in pairs (class) do target [key] = value end

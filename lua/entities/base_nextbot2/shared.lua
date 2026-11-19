@@ -90,16 +90,18 @@ include("sh_helpers.lua")
 
 -- Gives the bot its own copy of each profile table, under the same name: a table of its own
 -- (a class's OnProfile changes only this bot's) that reads through to its class's, each
--- class's to its base class's.
+-- class's to its base class's. The walk ends at a class that is its own base, as GMod's
+-- base_entity is (scripted_ents.IsBasedOn stops there too), or at any class seen already.
 function ENT:SetupProfile()
 	for _, key in ipairs(self.ProfileTables) do
 		local nearest, below
-		local class = self:GetClass()
-		while class do
+		local class, seen = self:GetClass(), {}
+		while class and not seen[class] do
+			seen[class] = true
 			local stored = scripted_ents.GetStored(class)
 			if not stored then break end
 			local defaults = rawget(stored.t, key)
-			if defaults then
+			if defaults and defaults ~= below then
 				if below then setmetatable(below, { __index = defaults }) end
 				nearest, below = nearest or defaults, defaults
 			end
