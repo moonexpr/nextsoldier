@@ -194,11 +194,11 @@ unsafe fn push_call(l: L, call: Call<'_>) -> c_int {
             2
         }
         Call::Entity(entity) => {
-            push_entity(l, entity.raw());
+            push_entity(l, entity.map_or(0, Entity::raw));
             1
         }
         Call::EntityInt(entity, value) => {
-            push_entity(l, entity.raw());
+            push_entity(l, entity.map_or(0, Entity::raw));
             push_number(l, value as f64);
             2
         }
@@ -208,7 +208,7 @@ unsafe fn push_call(l: L, call: Call<'_>) -> c_int {
             2
         }
         Call::AimEntity(subject, priority, duration, reason) => {
-            push_entity(l, subject.raw());
+            push_entity(l, subject.map_or(0, Entity::raw));
             1 + push_aim(l, priority, duration, reason)
         }
         Call::AimVector(at, priority, duration, reason) => {

@@ -4,7 +4,7 @@
 //!
 //! A pure `Act`: the binding (`crate::act_bind`) makes what it names from its config.
 
-use super::act::{Act, Event};
+use super::act::{Act, Hook};
 use std::ffi::CStr;
 
 /// What NextLegs asks to have made.
@@ -19,7 +19,7 @@ pub struct NextLegs;
 
 impl Act for NextLegs {
     const NAME: &'static CStr = c"NextLegs";
-    const EVENTS: &'static [Event] = &[Event::InitialContained];
+    const HOOKS: &'static [Hook] = &[Hook::InitialContained];
     type Port = ();
     type State = ();
     type Make = LegsMake;
@@ -39,7 +39,7 @@ mod tests {
     }
 
     #[test]
-    fn test_events_are_only_its_start() {
-        assert_eq!(NextLegs::EVENTS, &[Event::InitialContained]);
+    fn test_hooks_are_only_its_start() {
+        assert_eq!(NextLegs::HOOKS, &[Hook::InitialContained]);
     }
 }

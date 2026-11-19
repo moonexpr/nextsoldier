@@ -6,7 +6,7 @@
 //!
 //! A pure `Act`: the binding (`crate::act_bind`) reads its config and the engine for it.
 
-use super::act::{Act, Answer, Decision, Event, Why};
+use super::act::{Act, Answer, Decision, Hook, Response, Why};
 use std::ffi::{CStr, CString};
 
 /// What a tactical monitor reads of the world.
@@ -33,8 +33,7 @@ pub struct TacticalMonitor;
 
 impl Act for TacticalMonitor {
     const NAME: &'static CStr = c"TacticalMonitor";
-    const EVENTS: &'static [Event] =
-        &[Event::InitialContained, Event::Update, Event::CommandString];
+    const HOOKS: &'static [Hook] = &[Hook::InitialContained, Hook::Update, Hook::OnCommandString];
     type Port = dyn TacticalPort;
     type State = bool;
     type Make = TacticalMake;
@@ -60,12 +59,13 @@ impl Act for TacticalMonitor {
     }
 
     /// The command its config names, suspended for over everything it runs.
-    fn command(
-        _never_retreats: bool,
+    fn on_command_string(
+        never_retreats: bool,
         _port: &mut Self::Port,
         command: &CStr,
-    ) -> Decision<TacticalMake> {
-        Decision::SuspendFor(TacticalMake::Command(command.to_owned()), Why::Given)
+    ) -> (bool, Response<TacticalMake>) {
+        let decision = Decision::SuspendFor(TacticalMake::Command(command.to_owned()), Why::Given);
+        (never_retreats, decision.into())
     }
 }
 
@@ -146,11 +146,14 @@ mod tests {
     }
 
     #[test]
-    fn test_command_suspends_for_what_it_names_with_its_name_as_reason() {
+    fn test_on_command_string_suspends_for_what_it_names_with_its_name_as_reason() {
         let mut port = Fake::new(false, Answer::No);
         assert_eq!(
-            TacticalMonitor::command(false, &mut port, c"hold"),
-            Decision::SuspendFor(TacticalMake::Command(c"hold".to_owned()), Why::Given)
+            TacticalMonitor::on_command_string(true, &mut port, c"hold"),
+            (
+                true,
+                Decision::SuspendFor(TacticalMake::Command(c"hold".to_owned()), Why::Given).into()
+            )
         );
     }
 }

@@ -133,6 +133,11 @@ struct EventCall {
 /// What engine.Event sends in place of a command; no command is called this.
 const EVENT_MARK: &CStr = c"\x01nextsoldier.event";
 
+/// Whether `command` is what engine.Event sends in place of one.
+pub(crate) fn is_event_mark(command: &CStr) -> bool {
+    command == EVENT_MARK
+}
+
 /// A tree beside its main one: a Behavior and the shadow it updates through.
 pub(crate) struct Tree {
     pub(crate) behavior: *mut u64,
@@ -161,8 +166,8 @@ pub(crate) unsafe fn new_tree(nextbot: usize) -> Tree {
 /// new action of a kind starts with its state 0, which its act unpacks fresh.
 pub(crate) struct Kind {
     pub name: &'static CStr,
-    /// (slot of the primary vtable, what answers it)
-    pub slots: fn() -> Vec<(usize, usize)>,
+    /// (slot of the primary or query vtable, what answers it)
+    pub slots: fn() -> Vec<(crate::act_layout::Slot, usize)>,
     pub constructor: CFunction,
 }
 
@@ -244,7 +249,7 @@ pub(crate) unsafe fn with_soldier<R>(
 
 /// Runs a hook's body under `hook::guard`, putting Lua's stack back as it was on a panic.
 pub(crate) unsafe fn guarded<R>(
-    site: &'static str,
+    site: impl std::fmt::Display,
     body: impl FnOnce() -> R,
     fallback: impl FnOnce() -> R,
 ) -> R {
@@ -296,6 +301,19 @@ fn ours(action: *mut Action) -> bool {
                 || vtable == b.root_primary.as_ptr()
                 || b.natives.iter().any(|n| vtable == n.primary.as_ptr())
         }
+}
+
+/// Whether an action of ours is a native kind's (an `Act`), whose hooks are its own and not
+/// its Lua table's.
+fn native(action: *mut Action) -> bool {
+    // SAFETY: an action pointer the engine gave us is live for the call.
+    unsafe {
+        let vtable = (*action).vtable;
+        binding()
+            .natives
+            .iter()
+            .any(|n| vtable == n.primary.as_ptr())
+    }
 }
 
 /// Pushes the Lua table of an action of ours, nil for any other.
@@ -1542,9 +1560,20 @@ unsafe fn end_actions(l: L, action: *mut Action) {
         end_actions(l, child_of(at));
         if ours(at) && !tail(at.cast()).ended {
             if started_of(at) {
-                let top = (api().gettop)(l);
-                hook(l, at.cast(), c"OnEnd", |_| 0);
-                (api().settop)(l, top);
+                if native(at) {
+                    // its act's OnEnd, through its own slot (act_bind::on_end)
+                    let end: unsafe extern "win64" fn(*mut Action, *mut c_void, *mut Action) =
+                        std::mem::transmute(*(*at).vtable.add(ON_END));
+                    end(
+                        at,
+                        *field::<*mut c_void>(at, binding().action.actor),
+                        null_mut(),
+                    );
+                } else {
+                    let top = (api().gettop)(l);
+                    hook(l, at.cast(), c"OnEnd", |_| 0);
+                    (api().settop)(l, top);
+                }
             }
             tail(at.cast()).ended = true;
         }
@@ -2147,13 +2176,18 @@ unsafe fn bind(l: L) -> Result<Binding, String> {
             let mut own = primary.clone();
             own[DESTRUCTOR] = destructor as *const () as usize;
             own[GET_NAME] = get_name as *const () as usize;
+            // the engine's own queries, not the Lua ones: a native kind's config has no hooks
+            let mut own_query = query.clone();
             for (slot, answer) in (kind.slots)() {
-                own[slot] = answer;
+                match slot {
+                    crate::act_layout::Slot::Primary(at) => own[at] = answer,
+                    crate::act_layout::Slot::Query(at) => own_query[at] = answer,
+                }
             }
             NativeTables {
                 name: kind.name,
                 primary: own,
-                query: query.clone(),
+                query: own_query,
             }
         })
         .collect();

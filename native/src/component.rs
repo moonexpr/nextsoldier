@@ -19,28 +19,7 @@ use crate::puppet::{slot, Kind, Shape, Slot};
 use std::ffi::CStr;
 use std::rc::Rc;
 
-/// A point or direction in the world.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Vector(pub [f32; 3]);
-
-/// An entity the engine passed, as a handle: a component may hold it, compare it and hand it
-/// back, but not look inside it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct Entity(usize);
-
-// only the win64 binding makes and reads handles; other builds compile it for its tests
-#[cfg_attr(not(all(windows, target_arch = "x86_64")), allow(dead_code))]
-impl Entity {
-    /// The handle of the entity at `address`, as the engine passed it.
-    pub(crate) fn from_raw(address: usize) -> Self {
-        Entity(address)
-    }
-
-    /// The address the engine passed.
-    pub(crate) fn raw(self) -> usize {
-        self.0
-    }
-}
+pub use crate::types::{Entity, Vector};
 
 /// What a slot is called with, past the component itself.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -50,11 +29,11 @@ pub enum Call<'a> {
     Int(i32),
     Vector(Vector),
     VectorFloat(Vector, f32),
-    Entity(Entity),
-    EntityInt(Entity, i32),
+    Entity(Option<Entity>),
+    EntityInt(Option<Entity>, i32),
     IntUint(i32, u32),
     /// What it aims at, its LookAtPriorityType, its duration and its reason.
-    AimEntity(Entity, i32, f32, Option<&'a CStr>),
+    AimEntity(Option<Entity>, i32, f32, Option<&'a CStr>),
     AimVector(Vector, i32, f32, Option<&'a CStr>),
 }
 
@@ -201,17 +180,17 @@ components! {
         85 GetMaxDeceleration Float fn max_deceleration() -> f32 = [Call::Nothing];
         87 GetSpeed Float fn speed() -> f32 = [Call::Nothing];
         90 GetTraversableSlopeLimit Float fn traversable_slope_limit() -> f32 = [Call::Nothing];
-        94 IsEntityTraversable BoolEntityInt fn is_entity_traversable(entity: Entity, when: i32) -> bool = [Call::EntityInt(entity, when)];
+        94 IsEntityTraversable BoolEntityInt fn is_entity_traversable(entity: Option<Entity>, when: i32) -> bool = [Call::EntityInt(entity, when)];
         95 IsStuck Bool fn is_stuck() -> bool = [Call::Nothing];
         96 GetStuckDuration Float fn stuck_duration() -> f32 = [Call::Nothing];
         98 IsAttemptingToMove Bool fn is_attempting_to_move() -> bool = [Call::Nothing];
-        99 ShouldCollideWith BoolEntity fn should_collide_with(entity: Entity) -> bool = [Call::Entity(entity)];
+        99 ShouldCollideWith BoolEntity fn should_collide_with(entity: Option<Entity>) -> bool = [Call::Entity(entity)];
     }
     Body, dispatch_body {
         42 Reset Void fn reset() -> () = [Call::Nothing];
         43 Update Void fn update(interval: f32) -> () = [Call::Float(interval)];
         // overloads: MSVC puts the later declaration first
-        49 AimHeadTowardsEntity AimEntity fn aim_head_towards_entity(subject: Entity, priority: i32, duration: f32, reason: Option<&CStr>) -> () = [Call::AimEntity(subject, priority, duration, reason)];
+        49 AimHeadTowardsEntity AimEntity fn aim_head_towards_entity(subject: Option<Entity>, priority: i32, duration: f32, reason: Option<&CStr>) -> () = [Call::AimEntity(subject, priority, duration, reason)];
         50 AimHeadTowards AimVector fn aim_head_towards(at: Vector, priority: i32, duration: f32, reason: Option<&CStr>) -> () = [Call::AimVector(at, priority, duration, reason)];
         51 IsHeadAimingOnTarget Bool fn is_head_aiming_on_target() -> bool = [Call::Nothing];
         52 IsHeadSteady Bool fn is_head_steady() -> bool = [Call::Nothing];
@@ -239,13 +218,13 @@ components! {
         49 GetTimeSinceVisible FloatInt fn time_since_visible(team: i32) -> f32 = [Call::Int(team)];
         58 GetMaxVisionRange Float fn max_vision_range() -> f32 = [Call::Nothing];
         59 GetMinRecognizeTime Float fn min_recognize_time() -> f32 = [Call::Nothing];
-        62 IsIgnored BoolEntity fn is_ignored(entity: Entity) -> bool = [Call::Entity(entity)];
-        63 IsVisibleEntityNoticed BoolEntity fn is_visible_entity_noticed(entity: Entity) -> bool = [Call::Entity(entity)];
+        62 IsIgnored BoolEntity fn is_ignored(entity: Option<Entity>) -> bool = [Call::Entity(entity)];
+        63 IsVisibleEntityNoticed BoolEntity fn is_visible_entity_noticed(entity: Option<Entity>) -> bool = [Call::Entity(entity)];
         66 GetDefaultFieldOfView Float fn default_field_of_view() -> f32 = [Call::Nothing];
         67 GetFieldOfView Float fn field_of_view() -> f32 = [Call::Nothing];
         68 SetFieldOfView VoidFloat fn set_field_of_view(fov: f32) -> () = [Call::Float(fov)];
         69 IsLineOfSightClear BoolVector fn is_line_of_sight_clear(at: Vector) -> bool = [Call::Vector(at)];
-        70 IsLineOfSightClearToEntity BoolEntity fn is_line_of_sight_clear_to_entity(entity: Entity) -> bool = [Call::Entity(entity)];
+        70 IsLineOfSightClearToEntity BoolEntity fn is_line_of_sight_clear_to_entity(entity: Option<Entity>) -> bool = [Call::Entity(entity)];
     }
 }
 
@@ -294,6 +273,7 @@ mod tests {
     /// A call of the slot's shape, as the binding makes one.
     fn sample(slot: &Slot) -> Call<'static> {
         let (v, e) = (Vector([1.0, 2.0, 3.0]), Entity::from_raw(7));
+        assert!(e.is_some());
         match slot.shape {
             Shape::Void if slot.index == UPDATE => Call::Float(0.1),
             Shape::Void | Shape::Bool | Shape::Float | Shape::Int => Call::Nothing,

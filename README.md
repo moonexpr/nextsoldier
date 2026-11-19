@@ -44,7 +44,7 @@ batteries, [docs/batteries.md](docs/batteries.md).
 | `native/src/engine.rs` | The binding: cloned vtables, hooks that call Lua, and the `nextsoldier.engine` library |
 | `lua/includes/modules/action_registry.lua` | The actions a NextBot runs, registered by name as player classes are (`Register`, `Get`, `New`): a global, loaded with `require("action_registry")` |
 | `native/src/root.rs` | The root a NextBot adopts in `CLuaBehaviour`'s place: which of `CLuaBehaviour`'s slots it keeps (the `NEXTBOT` hooks' handlers) and which are ours, checked slot by slot against the running binary |
-| `native/src/behavior/` | `main_nextsoldier` (a bot player's intention), `main_nextbot` (a NextBot's intention with legs), `main_nextlegs` (the tree that runs beside them), and the native `TacticalMonitor` and `ScenarioMonitor`. These three are pure `Act`s (`act.rs`): decisions only, no vtable, pointer or Lua stack; `native/src/act_bind.rs` binds every `Act` to the engine |
+| `native/src/behavior/` | `main_nextsoldier` (a bot player's intention), `main_nextbot` (a NextBot's intention with legs), `main_nextlegs` (the tree that runs beside them), and the native `TacticalMonitor` and `ScenarioMonitor`. These three are pure `Act`s (`act.rs`): decisions only, no vtable, pointer or Lua stack. An `Act` may answer any of Action's own hooks (InitialContainedAction, OnStart, Update, OnEnd, OnSuspend, OnResume), all nineteen `INextBotEventResponder` events, and the `ShouldHurry`/`ShouldRetreat` queries; `native/src/act_bind.rs` binds every `Act` to the engine, at the slots `native/src/act_layout.rs` holds |
 | `native/src/body/` | `look` (IBody head aim, run every tick), `attention` (the focus model, which also has a Lua twin), `reach` (engine functions read from the Lua glue) |
 | `native/src/{locomotion,vision,outcome,scenarios}.rs` | Plain-Rust models that the tests cover: group separation, closest known entity, action results, the scenario registry |
 | `native/src/unbound.rs` | The entry point on any build other than win64. It publishes `nextsoldier.engine` as refused and gives the reason |
@@ -64,7 +64,7 @@ batteries, [docs/batteries.md](docs/batteries.md).
    bytes. If everything matches, it publishes `nextsoldier.engine` and
    `player.CreateNextSoldier`. Otherwise it publishes
    `nextsoldier.engine.refused` with the reason and leaves the engine
-   untouched ([engine.rs L1753-L1797](native/src/engine.rs#L1753-L1797)).
+   untouched ([engine.rs L1779-L1823](native/src/engine.rs#L1779-L1823)).
    Either way it also publishes `wartactics.scenarios` and
    `nextsoldier.body.attention`.
 3. The loader then includes the Lua collections. The native `attention`, if
@@ -147,7 +147,7 @@ constructors
 ([tactical](native/src/act_bind.rs#L255-L257),
 [scenario](native/src/act_bind.rs#L380-L385),
 [NextLegs](native/src/act_bind.rs#L435-L436),
-[Look](native/src/engine.rs#L1461-L1491)).
+[Look](native/src/engine.rs#L1476-L1506)).
 
 ### `nextsoldier.engine` (bound servers only)
 
@@ -168,7 +168,7 @@ constructors
 | `TacticalMonitor{}`, `ScenarioMonitor{}`, `NextLegs{}` | Configs for the native action kinds |
 
 The function table is at
-[engine.rs L1531-L1554](native/src/engine.rs#L1531-L1554).
+[engine.rs L1546-L1580](native/src/engine.rs#L1546-L1580).
 
 ## Building and testing
 
@@ -200,7 +200,7 @@ The Lua is tested by the host monorepo's LuaJIT harness (jaycemod:
   ([layout.rs L1-L5](native/src/layout.rs#L1-L5)).
 - The engine delivers `OnInjured`, `OnStuck` and `OnCommandString` to Lua
   actions. Of the queries, only `ShouldHurry` and `ShouldRetreat` are wired
-  ([engine.rs L1684-L1709](native/src/engine.rs#L1684-L1709)). Other events
+  ([engine.rs L1710-L1735](native/src/engine.rs#L1710-L1735)). Other events
   go through `engine.Event`. An adopted root keeps `CLuaBehaviour`'s
   handlers, so its own `OnInjured` and `OnStuck` are the bot's `NEXTBOT`
   hooks, not its table's; the actions under it hear them as above.

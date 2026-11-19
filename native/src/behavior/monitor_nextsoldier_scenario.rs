@@ -12,7 +12,7 @@
 //!
 //! A pure `Act`: the binding (`crate::act_bind`) reads its config and calls its Lua for it.
 
-use super::act::{Act, Decision, Event, Pack, Why};
+use super::act::{Act, Decision, Hook, Pack, Why};
 use std::ffi::CStr;
 
 /// What its Update does, in TF2's order.
@@ -133,7 +133,7 @@ pub struct ScenarioMonitor;
 
 impl Act for ScenarioMonitor {
     const NAME: &'static CStr = c"ScenarioMonitor";
-    const EVENTS: &'static [Event] = &[Event::InitialContained, Event::Update];
+    const HOOKS: &'static [Hook] = &[Hook::InitialContained, Hook::Update];
     type Port = dyn ScenarioPort;
     type State = Chosen;
     type Make = ScenarioMake;
