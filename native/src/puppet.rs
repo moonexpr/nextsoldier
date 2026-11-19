@@ -148,7 +148,8 @@ pub const DESTRUCTOR: usize = 0;
 /// `INextBotComponent::Update`'s slot, whose hook is told the component's interval.
 pub const UPDATE: usize = 43;
 
-const fn slot(kind: Kind, index: usize, name: &'static str, shape: Shape) -> Slot {
+/// A slot, for `component`'s table.
+pub(crate) const fn slot(kind: Kind, index: usize, name: &'static str, shape: Shape) -> Slot {
     Slot {
         kind,
         index,
@@ -157,84 +158,8 @@ const fn slot(kind: Kind, index: usize, name: &'static str, shape: Shape) -> Slo
     }
 }
 
-use Kind::{Body, Locomotion, Vision};
-use Shape::*;
-
-/// Every slot a puppet may take. Those returning a reference or a known entity
-/// (`GetVelocity`, `GetPrimaryKnownThreat`) are left out: Lua has nothing for them to point at.
-pub const SLOTS: &[Slot] = &[
-    slot(Locomotion, 42, "Reset", Void),
-    slot(Locomotion, UPDATE, "Update", Void),
-    slot(Locomotion, 46, "Approach", VoidVectorFloat),
-    slot(Locomotion, 47, "DriveTo", VoidVector),
-    slot(Locomotion, 50, "Jump", Void),
-    slot(Locomotion, 51, "IsClimbingOrJumping", Bool),
-    slot(Locomotion, 54, "IsScrambling", Bool),
-    slot(Locomotion, 55, "Run", Void),
-    slot(Locomotion, 56, "Walk", Void),
-    slot(Locomotion, 57, "Stop", Void),
-    slot(Locomotion, 58, "IsRunning", Bool),
-    slot(Locomotion, 59, "SetDesiredSpeed", VoidFloat),
-    slot(Locomotion, 60, "GetDesiredSpeed", Float),
-    slot(Locomotion, 61, "SetSpeedLimit", VoidFloat),
-    slot(Locomotion, 62, "GetSpeedLimit", Float),
-    slot(Locomotion, 63, "IsOnGround", Bool),
-    slot(Locomotion, 66, "GetGroundSpeed", Float),
-    slot(Locomotion, 70, "IsUsingLadder", Bool),
-    slot(Locomotion, 73, "FaceTowards", VoidVector),
-    slot(Locomotion, 76, "IsAbleToJumpAcrossGaps", Bool),
-    slot(Locomotion, 77, "IsAbleToClimb", Bool),
-    slot(Locomotion, 79, "GetStepHeight", Float),
-    slot(Locomotion, 80, "GetMaxJumpHeight", Float),
-    slot(Locomotion, 81, "GetDeathDropHeight", Float),
-    slot(Locomotion, 82, "GetRunSpeed", Float),
-    slot(Locomotion, 83, "GetWalkSpeed", Float),
-    slot(Locomotion, 84, "GetMaxAcceleration", Float),
-    slot(Locomotion, 85, "GetMaxDeceleration", Float),
-    slot(Locomotion, 87, "GetSpeed", Float),
-    slot(Locomotion, 90, "GetTraversableSlopeLimit", Float),
-    slot(Locomotion, 94, "IsEntityTraversable", BoolEntityInt),
-    slot(Locomotion, 95, "IsStuck", Bool),
-    slot(Locomotion, 96, "GetStuckDuration", Float),
-    slot(Locomotion, 98, "IsAttemptingToMove", Bool),
-    slot(Locomotion, 99, "ShouldCollideWith", BoolEntity),
-    slot(Body, 42, "Reset", Void),
-    slot(Body, UPDATE, "Update", Void),
-    // overloads: MSVC puts the later declaration first
-    slot(Body, 49, "AimHeadTowardsEntity", AimEntity),
-    slot(Body, 50, "AimHeadTowards", AimVector),
-    slot(Body, 51, "IsHeadAimingOnTarget", Bool),
-    slot(Body, 52, "IsHeadSteady", Bool),
-    slot(Body, 53, "GetHeadSteadyDuration", Float),
-    slot(Body, 57, "GetMaxHeadAngularVelocity", Float),
-    slot(Body, 58, "StartActivity", BoolIntInt),
-    slot(Body, 60, "GetActivity", Int),
-    slot(Body, 63, "SetDesiredPosture", VoidInt),
-    slot(Body, 64, "GetDesiredPosture", Int),
-    slot(Body, 67, "GetActualPosture", Int),
-    slot(Body, 69, "IsPostureMobile", Bool),
-    slot(Body, 70, "IsPostureChanging", Bool),
-    slot(Body, 71, "SetArousal", VoidInt),
-    slot(Body, 72, "GetArousal", Int),
-    slot(Body, 74, "GetHullWidth", Float),
-    slot(Body, 75, "GetHullHeight", Float),
-    slot(Body, 76, "GetStandHullHeight", Float),
-    slot(Body, 77, "GetCrouchHullHeight", Float),
-    slot(Body, 80, "GetSolidMask", Int),
-    slot(Body, 81, "GetCollisionGroup", Int),
-    slot(Vision, 42, "Reset", Void),
-    slot(Vision, UPDATE, "Update", Void),
-    slot(Vision, 49, "GetTimeSinceVisible", FloatInt),
-    slot(Vision, 58, "GetMaxVisionRange", Float),
-    slot(Vision, 59, "GetMinRecognizeTime", Float),
-    slot(Vision, 62, "IsIgnored", BoolEntity),
-    slot(Vision, 63, "IsVisibleEntityNoticed", BoolEntity),
-    slot(Vision, 66, "GetDefaultFieldOfView", Float),
-    slot(Vision, 67, "GetFieldOfView", Float),
-    slot(Vision, 68, "SetFieldOfView", VoidFloat),
-    slot(Vision, 69, "IsLineOfSightClear", BoolVector),
-    slot(Vision, 70, "IsLineOfSightClearToEntity", BoolEntity),
-];
+/// Every slot a puppet may take: the table `component`'s traits are made from.
+pub use crate::component::SLOTS;
 
 /// The slot of `kind` at `index`, if a puppet may take it.
 pub fn find(kind: Kind, index: usize) -> Option<&'static Slot> {
@@ -267,6 +192,8 @@ pub fn compose(kind: Kind, base: &[usize], hooks: &[(usize, usize)]) -> Option<B
 mod tests {
     use super::*;
     use std::collections::HashSet;
+    use Kind::{Body, Locomotion, Vision};
+    use Shape::*;
 
     #[test]
     fn test_slots_each_kind_lies_within_its_vtable_once() {

@@ -48,7 +48,7 @@ batteries, [docs/batteries.md](docs/batteries.md).
 | `native/src/body/` | `look` (IBody head aim, run every tick), `attention` (the focus model, which also has a Lua twin), `reach` (engine functions read from the Lua glue) |
 | `native/src/{locomotion,vision,outcome,scenarios}.rs` | Plain-Rust models that the tests cover: group separation, closest known entity, action results, the scenario registry |
 | `native/src/unbound.rs` | The entry point on any build other than win64. It publishes `nextsoldier.engine` as refused and gives the reason |
-| `native/src/puppet.rs`, `native/src/puppet_bind.rs` | A bot player's `ILocomotion`, `IBody` and `IVision` answering from Lua (`engine.Puppet`): the slots a puppet may take, as MSVC lays out the SDK's interfaces, and a hook per slot that asks Lua and otherwise falls back to the component's own slot |
+| `native/src/component.rs`, `native/src/puppet.rs`, `native/src/puppet_bind.rs` | A bot player's `ILocomotion`, `IBody` and `IVision` answering from a puppet (`engine.Puppet`). `component.rs` is the pure interface: the `Locomotion`, `Body` and `Vision` traits, a typed method per slot, made from the one table of the slots a puppet may take (as MSVC lays out the SDK's interfaces). `puppet_bind.rs` is the lifting: a hook per slot that dispatches to the puppet (a Lua table is one, `LuaPuppet`) and otherwise falls back to the component's own slot |
 
 ## How it loads
 

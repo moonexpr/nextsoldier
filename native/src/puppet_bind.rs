@@ -1,16 +1,21 @@
-//! `engine.Puppet`: a bot player's `ILocomotion`, `IBody` or `IVision` answering from a Lua
-//! table, through a copy of its vtable with the slots the table defines taken (`puppet`).
-//! What a CLuaNextBotPlayer (nextsoldier.player) gives its components, as the binding gives
-//! a NextSoldier's intention its Behavior.
+//! `engine.Puppet`: a bot player's `ILocomotion`, `IBody` or `IVision` answering from a
+//! `component::Puppet`, through a copy of its vtable with the slots the puppet answers taken
+//! (`puppet`). What a CLuaNextBotPlayer (nextsoldier.player) gives its components, as the
+//! binding gives a NextSoldier's intention its Behavior.
 //!
-//! Each slot a puppet may take has a hook of its own, an instance of its shape's generic
-//! function named by its place in `puppet::SLOTS`: it calls the table's method protected,
-//! with the table, the player, then what the engine passed, and answers what it answered; a
-//! method that answers nil (one returning nothing: anything but true), fails or is gone
-//! leaves the call to the component's own slot, as does a panic (`hook::guard`, the
-//! component's own slot its fallback). The puppets are the binding's shared state's, borrowed
-//! only between calls into Lua.
+//! This is the lifting only. Each slot a puppet may take has a hook of its own, an instance
+//! of its shape's generic function named by its place in `puppet::SLOTS`: it turns what the
+//! engine passed into a `component::Call`, asks the puppet (`Puppet::dispatch`, the
+//! component's typed method) and answers what it answered. None, or a panic (`hook::guard`),
+//! leaves the call to the component's own slot.
+//!
+//! A Lua table is one kind of puppet (`LuaPuppet`): it answers every slot by name, calling the
+//! table's method protected with the table, the player, then the call's arguments; nil (for a
+//! slot returning nothing: anything but true), a failure or a method gone is None. The
+//! puppets are the binding's shared state's, borrowed only to clone one out, never across a
+//! call into it.
 
+use crate::component::{self, Call, Entity, Puppet, Reply, Returned, Vector, Want};
 use crate::engine::{binding, entity_at, push_entity, push_vector, Binding};
 use crate::hook::guard;
 use crate::image::Image;
@@ -19,6 +24,7 @@ use crate::puppet::{self, Kind, Shape, Slot, KINDS};
 use foundation::lua::{api, push_str, raise_where, string_at, L, TFUNCTION, TNIL, TNUMBER, TTABLE};
 use std::collections::HashMap;
 use std::ffi::{c_char, c_int, CStr};
+use std::rc::Rc;
 
 const REGISTRY: c_int = -10000;
 /// The puppets' Lua tables and players, two to an id, in the registry.
@@ -34,6 +40,8 @@ struct Entry {
     vtable: Box<[usize]>,
     /// The methods it took, in vtable order.
     names: Vec<&'static str>,
+    /// What answers them.
+    puppet: Puppet,
 }
 
 /// The binding's puppets: by kind, its class's own slots as the running binary has them (or why
@@ -110,18 +118,117 @@ unsafe fn base_slot(slot: &Slot) -> usize {
     }
 }
 
-/// Calls the puppet's method for `slot` on the component at `this`, protected, with `args`
-/// pushed after the table and the player; then `read` reads its answer, nil being None. None
-/// as well when the component has no puppet, the method is gone or it failed (reported).
+/// A Lua table answering as a component (`engine.Puppet`): by its id, its table and player
+/// are in the registry; `defined`, the methods it had when puppeted.
+struct LuaPuppet {
+    id: u32,
+    defined: Vec<&'static str>,
+}
+
+impl LuaPuppet {
+    fn answers(&self, name: &str) -> bool {
+        self.defined.contains(&name)
+    }
+
+    fn any(&self, name: &'static str, call: Call<'_>, want: Want) -> Option<Reply> {
+        // SAFETY: a puppet is asked only from a hook, on Lua's thread, while the binding is open.
+        unsafe {
+            ask(
+                self.id,
+                name,
+                |l| push_call(l, call),
+                |l| match want {
+                    Want::Handled => truthy(l).filter(|done| *done).map(|_| Reply::Handled),
+                    Want::Bool => truthy(l).map(Reply::Bool),
+                    Want::Float => number(l).map(|n| Reply::Float(n as f32)),
+                    Want::Int => number(l).map(|n| Reply::Int(n as i64 as i32)),
+                },
+            )
+        }
+    }
+}
+
+macro_rules! lua_component {
+    ($($trait:ident)*) => {$(
+        impl component::$trait for LuaPuppet {
+            fn answers(&self, name: &str) -> bool {
+                LuaPuppet::answers(self, name)
+            }
+            fn any(&self, name: &'static str, call: Call<'_>, want: Want) -> Option<Reply> {
+                LuaPuppet::any(self, name, call, want)
+            }
+        }
+    )*};
+}
+lua_component!(Locomotion Body Vision);
+
+/// A Lua table as the puppet of a component of `kind`.
+fn lua_puppet(kind: Kind, id: u32, defined: Vec<&'static str>) -> Puppet {
+    let table = Rc::new(LuaPuppet { id, defined });
+    match kind {
+        Kind::Locomotion => Puppet::Locomotion(table),
+        Kind::Body => Puppet::Body(table),
+        Kind::Vision => Puppet::Vision(table),
+    }
+}
+
+/// Pushes a call's arguments, as the engine passed them; how many.
+unsafe fn push_call(l: L, call: Call<'_>) -> c_int {
+    match call {
+        Call::Nothing => 0,
+        Call::Float(value) => {
+            push_number(l, value as f64);
+            1
+        }
+        Call::Int(value) => {
+            push_number(l, value as f64);
+            1
+        }
+        Call::Vector(at) => {
+            push_vector(l, &at.0);
+            1
+        }
+        Call::VectorFloat(at, value) => {
+            push_vector(l, &at.0);
+            push_number(l, value as f64);
+            2
+        }
+        Call::Entity(entity) => {
+            push_entity(l, entity.raw());
+            1
+        }
+        Call::EntityInt(entity, value) => {
+            push_entity(l, entity.raw());
+            push_number(l, value as f64);
+            2
+        }
+        Call::IntUint(a, b) => {
+            push_number(l, a as f64);
+            push_number(l, b as f64);
+            2
+        }
+        Call::AimEntity(subject, priority, duration, reason) => {
+            push_entity(l, subject.raw());
+            1 + push_aim(l, priority, duration, reason)
+        }
+        Call::AimVector(at, priority, duration, reason) => {
+            push_vector(l, &at.0);
+            1 + push_aim(l, priority, duration, reason)
+        }
+    }
+}
+
+/// Calls the method `name` of the Lua puppet `id`, protected, with `args` pushed after the
+/// table and the player; then `read` reads its answer, nil being None. None as well when the
+/// method is gone or it failed (reported).
 unsafe fn ask<R>(
-    this: usize,
-    slot: &Slot,
+    id: u32,
+    name: &str,
     args: impl FnOnce(L) -> c_int,
     read: impl FnOnce(L) -> Option<R>,
 ) -> Option<R> {
-    let b = binding();
-    let id = b.puppets.borrow().entries.get(&this)?.id as c_int;
-    let (l, api) = (b.lua, api());
+    let id = id as c_int;
+    let (l, api) = (binding().lua, api());
     let top = (api.gettop)(l);
     (api.getfield)(l, foundation::lua::GLOBALSINDEX, c"debug".as_ptr());
     (api.getfield)(l, -1, c"traceback".as_ptr());
@@ -130,7 +237,7 @@ unsafe fn ask<R>(
     push_puppets(l);
     (api.rawgeti)(l, -1, id * 2);
     let table = (api.gettop)(l);
-    push_str(l, slot.name);
+    push_str(l, name);
     (api.gettable)(l, table);
     if (api.type_of)(l, -1) != TFUNCTION {
         (api.settop)(l, top);
@@ -154,6 +261,19 @@ unsafe fn ask<R>(
     answer
 }
 
+/// The puppet of the component at `this`, asked `call` for `slot`: cloned out of the puppets
+/// first, so a component answering may re-enter the binding. None when it has none.
+unsafe fn dispatch<R: Returned>(this: usize, slot: &Slot, call: Call<'_>) -> Option<R> {
+    let puppet = binding()
+        .puppets
+        .borrow()
+        .entries
+        .get(&this)?
+        .puppet
+        .clone();
+    puppet.dispatch(slot.index, call).and_then(R::from_reply)
+}
+
 /// What a hook answers: its puppet's (`asked`), else the component's own (`own`), which also
 /// answers for a panic.
 unsafe fn answer<R>(
@@ -162,10 +282,6 @@ unsafe fn answer<R>(
     own: impl Fn() -> R,
 ) -> R {
     guard(slot.name, || asked().unwrap_or_else(&own), &own)
-}
-
-fn none(_: L) -> c_int {
-    0
 }
 
 fn truthy(l: L) -> Option<bool> {
@@ -182,26 +298,19 @@ unsafe fn push_number(l: L, n: f64) {
     (api().pushnumber)(l, n);
 }
 
-/// A method returning nothing has done all of it when it answers true.
-unsafe fn handled(this: usize, slot: &Slot, args: impl FnOnce(L) -> c_int) -> Option<()> {
-    (ask(this, slot, args, truthy) == Some(true)).then_some(())
-}
-
 unsafe extern "win64" fn void<const I: usize>(this: usize) {
     let slot = slot_of(I);
-    let args = |l: L| {
-        if slot.index != puppet::UPDATE {
-            return 0;
-        }
+    let call = if slot.index == puppet::UPDATE {
         // what INextBot::Update computed for the component
-        push_number(l, *((this + COMPONENT_INTERVAL) as *const f32) as f64);
-        1
+        Call::Float(*((this + COMPONENT_INTERVAL) as *const f32))
+    } else {
+        Call::Nothing
     };
     let own = || {
         let own: unsafe extern "win64" fn(usize) = std::mem::transmute(base_slot(slot));
         own(this)
     };
-    answer(slot, || handled(this, slot, args), own)
+    answer(slot, || dispatch::<()>(this, slot, call), own)
 }
 
 unsafe extern "win64" fn boolean<const I: usize>(this: usize) -> bool {
@@ -210,7 +319,7 @@ unsafe extern "win64" fn boolean<const I: usize>(this: usize) -> bool {
         let own: unsafe extern "win64" fn(usize) -> bool = std::mem::transmute(base_slot(slot));
         own(this)
     };
-    answer(slot, || ask(this, slot, none, truthy), own)
+    answer(slot, || dispatch(this, slot, Call::Nothing), own)
 }
 
 unsafe extern "win64" fn float<const I: usize>(this: usize) -> f32 {
@@ -219,11 +328,7 @@ unsafe extern "win64" fn float<const I: usize>(this: usize) -> f32 {
         let own: unsafe extern "win64" fn(usize) -> f32 = std::mem::transmute(base_slot(slot));
         own(this)
     };
-    answer(
-        slot,
-        || ask(this, slot, none, number).map(|n| n as f32),
-        own,
-    )
+    answer(slot, || dispatch(this, slot, Call::Nothing), own)
 }
 
 unsafe extern "win64" fn int<const I: usize>(this: usize) -> i32 {
@@ -232,51 +337,39 @@ unsafe extern "win64" fn int<const I: usize>(this: usize) -> i32 {
         let own: unsafe extern "win64" fn(usize) -> i32 = std::mem::transmute(base_slot(slot));
         own(this)
     };
-    answer(
-        slot,
-        || ask(this, slot, none, number).map(|n| n as i64 as i32),
-        own,
-    )
+    answer(slot, || dispatch(this, slot, Call::Nothing), own)
 }
 
 unsafe extern "win64" fn void_float<const I: usize>(this: usize, value: f32) {
     let slot = slot_of(I);
-    let args = |l: L| {
-        push_number(l, value as f64);
-        1
-    };
     let own = || {
         let own: unsafe extern "win64" fn(usize, f32) = std::mem::transmute(base_slot(slot));
         own(this, value)
     };
-    answer(slot, || handled(this, slot, args), own)
+    answer(slot, || dispatch::<()>(this, slot, Call::Float(value)), own)
 }
 
 unsafe extern "win64" fn void_int<const I: usize>(this: usize, value: i32) {
     let slot = slot_of(I);
-    let args = |l: L| {
-        push_number(l, value as f64);
-        1
-    };
     let own = || {
         let own: unsafe extern "win64" fn(usize, i32) = std::mem::transmute(base_slot(slot));
         own(this, value)
     };
-    answer(slot, || handled(this, slot, args), own)
+    answer(slot, || dispatch::<()>(this, slot, Call::Int(value)), own)
 }
 
 unsafe extern "win64" fn void_vector<const I: usize>(this: usize, at: *const [f32; 3]) {
     let slot = slot_of(I);
-    let args = |l: L| {
-        push_vector(l, at);
-        1
-    };
     let own = || {
         let own: unsafe extern "win64" fn(usize, *const [f32; 3]) =
             std::mem::transmute(base_slot(slot));
         own(this, at)
     };
-    answer(slot, || handled(this, slot, args), own)
+    answer(
+        slot,
+        || dispatch::<()>(this, slot, Call::Vector(Vector(*at))),
+        own,
+    )
 }
 
 unsafe extern "win64" fn void_vector_float<const I: usize>(
@@ -285,51 +378,50 @@ unsafe extern "win64" fn void_vector_float<const I: usize>(
     value: f32,
 ) {
     let slot = slot_of(I);
-    let args = |l: L| {
-        push_vector(l, at);
-        push_number(l, value as f64);
-        2
-    };
     let own = || {
         let own: unsafe extern "win64" fn(usize, *const [f32; 3], f32) =
             std::mem::transmute(base_slot(slot));
         own(this, at, value)
     };
-    answer(slot, || handled(this, slot, args), own)
+    answer(
+        slot,
+        || dispatch::<()>(this, slot, Call::VectorFloat(Vector(*at), value)),
+        own,
+    )
 }
 
 unsafe extern "win64" fn bool_vector<const I: usize>(this: usize, at: *const [f32; 3]) -> bool {
     let slot = slot_of(I);
-    let args = |l: L| {
-        push_vector(l, at);
-        1
-    };
     let own = || {
         let own: unsafe extern "win64" fn(usize, *const [f32; 3]) -> bool =
             std::mem::transmute(base_slot(slot));
         own(this, at)
     };
-    answer(slot, || ask(this, slot, args, truthy), own)
+    answer(
+        slot,
+        || dispatch(this, slot, Call::Vector(Vector(*at))),
+        own,
+    )
 }
 
-/// One entity, and a pointer after it that Lua is not told (`visibleSpot`), passed on as it
-/// came: a slot without it ignores the register.
+/// One entity, and a pointer after it that a puppet is not told (`visibleSpot`), passed on as
+/// it came: a slot without it ignores the register.
 unsafe extern "win64" fn bool_entity<const I: usize>(
     this: usize,
     entity: usize,
     extra: usize,
 ) -> bool {
     let slot = slot_of(I);
-    let args = |l: L| {
-        push_entity(l, entity);
-        1
-    };
     let own = || {
         let own: unsafe extern "win64" fn(usize, usize, usize) -> bool =
             std::mem::transmute(base_slot(slot));
         own(this, entity, extra)
     };
-    answer(slot, || ask(this, slot, args, truthy), own)
+    answer(
+        slot,
+        || dispatch(this, slot, Call::Entity(Entity::from_raw(entity))),
+        own,
+    )
 }
 
 unsafe extern "win64" fn bool_entity_int<const I: usize>(
@@ -338,62 +430,52 @@ unsafe extern "win64" fn bool_entity_int<const I: usize>(
     value: i32,
 ) -> bool {
     let slot = slot_of(I);
-    let args = |l: L| {
-        push_entity(l, entity);
-        push_number(l, value as f64);
-        2
-    };
     let own = || {
         let own: unsafe extern "win64" fn(usize, usize, i32) -> bool =
             std::mem::transmute(base_slot(slot));
         own(this, entity, value)
     };
-    answer(slot, || ask(this, slot, args, truthy), own)
+    answer(
+        slot,
+        || dispatch(this, slot, Call::EntityInt(Entity::from_raw(entity), value)),
+        own,
+    )
 }
 
 unsafe extern "win64" fn bool_int_int<const I: usize>(this: usize, a: i32, b: u32) -> bool {
     let slot = slot_of(I);
-    let args = |l: L| {
-        push_number(l, a as f64);
-        push_number(l, b as f64);
-        2
-    };
     let own = || {
         let own: unsafe extern "win64" fn(usize, i32, u32) -> bool =
             std::mem::transmute(base_slot(slot));
         own(this, a, b)
     };
-    answer(slot, || ask(this, slot, args, truthy), own)
+    answer(slot, || dispatch(this, slot, Call::IntUint(a, b)), own)
 }
 
 unsafe extern "win64" fn float_int<const I: usize>(this: usize, value: i32) -> f32 {
     let slot = slot_of(I);
-    let args = |l: L| {
-        push_number(l, value as f64);
-        1
-    };
     let own = || {
         let own: unsafe extern "win64" fn(usize, i32) -> f32 = std::mem::transmute(base_slot(slot));
         own(this, value)
     };
-    answer(
-        slot,
-        || ask(this, slot, args, number).map(|n| n as f32),
-        own,
-    )
+    answer(slot, || dispatch(this, slot, Call::Int(value)), own)
 }
 
 /// The aim's priority, duration and reason after what it aims at. A reply the caller waits on
 /// is the component's own to give: a puppet that handles the aim gives none.
-unsafe fn push_aim(l: L, priority: i32, duration: f32, reason: *const c_char) -> c_int {
+unsafe fn push_aim(l: L, priority: i32, duration: f32, reason: Option<&CStr>) -> c_int {
     push_number(l, priority as f64);
     push_number(l, duration as f64);
-    if reason.is_null() {
-        (api().pushnil)(l);
-    } else {
-        push_str(l, &CStr::from_ptr(reason).to_string_lossy());
+    match reason {
+        Some(reason) => push_str(l, &reason.to_string_lossy()),
+        None => (api().pushnil)(l),
     }
     3
+}
+
+/// The engine's reason, which may be none.
+unsafe fn reason_at<'a>(reason: *const c_char) -> Option<&'a CStr> {
+    (!reason.is_null()).then(|| CStr::from_ptr(reason))
 }
 
 unsafe extern "win64" fn aim_entity<const I: usize>(
@@ -405,16 +487,18 @@ unsafe extern "win64" fn aim_entity<const I: usize>(
     reason: *const c_char,
 ) {
     let slot = slot_of(I);
-    let args = |l: L| {
-        push_entity(l, subject);
-        1 + push_aim(l, priority, duration, reason)
-    };
+    let call = Call::AimEntity(
+        Entity::from_raw(subject),
+        priority,
+        duration,
+        reason_at(reason),
+    );
     let own = || {
         let own: unsafe extern "win64" fn(usize, usize, i32, f32, usize, *const c_char) =
             std::mem::transmute(base_slot(slot));
         own(this, subject, priority, duration, reply, reason)
     };
-    answer(slot, || handled(this, slot, args), own)
+    answer(slot, || dispatch::<()>(this, slot, call), own)
 }
 
 unsafe extern "win64" fn aim_vector<const I: usize>(
@@ -426,16 +510,13 @@ unsafe extern "win64" fn aim_vector<const I: usize>(
     reason: *const c_char,
 ) {
     let slot = slot_of(I);
-    let args = |l: L| {
-        push_vector(l, at);
-        1 + push_aim(l, priority, duration, reason)
-    };
+    let call = Call::AimVector(Vector(*at), priority, duration, reason_at(reason));
     let own = || {
         let own: unsafe extern "win64" fn(usize, *const [f32; 3], i32, f32, usize, *const c_char) =
             std::mem::transmute(base_slot(slot));
         own(this, at, priority, duration, reply, reason)
     };
-    answer(slot, || handled(this, slot, args), own)
+    answer(slot, || dispatch::<()>(this, slot, call), own)
 }
 
 /// The hook for the slot at `I` in `puppet::SLOTS`, by its shape.
@@ -661,6 +742,7 @@ pub(crate) unsafe extern "C-unwind" fn puppet(l: L) -> c_int {
             entity,
             vtable,
             names: names.clone(),
+            puppet: lua_puppet(kind, id, names.clone()),
         },
     );
     push_names(l, &names);

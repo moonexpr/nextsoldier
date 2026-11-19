@@ -104,7 +104,7 @@ with one mechanism: a class registered with `nextsoldier.player`, made by
 | `base_nextbot2`'s interface | As `base_nextbot2` now has it: its behaviour is the action `PLAYER.Behavior` names in `action_registry` (`NextBotPlayer`, which sets its pace each update and contains `InitialAction`, or a class's deriving from it), its legs `PLAYER.Legs`, a battery (`BatteryDefaults`, `IsExhausted`, `SpendBattery`, `RewardBattery`: exhausted, it walks and would rather retreat), the profile, its life, `Think`/`BodyUpdate`, `DebugStack`. Bound, its behaviour is the main tree's top; unbound, `Think` starts and updates it (`UpdateUnbound`), and `state.unbound` says why | [base_nextbot_player.lua L99-L193, L248-L264](../lua/nextsoldier/player/base_nextbot_player.lua#L99-L193) |
 | Console commands | `RunCommand(text)`: the class's `OnCommand`, then `+`/`-` keys held, a player's own (`say`, `say_team`, `kill`, `use`, `impulse`), then `concommand.Run`. `nb_command` reaches it through its root | [base_nextbot_player.lua L317-L350](../lua/nextsoldier/player/base_nextbot_player.lua#L317-L350), [commands.lua](../lua/nextsoldier/player/commands.lua) |
 | User commands | `SetUserCmd(fields)` parses a `usercmd` (refused whole when any field is not one) for the next tick. Otherwise `ComposeUserCmd` builds one from what its components were asked, at its root's pace. Held keys are added and `OnUserCmd` has the last word | [base_nextbot_player.lua L355-L427](../lua/nextsoldier/player/base_nextbot_player.lua#L355-L427), [usercmd.lua](../lua/nextsoldier/player/usercmd.lua) |
-| Puppets | `engine.Puppet(ply, kind, table)` gives the bot player's `IBody` or `IVision` a copy of its vtable. Each slot the table defines gets a hook that calls it, under `hook::guard`; nil, a Lua error or a panic leaves the call to the component's own slot. The default puppets keep what the engine asks on `state.{loco, body, vision}`, which `ComposeUserCmd` reads. `actor.body` and `actor.vision` call through the same vtables, so they reach a puppet too | [puppet.rs L165-L264](../native/src/puppet.rs#L165-L264), [puppet_bind.rs L116-L165, L609-L668](../native/src/puppet_bind.rs#L116-L165), [puppets.lua](../lua/nextsoldier/player/puppets.lua) |
+| Puppets | `engine.Puppet(ply, kind, table)` gives the bot player's `IBody` or `IVision` a copy of its vtable. The component is written to a pure trait (`component::{Locomotion, Body, Vision}`, a typed method per slot, made from the same table as `puppet::SLOTS`); the Lua table is one implementation of it (`LuaPuppet`, answering every slot by name). Each slot the puppet answers gets a hook that turns the engine's arguments into a `Call` and dispatches it, under `hook::guard`; `None` (nil from Lua), a Lua error or a panic leaves the call to the component's own slot. The default puppets keep what the engine asks on `state.{loco, body, vision}`, which `ComposeUserCmd` reads. `actor.body` and `actor.vision` call through the same vtables, so they reach a puppet too | [component.rs L172-L283](../native/src/component.rs#L172-L283), [puppet.rs L165-L189](../native/src/puppet.rs#L165-L189), [puppet_bind.rs L123-L285, L690-L750](../native/src/puppet_bind.rs#L123-L285), [puppets.lua](../lua/nextsoldier/player/puppets.lua) |
 
 **What is verified, and what is not.** `IBody`'s and `IVision`'s puppet slots
 are the SDK's as MSVC lays them out. A test holds them to `layout.rs`'s, which
@@ -121,7 +121,7 @@ asks for it to be read and held by a test first. Until it is,
 `engine.Puppet(ply, "locomotion", …)` refuses with that reason, and
 `engine.puppet_refused.locomotion` carries it
 ([puppet.rs L72-L80](../native/src/puppet.rs#L72-L80),
-[puppet_bind.rs L58-L87](../native/src/puppet_bind.rs#L58-L87)). The bot's
+[puppet_bind.rs L66-L95](../native/src/puppet_bind.rs#L66-L95)). The bot's
 locomotion is then Lua's alone: its class's `Locomotion` puppet, called from
 Lua, feeds its user command, but GMod's `PathFollower` cannot drive it through
 the engine.
@@ -311,8 +311,8 @@ static data, so reading those is the next step for the entity fields.
 | Cloned vtables (`primary`, `query`, one pair per native kind, the player intention) | `Box<[usize]>` in the `Binding` | never; they live as long as the module. `gmod13_close` first deletes every live action and restores every swapped intention | [engine.rs L1659-L1712](../native/src/engine.rs#L1659-L1712), [L1805-L1851](../native/src/engine.rs#L1805-L1851) |
 | Reason and name strings the engine keeps by pointer | `Box::leak(CString)` in an intern map | **never** (by design). A reason built from a changing value grows without bound | [engine.rs L146-L164](../native/src/engine.rs#L146-L164); [JM … L256](https://github.com/moonexpr/jaycemod/blob/e68ff5fd8128463b0f61543972d2b1dd021bb76e/docs/nextsoldier-engine-behaviors.md#L256) |
 | An action's Lua table and its `me` | the Lua registry table `nextsoldier.engine.actions`, at `[id*2]` and `[id*2+1]` | set to nil by the destructor hook; `id` goes back on a free list | [engine.rs L274-L297](../native/src/engine.rs#L274-L297), [L431-L441](../native/src/engine.rs#L431-L441) |
-| A puppet's vtable (a copy of `ILocomotion`'s, `IBody`'s or `IVision`'s, hooks in the slots its table defines) | `Box<[usize]>` in its entry, keyed by the component's address | `release`: the component's own vtable pointer is put back first, on `engine.Unpuppet`, `EntityRemoved`, its destructor (slot 0, hooked) or unload | [puppet_bind.rs L456-L509](../native/src/puppet_bind.rs#L456-L509) |
-| A puppet's Lua table and its player | the Lua registry table `nextsoldier.engine.puppets`, at `[id*2]` and `[id*2+1]` | set to nil by `release` | [puppet_bind.rs L22, L471-L487](../native/src/puppet_bind.rs#L471-L487) |
+| A puppet's vtable (a copy of `ILocomotion`'s, `IBody`'s or `IVision`'s, hooks in the slots its table defines) | `Box<[usize]>` in its entry, keyed by the component's address | `release`: the component's own vtable pointer is put back first, on `engine.Unpuppet`, `EntityRemoved`, its destructor (slot 0, hooked) or unload | [puppet_bind.rs L557-L591](../native/src/puppet_bind.rs#L557-L591) |
+| A puppet's Lua table and its player | the Lua registry table `nextsoldier.engine.puppets`, at `[id*2]` and `[id*2+1]` | set to nil by `release` | [puppet_bind.rs L31, L572-L591](../native/src/puppet_bind.rs#L572-L591) |
 | `nextsoldier.body.attention`, compiled scenarios | foundation userdata (`userdata::push`) | Lua's GC | [attention_bind.rs L46-L54](../native/src/body/attention_bind.rs#L46-L54) |
 
 Every action table also gets `_engine_action`, the address stored as a Lua
@@ -337,7 +337,7 @@ There is one global, `static mut BINDING: Option<Binding>`, and
   ([engine.rs L869-L896](../native/src/engine.rs#L869-L896))
 - `puppets`: the components' own vtables as read at bind time (or why there are
   none to puppet with), and the puppeted components by address
-  ([puppet_bind.rs L24-L64](../native/src/puppet_bind.rs#L24-L64))
+  ([puppet_bind.rs L33-L61](../native/src/puppet_bind.rs#L33-L61))
 - the vtable addresses read at bind time and `reasons: HashMap<Vec<u8>, &'static CStr>`
 
 A `Soldier` holds `head: Option<Head>`. A `Head` is a `Look` (its sources as
