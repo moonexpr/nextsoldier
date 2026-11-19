@@ -5,9 +5,10 @@
 local Action = nextsoldier.behavior.action
 module ("nextsoldier.behavior.pathfollower")
 
-Idle = Action.Extend ("Idle")
-Travel = Action.Extend ("Travel")
-Errand = Action.Extend ("Errand")
+-- registered as Path*: the AI war has an Idle and a Travel of its own, and a name is one class
+Idle = Action.Extend ("PathIdle")
+Travel = Action.Extend ("PathTravel")
+Errand = Action.Extend ("PathErrand")
 
 local function Steered (me)
 	if me:MayAct () then me:UpdateToolBehavior () end

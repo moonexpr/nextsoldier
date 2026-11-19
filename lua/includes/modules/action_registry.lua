@@ -10,9 +10,11 @@
 -- results and answers are (Continue, ChangeTo, ...) is the root class's, Action, which
 -- nextsoldier.behavior.action registers.
 --
---   Register(name, class, base)  class derives from base (by name: Action, unless it is
+--   Register(name, class, base[, owner])
+--                                class derives from base (by name: Action, unless it is
 --                                Action). Returns the class: the one table the name keeps,
---                                so register first, then define its hooks on what it returns
+--                                so register first, then define its hooks on what it returns.
+--                                owner: the file the name is (the caller's, by default)
 --   Get(name)                    the class, or an error naming the unknown name
 --   New(name[, fields])          an instance: fields, read through the class
 --   Exists(name), GetAll()       whether one is registered; name -> class, a copy
@@ -23,12 +25,14 @@
 -- class whose base is not registered yet waits for it, a coroutine resumed as the base is
 -- registered, and is registered then (its hooks may be defined on the table Register returns
 -- meanwhile; Get and New refuse it until then). A name registered again (a live reload) is
--- refilled in place, so the classes deriving from it read the new one; again from another base
--- it is refused, as two classes claiming one name are (refilled, the second would take the
--- first's place under every entity naming it).
+-- refilled in place, so the classes deriving from it read the new one. A name is its file's: one
+-- registered again from another file, or from another base, is refused, as two classes claiming
+-- one name are (refilled, the second would take the first's place under every entity naming
+-- it). A file registering through a helper names itself as owner (Register's fourth argument).
 --
 -- Loaded with require("action_registry"); a global, as player_manager is.
 local error, ipairs, next, pairs = error, ipairs, next, pairs
+local getinfo = debug.getinfo
 local rawget, setmetatable, tostring, type = rawget, setmetatable, tostring, type
 local coroutine = coroutine
 module ("action_registry")
@@ -39,6 +43,8 @@ ROOT = "Action"
 -- By name: the class, what it derives from, and whether it is registered; by a base's name, the
 -- coroutines of the classes waiting for it.
 local Type, Base, Registered, Waiting = {}, {}, {}, {}
+-- By name: the file that registered it.
+local Owner = {}
 
 -- The metamethods a class takes from its base when it has none of its own: all but its
 -- __index, which is itself.
@@ -67,17 +73,23 @@ local function Wire (name, class, base)
 	for _, waiter in ipairs (waiting or {}) do coroutine.resume (waiter) end
 end
 
-function Register (name, class, base)
+function Register (name, class, base, owner)
 	if type (name) ~= "string" or name == "" then error ("action_registry.Register: a name is a string", 2) end
+	owner = owner or getinfo (2, "S").short_src
 	if type (class) ~= "table" then error ("action_registry.Register: " .. name .. "'s class is a table", 2) end
 	if base == nil and name ~= ROOT then base = ROOT end
 	if base == name then error ("action_registry.Register: " .. name .. " derives from itself", 2) end
 	-- the table the name already has (the class before a reload) is refilled
 	local target = Type [name]
+	if target and Owner [name] ~= owner then
+		error ("action_registry.Register: " .. name .. " is " .. tostring (Owner [name]) .. "'s, not "
+			.. owner .. "'s", 2)
+	end
 	if target and Base [name] ~= base then
 		error ("action_registry.Register: " .. name .. " is registered already, deriving from "
 			.. tostring (Base [name]) .. ", not " .. tostring (base), 2)
 	end
+	Owner [name] = owner
 	if target and target ~= class then
 		for key in pairs (target) do target [key] = nil end
 		for key, value in pairs (class) do target [key] = value end

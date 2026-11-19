@@ -9,6 +9,7 @@
 local error, ipairs, pairs, pcall, setmetatable, tostring, type = error, ipairs, pairs, pcall, setmetatable, tostring, type
 local StateChart = generator.state_chart
 local concat, sort = table.concat, table.sort
+local getinfo = debug.getinfo
 local Registry = action_registry
 -- read when asked: the binary publishes it after this file loads
 local function Engine () return nextsoldier and nextsoldier.engine end
@@ -46,7 +47,8 @@ local Local = {}
 -- (action_registry, deriving from base's name, else Action), so a name is one class wherever it
 -- is asked for, and a file loaded again refills its classes in place.
 function Extend (name, base)
-	if Registry then return Registry.Register (name, {}, base) end
+	-- the name is its caller's file's, not this one's (action_registry refuses a name two files claim)
+	if Registry then return Registry.Register (name, {}, base, getinfo (2, "S").short_src) end
 	local class = setmetatable ({ name = name }, base and Local [base] or Base)
 	class.__index = class
 	Local [name] = class
