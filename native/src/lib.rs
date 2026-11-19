@@ -18,6 +18,8 @@ pub mod image;
 pub mod layout;
 pub mod locomotion;
 pub mod outcome;
+pub mod path_cost;
+pub(crate) mod path_cost_bind;
 pub mod player_input;
 pub mod puppet;
 pub mod root;
@@ -50,5 +52,6 @@ pub unsafe extern "C-unwind" fn luaopen_nextsoldier(l: foundation::lua::L) -> st
     (api.createtable)(l, 0, 1);
     // nextsoldier.body.attention, at its global, as a server has it
     body::attention_bind::provide(l);
+    path_cost_bind::provide(l);
     1
 }

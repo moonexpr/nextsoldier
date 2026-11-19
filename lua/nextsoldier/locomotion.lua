@@ -4,6 +4,7 @@
 local Geometry = math.geometry
 local Noise = nextsoldier.body.noise
 local Select = list.select
+local Walkable = wetsands.path.Walkable
 local ipairs, sqrt = ipairs, math.sqrt
 module ("nextsoldier.locomotion")
 
@@ -258,4 +259,45 @@ function Avoid (pos, target, halfWidth, blocked)
 		y = pos.y + AVOID_LEAD * (way.y + side * left.y),
 		z = target.z
 	}
+end
+
+-- Whether an argument the engine passes is an object and valid, as the native cost has it: nil
+-- and false are not; anything else answers its own IsValid.
+local function Valid (object)
+	if object == nil or object == false then return false end
+	if object == true then return true end
+	return object:IsValid ()
+end
+
+-- A NextBot's path cost, a spec priced in Lua (base_nextbot2's PathCostSpec): the twin of
+-- nextsoldier.locomotion.path_cost.New, which the binary publishes, and its oracle in the
+-- tests. Path:Compute's generator: (area, fromArea, ladder, elevator, length) -> the cost of the
+-- move, or -1.
+function PricedInLua (spec)
+	local limits = { jumpHeight = spec.jumpHeight, deathDropHeight = spec.deathDropHeight }
+	local bound, clearance, cost, sprints = spec.bound, spec.clearance, spec.cost, spec.sprints
+	local sprintJump, extra = spec.sprintJump, spec.extra
+	return function (area, fromArea, ladder, elevator, length)
+		if not Valid (fromArea) then return 0 end
+		local soFar = fromArea:GetCostSoFar ()
+		if bound and soFar > bound then return -1 end
+		local climbs = Valid (ladder)
+		local fits
+		if clearance then
+			fits = clearance:Area (area)
+			if fits and not climbs then fits = clearance:Link (fromArea, area) end
+		end
+		if cost then return cost (area, fromArea, ladder, elevator, length, fits) end
+		if fits == false then return -1 end
+		if not climbs and not Walkable (fromArea:ComputeAdjacentConnectionHeightChange (area), limits) then return -1 end
+		if sprints then
+			local fromId, toId = fromArea:GetID (), area:GetID ()
+			if sprints:Get (fromId, toId) ~= nil and not (sprintJump and sprintJump (fromId, toId)) then return -1 end
+		end
+		local more = extra and extra (fromArea, area, ladder)
+		if more ~= nil and more < 0 then return -1 end
+		local link = climbs and ladder:GetLength ()
+			or length and length > 0 and length or area:GetCenter ():Distance (fromArea:GetCenter ())
+		return soFar + link + (more or 0)
+	end
 end

@@ -11,9 +11,9 @@
 
 local Ladder = nextsoldier.locomotion.ladder
 local Pursuit = nextsoldier.locomotion.pursuit
+local Locomotion = nextsoldier.locomotion
 local NavGaps = nextsoldier.world.nav_gaps
 local Host = nextsoldier.host
-local Walkable = wetsands.path.Walkable
 
 local CHASE, FOLLOW, PRECISE = Pursuit.Mode("chase"), Pursuit.Mode("follow"), Pursuit.Mode("precise")
 -- A chased target's lead point is kept only on the nav mesh this near it;
@@ -130,20 +130,12 @@ function Loco:Repath()
 	self.failUntil = 0
 end
 
--- Its cost bounded (Pursuit.SearchBound): a route already dearer than the bound is no route,
--- so a search for a goal it cannot reach stops there rather than draining the mesh.
-local function Bounded(generator, bound)
-	if not generator then return nil end
-	return function(area, fromArea, ...)
-		if IsValid(fromArea) and fromArea:GetCostSoFar() > bound then return -1 end
-		return generator(area, fromArea, ...)
-	end
-end
-
 -- The path computed, and when a debugger watches (DebugPathWatch), its
 -- report raised as OnPathComputed: the route, its cost, and how long it took.
 local function ComputePath(bot, path, goal)
-	local generator = Bounded(bot:GetPathGenerator(), Pursuit.SearchBound(bot:GetPos():Distance(goal)))
+	-- its cost bounded (Pursuit.SearchBound): a route already dearer than the bound is no
+	-- route, so a search for a goal it cannot reach stops there rather than draining the mesh
+	local generator = bot:GetPathGenerator(nil, Pursuit.SearchBound(bot:GetPos():Distance(goal)))
 	local watch = bot.DebugPathWatch
 	if not watch then return path:Compute(bot, goal, generator) end
 
@@ -413,41 +405,42 @@ function ENT:GetStepHeight() return self.loco:GetStepHeight() end
 function ENT:GetDeathDropHeight() return self.loco:GetDeathDropHeight() end
 function ENT:IsOnGround() return self.loco:IsOnGround() end
 
--- The path's cost by default: the length of each link (or the ladder it
--- climbs), with the class's OnComputePath added (-1 refuses the link, as
--- DrGBase's contract has it; ladder, a third argument, when it climbs one).
--- A link rising past its jump or falling past its death drop is refused: the
--- mesh links a slope up to a deck beside it that no body climbs.
--- Lua traces the engine's collision hull through each destination and
--- opening, then passes that verdict to the native or Lua-twin cost function.
-function ENT:GetPathGenerator(cost)
-	local clearance = Host.current:PathClearance(self)
-	local limits = {
+-- What a class adds to each link of its path, or below 0 to refuse it (DrGBase's contract;
+-- ladder, a third argument, when it climbs one): nothing by default, and a class that keeps
+-- the default is priced with no call to it.
+function ENT:OnComputePath(from, to, ladder) return nil end
+local DEFAULT_ON_COMPUTE_PATH = ENT.OnComputePath
+
+-- Its path's cost, as data: the spec nextsoldier.locomotion.path_cost.New takes, and the
+-- Lua twin below reads. Its hull's clearance (each destination and opening traced once a
+-- hull, the verdict kept); the mode's strategy (cost), else the base rule: the length of each
+-- link or the ladder it climbs, plus OnComputePath, a link rising past its jump or falling
+-- past its death drop refused (the mesh links a slope up to a deck no body climbs), and a
+-- sprint jump the mesh lays refused to a bot that cannot make it; and the search's bound.
+function ENT:PathCostSpec(cost, bound)
+	local sprintJumps = self.LocomotionDefaults.SprintJumps
+	return {
+		bound = bound,
+		clearance = Host.current:PathClearance(self),
+		cost = cost,
 		jumpHeight = self.loco:GetJumpHeight(),
 		deathDropHeight = self.loco:GetDeathDropHeight(),
+		sprints = NavGaps.Sprints(),
+		sprintJump = sprintJumps and function(fromId, toId) return self:SprintJumpOf(fromId, toId) ~= nil end or nil,
+		extra = self.OnComputePath ~= DEFAULT_ON_COMPUTE_PATH
+			and function(from, to, ladder) return self:OnComputePath(from, to, ladder) end or nil,
 	}
-	cost = cost or function(area, fromArea, ladder, elevator, length, fits)
-		if not IsValid(fromArea) then return 0 end
-		if fits == false then return -1 end
-		if not IsValid(ladder) and not Walkable(fromArea:ComputeAdjacentConnectionHeightChange(area), limits) then return -1 end
-		-- a sprint jump the mesh lays is a link only for a bot that can make it
-		if NavGaps.SprintOf(fromArea:GetID(), area:GetID()) and not self:SprintJumpOf(fromArea:GetID(), area:GetID()) then
-			return -1
-		end
-		local extra = self:OnComputePath(fromArea, area, ladder)
-		if extra ~= nil and extra < 0 then return -1 end
-		local link = IsValid(ladder) and ladder:GetLength()
-			or length and length > 0 and length or area:GetCenter():Distance(fromArea:GetCenter())
-		return fromArea:GetCostSoFar() + link + (extra or 0)
-	end
-	return function(area, fromArea, ladder, elevator, length)
-		local fits
-		if IsValid(fromArea) then
-			fits = clearance:Area(area)
-			if fits and not IsValid(ladder) then fits = clearance:Link(fromArea, area) end
-		end
-		return cost(area, fromArea, ladder, elevator, length, fits)
-	end
+end
+
+-- The cost its path search takes (Path:Compute's generator): cost, the mode's strategy (nil:
+-- the base rule), within bound (nil: none). Native where the binary reads the engine's areas
+-- directly (nextsoldier.locomotion.path_cost.Direct): asking their methods through Lua's C API
+-- costs more a link than the Lua twin does (4.6 against 4.0 us, live), so until then the twin.
+function ENT:GetPathGenerator(cost, bound)
+	local spec = self:PathCostSpec(cost, bound)
+	local native = nextsoldier.locomotion.path_cost
+	if native and native.Direct then return native.New(spec) end
+	return Locomotion.PricedInLua(spec)
 end
 
 return Loco

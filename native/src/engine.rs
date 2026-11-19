@@ -2297,6 +2297,7 @@ pub unsafe extern "C-unwind" fn gmod13_open(l: L) -> c_int {
     }
     foundation::module::provide(l, Some(c"nextsoldier"), c"engine");
     crate::body::attention_bind::provide(l);
+    crate::path_cost_bind::provide(l);
     0
 }
 

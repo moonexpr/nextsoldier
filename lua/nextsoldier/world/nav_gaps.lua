@@ -233,4 +233,7 @@ local sprints = PairMap.New ()
 
 function Lay (candidate) sprints:Set (candidate.a, candidate.b, candidate) end
 function SprintOf (fromId, toId) return sprints:Get (fromId, toId) end
+-- The laid sprint jumps themselves (a world.pairmap): what a path's native cost asks Get of
+-- (nextsoldier.locomotion.path_cost), with no Lua frame between where the pairmap is native.
+function Sprints () return sprints end
 function ClearSprints () sprints:Clear () end

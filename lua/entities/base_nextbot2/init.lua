@@ -291,7 +291,7 @@ function ENT:IsAdopted() return nextsoldier.engine.Adopted(self) end
 -------------------------------------------------------------------------------
 -- The hooks' defaults, for a class that does not define one or calls this one through. The
 -- ones with work of their own are their component's: OnStartClimbing and CustomClimbing
--- (sv_jumps), OnSound (sv_vision), GetPathGenerator (sv_locomotion).
+-- (sv_jumps), OnSound (sv_vision), GetPathGenerator and OnComputePath (sv_locomotion).
 
 -- Its own copy of its profile (self.BodyDefaults and the rest), before anything is built from
 -- it: a class changes this bot's (a model drawn at random, a pace varied).
@@ -302,6 +302,5 @@ function ENT:OnLastEnemy(enemy) end
 function ENT:OnFetchEnemy(a, b) return nil end
 function ENT:OnSpotted(ent) end
 function ENT:OnLost(ent) end
-function ENT:OnComputePath(from, to, ladder) return nil end
 function ENT:OnUpdateAnimation() return nil end
 function ENT:OnDeath(dmg) end
