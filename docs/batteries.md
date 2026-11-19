@@ -7,6 +7,13 @@ server less. There are three, one a level. They share one structure,
 is exhausted at `empty` and stays so until it recovers past `recovered`, so
 what it forces ends once rather than flapping at the line.
 
+**Off by default.** `nextsoldier.behavior.battery.Enable(true)` turns every
+battery on at once; until then each spends and recharges nothing and is never
+exhausted, so nothing in the last column below happens, at any level. The
+costs and rewards stay in the code as calls that do nothing. Batteries are a
+layer of behaviour on work not yet proven live (the owner's call, 2026-11-19),
+so they stay off until that work is.
+
 | Level | Holds it | Measures | Drawn by | Recharged by | Spent, it forces |
 |---|---|---|---|---|---|
 | **Actor** | `base_nextbot2` (`state.battery`, `ENT:Battery()`) | its tactical monitor's means | sprinting (a second above its walk), each look (`ScanCost × (0.2 s / interval)^ScanCurve`: at the default curve 5 a second looking every 0.2 s, 0.2 a second every 1 s, so long looks cost 25 times less), each path computed, each scramble, each sprint jump | time; a manoeuvre made unseen (a scramble, hop, vault, ledge or ladder finished with no violence about it); an ambush it springs on sight | its walk, no sprint jump (it holds at the take-off and recharges), its slowest look (1 s), `ShouldRetreat` answered yes by its root (asked last, so what it runs answers first), and a soldier backs off its enemy (300 u) while still fighting |

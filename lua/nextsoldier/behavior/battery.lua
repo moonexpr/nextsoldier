@@ -19,8 +19,20 @@
 --
 -- `now` may be nil, for a draw with no clock to hand (a casualty told without its time): it is
 -- then the time it was last brought up to.
+--
+-- Off by default (Enable): every battery then spends and recharges nothing and is never
+-- exhausted, so nothing it forces happens, at any level, while the work under it is proven
+-- live. Its costs and rewards stay where they are, calls that do nothing.
+--
+--   Enable(on), Enabled()       batteries on or off, for every battery at once
 local error, max, min, setmetatable, tostring = error, math.max, math.min, setmetatable, tostring
 module ("nextsoldier.behavior.battery")
+
+-- Whether batteries do anything (the owner's call: off until what they drive is tested).
+local enabled = false
+
+function Enable (on) enabled = on == true end
+function Enabled () return enabled end
 
 local Battery = {}
 Battery.__index = Battery
@@ -69,6 +81,7 @@ end
 function Battery:Fraction (now) return self:Level (now) / self.capacity end
 
 function Battery:Draw (now, amount)
+	if not enabled then return 0 end
 	self:Settle (now)
 	local spent = max (0, min (amount or 0, self.charge))
 	self.charge = self.charge - spent
@@ -77,12 +90,14 @@ function Battery:Draw (now, amount)
 end
 
 function Battery:Reward (now, amount)
+	if not enabled then return end
 	self:Settle (now)
 	self.charge = min (self.capacity, self.charge + max (0, amount or 0))
 	self:Settle (now)
 end
 
 function Battery:Exhausted (now)
+	if not enabled then return false end
 	self:Settle (now)
 	return self.exhausted
 end
