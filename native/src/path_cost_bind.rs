@@ -55,10 +55,10 @@ mod abi {
 
 /// The engine's areas as the binding read them: GMod's getter, the engine's rise, the fields.
 #[cfg_attr(not(all(windows, target_arch = "x86_64")), allow(dead_code))]
-struct Direct {
+pub(crate) struct Direct {
     get_area: abi::GetArea,
-    height_change: abi::HeightChange,
-    layout: AreaLayout,
+    pub(crate) height_change: abi::HeightChange,
+    pub(crate) layout: AreaLayout,
 }
 
 /// Set once, by the binding, before the module is published: the layout, or why not.
@@ -79,7 +79,7 @@ pub(crate) unsafe fn set_direct(base: usize, layout: Result<AreaLayout, String>)
     let _ = DIRECT.set(direct);
 }
 
-fn direct() -> Option<&'static Direct> {
+pub(crate) fn direct() -> Option<&'static Direct> {
     DIRECT.get().and_then(|direct| direct.as_ref().ok())
 }
 

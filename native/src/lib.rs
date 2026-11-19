@@ -19,6 +19,7 @@ pub mod image;
 pub mod layout;
 pub mod locomotion;
 pub mod outcome;
+pub mod path_compute;
 pub mod path_cost;
 pub(crate) mod path_cost_bind;
 pub mod player_input;
@@ -35,6 +36,9 @@ pub(crate) mod actor_bind;
 
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub(crate) mod puppet_bind;
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub(crate) mod path_compute_bind;
 
 #[cfg(not(all(windows, target_arch = "x86_64")))]
 pub mod unbound;

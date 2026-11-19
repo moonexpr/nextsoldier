@@ -2206,6 +2206,7 @@ unsafe fn bind(l: L) -> Result<Binding, String> {
     let player_input = crate::player_input::read(&image).map(|rva| base as usize + rva);
     // a path's native cost reads the engine's areas directly where their layout is as read
     crate::path_cost_bind::set_direct(base as usize, crate::area_layout::read(&image));
+    crate::path_compute_bind::set_layout(base as usize, crate::path_compute::read(&image));
     Ok(Binding {
         lua: l,
         primary,
@@ -2281,6 +2282,7 @@ pub unsafe extern "C-unwind" fn gmod13_open(l: L) -> c_int {
                 set_function(l, kind.name, kind.constructor);
             }
             crate::actor_bind::provide(l);
+            crate::path_compute_bind::provide(l);
             (api.getfield)(l, GLOBALSINDEX, c"player".as_ptr());
             set_function(l, c"CreateNextSoldier", create_next_soldier);
             (api.settop)(l, -2);

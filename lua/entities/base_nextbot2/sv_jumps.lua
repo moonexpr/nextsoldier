@@ -37,6 +37,17 @@ function ENT:SprintLimits()
 	return self.LocomotionDefaults.RunSpeed, self.loco:GetJumpHeight(), self.loco:GetGravity()
 end
 
+-- Its verdicts on the laid sprint jumps, told[fromId][toId] = whether it makes the jump: kept
+-- across its path searches (each laid jump's arc is checked once, not once a search), anew when
+-- its run, jump or gravity change or the jumps are laid again.
+function ENT:SprintTold()
+	local run, height, gravity = self:SprintLimits()
+	local key = run .. " " .. height .. " " .. gravity .. " " .. NavGaps.SprintGeneration()
+	local loco = self.state.loco
+	if loco.sprintToldKey ~= key then loco.sprintToldKey, loco.sprintTold = key, {} end
+	return loco.sprintTold
+end
+
 -- The sprint jump the mesh lays from area fromId into toId (nextsoldier.world.nav_gaps), when it
 -- can make it itself (SprintJumps, and its own run, jump and gravity carry it); else nil. Its
 -- path's cost refuses the link where it cannot (GetPathGenerator).

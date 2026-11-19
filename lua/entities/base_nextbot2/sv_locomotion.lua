@@ -135,9 +135,18 @@ end
 local function ComputePath(bot, path, goal)
 	-- its cost bounded (Pursuit.SearchBound): a route already dearer than the bound is no
 	-- route, so a search for a goal it cannot reach stops there rather than draining the mesh
-	local generator = bot:GetPathGenerator(nil, Pursuit.SearchBound(bot:GetPos():Distance(goal)))
+	local bound = Pursuit.SearchBound(bot:GetPos():Distance(goal))
 	local watch = bot.DebugPathWatch
-	if not watch then return path:Compute(bot, goal, generator) end
+	-- priced by the engine's own search with no Lua a link (engine.ComputePath), where its cost
+	-- needs none and no debugger records each link's cost
+	local engine = nextsoldier.engine
+	local spec = engine.ComputePath and not (watch and watch.costs) and bot:NativePathSpec(bound)
+	local generator = not spec and bot:GetPathGenerator(nil, bound) or nil
+	local function Compute()
+		if spec then return engine.ComputePath(path, bot, goal, spec) end
+		return path:Compute(bot, goal, generator)
+	end
+	if not watch then return Compute() end
 
 	local Debug = Host.current:PathDebug()
 	local start = bot:GetPos()
@@ -152,7 +161,7 @@ local function ComputePath(bot, path, goal)
 	end
 
 	local began = SysTime()
-	local found = path:Compute(bot, goal, generator)
+	local found = Compute()
 	local segments, points, areaIds, lastArea = path:GetAllSegments() or {}, {}, {}, nil
 	for i, segment in ipairs(segments) do
 		points[i] = {
@@ -166,7 +175,8 @@ local function ComputePath(bot, path, goal)
 	end
 	hook.Run("OnPathComputed", bot, Debug.NewPathReport({
 		source = Debug.SOURCE_ENGINE,
-		strategy = generator and bot:GetClass() .. ":GetPathGenerator()" or "engine default",
+		strategy = spec and bot:GetClass() .. ":engine.ComputePath"
+			or generator and bot:GetClass() .. ":GetPathGenerator()" or "engine default",
 		start = start,
 		goal = goal,
 		found = found,
@@ -427,9 +437,19 @@ function ENT:PathCostSpec(cost, bound)
 		deathDropHeight = self.loco:GetDeathDropHeight(),
 		sprints = NavGaps.SprintLinks(),
 		sprintJump = sprintJumps and function(fromId, toId) return self:SprintJumpOf(fromId, toId) ~= nil end or nil,
+		sprintTold = sprintJumps and self:SprintTold() or nil,
 		extra = self.OnComputePath ~= DEFAULT_ON_COMPUTE_PATH
 			and function(from, to, ladder) return self:OnComputePath(from, to, ladder) end or nil,
 	}
+end
+
+-- Its path's cost as a spec the engine's own search prices with no Lua a link
+-- (engine.ComputePath), or nil where pricing it calls Lua a link: a class that adds to a link
+-- (OnComputePath), or a mode's strategy (the AI war's, WS.WarSoldier's own NativePathSpec).
+function ENT:NativePathSpec(bound)
+	local spec = self:PathCostSpec(nil, bound)
+	if spec.extra then return nil end
+	return spec
 end
 
 -- The cost its path search takes (Path:Compute's generator): cost, the mode's strategy (nil:

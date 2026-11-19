@@ -241,7 +241,12 @@ function Lay (candidate)
 end
 function SprintOf (fromId, toId) return sprints:Get (fromId, toId) end
 function SprintLinks () return links end
+-- How many times the laid jumps were cleared: what is kept of them elsewhere (a bot's verdicts,
+-- base_nextbot2's SprintTold) is kept by it.
+local generation = 0
+function SprintGeneration () return generation end
 function ClearSprints ()
 	sprints:Clear ()
 	links = {}
+	generation = generation + 1
 end

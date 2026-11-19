@@ -276,7 +276,22 @@ end
 function PricedInLua (spec)
 	local limits = { jumpHeight = spec.jumpHeight, deathDropHeight = spec.deathDropHeight }
 	local bound, clearance, cost, sprints = spec.bound, spec.clearance, spec.cost, spec.sprints
-	local sprintJump, extra = spec.sprintJump, spec.extra
+	local sprintJump, sprintTold, extra = spec.sprintJump, spec.sprintTold, spec.extra
+	-- whether the bot makes the laid jump: told before (sprintTold, kept across its searches),
+	-- else asked and kept
+	local function Makes (fromId, toId)
+		if not sprintJump then return false end
+		local told = sprintTold and sprintTold [fromId]
+		local known = told and told [toId]
+		if known ~= nil then return known end
+		local makes = sprintJump (fromId, toId) == true
+		if sprintTold then
+			told = told or {}
+			sprintTold [fromId] = told
+			told [toId] = makes
+		end
+		return makes
+	end
 	return function (area, fromArea, ladder, elevator, length)
 		if not Valid (fromArea) then return 0 end
 		local soFar = fromArea:GetCostSoFar ()
@@ -293,7 +308,7 @@ function PricedInLua (spec)
 		if sprints then
 			local fromId, toId = fromArea:GetID (), area:GetID ()
 			local laid = sprints [fromId]
-			if laid and laid [toId] and not (sprintJump and sprintJump (fromId, toId)) then return -1 end
+			if laid and laid [toId] and not Makes (fromId, toId) then return -1 end
 		end
 		local more = extra and extra (fromArea, area, ladder)
 		if more ~= nil and more < 0 then return -1 end
