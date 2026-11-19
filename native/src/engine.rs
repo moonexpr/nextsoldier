@@ -62,6 +62,10 @@ pub(crate) struct Binding {
     /// CLuaNextBotVision's vtable, the one vision with a range to set; or why the
     /// components' slots did not check out, which refuses only engine.Components.
     pub(crate) components: Result<usize, String>,
+    /// A NextBot player's INextBotPlayerInput vtable, absolute, held to the binary at bind
+    /// (`player_input::check`); or why not, which refuses only engine.PressFireButton and
+    /// engine.ReleaseFireButton.
+    player_input: Result<usize, String>,
     entity_list: usize,
     next_id: Cell<u32>,
     free_ids: RefCell<Vec<u32>>,
@@ -1565,6 +1569,71 @@ pub(crate) unsafe extern "C-unwind" fn end(l: L) -> c_int {
     0
 }
 
+// A bot player's buttons --------------------------------------------------------------
+
+/// The INextBotPlayerInput of the bot player at 1: a NextBot player whose subobject at
+/// `player_input::OFFSET` has the vtable read at bind; else a Lua error saying which is not so.
+unsafe fn player_input_at(l: L) -> *mut u8 {
+    let b = binding();
+    let vtable = match &b.player_input {
+        Ok(vtable) => *vtable,
+        Err(why) => {
+            foundation::lua::raise_where(l, format!("a bot player's buttons are not bound: {why}"))
+        }
+    };
+    let (entity, entindex) = entity_at(l, 1);
+    if entity == 0 || *(entity as *const usize) != b.player_vtable {
+        foundation::lua::raise_where(l, format!("entity {entindex} is not a NextBot player"));
+    }
+    let input = (entity + crate::player_input::OFFSET) as *mut u8;
+    if *(input as *const usize) != vtable {
+        foundation::lua::raise_where(
+            l,
+            format!("player {entindex}'s INextBotPlayerInput is not the binary's"),
+        );
+    }
+    input
+}
+
+/// The input's slot `slot`, through its own vtable.
+unsafe fn input_slot(input: *mut u8, slot: usize) -> usize {
+    *(*(input as *const *const usize)).add(slot)
+}
+
+/// Pushes the buttons the input holds pressed, its word at `player_input::BUTTONS`.
+unsafe fn push_buttons(l: L, input: *mut u8) -> c_int {
+    let word = *(input.add(crate::player_input::BUTTONS) as *const u32);
+    (api().pushnumber)(l, word as f64);
+    1
+}
+
+/// engine.PressFireButton(ply[, seconds]) -> the buttons it holds after: the bot player's own
+/// PressFireButton (INextBotPlayerInput's slot 0), held `seconds` (-1, the SDK's default: until
+/// released). Its PhysicsSimulate presses IN_ATTACK into the command it runs while held.
+pub(crate) unsafe extern "C-unwind" fn press_fire_button(l: L) -> c_int {
+    let api = api();
+    let seconds = if (api.type_of)(l, 2) == foundation::lua::TNIL {
+        -1.0
+    } else {
+        (api.tonumber)(l, 2) as f32
+    };
+    let input = player_input_at(l);
+    let press: unsafe extern "win64" fn(*mut u8, f32) =
+        std::mem::transmute(input_slot(input, crate::player_input::PRESS_FIRE));
+    press(input, seconds);
+    push_buttons(l, input)
+}
+
+/// engine.ReleaseFireButton(ply) -> the buttons it holds after: its own ReleaseFireButton
+/// (slot 1), IN_ATTACK cleared and its timer stopped.
+pub(crate) unsafe extern "C-unwind" fn release_fire_button(l: L) -> c_int {
+    let input = player_input_at(l);
+    let release: unsafe extern "win64" fn(*mut u8) =
+        std::mem::transmute(input_slot(input, crate::player_input::RELEASE_FIRE));
+    release(input);
+    push_buttons(l, input)
+}
+
 /// engine.Query(bot, name, ...) -> the first answer from the innermost action out, or nil.
 pub(crate) unsafe extern "C-unwind" fn query(l: L) -> c_int {
     let api = api();
@@ -1925,6 +1994,8 @@ const FUNCTIONS: &[(&CStr, CFunction)] = &[
     (c"Puppet", crate::puppet_bind::puppet),
     (c"Unpuppet", crate::puppet_bind::unpuppet),
     (c"Puppets", crate::puppet_bind::puppets),
+    (c"PressFireButton", press_fire_button),
+    (c"ReleaseFireButton", release_fire_button),
 ];
 
 // Open and close -------------------------------------------------------------------
@@ -2132,6 +2203,7 @@ unsafe fn bind(l: L) -> Result<Binding, String> {
     let reach = crate::body::reach::read(&image)?;
     let components = crate::actor::read(&image).map(|c| base as usize + c.lua_vision);
     let puppets = crate::puppet_bind::read(&image, base);
+    let player_input = crate::player_input::read(&image).map(|rva| base as usize + rva);
     Ok(Binding {
         lua: l,
         primary,
@@ -2143,6 +2215,7 @@ unsafe fn bind(l: L) -> Result<Binding, String> {
         root_vtable: base as usize + root_rva,
         intention_vtable: base as usize + intention,
         components,
+        player_input,
         entity_list: base as usize + list,
         next_id: Cell::new(0),
         free_ids: RefCell::new(Vec::new()),

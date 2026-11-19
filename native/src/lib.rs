@@ -18,6 +18,7 @@ pub mod image;
 pub mod layout;
 pub mod locomotion;
 pub mod outcome;
+pub mod player_input;
 pub mod puppet;
 pub mod root;
 pub mod roster;

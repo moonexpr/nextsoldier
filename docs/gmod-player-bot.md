@@ -84,21 +84,27 @@ unload).
 
 ## What is not known yet, and how to settle it
 
-- **That the input consumer runs for `player.CreateNextBot`'s bots.** Its code
-  is there; whether GMod reaches it for every bot is inference. A one-line
-  native probe settles it on the dev server: call slot 0
-  (`PressFireButton(1.0)`) on a bot's `+0x3348`, and see it fire.
-- **`ILocomotion`'s slot order.** It must be read from the binary and held by
-  a test, as `layout.rs` holds `Action`'s, before any slot is answered.
-  Upstream's `native/layout/*.json` (`d95b557`, `97f94c6`) is where those
-  records now live.
+- **Settled live: the input consumer runs for `player.CreateNextBot`'s bots.**
+  `engine.PressFireButton(ply, seconds)` calls slot 0 on the bot's `+0x3348`
+  (held to the binary at bind by `player_input.rs`: the vtable at that offset,
+  25 slots, slot 0 ORing `IN_ATTACK` into `+8`, slot 1 clearing it), and
+  `engine.ReleaseFireButton(ply)` slot 1; each answers the button word. On
+  srcds_win64 under Wine, a plain bot with a pistol: the word read 1 after the
+  press and 0 after the release; its commands carried `IN_ATTACK` for the
+  press's second and none after, and it fired (clip 18 to 15). Within the
+  second the button reached the weapon once every 25 commands: Wetsands'
+  `ws_weapon_balance` takes `IN_ATTACK` off a command between the shots its
+  fire rate allows, as it does a human's held trigger, so a `PlayerLocomotion`
+  pressing buttons meets the mode's rules as a player does.
+- **`ILocomotion`'s slot order.** Read from the binary and held by a test
+  (`layout::LOCOMOTION_METHODS`, 103 slots; `fc1fafc`).
 - **Cost.** A native `PlayerLocomotion` moves path following for bot players
   from Lua keys to C++/Rust. It should be measured against today's
   `player_body.lua` path before the Lua one is retired.
 
 ## Order of work
 
-1. The live probe of `INextBotPlayerInput` (an hour; decides the rest).
+1. ~~The live probe of `INextBotPlayerInput`~~: done; the consumer runs (above).
 2. `ILocomotion`'s layout read and tested; `PlayerLocomotion` in Rust,
    behind a per-bot vtable swap, released at removal and unload like the
    intention's.
