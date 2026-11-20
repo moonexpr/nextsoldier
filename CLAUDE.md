@@ -61,3 +61,13 @@
 - `src/error.rs` — all custom error types
 - `src/types.rs` — shared types and newtypes
 - Keep modules focused: one concern per file, not one per type
+
+## Naming: Source's prefixes, never `nextsoldier_`
+- No console command, convar, test or tool is prefixed `nextsoldier_`. Name it as Source would.
+- `nb_`: what standard NextBot has: intention, vision, hearing, path costs, PathFollower,
+  CTFBot, NextBotPlayer and its commands and user commands (jaycemod's `tests/nb_<part>_test.lua`).
+- `nb2_`: our optimizations and extra work beyond standard NextBot: squads, legs, batteries,
+  rooms, rappels, teleporters, the sandbox missions, the native engine and its checks
+  (`tests/nb2_<part>_test.lua`, `.devtools/bin/nb2_engine_check.lua`).
+- A console command takes the prefix of the system it drives, as Source's do: adding a bot
+  is `bot_add` (CS:S's `bot_add`, TF2's `tf_bot_add`), not an addon-named command.
