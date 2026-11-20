@@ -15,8 +15,11 @@ use crate::behavior::act::{
     Act, Answer, Decision, Hook, MoveFailure, Pack, Priority, Response, Why,
 };
 use crate::behavior::main_nextlegs::{LegsMake, NextLegs};
+use crate::behavior::main_sandbox::{MainMake, MainPort, SandboxMainAction};
 use crate::behavior::monitor_nextsoldier_scenario::{ScenarioMake, ScenarioMonitor, ScenarioPort};
 use crate::behavior::monitor_nextsoldier_tactical::{TacticalMake, TacticalMonitor, TacticalPort};
+use crate::behavior::monitor_sandbox_mission::{MissionMake, MissionMonitor, MissionPort};
+use crate::behavior::sandbox_wander::{GoToHidingSpot, Hide, Movement, WanderMake, WanderPort};
 use crate::engine::{self, binding, Kind};
 use crate::layout::*;
 use crate::outcome::{Made, Outcome, Reason};
@@ -30,6 +33,10 @@ use std::ptr::null_mut;
 pub(crate) const TACTICAL: Kind = kind::<TacticalMonitor>();
 pub(crate) const SCENARIO: Kind = kind::<ScenarioMonitor>();
 pub(crate) const LEGS: Kind = kind::<NextLegs>();
+pub(crate) const SANDBOX_MAIN: Kind = kind::<SandboxMainAction>();
+pub(crate) const MISSION: Kind = kind::<MissionMonitor>();
+pub(crate) const GO_TO_HIDING_SPOT: Kind = kind::<GoToHidingSpot>();
+pub(crate) const HIDE: Kind = kind::<Hide>();
 #[cfg(feature = "probe")]
 pub(crate) const PROBE: Kind = kind::<crate::behavior::probe::EventProbe>();
 
@@ -650,6 +657,311 @@ impl Bind for NextLegs {
         match what {
             LegsMake::Initial => action_at_field(this, c"initial").map(|m| (m, Reason::NONE)),
         }
+    }
+}
+
+// The soldier's own methods, for the ports that read the bot ------------------------------
+
+/// A port over the soldier an action runs for: each read a method of it, `me:Method(...)`,
+/// called protected; a method missing or failing answers as `read` finds nothing.
+struct SoldierLua {
+    this: *mut LuaAction,
+}
+
+impl SoldierLua {
+    /// `me:method(args)`, then `read` of its result; the stack as it was after.
+    fn ask<R>(
+        &self,
+        method: &CStr,
+        args: impl FnOnce(L) -> c_int,
+        read: impl FnOnce(L) -> R,
+    ) -> Option<R> {
+        // SAFETY: the port lives only within a hook, while the action is live, on Lua's thread.
+        unsafe {
+            let l = binding().lua;
+            let top = (api().gettop)(l);
+            let answer = engine::call_me_method(l, self.this, method, args).then(|| read(l));
+            (api().settop)(l, top);
+            answer
+        }
+    }
+
+    /// `me:method(args)`, its result unread.
+    fn tell(&self, method: &CStr, args: impl FnOnce(L) -> c_int) {
+        self.ask(method, args, |_| ());
+    }
+
+    fn number(&self, method: &CStr, args: impl FnOnce(L) -> c_int) -> Option<f64> {
+        self.ask(method, args, |l| {
+            // SAFETY: as `ask`, its result at the top.
+            unsafe { ((api().type_of)(l, -1) == TNUMBER).then(|| (api().tonumber)(l, -1)) }
+        })
+        .flatten()
+    }
+
+    fn truth(&self, method: &CStr, args: impl FnOnce(L) -> c_int) -> bool {
+        self.ask(method, args, |l| {
+            // SAFETY: as `ask`.
+            unsafe { (api().toboolean)(l, -1) != 0 }
+        })
+        .unwrap_or(false)
+    }
+
+    /// `me[table][field]`, a number: a profile's value.
+    fn profile(&self, table: &CStr, field: &CStr) -> Option<f64> {
+        // SAFETY: as `ask`.
+        unsafe {
+            let l = binding().lua;
+            let api = api();
+            let top = (api.gettop)(l);
+            engine::push_soldier(l, self.this);
+            (api.getfield)(l, -1, table.as_ptr());
+            let value = if (api.type_of)(l, -1) == TTABLE {
+                (api.getfield)(l, -1, field.as_ptr());
+                ((api.type_of)(l, -1) == TNUMBER).then(|| (api.tonumber)(l, -1))
+            } else {
+                None
+            };
+            (api.settop)(l, top);
+            value
+        }
+    }
+}
+
+/// Pushes a whole number: a Lua-side spot is its Rust place plus one.
+fn push_number(l: L, n: f64) -> c_int {
+    // SAFETY: on Lua's thread, within a port's call.
+    unsafe { (api().pushnumber)(l, n) };
+    1
+}
+
+// SandboxMainAction ---------------------------------------------------------------------
+
+impl MainPort for SoldierLua {
+    fn alive(&mut self) -> bool {
+        self.truth(c"IsAlive", |_| 0)
+    }
+    fn desired_speed(&mut self) -> f32 {
+        self.number(c"CalcDesiredSpeed", |_| 0).unwrap_or(0.0) as f32
+    }
+    fn walk_speed(&mut self) -> f32 {
+        self.profile(c"LocomotionDefaults", c"WalkSpeed")
+            .unwrap_or(0.0) as f32
+    }
+    fn exhausted(&mut self) -> bool {
+        self.truth(c"IsExhausted", |_| 0)
+    }
+    fn spend_sprint(&mut self, seconds: f32) {
+        self.tell(c"SpendBattery", |l| {
+            // SAFETY: on Lua's thread, within the call.
+            unsafe { (api().pushlstring)(l, c"SprintCost".as_ptr(), 10) };
+            1 + push_number(l, seconds as f64)
+        });
+    }
+    fn set_pace(&mut self, speed: f32) {
+        self.tell(c"SetPace", |l| push_number(l, speed as f64));
+    }
+}
+
+impl Bind for SandboxMainAction {
+    const NEEDS: &'static [(&'static CStr, c_int, &'static str)] = &[(
+        c"tactical",
+        TTABLE,
+        "SandboxMainAction needs the tactical monitor it runs",
+    )];
+
+    unsafe fn with_port<R>(
+        this: *mut LuaAction,
+        _me: *mut u8,
+        f: impl FnOnce(&mut Self::Port) -> R,
+    ) -> R {
+        f(&mut SoldierLua { this })
+    }
+
+    /// engine.SandboxMainAction{ tactical }: `tactical` the action it runs (a TacticalMonitor's
+    /// config, its scenario a MissionMonitor's).
+    unsafe fn make(this: *mut LuaAction, what: MainMake) -> Option<(Made, Reason)> {
+        match what {
+            MainMake::Tactical => action_at_field(this, c"tactical").map(|m| (m, Reason::NONE)),
+        }
+    }
+}
+
+// MissionMonitor -------------------------------------------------------------------------
+
+struct MissionLua {
+    this: *mut LuaAction,
+}
+
+impl MissionPort for MissionLua {
+    fn choose(&mut self) -> Option<u32> {
+        // SAFETY: the port lives only within a hook, while the action is live.
+        unsafe {
+            engine::with_config(self.this, |l| {
+                let api = api();
+                (api.getfield)(l, -1, c"choose".as_ptr());
+                let called = engine::call_with_me(l, self.this, |_| 0);
+                (called && (api.type_of)(l, -1) == TNUMBER).then(|| (api.tonumber)(l, -1) as u32)
+            })
+        }
+    }
+}
+
+impl Bind for MissionMonitor {
+    const NEEDS: &'static [(&'static CStr, c_int, &'static str)] = &[
+        (
+            c"choose",
+            TFUNCTION,
+            "MissionMonitor needs choose(me), the place of the mission it is on",
+        ),
+        (
+            c"missions",
+            TTABLE,
+            "MissionMonitor needs missions, place -> what makes a mission's first action",
+        ),
+    ];
+
+    unsafe fn with_port<R>(
+        this: *mut LuaAction,
+        _me: *mut u8,
+        f: impl FnOnce(&mut Self::Port) -> R,
+    ) -> R {
+        f(&mut MissionLua { this })
+    }
+
+    /// engine.MissionMonitor{ choose, missions }: `choose(me)` the place (a whole number) of the
+    /// mission it is on, or nil for none; `missions[place](me)` makes that mission's first action.
+    unsafe fn make(this: *mut LuaAction, what: MissionMake) -> Option<(Made, Reason)> {
+        match what {
+            MissionMake::Mission(place) => Made::new(engine::with_config(this, |l| {
+                let api = api();
+                (api.getfield)(l, -1, c"missions".as_ptr());
+                if (api.type_of)(l, -1) != TTABLE {
+                    return null_mut();
+                }
+                (api.rawgeti)(l, -1, place as c_int);
+                engine::made_by(l, this)
+            }))
+            .map(|made| (made, Reason::NONE)),
+            MissionMake::Again => Made::new(engine::same_again(this)).map(|m| (m, Reason::NONE)),
+        }
+    }
+}
+
+// The wander mission ------------------------------------------------------------------
+
+impl WanderPort for SoldierLua {
+    fn spot_count(&mut self) -> u32 {
+        self.number(c"HidingSpotCount", |_| 0).unwrap_or(0.0) as u32
+    }
+    fn last_spot(&mut self) -> Option<u32> {
+        let spot = self.number(c"LastSpot", |_| 0)?;
+        (spot >= 1.0).then(|| spot as u32 - 1)
+    }
+    fn set_last_spot(&mut self, spot: u32) {
+        self.tell(c"SetLastSpot", |l| push_number(l, spot as f64 + 1.0));
+    }
+    fn avoided(&mut self, spot: u32) -> bool {
+        self.truth(c"Avoided", |l| push_number(l, spot as f64 + 1.0))
+    }
+    fn avoid(&mut self, spot: u32) {
+        self.tell(c"Avoid", |l| push_number(l, spot as f64 + 1.0));
+    }
+    fn forget_avoided(&mut self) {
+        self.tell(c"ForgetAvoided", |_| 0);
+    }
+    fn random(&mut self, low: u32, high: u32) -> u32 {
+        let drawn = self.number(c"Random", |l| {
+            push_number(l, low as f64) + push_number(l, high as f64)
+        });
+        (drawn.unwrap_or(low as f64) as u32).clamp(low, high)
+    }
+    fn move_to_spot(&mut self, spot: u32) -> bool {
+        self.truth(c"MoveToSpot", |l| push_number(l, spot as f64 + 1.0))
+    }
+    fn movement(&mut self) -> Movement {
+        let said = self.ask(
+            c"Movement",
+            |_| 0,
+            |l| {
+                // SAFETY: as `ask`, its result at the top.
+                unsafe { string_at(l, -1).map(<[u8]>::to_vec) }
+            },
+        );
+        match said.flatten().as_deref() {
+            Some(b"moving") => Movement::Moving,
+            Some(b"arrived") => Movement::Arrived,
+            Some(b"stalled") => Movement::Stalled,
+            _ => Movement::Idle,
+        }
+    }
+    fn stop(&mut self) {
+        self.tell(c"StopMoving", |_| 0);
+    }
+    fn crouch(&mut self, on: bool) {
+        self.tell(c"Crouch", |l| {
+            // SAFETY: on Lua's thread, within the call.
+            unsafe { (api().pushboolean)(l, on as c_int) };
+            1
+        });
+    }
+    fn hide_range(&mut self) -> (u32, u32) {
+        let least = self.profile(c"SandboxDefaults", c"HideMin").unwrap_or(0.0) as u32;
+        let most = self
+            .profile(c"SandboxDefaults", c"HideMax")
+            .unwrap_or(least as f64) as u32;
+        (least, most)
+    }
+}
+
+/// What a wander act names, made from its config: `hide(me)` its hiding, `go(me)` its going on.
+unsafe fn make_wander(this: *mut LuaAction, what: WanderMake) -> Option<(Made, Reason)> {
+    let field = match what {
+        WanderMake::Hide => c"hide",
+        WanderMake::GoTo => c"go",
+    };
+    made_by_field(this, field).map(|m| (m, Reason::NONE))
+}
+
+impl Bind for GoToHidingSpot {
+    const NEEDS: &'static [(&'static CStr, c_int, &'static str)] = &[(
+        c"hide",
+        TFUNCTION,
+        "SandboxGoToHidingSpot needs hide(me), what it does at the spot",
+    )];
+
+    unsafe fn with_port<R>(
+        this: *mut LuaAction,
+        _me: *mut u8,
+        f: impl FnOnce(&mut Self::Port) -> R,
+    ) -> R {
+        f(&mut SoldierLua { this })
+    }
+
+    /// engine.SandboxGoToHidingSpot{ hide }: `hide(me)` makes its hiding, once there.
+    unsafe fn make(this: *mut LuaAction, what: WanderMake) -> Option<(Made, Reason)> {
+        make_wander(this, what)
+    }
+}
+
+impl Bind for Hide {
+    const NEEDS: &'static [(&'static CStr, c_int, &'static str)] = &[(
+        c"go",
+        TFUNCTION,
+        "SandboxHide needs go(me), where it goes once its time is up",
+    )];
+
+    unsafe fn with_port<R>(
+        this: *mut LuaAction,
+        _me: *mut u8,
+        f: impl FnOnce(&mut Self::Port) -> R,
+    ) -> R {
+        f(&mut SoldierLua { this })
+    }
+
+    /// engine.SandboxHide{ go }: `go(me)` makes its going on, once its time is up.
+    unsafe fn make(this: *mut LuaAction, what: WanderMake) -> Option<(Made, Reason)> {
+        make_wander(this, what)
     }
 }
 

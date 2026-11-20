@@ -33,9 +33,10 @@ local Action = nextsoldier.behavior.action
 local Battery = nextsoldier.behavior.battery
 local Registry = action_registry
 local PlayerBody = nextsoldier.body.player_body
+local RouteWalk = nextsoldier.locomotion.route_walk
 local Distance2D = math.geometry.Distance2D
-local ipairs, math_min, pcall, select, setmetatable, tonumber, type =
-ipairs, math.min, pcall, select, setmetatable, tonumber, type
+local ipairs, math_abs, math_min, pcall, select, setmetatable, tonumber, type =
+ipairs, math.abs, math.min, pcall, select, setmetatable, tonumber, type
 module ("nextsoldier.player.base_nextbot_player")
 
 -- How near its goal it stops (player_body's).
@@ -418,6 +419,7 @@ end
 -- commands hold and an impulse asked; then its class's last word (OnUserCmd), written onto the
 -- engine's CUserCmd, and the weapon it names selected.
 function PLAYER:StartCommand (cmd)
+	self:StepRoute (Player.current.Now ())
 	local input = self.state.input
 	local given = input.given
 	input.given = nil
@@ -426,6 +428,64 @@ function PLAYER:StartCommand (cmd)
 	command = self:OnUserCmd (command) or command
 	Usercmd.Apply (command, cmd, Player.current.Angle)
 	if command.weapon then self:SelectWeapon (command.weapon) end
+end
+
+-------------------------------------------------------------------------------
+-- Its locomotion's walks: a route its class plans (PlanRoute) to a goal, walked waypoint by
+-- waypoint (nextsoldier.locomotion.route_walk, teleporters and all) as each command is made, and
+-- how it goes (Movement): "moving", "arrived", "stalled" (no nearer its waypoint for
+-- route_walk's STALL_TIME) or "idle" (sent nowhere, stopped, or a new life).
+
+-- The points of a route from one point to another, or nil for none: straight there, unless its
+-- class plans better (the sandbox player's, over the nav mesh).
+function PLAYER:PlanRoute (from, goal) return { from, goal } end
+
+-- Whether a straight walk from one point to another is clear: always, unless its class looks.
+function PLAYER:CanWalk (from, to) return true end
+
+-- Walks to goal along a route its class plans; false, and it goes nowhere, when there is none.
+function PLAYER:MoveTo (goal)
+	local loco = self.state.loco
+	local route = self:PlanRoute (self:GetPos (), goal)
+	if not route then
+		self:StopMoving ()
+		return false
+	end
+	loco.walk, loco.destination, loco.movement = RouteWalk.New (route), goal, "moving"
+	return true
+end
+
+function PLAYER:Movement () return self.state.loco.movement or "idle" end
+
+-- It stands, going nowhere.
+function PLAYER:StopMoving ()
+	local loco = self.state.loco
+	loco.walk, loco.destination, loco.movement = nil, nil, "idle"
+	Puppets.Locomotion:Stop (self)
+end
+
+-- The pace it moves at (its root's, each update).
+function PLAYER:SetPace (speed) self.state.loco.pace = speed end
+
+-- One step of its walk, as its command is made: there (its destination under its feet, within
+-- ARRIVE), it has arrived and stands; stalled, it stands; else it makes for the next waypoint.
+function PLAYER:StepRoute (now)
+	local loco = self.state.loco
+	local walk = loco.walk
+	if not walk then return end
+	local pos, destination = self:GetPos (), loco.destination
+	if Distance2D (pos, destination) <= ARRIVE and math_abs (pos.z - destination.z) <= RouteWalk.REACH_HEIGHT then
+		self:StopMoving ()
+		loco.movement = "arrived"
+		return
+	end
+	local point = walk:Next (pos, function (p) return self:CanWalk (pos, p) end) or destination
+	if walk:Stalled (pos, now) then
+		self:StopMoving ()
+		loco.movement = "stalled"
+		return
+	end
+	Puppets.Locomotion:Approach (self, point)
 end
 
 -------------------------------------------------------------------------------

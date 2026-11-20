@@ -46,6 +46,7 @@ Load("nextsoldier/world/doors.lua")
 Load("nextsoldier/world/portal.lua")
 Load("nextsoldier/world/nav_gaps.lua")
 Load("nextsoldier/world/nav_stairs.lua")
+Load("nextsoldier/world/teleports.lua")
 
 -- What a head attends to: native where the binary put it at its global (it keeps
 -- the twin's contract), else its Lua twin, on the server alone: no client reads it.
@@ -100,7 +101,6 @@ Load("nextsoldier/player/puppets.lua")
 Load("nextsoldier/player/base_nextbot_player.lua")
 -- the default AI of a sandbox player (sandbox_player), and its missions
 Load("nextsoldier/player/sandbox.lua")
-Load("nextsoldier/player/sandbox/wander.lua")
 Load("nextsoldier/player/sandbox/navmesh.lua")
 
 -- What its bots reach the game through, on the server: the engine's bot players where the binary
@@ -122,6 +122,23 @@ if SERVER then
 		random = math.random,
 		mask = MASK_PLAYERSOLID,
 		maxRise = nextsoldier.player.Get("base_nextbot_player").LocomotionDefaults.MaxJumpHeight,
+		-- the map's trigger_teleports, read as they stand when a route is planned
+		teleports = function()
+			local triggers = {}
+			for _, trigger in ipairs(ents.FindByClass("trigger_teleport")) do
+				local mins, maxs = trigger:WorldSpaceAABB()
+				triggers[#triggers + 1] = {
+					mins = mins,
+					maxs = maxs,
+					target = trigger:GetInternalVariable("target"),
+					disabled = trigger:GetInternalVariable("m_bDisabled") == true,
+				}
+			end
+			return nextsoldier.world.teleports.Links(triggers, function(name)
+				local destination = name ~= "" and ents.FindByName(name)[1]
+				return IsValid(destination) and destination:GetPos() or nil
+			end)
+		end,
 	}))
 	-- a bot of a class, for a superadmin or the server's console: nextsoldier_player_add [class] [name]
 	concommand.Add("nextsoldier_player_add", function(ply, _, args)

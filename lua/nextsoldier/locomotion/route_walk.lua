@@ -98,21 +98,42 @@ local function Lead (pos, a, b)
 	return { x = a.x + dx * u, y = a.y + dy * u, z = a.z + (b.z - a.z) * u }
 end
 
+-- Whether pos stands on point: within d across the ground, REACH_HEIGHT either way.
+local function Near (pos, point, d)
+	return abs (pos.z - point.z) <= REACH_HEIGHT and Distance2D (pos, point) <= d
+end
+
 -- The waypoint to make for from pos, or nil once the last is reached; off
 -- the route's line with no clear line to it, the lead back onto the line.
 -- canWalk(point): whether a straight walk there is clear.
+--
+-- A waypoint marked `teleport` is a teleporter's entry (nextsoldier.world.teleports),
+-- the waypoint after it its exit: it is made for and walked into, and no waypoint past it
+-- is cut ahead to; it is passed once the body stands at the exit, sent through.
 function Walk:Next (pos, canWalk)
 	local points = self.points
 	local index = self.index
 	while index <= #points do
 		local point = points [index]
-		local distance = abs (pos.z - point.z) <= REACH_HEIGHT and Distance2D (pos, point) or HUGE
-		local passed = distance <= ON or (distance <= RADIUS and (index == #points or canWalk (points [index + 1])))
+		local passed
+		if point.teleport then
+			passed = points [index + 1] ~= nil and Near (pos, points [index + 1], RADIUS)
+		else
+			local distance = abs (pos.z - point.z) <= REACH_HEIGHT and Distance2D (pos, point) or HUGE
+			passed = distance <= ON or (distance <= RADIUS and (index == #points or canWalk (points [index + 1])))
+		end
 		if not passed then break end
 		index = index + 1
 	end
 	if index <= #points then
-		for k = min (#points, index + LOOKAHEAD), index + 1, -1 do
+		local farthest = min (#points, index + LOOKAHEAD)
+		for k = index, farthest do
+			if points [k].teleport then
+				farthest = k
+				break
+			end
+		end
+		for k = farthest, index + 1, -1 do
 			if canWalk (points [k]) then
 				index = k
 				break
@@ -121,7 +142,7 @@ function Walk:Next (pos, canWalk)
 	end
 	self.index = index
 	local point = points [index]
-	if index > 1 and point then
+	if index > 1 and point and not points [index - 1].teleport then
 		local lead = Lead (pos, points [index - 1], point)
 		if lead and not canWalk (point) then return lead end
 	end

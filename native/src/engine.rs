@@ -175,6 +175,10 @@ const KINDS: &[&Kind] = &[
     &crate::act_bind::TACTICAL,
     &crate::act_bind::SCENARIO,
     &crate::act_bind::LEGS,
+    &crate::act_bind::SANDBOX_MAIN,
+    &crate::act_bind::MISSION,
+    &crate::act_bind::GO_TO_HIDING_SPOT,
+    &crate::act_bind::HIDE,
     #[cfg(feature = "probe")]
     &crate::act_bind::PROBE,
 ];
@@ -914,6 +918,27 @@ pub(crate) unsafe fn call_with_me(
         return false;
     }
     true
+}
+
+/// Calls `me:method(...)`, a method of this action's soldier, protected as call_with_me is,
+/// with `args` pushed after `me`. Its result is left on the stack, or false when the soldier
+/// has no such method or it failed (reported).
+pub(crate) unsafe fn call_me_method(
+    l: L,
+    this: *mut LuaAction,
+    method: &CStr,
+    args: impl FnOnce(L) -> c_int,
+) -> bool {
+    let api = api();
+    push_me(l, this);
+    (api.getfield)(l, -1, method.as_ptr());
+    (api.remove)(l, -2);
+    call_with_me(l, this, args)
+}
+
+/// Pushes this action's soldier.
+pub(crate) unsafe fn push_soldier(l: L, this: *mut LuaAction) {
+    push_me(l, this);
 }
 
 /// As call_with_me, with the config at `config` first: a native C function's arguments.
