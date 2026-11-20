@@ -7,11 +7,13 @@
 //! of its own, so `player.CreateNextSoldier` gives it one. A NextBot may instead adopt a root
 //! of ours in CLuaBehaviour's place (`engine.Adopt`, `root`): base_nextbot2's way.
 
+pub mod act_layout;
 pub mod action_layout;
 pub mod actor;
 pub mod area_layout;
 pub mod behavior;
 pub mod body;
+pub mod component;
 // only the win64 binding hooks the engine; other builds compile it for its tests
 #[cfg_attr(not(all(windows, target_arch = "x86_64")), allow(dead_code))]
 pub(crate) mod hook;
@@ -26,10 +28,14 @@ pub mod player_input;
 pub mod puppet;
 pub mod root;
 pub mod roster;
+pub mod types;
 pub mod vision;
 
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub(crate) mod engine;
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub(crate) mod act_bind;
 
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub(crate) mod actor_bind;

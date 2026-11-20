@@ -11,6 +11,7 @@
 //!   hooked since, or one the engine has rebuilt, is left as it is.
 
 use std::any::Any;
+use std::fmt::Display;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::Mutex;
 
@@ -34,7 +35,7 @@ fn message(payload: &(dyn Any + Send)) -> String {
     }
 }
 
-fn keep(site: &str, payload: &(dyn Any + Send)) {
+fn keep(site: &dyn Display, payload: &(dyn Any + Send)) {
     let line = format!("{site}: {}", message(payload));
     let mut kept = PANICS
         .lock()
@@ -48,18 +49,18 @@ fn keep(site: &str, payload: &(dyn Any + Send)) {
     }
 }
 
-/// Runs a hook's body; a panic in it is kept (with `site`, the hook's name) and what
-/// `fallback` makes answered in its place (it runs only then, so it may write the result the
-/// engine reads, as the body would have).
+/// Runs a hook's body; a panic in it is kept (with `site`, the hook's name, formatted only
+/// then) and what `fallback` makes answered in its place (it runs only then, so it may write
+/// the result the engine reads, as the body would have).
 pub(crate) fn guard<R>(
-    site: &'static str,
+    site: impl Display,
     body: impl FnOnce() -> R,
     fallback: impl FnOnce() -> R,
 ) -> R {
     match catch_unwind(AssertUnwindSafe(body)) {
         Ok(value) => value,
         Err(payload) => {
-            keep(site, payload.as_ref());
+            keep(&site, payload.as_ref());
             fallback()
         }
     }
