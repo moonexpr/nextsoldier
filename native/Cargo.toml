@@ -8,6 +8,10 @@ publish = false
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+[features]
+# EventProbe, an act that notes every hook it hears, for the live smoke run; never shipped
+probe = []
+
 [dependencies]
 foundation = { path = "../../foundation/native", default-features = false }
 

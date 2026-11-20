@@ -25,3 +25,5 @@ pub mod main_nextlegs;
 pub(crate) mod main_nextsoldier;
 pub mod monitor_nextsoldier_scenario;
 pub mod monitor_nextsoldier_tactical;
+#[cfg(feature = "probe")]
+pub mod probe;

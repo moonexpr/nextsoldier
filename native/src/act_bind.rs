@@ -30,6 +30,8 @@ use std::ptr::null_mut;
 pub(crate) const TACTICAL: Kind = kind::<TacticalMonitor>();
 pub(crate) const SCENARIO: Kind = kind::<ScenarioMonitor>();
 pub(crate) const LEGS: Kind = kind::<NextLegs>();
+#[cfg(feature = "probe")]
+pub(crate) const PROBE: Kind = kind::<crate::behavior::probe::EventProbe>();
 
 /// Where a panic in a hook is reported from: the act's name and the hook's; formatted only
 /// when one is.
@@ -648,5 +650,53 @@ impl Bind for NextLegs {
         match what {
             LegsMake::Initial => action_at_field(this, c"initial").map(|m| (m, Reason::NONE)),
         }
+    }
+}
+
+// EventProbe (the `probe` feature) ----------------------------------------------------
+
+/// Notes each hook heard in its config's `heard`, a list, in order.
+#[cfg(feature = "probe")]
+struct ProbeLua {
+    this: *mut LuaAction,
+}
+
+#[cfg(feature = "probe")]
+impl crate::behavior::probe::ProbePort for ProbeLua {
+    fn heard(&mut self, hook: &str) {
+        // SAFETY: the port lives only within a hook, while the action is live.
+        unsafe {
+            engine::with_config(self.this, |l| {
+                let api = api();
+                (api.getfield)(l, -1, c"heard".as_ptr());
+                if (api.type_of)(l, -1) != TTABLE {
+                    return;
+                }
+                let next = (api.objlen)(l, -1) as c_int + 1;
+                (api.pushlstring)(l, hook.as_ptr().cast(), hook.len());
+                (api.rawseti)(l, -2, next);
+            })
+        }
+    }
+}
+
+#[cfg(feature = "probe")]
+impl Bind for crate::behavior::probe::EventProbe {
+    const NEEDS: &'static [(&'static CStr, c_int, &'static str)] = &[(
+        c"heard",
+        TTABLE,
+        "EventProbe needs heard, the list it notes hooks in",
+    )];
+
+    unsafe fn with_port<R>(
+        this: *mut LuaAction,
+        _me: *mut u8,
+        f: impl FnOnce(&mut Self::Port) -> R,
+    ) -> R {
+        f(&mut ProbeLua { this })
+    }
+
+    unsafe fn make(_: *mut LuaAction, what: std::convert::Infallible) -> Option<(Made, Reason)> {
+        match what {}
     }
 }

@@ -175,6 +175,8 @@ const KINDS: &[&Kind] = &[
     &crate::act_bind::TACTICAL,
     &crate::act_bind::SCENARIO,
     &crate::act_bind::LEGS,
+    #[cfg(feature = "probe")]
+    &crate::act_bind::PROBE,
 ];
 
 struct NativeTables {
