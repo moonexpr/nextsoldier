@@ -131,7 +131,7 @@ the engine.
 `Get{Locomotion,Body,Vision}Interface` are `layout.rs`'s `GET_BODY` and
 `GET_VISION`; locomotion's, the slot before them, is inferred. No
 CLuaNextBotPlayer has run on a live server. The Lua is tested over fakes
-([JM tests/nextsoldier_player_test.lua](https://github.com/moonexpr/jaycemod/blob/main/tests/nextsoldier_player_test.lua)).
+([JM tests/nb_player_test.lua](https://github.com/moonexpr/jaycemod/blob/main/tests/nb_player_test.lua)).
 
 **What still drives bot players by hand.**
 
@@ -139,7 +139,7 @@ CLuaNextBotPlayer has run on a live server. The Lua is tested over fakes
 |---|---|---|
 | The AI war's bots ([sandcastle `features/aiwar/sv_bots.lua` L155-L176, L520-L578](https://github.com/moonexpr/sandcastle/blob/dbd4664ac111ada864fc1dc7500f1e200c6e34dc/gamemodes/wetsands/gamemode/features/aiwar/sv_bots.lua#L155-L176); its soldier port, `sv_bot_soldier.lua`) | `player.CreateNextSoldier or player.CreateNextBot`, `group_identity.Give`, a paced engine tree (`EngineBehaviorFor(..., true)`), keys pressed by `Controller:Drive` from its own `StartCommand` | A class whose `InitialAction` (or `Behavior`) is the war's tree, whose `Legs` are `group_identity`'s, whose `OnUserCmd` or `ComposeUserCmd` is `Drive`, and whose `OnSpawn`/`OnKilled`/`OnInjured` take over its `PlayerSpawn`/`PlayerDeath`/`PlayerHurt` hooks. `bot_mimic` has to keep bypassing it |
 | The ctfbot soldiers ([sandcastle `sv_next_soldiers.lua` L261-L287, L304-L319](https://github.com/moonexpr/sandcastle/blob/dbd4664ac111ada864fc1dc7500f1e200c6e34dc/gamemodes/wetsands/gamemode/sv_next_soldiers.lua#L261-L287)) | `player.CreateNextSoldier`, `engine.Insert` of `CTFBot.InitialAction`, `engine.Look` for the head, keys from `Soldier:Drive`, the wrench given on `PlayerSpawn` | A class whose `InitialAction` is the ctfbot tree, whose user command is `Drive`'s, and whose `OnSpawn` gives the wrench |
-| Dev tools (jaycemod's `.devtools/bin/nextsoldier_engine_check.lua`, `nextsoldier_components_check.lua`; `sandcastle_dev`'s easylua) | Call `player.CreateNextSoldier` directly to probe the engine | Can stay as they are: they check the engine below the class |
+| Dev tools (jaycemod's `.devtools/bin/nb2_engine_check.lua`, `nb2_components_check.lua`; `sandcastle_dev`'s easylua) | Call `player.CreateNextSoldier` directly to probe the engine | Can stay as they are: they check the engine below the class |
 
 Three constraints apply to every consumer that adopts it:
 - **Its tree goes in under the class's root.** The root is the main tree's

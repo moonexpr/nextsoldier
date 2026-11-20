@@ -15,7 +15,7 @@
 -- runs the base's root alone, and says why (state.unbound).
 --
 -- The acts read the bot through its methods (act_bind.rs's SoldierLua, held to this class by
--- tests/nextsoldier_player_sandbox_test.lua): the base's (IsAlive, CalcDesiredSpeed,
+-- tests/nb2_player_sandbox_test.lua): the base's (IsAlive, CalcDesiredSpeed,
 -- IsExhausted, SpendBattery, SetPace, Movement, StopMoving) and its own below. Its hiding spots
 -- are addressed by their place in the world's HidingSpots, and its base's blocks by their place
 -- in its plan, both from 1.
