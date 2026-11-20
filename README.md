@@ -183,7 +183,9 @@ The crate needs foundation's crate checked out next to this repository
 (`../foundation/native`, relative to the repository root). Three tests read a
 real `server.dll`: the one `NEXTSOLDIER_SERVER_DLL` names (steamcmd's app
 4020, `+@sSteamCmdForcePlatformType windows`), else one in a CrossOver bottle
-under `$HOME`; they pass silently when there is none
+under `$HOME`; they pass silently when there is none, so run them with one:
+`NEXTSOLDIER_SERVER_DLL="$(.devtools/bin/fetch_server_dll.sh DIR)" cargo test` fetches it with
+SteamCMD in Docker
 ([image.rs](native/src/image.rs#L257-L274), [reach.rs](native/src/body/reach.rs#L93-L104), [root.rs](native/src/root.rs#L158-L179)).
 The Lua is tested by the host monorepo's LuaJIT harness (jaycemod:
 `.devtools/bin/check_lua.sh nextsoldier`).
