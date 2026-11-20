@@ -214,12 +214,14 @@ function PLAYER:Puppet (kind) return Puppets.DEFAULTS [kind] end
 
 -- Its behaviour (PLAYER.Behavior), one per bot: a class whose root takes more than its name
 -- returns its own.
-function PLAYER:RootAction () return Registry.New (self.Behavior) end
+-- Made by its class's New (the chart's constructor), so the chart can run it where the engine
+-- does not: action_registry.New's bare instance is only the engine's.
+function PLAYER:RootAction () return Registry.Get (self.Behavior):New () end
 
 -- Its legs' first action (PLAYER.Legs), or none: a class whose legs take more than a name (a
 -- native kind's config: engine.NextLegs) returns its own.
 function PLAYER:LegsAction ()
-	if self.Legs then return Registry.New (self.Legs) end
+	if self.Legs then return Registry.Get (self.Legs):New () end
 end
 
 -- Its first behaviour, an engine action contained under its root; none by default.

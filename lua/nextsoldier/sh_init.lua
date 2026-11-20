@@ -98,6 +98,10 @@ Load("nextsoldier/player/usercmd.lua")
 Load("nextsoldier/player/commands.lua")
 Load("nextsoldier/player/puppets.lua")
 Load("nextsoldier/player/base_nextbot_player.lua")
+-- the default AI of a sandbox player (sandbox_player), and its missions
+Load("nextsoldier/player/sandbox.lua")
+Load("nextsoldier/player/sandbox/wander.lua")
+Load("nextsoldier/player/sandbox/navmesh.lua")
 
 -- What its bots reach the game through, on the server: the engine's bot players where the binary
 -- is bound, else plain ones run from Lua alone
@@ -110,4 +114,20 @@ if SERVER then
 		RunConCommand = concommand.Run,
 		AddHook = hook.Add,
 	})
+	-- what a sandbox player reads of the map: GMod's nav mesh and traces
+	nextsoldier.player.sandbox.Install(nextsoldier.player.sandbox.navmesh.New({
+		navmesh = navmesh,
+		util = util,
+		Vector = Vector,
+		random = math.random,
+		mask = MASK_PLAYERSOLID,
+		maxRise = nextsoldier.player.Get("base_nextbot_player").LocomotionDefaults.MaxJumpHeight,
+	}))
+	-- a bot of a class, for a superadmin or the server's console: nextsoldier_player_add [class] [name]
+	concommand.Add("nextsoldier_player_add", function(ply, _, args)
+		if IsValid(ply) and not ply:IsSuperAdmin() then return end
+		local class = args[1] or nextsoldier.player.sandbox.CLASS_NAME
+		local ok, bot = pcall(nextsoldier.player.Create, class, args[2] or class)
+		print(not ok and ("refused: " .. tostring(bot)) or bot and ("added " .. bot:Nick()) or "no slot for a bot")
+	end, nil, "Adds a bot player of a NextBotPlayer class (sandbox_player by default): nextsoldier_player_add [class] [name]")
 end
