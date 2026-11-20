@@ -23,6 +23,8 @@ cp "$here/srcds_smoke/ns_smoke.lua" "$server/garrysmod/addons/ns_smoke/lua/autor
 
 docker build -q --network host -t nextsoldier-srcds-wine -f "$here/srcds-wine.Dockerfile" "$here" >&2
 
+# a result left by an earlier run must not pass for this one's
+rm -f "$server/garrysmod/data/ns_smoke.txt"
 out="$(mktemp)"
 # srcds_console_win64 under a pseudo-terminal: srcds_win64 alone exits under Wine when it finds
 # no console to read

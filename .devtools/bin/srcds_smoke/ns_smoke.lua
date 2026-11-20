@@ -111,6 +111,12 @@ local function run()
 		try("jump A", function() a.loco:Jump() end)
 		try("sound A", function() a:EmitSound("ambient/explosions/explode_4.wav") end)
 		try("sound hint A", function() sound.EmitHint(SOUND_COMBAT, a:GetPos() + Vector(50, 0, 0), 2000, 1, game.GetWorld()) end)
+		-- GMod never calls NextBotManager's OnSound or OnWeaponFired; the probe build sends them
+		-- through the bot's own responder slots, as the manager would
+		if engine.ProbeResponder then
+			try("ProbeResponder OnSound", engine.ProbeResponder, a, "OnSound")
+			try("ProbeResponder OnWeaponFired", engine.ProbeResponder, a, "OnWeaponFired")
+		end
 		local victim = ents.Create("npc_citizen")
 		if IsValid(victim) then
 			victim:SetPos(origin + Vector(0, 120, 10))
