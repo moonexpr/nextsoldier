@@ -158,11 +158,11 @@ if SERVER then
 		end,
 		Standing = function(prop) return IsValid(prop) end,
 	})
-	-- a bot of a class, for a superadmin or the server's console: nextsoldier_player_add [class] [name]
-	concommand.Add("nextsoldier_player_add", function(ply, _, args)
+	-- a bot of a class, for a superadmin or the server's console: bot_add [class] [name]
+	concommand.Add("bot_add", function(ply, _, args)
 		if IsValid(ply) and not ply:IsSuperAdmin() then return end
 		local class = args[1] or nextsoldier.player.sandbox.CLASS_NAME
 		local ok, bot = pcall(nextsoldier.player.Create, class, args[2] or class)
 		print(not ok and ("refused: " .. tostring(bot)) or bot and ("added " .. bot:Nick()) or "no slot for a bot")
-	end, nil, "Adds a bot player of a NextBotPlayer class (sandbox_player by default): nextsoldier_player_add [class] [name]")
+	end, nil, "Adds a bot player of a NextBotPlayer class (sandbox_player by default): bot_add [class] [name]")
 end
