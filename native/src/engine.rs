@@ -179,6 +179,9 @@ const KINDS: &[&Kind] = &[
     &crate::act_bind::MISSION,
     &crate::act_bind::GO_TO_HIDING_SPOT,
     &crate::act_bind::HIDE,
+    &crate::act_bind::GO_TO_SITE,
+    &crate::act_bind::BUILD,
+    &crate::act_bind::DEFEND,
     #[cfg(feature = "probe")]
     &crate::act_bind::PROBE,
 ];

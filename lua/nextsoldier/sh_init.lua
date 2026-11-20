@@ -100,6 +100,7 @@ Load("nextsoldier/player/commands.lua")
 Load("nextsoldier/player/puppets.lua")
 Load("nextsoldier/player/base_nextbot_player.lua")
 -- the default AI of a sandbox player (sandbox_player), and its missions
+Load("nextsoldier/player/sandbox/blockout.lua")
 Load("nextsoldier/player/sandbox.lua")
 Load("nextsoldier/player/sandbox/navmesh.lua")
 
@@ -140,6 +141,23 @@ if SERVER then
 			end)
 		end,
 	}))
+	-- what a sandbox player builds with: frozen props, its own as a player's are (cleanup)
+	nextsoldier.player.sandbox.InstallBuilder({
+		Spawn = function(block, owner)
+			local prop = ents.Create("prop_physics")
+			if not IsValid(prop) then return nil end
+			prop:SetModel(block.model)
+			prop:SetPos(Vector(block.pos.x, block.pos.y, block.pos.z))
+			prop:SetAngles(Angle(block.ang.p, block.ang.y, block.ang.r))
+			prop:Spawn()
+			local physics = prop:GetPhysicsObject()
+			if IsValid(physics) then physics:EnableMotion(false) end
+			prop:SetCreator(owner)
+			cleanup.Add(owner, "props", prop)
+			return prop
+		end,
+		Standing = function(prop) return IsValid(prop) end,
+	})
 	-- a bot of a class, for a superadmin or the server's console: nextsoldier_player_add [class] [name]
 	concommand.Add("nextsoldier_player_add", function(ply, _, args)
 		if IsValid(ply) and not ply:IsSuperAdmin() then return end

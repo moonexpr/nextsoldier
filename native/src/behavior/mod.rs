@@ -17,7 +17,7 @@
 //! main_nextbot       a CLuaNextBot's intention with legs: GMod's own, its legs after it
 //! main_sandbox       a sandbox player's: SandboxMainAction
 //!   TacticalMonitor (monitor_nextsoldier_tactical, CTFBot's, reused)
-//!     MissionMonitor (monitor_sandbox_mission) > its mission's (sandbox_wander, ...)
+//!     MissionMonitor (monitor_sandbox_mission) > its mission's (sandbox_wander, sandbox_build)
 //! ```
 
 pub mod act;
@@ -32,4 +32,5 @@ pub mod monitor_nextsoldier_tactical;
 pub mod monitor_sandbox_mission;
 #[cfg(feature = "probe")]
 pub mod probe;
+pub mod sandbox_build;
 pub mod sandbox_wander;

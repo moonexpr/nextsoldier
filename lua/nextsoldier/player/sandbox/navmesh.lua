@@ -1,5 +1,6 @@
 -- The world a sandbox player reads (nextsoldier.player.sandbox's WORLD), from GMod's nav mesh
--- and its traces: the hiding spots of every area, routes planned over the areas with
+-- and its traces: the hiding spots of every area, its open ground (the middle of each area wide
+-- enough for a base), routes planned over the areas with
 -- graph.pathfinder (NavAreaBuildPath's A*: from area to adjacent area, by the distance between
 -- their centres, no rise past a jump; and through the map's teleporters, from each area a
 -- teleporter's box covers to the area of its exit), and whether a player's hull swept straight
@@ -107,6 +108,15 @@ function New (libs)
 		end
 		points [#points + 1] = goal
 		return points
+	end
+
+	-- the middle of each area at least width across both ways, where a base fits
+	function world.OpenGround (width)
+		local open = {}
+		for _, area in ipairs (navmesh.GetAllNavAreas ()) do
+			if area:GetSizeX () >= width and area:GetSizeY () >= width then open [#open + 1] = area:GetCenter () end
+		end
+		return open
 	end
 
 	function world.CanWalk (from, to)

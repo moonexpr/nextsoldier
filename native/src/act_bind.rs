@@ -19,6 +19,7 @@ use crate::behavior::main_sandbox::{MainMake, MainPort, SandboxMainAction};
 use crate::behavior::monitor_nextsoldier_scenario::{ScenarioMake, ScenarioMonitor, ScenarioPort};
 use crate::behavior::monitor_nextsoldier_tactical::{TacticalMake, TacticalMonitor, TacticalPort};
 use crate::behavior::monitor_sandbox_mission::{MissionMake, MissionMonitor, MissionPort};
+use crate::behavior::sandbox_build::{Build, BuildMake, BuildPort, Defend, GoToSite};
 use crate::behavior::sandbox_wander::{GoToHidingSpot, Hide, Movement, WanderMake, WanderPort};
 use crate::engine::{self, binding, Kind};
 use crate::layout::*;
@@ -37,6 +38,9 @@ pub(crate) const SANDBOX_MAIN: Kind = kind::<SandboxMainAction>();
 pub(crate) const MISSION: Kind = kind::<MissionMonitor>();
 pub(crate) const GO_TO_HIDING_SPOT: Kind = kind::<GoToHidingSpot>();
 pub(crate) const HIDE: Kind = kind::<Hide>();
+pub(crate) const GO_TO_SITE: Kind = kind::<GoToSite>();
+pub(crate) const BUILD: Kind = kind::<Build>();
+pub(crate) const DEFEND: Kind = kind::<Defend>();
 #[cfg(feature = "probe")]
 pub(crate) const PROBE: Kind = kind::<crate::behavior::probe::EventProbe>();
 
@@ -880,20 +884,7 @@ impl WanderPort for SoldierLua {
         self.truth(c"MoveToSpot", |l| push_number(l, spot as f64 + 1.0))
     }
     fn movement(&mut self) -> Movement {
-        let said = self.ask(
-            c"Movement",
-            |_| 0,
-            |l| {
-                // SAFETY: as `ask`, its result at the top.
-                unsafe { string_at(l, -1).map(<[u8]>::to_vec) }
-            },
-        );
-        match said.flatten().as_deref() {
-            Some(b"moving") => Movement::Moving,
-            Some(b"arrived") => Movement::Arrived,
-            Some(b"stalled") => Movement::Stalled,
-            _ => Movement::Idle,
-        }
+        self.walk()
     }
     fn stop(&mut self) {
         self.tell(c"StopMoving", |_| 0);
@@ -962,6 +953,153 @@ impl Bind for Hide {
     /// engine.SandboxHide{ go }: `go(me)` makes its going on, once its time is up.
     unsafe fn make(this: *mut LuaAction, what: WanderMake) -> Option<(Made, Reason)> {
         make_wander(this, what)
+    }
+}
+
+// The build mission ---------------------------------------------------------------------
+
+impl SoldierLua {
+    /// How its walk goes, as its locomotion says (`Movement()`).
+    fn walk(&self) -> Movement {
+        let said = self.ask(
+            c"Movement",
+            |_| 0,
+            |l| {
+                // SAFETY: as `ask`, its result at the top.
+                unsafe { string_at(l, -1).map(<[u8]>::to_vec) }
+            },
+        );
+        match said.flatten().as_deref() {
+            Some(b"moving") => Movement::Moving,
+            Some(b"arrived") => Movement::Arrived,
+            Some(b"stalled") => Movement::Stalled,
+            _ => Movement::Idle,
+        }
+    }
+}
+
+impl BuildPort for SoldierLua {
+    fn claim_site(&mut self) -> bool {
+        self.truth(c"ClaimSite", |_| 0)
+    }
+    fn forget_site(&mut self) {
+        self.tell(c"ForgetSite", |_| 0);
+    }
+    fn movement(&mut self) -> Movement {
+        self.walk()
+    }
+    fn stop(&mut self) {
+        self.tell(c"StopMoving", |_| 0);
+    }
+    fn crouch(&mut self, on: bool) {
+        self.tell(c"Crouch", |l| {
+            // SAFETY: on Lua's thread, within the call.
+            unsafe { (api().pushboolean)(l, on as c_int) };
+            1
+        });
+    }
+    fn block_count(&mut self) -> u32 {
+        self.number(c"BlockCount", |_| 0).unwrap_or(0.0) as u32
+    }
+    fn block_standing(&mut self, block: u32) -> bool {
+        self.truth(c"BlockStanding", |l| push_number(l, block as f64 + 1.0))
+    }
+    fn place_block(&mut self, block: u32) -> bool {
+        self.truth(c"PlaceBlock", |l| push_number(l, block as f64 + 1.0))
+    }
+    fn build_interval(&mut self) -> f32 {
+        self.profile(c"SandboxDefaults", c"BuildInterval")
+            .unwrap_or(1.0) as f32
+    }
+    fn hold(&mut self) {
+        self.tell(c"HoldBase", |_| 0);
+    }
+}
+
+/// What a build act names, made from its config's `go(me)`, `build(me)` or `defend(me)`.
+unsafe fn make_build(this: *mut LuaAction, what: BuildMake) -> Option<(Made, Reason)> {
+    let field = match what {
+        BuildMake::GoTo => c"go",
+        BuildMake::Build => c"build",
+        BuildMake::Defend => c"defend",
+    };
+    made_by_field(this, field).map(|m| (m, Reason::NONE))
+}
+
+impl Bind for GoToSite {
+    const NEEDS: &'static [(&'static CStr, c_int, &'static str)] = &[(
+        c"build",
+        TFUNCTION,
+        "SandboxGoToSite needs build(me), what it does at the site",
+    )];
+
+    unsafe fn with_port<R>(
+        this: *mut LuaAction,
+        _me: *mut u8,
+        f: impl FnOnce(&mut Self::Port) -> R,
+    ) -> R {
+        f(&mut SoldierLua { this })
+    }
+
+    /// engine.SandboxGoToSite{ build }: `build(me)` makes its building, once there.
+    unsafe fn make(this: *mut LuaAction, what: BuildMake) -> Option<(Made, Reason)> {
+        make_build(this, what)
+    }
+}
+
+impl Bind for Build {
+    const NEEDS: &'static [(&'static CStr, c_int, &'static str)] = &[
+        (
+            c"go",
+            TFUNCTION,
+            "SandboxBuild needs go(me), where it goes with no base",
+        ),
+        (
+            c"defend",
+            TFUNCTION,
+            "SandboxBuild needs defend(me), what it does once its base is built",
+        ),
+    ];
+
+    unsafe fn with_port<R>(
+        this: *mut LuaAction,
+        _me: *mut u8,
+        f: impl FnOnce(&mut Self::Port) -> R,
+    ) -> R {
+        f(&mut SoldierLua { this })
+    }
+
+    /// engine.SandboxBuild{ go, defend }: `defend(me)` once built, `go(me)` with no base.
+    unsafe fn make(this: *mut LuaAction, what: BuildMake) -> Option<(Made, Reason)> {
+        make_build(this, what)
+    }
+}
+
+impl Bind for Defend {
+    const NEEDS: &'static [(&'static CStr, c_int, &'static str)] = &[
+        (
+            c"go",
+            TFUNCTION,
+            "SandboxDefend needs go(me), where it goes with no base",
+        ),
+        (
+            c"build",
+            TFUNCTION,
+            "SandboxDefend needs build(me), its repairs",
+        ),
+    ];
+
+    unsafe fn with_port<R>(
+        this: *mut LuaAction,
+        _me: *mut u8,
+        f: impl FnOnce(&mut Self::Port) -> R,
+    ) -> R {
+        f(&mut SoldierLua { this })
+    }
+
+    /// engine.SandboxDefend{ go, build }: `build(me)` for repairs, `go(me)` with no base.
+    unsafe fn make(this: *mut LuaAction, what: BuildMake) -> Option<(Made, Reason)> {
+        make_build(this, what)
     }
 }
 
