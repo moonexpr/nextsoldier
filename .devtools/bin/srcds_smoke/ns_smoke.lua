@@ -55,6 +55,12 @@ local function sight_check(engine, origin, passing)
 	local function point()
 		return origin + Vector(math.random(-1500, 1500), math.random(-1500, 1500), math.random(0, 300))
 	end
+	say("stage", "InPVS alone")
+	say("InPVS origin origin", tostring(engine.InPVS(origin, origin)))
+	say("stage", "TraceLine alone")
+	local f, e, ss = engine.TraceLine(origin, origin + Vector(0, 0, 100))
+	say("TraceLine up", tostring(f), tostring(e), tostring(ss))
+	say("stage", "lines")
 	local lines, fraction_off, entity_off, clear, clear_not_in_pvs, in_pvs, solid_off = 0, 0, 0, 0, 0, 0, 0
 	local worst = 0
 	for i = 1, 500 do
@@ -118,9 +124,12 @@ local function run()
 	local spawns = ents.FindByClass("info_player_start")
 	if spawns[1] then origin = spawns[1]:GetPos() end
 
+	say("stage", "spawn A")
 	-- A: the probe
 	local a = spawn(origin + Vector(0, 0, 10))
+	say("stage", "sight check")
 	try("sight check", sight_check, engine, origin + Vector(0, 0, 40), a)
+	say("stage", "sight checked")
 	local probe = engine.EventProbe and engine.EventProbe({ heard = {} })
 	if not probe then say("FAIL", "no EventProbe: not the probe build") end
 
