@@ -119,13 +119,32 @@ struct Filter {
     pass: usize,
 }
 
-/// Its vtable: `ShouldHitEntity` and `GetTraceType`, in the SDK's order.
+/// Its vtable: `ShouldHitEntity` and `GetTraceType`, in the SDK's order, and slots after them
+/// that answer no: GMod's `TraceRay` asks a third virtual of its filter (a bool, at +0x10, read
+/// from its code in `engine.dll`), which the SDK's header does not have. What more it asks is
+/// not known, so the table is padded.
 #[repr(C)]
-struct FilterTable([*const (); 2]);
+struct FilterTable([*const (); FILTER_SLOTS]);
+
+const FILTER_SLOTS: usize = 8;
 // SAFETY: it holds two code addresses and is never written
 unsafe impl Sync for FilterTable {}
 
-static FILTER: FilterTable = FilterTable([should_hit as *const (), trace_type as *const ()]);
+static FILTER: FilterTable = FilterTable([
+    should_hit as *const (),
+    trace_type as *const (),
+    answers_no as *const (),
+    answers_no as *const (),
+    answers_no as *const (),
+    answers_no as *const (),
+    answers_no as *const (),
+    answers_no as *const (),
+]);
+
+/// What a virtual of the filter that the SDK does not name is answered: no, and nothing done.
+unsafe extern "win64" fn answers_no(_this: *const Filter) -> usize {
+    0
+}
 
 unsafe extern "win64" fn should_hit(this: *const Filter, entity: usize, _mask: i32) -> bool {
     entity != (*this).pass
