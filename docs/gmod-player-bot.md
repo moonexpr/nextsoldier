@@ -4,7 +4,7 @@
 that matches TF2's `CTFBot` (a `NextBotPlayer<CTFPlayer>` with its own
 locomotion, body, vision and intention)? It should keep today's way of
 pressing a bot's buttons through Lua hook overrides (`StartCommand`,
-`body/player_body.lua`), and let Lua puppet the bot's body, behaviour, vision
+`body/player_body.lua`), and let Lua actor the bot's body, behaviour, vision
 and locomotion.
 
 **The short answer.** Yes. The binary already has the two things it needs: a
@@ -72,7 +72,7 @@ unload).
    if wanted, are a vtable swap of `IsAbleToSee`/`IsIgnored`.
 4. **Intention: as it is.** `main_nextsoldier` already gives the bot a main
    `Behavior` and the legs beside it.
-5. **Lua puppeting.** `actor_bind.rs` already attaches `actor.body`,
+5. **Lua actors.** `actor_bind.rs` already attaches `actor.body`,
    `actor.vision` and `actor.intention` to a NextSoldier bot player. Add
    `actor.locomotion`, the same surface GMod gives an NPC's `loco`, over item
    1. Behaviour is the engine's `Behavior`, which Lua writes as registered

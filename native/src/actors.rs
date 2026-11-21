@@ -1,11 +1,11 @@
 //! What a CLuaNextBotPlayer's components answer from Lua: the slots of a bot player's
-//! `ILocomotion`, `IBody` and `IVision` a Lua table may take over (`engine.Puppet`), as a
+//! `ILocomotion`, `IBody` and `IVision` a Lua table may take over (`engine.Actor`), as a
 //! CLuaNextBot's `NEXTBOT` hooks take over its Lua base's.
 //!
 //! GMod's `NextBotPlayer<CGMOD_Player>` keeps the components `INextBot`'s constructor makes:
 //! plain `ILocomotion`, `IBody` and `IVision`, which answer nothing of their own (TF2's
 //! `NextBotPlayer<CTFPlayer>` gives `CTFBot` a `PlayerLocomotion` and a `PlayerBody` in their
-//! place). A puppet is a Lua table: each method it defines takes its slot in a copy of the
+//! place). An actor is a Lua table: each method it defines takes its slot in a copy of the
 //! component's vtable; every other slot stays the component's own. A method answering nil (or,
 //! for one returning nothing, anything but true) leaves the call to the component's own.
 //!
@@ -18,7 +18,7 @@
 //! ([`Kind::unverified`], docs/gmod-player-bot.md). The binding refuses a kind whose slot count
 //! is not [`Kind::slots`] in the running binary.
 
-/// A component a Lua table can puppet.
+/// A component a Lua table can actor.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Kind {
     /// `ILocomotion`: how the bot moves.
@@ -33,7 +33,7 @@ pub enum Kind {
 pub const KINDS: [Kind; 3] = [Kind::Locomotion, Kind::Body, Kind::Vision];
 
 impl Kind {
-    /// Its name in Lua (`engine.Puppet(ply, "locomotion", table)`).
+    /// Its name in Lua (`engine.Actor(ply, "locomotion", table)`).
     pub fn name(self) -> &'static str {
         match self {
             Kind::Locomotion => "locomotion",
@@ -151,7 +151,7 @@ pub enum Shape {
     AimVector,
 }
 
-/// A slot a puppet may take: its kind, index, method name in Lua and shape.
+/// A slot an actor may take: its kind, index, method name in Lua and shape.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Slot {
     /// The component it belongs to.
@@ -164,7 +164,7 @@ pub struct Slot {
     pub shape: Shape,
 }
 
-/// The slot every kind has for its destructor, which a puppet always takes: the component's
+/// The slot every kind has for its destructor, which an actor always takes: the component's
 /// entry goes with it.
 pub const DESTRUCTOR: usize = 0;
 /// `INextBotComponent::Update`'s slot, whose hook is told the component's interval.
@@ -180,15 +180,15 @@ pub(crate) const fn slot(kind: Kind, index: usize, name: &'static str, shape: Sh
     }
 }
 
-/// Every slot a puppet may take: the table `component`'s traits are made from.
+/// Every slot an actor may take: the table `component`'s traits are made from.
 pub use crate::component::SLOTS;
 
-/// The slot of `kind` at `index`, if a puppet may take it.
+/// The slot of `kind` at `index`, if an actor may take it.
 pub fn find(kind: Kind, index: usize) -> Option<&'static Slot> {
     SLOTS.iter().find(|s| s.kind == kind && s.index == index)
 }
 
-/// The slots of `kind` a puppet takes when it defines the methods `defines` answers for, in
+/// The slots of `kind` an actor takes when it defines the methods `defines` answers for, in
 /// vtable order.
 pub fn plan(kind: Kind, defines: impl Fn(&str) -> bool) -> Vec<&'static Slot> {
     SLOTS
@@ -197,13 +197,13 @@ pub fn plan(kind: Kind, defines: impl Fn(&str) -> bool) -> Vec<&'static Slot> {
         .collect()
 }
 
-/// A vtable for a puppet: the component's own `base`, with `hooks` (slot, address) in their
+/// A vtable for an actor: the component's own `base`, with `hooks` (slot, address) in their
 /// slots. `None` when the base has not as many slots as its kind, or a hook is out of it.
 pub fn compose(kind: Kind, base: &[usize], hooks: &[(usize, usize)]) -> Option<Box<[usize]>> {
     compose_over(base, kind.slots(), hooks)
 }
 
-/// A vtable of `slots` slots for a puppet: `base`, which has that many, with `hooks` (slot,
+/// A vtable of `slots` slots for an actor: `base`, which has that many, with `hooks` (slot,
 /// address) in their slots. `None` when `base` has not as many, or a hook is out of it.
 pub fn compose_over(
     base: &[usize],
@@ -234,7 +234,7 @@ mod tests {
             assert!(s.index < s.kind.slots(), "{} {}", s.kind.name(), s.name);
             assert!(
                 s.index >= 42,
-                "{}: a puppet takes no event responder",
+                "{}: an actor takes no event responder",
                 s.name
             );
             assert!(seen.insert((s.kind, s.index)), "{} twice", s.name);
@@ -373,7 +373,7 @@ mod tests {
     }
 
     /// The running build, when this machine has it: each class has as many slots as read from
-    /// the SDK, so the binding puppets it.
+    /// the SDK, so the binding actors it.
     #[test]
     fn test_kind_slots_hold_against_the_servers_binary() {
         let Some(bytes) = crate::image::server_dll() else {

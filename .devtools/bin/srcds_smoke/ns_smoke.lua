@@ -55,7 +55,7 @@ local function run()
 		say("FAIL", "refused", engine.refused)
 		return
 	end
-	say("bound", "puppet_refused", json(engine.puppet_refused))
+	say("bound", "actor_refused", json(engine.actor_refused))
 	say("kinds", tostring(engine.TacticalMonitor), tostring(engine.ScenarioMonitor),
 		tostring(engine.NextLegs), tostring(engine.EventProbe))
 

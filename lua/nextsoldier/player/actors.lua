@@ -1,16 +1,16 @@
--- What a CLuaNextBotPlayer's components answer the engine by default (nextsoldier.engine.Puppet):
+-- What a CLuaNextBotPlayer's components answer the engine by default (nextsoldier.engine.Actor):
 -- a bot player's ILocomotion, IBody and IVision are GMod's plain ones, which answer nothing of
 -- their own. As TF2's PlayerLocomotion and PlayerBody do for CTFBot, these turn what the engine
 -- asks (a path follower's Approach, an action's AimHeadTowards) into what the bot means to do,
 -- kept on its state (loco, body, vision), which its user command is made from each tick
 -- (base_nextbot_player's ComposeUserCmd); and they answer its questions from the bot's profile.
 --
--- A puppet's method is called (puppet, ply, ...) with what the engine passed. One answering
+-- An actor's method is called (actor, ply, ...) with what the engine passed. One answering
 -- nil leaves the call to the component's own; one returning nothing to the engine (Approach)
--- has done all of it when it answers true. A class with puppets of its own returns them from
--- its Puppet(kind), extending these (setmetatable(own, { __index = Puppets.Body })).
+-- has done all of it when it answers true. A class with actors of its own returns them from
+-- its Actor(kind), extending these (setmetatable(own, { __index = Actors.Body })).
 local Player = nextsoldier.player
-module ("nextsoldier.player.puppets")
+module ("nextsoldier.player.actors")
 
 -- How the engine's components go: ILocomotion.
 Locomotion = {}
@@ -88,7 +88,7 @@ function Vision:SetFieldOfView (ply, fov) ply.state.vision.fov = fov return true
 -- Whether it pays an entity no heed: its class's IsIgnoring, else the component's own.
 function Vision:IsIgnored (ply, entity) return ply:IsIgnoring (entity) end
 
--- The default puppet of each kind, by the engine's name for it.
+-- The default actor of each kind, by the engine's name for it.
 DEFAULTS =
 {
 	locomotion = Locomotion,

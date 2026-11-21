@@ -1,43 +1,43 @@
-//! `engine.Puppet`: a bot player's `ILocomotion`, `IBody` or `IVision` answering from a
-//! `component::Puppet`, through a copy of its vtable with the slots the puppet answers taken
-//! (`puppet`). What a CLuaNextBotPlayer (nextsoldier.player) gives its components, as the
+//! `engine.Actor`: a bot player's `ILocomotion`, `IBody` or `IVision` answering from a
+//! `component::Actor`, through a copy of its vtable with the slots the actor answers taken
+//! (`actor`). What a CLuaNextBotPlayer (nextsoldier.player) gives its components, as the
 //! binding gives a NextSoldier's intention its Behavior.
 //!
-//! This is the lifting only. Each slot a puppet may take has a hook of its own, an instance
-//! of its shape's generic function named by its place in `puppet::SLOTS`: it turns what the
-//! engine passed into a `component::Call`, asks the puppet (`Puppet::dispatch`, the
+//! This is the lifting only. Each slot an actor may take has a hook of its own, an instance
+//! of its shape's generic function named by its place in `actors::SLOTS`: it turns what the
+//! engine passed into a `component::Call`, asks the actor (`Actor::dispatch`, the
 //! component's typed method) and answers what it answered. None, or a panic (`hook::guard`),
 //! leaves the call to the component's own slot.
 //!
-//! A Lua table is one kind of puppet (`LuaPuppet`): it answers every slot by name, calling the
+//! A Lua table is one kind of actor (`LuaActor`): it answers every slot by name, calling the
 //! table's method protected with the table, the player, then the call's arguments; nil (for a
 //! slot returning nothing: anything but true), a failure or a method gone is None. The
-//! puppets are the binding's shared state's, borrowed only to clone one out, never across a
+//! actors are the binding's shared state's, borrowed only to clone one out, never across a
 //! call into it.
 
-use crate::component::{self, Call, Entity, Puppet, Reply, Returned, Vector, Want};
+use crate::actors::{self, Kind, Shape, Slot, KINDS};
+use crate::component::{self, Actor, Call, Entity, Reply, Returned, Vector, Want};
 use crate::engine::{binding, entity_at, push_entity, push_vector, Binding};
 use crate::hook::guard;
 use crate::image::Image;
 use crate::layout::{COMPONENT_INTERVAL, PLAYER_INEXTBOT_OFFSET};
-use crate::puppet::{self, Kind, Shape, Slot, KINDS};
 use foundation::lua::{api, push_str, raise_where, string_at, L, TFUNCTION, TNIL, TNUMBER, TTABLE};
 use std::collections::HashMap;
 use std::ffi::{c_char, c_int, CStr};
 use std::rc::Rc;
 
 const REGISTRY: c_int = -10000;
-/// The puppets' Lua tables and players, two to an id, in the registry.
-const PUPPETS: &CStr = c"nextsoldier.engine.puppets";
+/// The actors' Lua tables and players, two to an id, in the registry.
+const ACTORS: &CStr = c"nextsoldier.engine.actors";
 
-/// A component taken by a puppet.
+/// A component taken by an actor.
 struct Entry {
     /// Its Lua table's id in the registry; none for a component in Rust.
     id: Option<u32>,
     kind: Kind,
     /// The player it belongs to.
     entity: usize,
-    /// Its vtable while puppeted; the component points at it.
+    /// Its vtable while an actor answers for it; the component points at it.
     vtable: Box<[usize]>,
     /// The component's own slots: what its class's vtable held, for the slots it left alone.
     base: Box<[usize]>,
@@ -46,12 +46,12 @@ struct Entry {
     /// The methods it took, in vtable order.
     names: Vec<&'static str>,
     /// What answers them.
-    puppet: Puppet,
+    actor: Actor,
 }
 
-/// The binding's puppets: by kind, its class's own slots as the running binary has them (or why
-/// that kind is not puppeted) and its vtable's address; and the components taken, by address.
-pub(crate) struct Puppets {
+/// The binding's actors: by kind, its class's own slots as the running binary has them (or why
+/// that kind has no actor) and its vtable's address; and the components taken, by address.
+pub(crate) struct Actors {
     tables: [Result<Box<[usize]>, String>; 3],
     vtable: [usize; 3],
     /// A CLuaNextBot's body and vision (`CLuaNextBotBody`, `CLuaNextBotVision`), as a bot
@@ -63,7 +63,7 @@ pub(crate) struct Puppets {
     free_ids: Vec<u32>,
 }
 
-impl Puppets {
+impl Actors {
     pub(crate) fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
@@ -72,7 +72,7 @@ impl Puppets {
 /// Reads each kind's class from the binary: a kind not yet read from it (`Kind::verified`), or
 /// whose slot count is not its kind's, is refused on its own, with the reason; the binding
 /// binds either way.
-pub(crate) fn read(image: &Image, base: u64) -> Puppets {
+pub(crate) fn read(image: &Image, base: u64) -> Actors {
     let mut vtable = [0; 3];
     let tables = KINDS.map(|kind| {
         if let Some(why) = kind.unverified() {
@@ -108,7 +108,7 @@ pub(crate) fn read(image: &Image, base: u64) -> Puppets {
         npc_vtable[kind.index()] = base as usize + rva;
         Ok(own.iter().map(|rva| base as usize + rva).collect())
     });
-    Puppets {
+    Actors {
         tables,
         vtable,
         npc_tables,
@@ -125,14 +125,14 @@ pub(crate) unsafe fn keep(l: L, table: c_int, player: c_int) -> u32 {
     let b = binding();
     let api = api();
     let id = {
-        let mut puppets = b.puppets.borrow_mut();
-        puppets.free_ids.pop().unwrap_or_else(|| {
-            puppets.next_id += 1;
-            puppets.next_id
+        let mut actors = b.actors.borrow_mut();
+        actors.free_ids.pop().unwrap_or_else(|| {
+            actors.next_id += 1;
+            actors.next_id
         })
     };
     let top = (api.gettop)(l);
-    push_puppets(l);
+    push_actors(l);
     (api.pushvalue)(l, table);
     (api.rawseti)(l, -2, id as c_int * 2);
     (api.pushvalue)(l, player);
@@ -149,54 +149,54 @@ pub(crate) unsafe fn unkeep(id: u32) {
     };
     let (l, api) = (b.lua, api());
     let top = (api.gettop)(l);
-    push_puppets(l);
+    push_actors(l);
     for at in [id * 2, id * 2 + 1] {
         (api.pushnil)(l);
         (api.rawseti)(l, -2, at as c_int);
     }
     (api.settop)(l, top);
-    b.puppets.borrow_mut().free_ids.push(id);
+    b.actors.borrow_mut().free_ids.push(id);
 }
 
-/// The registry's table of puppets.
+/// The registry's table of actors.
 pub(crate) unsafe fn open(l: L) {
     (api().createtable)(l, 0, 0);
-    (api().setfield)(l, REGISTRY, PUPPETS.as_ptr());
+    (api().setfield)(l, REGISTRY, ACTORS.as_ptr());
 }
 
-unsafe fn push_puppets(l: L) {
-    (api().getfield)(l, REGISTRY, PUPPETS.as_ptr());
+unsafe fn push_actors(l: L) {
+    (api().getfield)(l, REGISTRY, ACTORS.as_ptr());
 }
 
 // The hooks ------------------------------------------------------------------------------
 
 fn slot_of(index: usize) -> &'static Slot {
-    &puppet::SLOTS[index]
+    &actors::SLOTS[index]
 }
 
-/// The slot of the component at `this` as its class has it, to answer what its puppet left
+/// The slot of the component at `this` as its class has it, to answer what its actor left
 /// to it.
 unsafe fn base_slot(slot: &Slot, this: usize) -> usize {
-    match binding().puppets.borrow().entries.get(&this) {
+    match binding().actors.borrow().entries.get(&this) {
         Some(entry) => entry.base[slot.index],
-        None => unreachable!("a hook is called only on a component taken by a puppet"),
+        None => unreachable!("a hook is called only on a component taken by an actor"),
     }
 }
 
-/// A Lua table answering as a component (`engine.Puppet`): by its id, its table and player
-/// are in the registry; `defined`, the methods it had when puppeted.
-struct LuaPuppet {
+/// A Lua table answering as a component (`engine.Actor`): by its id, its table and player
+/// are in the registry; `defined`, the methods it had when it was made an actor.
+struct LuaActor {
     id: u32,
     defined: Vec<&'static str>,
 }
 
-impl LuaPuppet {
+impl LuaActor {
     fn answers(&self, name: &str) -> bool {
         self.defined.contains(&name)
     }
 
     fn any(&self, name: &'static str, call: Call<'_>, want: Want) -> Option<Reply> {
-        // SAFETY: a puppet is asked only from a hook, on Lua's thread, while the binding is open.
+        // SAFETY: an actor is asked only from a hook, on Lua's thread, while the binding is open.
         unsafe {
             ask(
                 self.id,
@@ -215,25 +215,25 @@ impl LuaPuppet {
 
 macro_rules! lua_component {
     ($($trait:ident)*) => {$(
-        impl component::$trait for LuaPuppet {
+        impl component::$trait for LuaActor {
             fn answers(&self, name: &str) -> bool {
-                LuaPuppet::answers(self, name)
+                LuaActor::answers(self, name)
             }
             fn any(&self, name: &'static str, call: Call<'_>, want: Want) -> Option<Reply> {
-                LuaPuppet::any(self, name, call, want)
+                LuaActor::any(self, name, call, want)
             }
         }
     )*};
 }
 lua_component!(Locomotion Body Vision);
 
-/// A Lua table as the puppet of a component of `kind`.
-fn lua_puppet(kind: Kind, id: u32, defined: Vec<&'static str>) -> Puppet {
-    let table = Rc::new(LuaPuppet { id, defined });
+/// A Lua table as the actor of a component of `kind`.
+fn lua_actor(kind: Kind, id: u32, defined: Vec<&'static str>) -> Actor {
+    let table = Rc::new(LuaActor { id, defined });
     match kind {
-        Kind::Locomotion => Puppet::Locomotion(table),
-        Kind::Body => Puppet::Body(table),
-        Kind::Vision => Puppet::Vision(table),
+        Kind::Locomotion => Actor::Locomotion(table),
+        Kind::Body => Actor::Body(table),
+        Kind::Vision => Actor::Vision(table),
     }
 }
 
@@ -283,7 +283,7 @@ unsafe fn push_call(l: L, call: Call<'_>) -> c_int {
     }
 }
 
-/// Calls the method `name` of the Lua puppet `id`, protected, with `args` pushed after the
+/// Calls the method `name` of the Lua actor `id`, protected, with `args` pushed after the
 /// table and the player; then `read` reads its answer, nil being None. None as well when the
 /// method is gone or it failed (reported).
 pub(crate) unsafe fn ask<R>(
@@ -299,7 +299,7 @@ pub(crate) unsafe fn ask<R>(
     (api.getfield)(l, -1, c"traceback".as_ptr());
     (api.remove)(l, -2);
     let handler = (api.gettop)(l);
-    push_puppets(l);
+    push_actors(l);
     (api.rawgeti)(l, -1, id * 2);
     let table = (api.gettop)(l);
     push_str(l, name);
@@ -326,20 +326,14 @@ pub(crate) unsafe fn ask<R>(
     answer
 }
 
-/// The puppet of the component at `this`, asked `call` for `slot`: cloned out of the puppets
+/// The actor of the component at `this`, asked `call` for `slot`: cloned out of the actors
 /// first, so a component answering may re-enter the binding. None when it has none.
 unsafe fn dispatch<R: Returned>(this: usize, slot: &Slot, call: Call<'_>) -> Option<R> {
-    let puppet = binding()
-        .puppets
-        .borrow()
-        .entries
-        .get(&this)?
-        .puppet
-        .clone();
-    puppet.dispatch(slot.index, call).and_then(R::from_reply)
+    let actor = binding().actors.borrow().entries.get(&this)?.actor.clone();
+    actor.dispatch(slot.index, call).and_then(R::from_reply)
 }
 
-/// What a hook answers: its puppet's (`asked`), else the component's own (`own`), which also
+/// What a hook answers: its actor's (`asked`), else the component's own (`own`), which also
 /// answers for a panic.
 unsafe fn answer<R>(
     slot: &'static Slot,
@@ -365,7 +359,7 @@ unsafe fn push_number(l: L, n: f64) {
 
 unsafe extern "win64" fn void<const I: usize>(this: usize) {
     let slot = slot_of(I);
-    let call = if slot.index == puppet::UPDATE {
+    let call = if slot.index == actors::UPDATE {
         // what INextBot::Update computed for the component
         Call::Float(*((this + COMPONENT_INTERVAL) as *const f32))
     } else {
@@ -472,7 +466,7 @@ unsafe extern "win64" fn bool_vector<const I: usize>(this: usize, at: *const [f3
     )
 }
 
-/// One entity, and a pointer after it that a puppet is not told (`visibleSpot`), passed on as
+/// One entity, and a pointer after it that an actor is not told (`visibleSpot`), passed on as
 /// it came: a slot without it ignores the register.
 unsafe extern "win64" fn bool_entity<const I: usize>(
     this: usize,
@@ -531,7 +525,7 @@ unsafe extern "win64" fn float_int<const I: usize>(this: usize, value: i32) -> f
 }
 
 /// The aim's priority, duration and reason after what it aims at. A reply the caller waits on
-/// is the component's own to give: a puppet that handles the aim gives none.
+/// is the component's own to give: an actor that handles the aim gives none.
 unsafe fn push_aim(l: L, priority: i32, duration: f32, reason: Option<&CStr>) -> c_int {
     push_number(l, priority as f64);
     push_number(l, duration as f64);
@@ -588,9 +582,9 @@ unsafe extern "win64" fn aim_vector<const I: usize>(
     answer(slot, || dispatch::<()>(this, slot, call), own)
 }
 
-/// The hook for the slot at `I` in `puppet::SLOTS`, by its shape.
+/// The hook for the slot at `I` in `actors::SLOTS`, by its shape.
 fn hook<const I: usize>() -> usize {
-    match puppet::SLOTS[I].shape {
+    match actors::SLOTS[I].shape {
         Shape::Void => void::<I> as *const () as usize,
         Shape::Bool => boolean::<I> as *const () as usize,
         Shape::Float => float::<I> as *const () as usize,
@@ -613,27 +607,27 @@ macro_rules! hooks {
     ($($i:literal)*) => { [$(hook::<$i> as fn() -> usize),*] };
 }
 
-/// Every slot's hook, by its place in `puppet::SLOTS`.
+/// Every slot's hook, by its place in `actors::SLOTS`.
 const HOOKS: [fn() -> usize; 70] = hooks!(
     0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33
     34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64
     65 66 67 68 69
 );
-const _: () = assert!(HOOKS.len() == puppet::SLOTS.len());
+const _: () = assert!(HOOKS.len() == actors::SLOTS.len());
 
-/// The component is being destroyed (~INextBot deletes its components): its puppet goes, and
+/// The component is being destroyed (~INextBot deletes its components): its actor goes, and
 /// its own destructor runs.
 unsafe extern "win64" fn destructor(this: usize, flags: u32) -> usize {
     let b = binding();
     let own = b
-        .puppets
+        .actors
         .borrow()
         .entries
         .get(&this)
-        .map(|entry| entry.base[puppet::DESTRUCTOR]);
-    guard("puppet destructor", || release(b, this), || ());
+        .map(|entry| entry.base[actors::DESTRUCTOR]);
+    guard("actor destructor", || release(b, this), || ());
     let Some(own) = own else {
-        unreachable!("a destructor hook is called only on a component taken by a puppet")
+        unreachable!("a destructor hook is called only on a component taken by an actor")
     };
     let destroy: unsafe extern "win64" fn(usize, u32) -> usize = std::mem::transmute(own);
     destroy(this, flags)
@@ -641,7 +635,7 @@ unsafe extern "win64" fn destructor(this: usize, flags: u32) -> usize {
 
 /// The component at `this` is its own again, its Lua table and player let go.
 unsafe fn release(b: &Binding, this: usize) {
-    let Some(entry) = b.puppets.borrow_mut().entries.remove(&this) else {
+    let Some(entry) = b.actors.borrow_mut().entries.remove(&this) else {
         return;
     };
     *(this as *mut usize) = entry.restore;
@@ -650,19 +644,19 @@ unsafe fn release(b: &Binding, this: usize) {
     };
     let (l, api) = (b.lua, api());
     let top = (api.gettop)(l);
-    push_puppets(l);
+    push_actors(l);
     for at in [id * 2, id * 2 + 1] {
         (api.pushnil)(l);
         (api.rawseti)(l, -2, at as c_int);
     }
     (api.settop)(l, top);
-    b.puppets.borrow_mut().free_ids.push(id);
+    b.actors.borrow_mut().free_ids.push(id);
 }
 
 /// A player is removed: its components are their own again before ~INextBot runs.
 pub(crate) unsafe fn entity_removed(b: &Binding, entity: usize) {
     let taken: Vec<usize> = b
-        .puppets
+        .actors
         .borrow()
         .entries
         .iter()
@@ -676,7 +670,7 @@ pub(crate) unsafe fn entity_removed(b: &Binding, entity: usize) {
 
 /// The code the hooks point at is about to unload: every component its own again.
 pub(crate) unsafe fn close(b: &Binding) {
-    let taken: Vec<usize> = b.puppets.borrow().entries.keys().copied().collect();
+    let taken: Vec<usize> = b.actors.borrow().entries.keys().copied().collect();
     for at in taken {
         release(b, at);
     }
@@ -691,10 +685,10 @@ unsafe fn component_at(l: L) -> (usize, usize, Kind) {
     let Some(kind) = string_at(l, 2).and_then(Kind::parse) else {
         raise_where(
             l,
-            "a puppet is \"locomotion\", \"body\" or \"vision\"".into(),
+            "an actor is \"locomotion\", \"body\" or \"vision\"".into(),
         )
     };
-    let refused = b.puppets.borrow().tables[kind.index()]
+    let refused = b.actors.borrow().tables[kind.index()]
         .as_ref()
         .err()
         .cloned();
@@ -702,7 +696,7 @@ unsafe fn component_at(l: L) -> (usize, usize, Kind) {
         raise_where(
             l,
             format!(
-                "a bot player's {} is not puppeted on this binary: {why}",
+                "a bot player's {} has no actor on this binary: {why}",
                 kind.name()
             ),
         );
@@ -723,13 +717,13 @@ unsafe fn component_at(l: L) -> (usize, usize, Kind) {
     } else {
         *(component as *const usize)
     };
-    let puppets = b.puppets.borrow();
-    let ours = puppets
+    let actors = b.actors.borrow();
+    let ours = actors
         .entries
         .get(&component)
         .is_some_and(|e| e.vtable.as_ptr() as usize == vtable);
-    let plain = vtable == puppets.vtable[kind.index()];
-    drop(puppets);
+    let plain = vtable == actors.vtable[kind.index()];
+    drop(actors);
     if !plain && !ours {
         raise_where(
             l,
@@ -751,19 +745,19 @@ unsafe fn push_names(l: L, names: &[&str]) {
     }
 }
 
-/// engine.Puppet(ply, kind, table) -> the names it took: the bot player's component of `kind`
-/// ("locomotion", "body", "vision") answers from `table` (`puppet::SLOTS`), whose methods are
-/// called (table, ply, ...). Only the methods `table` defines now are taken: puppet it again
-/// after adding one. Puppeting it again replaces its puppet. A kind this binary does not
-/// puppet is refused, saying why (`engine.puppet_refused`).
-pub(crate) unsafe extern "C-unwind" fn puppet(l: L) -> c_int {
+/// engine.Actor(ply, kind, table) -> the names it took: the bot player's component of `kind`
+/// ("locomotion", "body", "vision") answers from `table` (`actors::SLOTS`), whose methods are
+/// called (table, ply, ...). Only the methods `table` defines now are taken: actor it again
+/// after adding one. Giving it an actor again replaces its actor. A kind this binary has no
+/// actor for is refused, saying why (`engine.actor_refused`).
+pub(crate) unsafe extern "C-unwind" fn actor(l: L) -> c_int {
     let api = api();
     (api.settop)(l, 3);
     (api.checktype)(l, 3, TTABLE);
     let (entity, component, kind) = component_at(l);
     let b = binding();
     release(b, component);
-    let planned = puppet::plan(kind, |name| {
+    let planned = actors::plan(kind, |name| {
         push_str(l, name);
         (api.gettable)(l, 3);
         let defined = (api.type_of)(l, -1) == TFUNCTION;
@@ -773,30 +767,30 @@ pub(crate) unsafe extern "C-unwind" fn puppet(l: L) -> c_int {
     let mut hooks: Vec<(usize, usize)> = planned
         .iter()
         .map(|slot| {
-            let at = puppet::SLOTS
+            let at = actors::SLOTS
                 .iter()
                 .position(|s| s == *slot)
                 .unwrap_or_default();
             (slot.index, HOOKS[at]())
         })
         .collect();
-    hooks.push((puppet::DESTRUCTOR, destructor as *const () as usize));
-    let composed = match &b.puppets.borrow().tables[kind.index()] {
-        Ok(table) => puppet::compose(kind, table, &hooks).map(|vtable| (vtable, table.clone())),
+    hooks.push((actors::DESTRUCTOR, destructor as *const () as usize));
+    let composed = match &b.actors.borrow().tables[kind.index()] {
+        Ok(table) => actors::compose(kind, table, &hooks).map(|vtable| (vtable, table.clone())),
         Err(_) => None,
     };
     let Some((vtable, base)) = composed else {
         raise_where(l, format!("{}'s vtable is not as read", kind.class()))
     };
-    let restore = b.puppets.borrow().vtable[kind.index()];
+    let restore = b.actors.borrow().vtable[kind.index()];
     let id = {
-        let mut puppets = b.puppets.borrow_mut();
-        puppets.free_ids.pop().unwrap_or_else(|| {
-            puppets.next_id += 1;
-            puppets.next_id
+        let mut actors = b.actors.borrow_mut();
+        actors.free_ids.pop().unwrap_or_else(|| {
+            actors.next_id += 1;
+            actors.next_id
         })
     };
-    push_puppets(l);
+    push_actors(l);
     (api.pushvalue)(l, 3);
     (api.rawseti)(l, -2, id as c_int * 2);
     (api.pushvalue)(l, 1);
@@ -804,7 +798,7 @@ pub(crate) unsafe extern "C-unwind" fn puppet(l: L) -> c_int {
     (api.settop)(l, 3);
     let names: Vec<&'static str> = planned.iter().map(|s| s.name).collect();
     *(component as *mut usize) = vtable.as_ptr() as usize;
-    b.puppets.borrow_mut().entries.insert(
+    b.actors.borrow_mut().entries.insert(
         component,
         Entry {
             id: Some(id),
@@ -814,7 +808,7 @@ pub(crate) unsafe extern "C-unwind" fn puppet(l: L) -> c_int {
             base,
             restore,
             names: names.clone(),
-            puppet: lua_puppet(kind, id, names.clone()),
+            actor: lua_actor(kind, id, names.clone()),
         },
     );
     push_names(l, &names);
@@ -822,38 +816,38 @@ pub(crate) unsafe extern "C-unwind" fn puppet(l: L) -> c_int {
 }
 
 /// A CLuaNextBot's body or vision, at `component` (`entity`'s `GetBodyInterface` or
-/// `GetVisionInterface`), answers from `puppet`, a component in Rust, in every slot it answers;
+/// `GetVisionInterface`), answers from `actor`, a component in Rust, in every slot it answers;
 /// the rest stay the class's own (`CLuaNextBotBody`, `CLuaNextBotVision`). The names it took.
 /// Refused, saying why, when the kind is not read from this binary, the component is not the
-/// class's plain one, or the puppet is of another kind.
+/// class's plain one, or the actor is of another kind.
 ///
 /// # Safety
 /// `component` must be the live component of `kind` of the CLuaNextBot at `entity`, on Lua's
-/// thread; the puppet is let go with the entity (`entity_removed`) or unload (`close`).
+/// thread; the actor is let go with the entity (`entity_removed`) or unload (`close`).
 pub(crate) unsafe fn adopt(
     b: &Binding,
     entity: usize,
     kind: Kind,
     component: usize,
-    puppet: Puppet,
+    actor: Actor,
 ) -> Result<Vec<&'static str>, String> {
-    if puppet.kind() != kind {
+    if actor.kind() != kind {
         return Err(format!(
-            "a {} puppet cannot answer a {}",
-            puppet.kind().name(),
+            "a {} actor cannot answer a {}",
+            actor.kind().name(),
             kind.name()
         ));
     }
     let (base, restore) = {
-        let puppets = b.puppets.borrow();
-        let table = puppets.npc_tables[kind.index()]
+        let actors = b.actors.borrow();
+        let table = actors.npc_tables[kind.index()]
             .as_ref()
             .map_err(Clone::clone)?;
-        (table.clone(), puppets.npc_vtable[kind.index()])
+        (table.clone(), actors.npc_vtable[kind.index()])
     };
     let vtable = *(component as *const usize);
     let ours = b
-        .puppets
+        .actors
         .borrow()
         .entries
         .get(&component)
@@ -866,24 +860,24 @@ pub(crate) unsafe fn adopt(
         ));
     }
     release(b, component);
-    let planned = puppet::plan(kind, |name| puppet.answers(name));
+    let planned = actors::plan(kind, |name| actor.answers(name));
     let mut hooks: Vec<(usize, usize)> = planned
         .iter()
         .map(|slot| {
-            let at = puppet::SLOTS
+            let at = actors::SLOTS
                 .iter()
                 .position(|s| s == *slot)
                 .unwrap_or_default();
             (slot.index, HOOKS[at]())
         })
         .collect();
-    hooks.push((puppet::DESTRUCTOR, destructor as *const () as usize));
+    hooks.push((actors::DESTRUCTOR, destructor as *const () as usize));
     let (_, slots) = kind.npc().ok_or("a CLuaNextBot's locomotion is its own")?;
-    let composed = puppet::compose_over(&base, slots, &hooks)
+    let composed = actors::compose_over(&base, slots, &hooks)
         .ok_or_else(|| format!("CLuaNextBot{}'s vtable is not as read", kind.npc_name()))?;
     let names: Vec<&'static str> = planned.iter().map(|s| s.name).collect();
     *(component as *mut usize) = composed.as_ptr() as usize;
-    b.puppets.borrow_mut().entries.insert(
+    b.actors.borrow_mut().entries.insert(
         component,
         Entry {
             id: None,
@@ -893,29 +887,29 @@ pub(crate) unsafe fn adopt(
             base,
             restore,
             names: names.clone(),
-            puppet,
+            actor,
         },
     );
     Ok(names)
 }
 
-/// engine.Unpuppet(ply, kind) -> whether it had a puppet: the component answers for itself again.
-pub(crate) unsafe extern "C-unwind" fn unpuppet(l: L) -> c_int {
+/// engine.Unactor(ply, kind) -> whether it had an actor: the component answers for itself again.
+pub(crate) unsafe extern "C-unwind" fn unactor(l: L) -> c_int {
     let (_, component, _) = component_at(l);
     let b = binding();
-    let had = b.puppets.borrow().entries.contains_key(&component);
+    let had = b.actors.borrow().entries.contains_key(&component);
     release(b, component);
     (api().pushboolean)(l, had as c_int);
     1
 }
 
-/// engine.Puppets(ply) -> { locomotion = { names }, ... }: what each puppeted component of the
+/// engine.Actors(ply) -> { locomotion = { names }, ... }: what each component with an actor of the
 /// player's answers from Lua.
-pub(crate) unsafe extern "C-unwind" fn puppets(l: L) -> c_int {
+pub(crate) unsafe extern "C-unwind" fn actors(l: L) -> c_int {
     let (entity, _) = entity_at(l, 1);
     let api = api();
     let taken: Vec<(Kind, Vec<&'static str>)> = binding()
-        .puppets
+        .actors
         .borrow()
         .entries
         .values()
@@ -931,14 +925,14 @@ pub(crate) unsafe extern "C-unwind" fn puppets(l: L) -> c_int {
     1
 }
 
-/// On the engine table at the top: `puppet_refused`, by kind, why that kind is not puppeted on
+/// On the engine table at the top: `actor_refused`, by kind, why that kind has no actor on
 /// this binary; absent when every kind is.
-pub(crate) unsafe fn publish_refusal(l: L, puppets: &Puppets) {
+pub(crate) unsafe fn publish_refusal(l: L, actors: &Actors) {
     let api = api();
     let refused: Vec<(Kind, &str)> = KINDS
         .into_iter()
         .filter_map(|kind| {
-            puppets.tables[kind.index()]
+            actors.tables[kind.index()]
                 .as_ref()
                 .err()
                 .map(|why| (kind, why.as_str()))
@@ -958,5 +952,5 @@ pub(crate) unsafe fn publish_refusal(l: L, puppets: &Puppets) {
                 .as_ptr(),
         );
     }
-    (api.setfield)(l, -2, c"puppet_refused".as_ptr());
+    (api.setfield)(l, -2, c"actor_refused".as_ptr());
 }

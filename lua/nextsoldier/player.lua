@@ -4,7 +4,7 @@
 -- interface (its profile, its root in the engine's Behavior, its life and hooks) and what a
 -- player has besides: the console commands it runs (its parts commands) and the user command
 -- it is given each tick (usercmd). Its components (ILocomotion, IBody, IVision) answer the
--- engine from Lua puppets (puppets, nextsoldier.engine.Puppet), so what the engine asks of
+-- engine from Lua actors (actors, nextsoldier.engine.Actor), so what the engine asks of
 -- them (a path follower's Approach, an action's AimHeadTowards) becomes the keys it presses.
 --
 -- A class is a table registered by name (Register), its Base another's name; the root of

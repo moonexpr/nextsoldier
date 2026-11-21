@@ -15,6 +15,7 @@ pub mod behavior;
 pub mod body;
 pub mod component;
 // only the win64 binding hooks the engine; other builds compile it for its tests
+pub mod actors;
 #[cfg_attr(not(all(windows, target_arch = "x86_64")), allow(dead_code))]
 pub(crate) mod hook;
 pub mod image;
@@ -26,7 +27,6 @@ pub mod path_compute;
 pub mod path_cost;
 pub(crate) mod path_cost_bind;
 pub mod player_input;
-pub mod puppet;
 pub mod root;
 pub mod roster;
 pub mod types;
@@ -45,7 +45,7 @@ pub(crate) mod actor_bind;
 pub(crate) mod nextbot_bind;
 
 #[cfg(all(windows, target_arch = "x86_64"))]
-pub(crate) mod puppet_bind;
+pub(crate) mod actors_bind;
 
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub(crate) mod path_compute_bind;

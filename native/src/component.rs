@@ -1,11 +1,11 @@
 //! The interface a bot player's components are written to: `Locomotion`, `Body` and
 //! `Vision`, each a trait with a method per slot of `ILocomotion`, `IBody` and `IVision` a
-//! puppet may answer (`puppet::SLOTS`, which this table is). As `Act` is to an Action, these
+//! actor may answer (`actors::SLOTS`, which this table is). As `Act` is to an Action, these
 //! are to a component: plain Rust over plain values, with no vtable, pointer, Lua stack or
 //! layout in them.
 //!
-//! A method answering `None` leaves the call to the component's own slot, as a puppet's
-//! method answering nil does. Only the methods `answers` names are installed (`puppet_bind`),
+//! A method answering `None` leaves the call to the component's own slot, as an actor's
+//! method answering nil does. Only the methods `answers` names are installed (`actors_bind`),
 //! so a method overridden but not named is never called.
 //!
 //! Methods take `&self`: the engine may call a component again while it answers (a Lua
@@ -13,9 +13,9 @@
 //! it behind a `Cell` or `RefCell` of its own and says what it does when re-entered.
 //!
 //! An implementation either overrides the typed methods (a component in Rust) or answers
-//! every one through `any`, by the slot's name (`puppet_bind`'s `LuaPuppet`: a Lua table).
+//! every one through `any`, by the slot's name (`actors_bind`'s `LuaActor`: a Lua table).
 
-use crate::puppet::{slot, Kind, Shape, Slot};
+use crate::actors::{slot, Kind, Shape, Slot};
 use std::ffi::CStr;
 use std::rc::Rc;
 
@@ -139,7 +139,7 @@ macro_rules! components {
             }
         )*
 
-        /// Every slot a puppet may take. Those returning a reference or a known entity
+        /// Every slot an actor may take. Those returning a reference or a known entity
         /// (`GetVelocity`, `GetPrimaryKnownThreat`) are left out: nothing outside the engine
         /// has anything for them to point at.
         pub const SLOTS: &[Slot] = &[
@@ -230,36 +230,36 @@ components! {
 
 /// A component's answering half, of whichever kind.
 #[derive(Clone)]
-pub enum Puppet {
+pub enum Actor {
     Locomotion(Rc<dyn Locomotion>),
     Body(Rc<dyn Body>),
     Vision(Rc<dyn Vision>),
 }
 
-impl Puppet {
+impl Actor {
     pub fn kind(&self) -> Kind {
         match self {
-            Puppet::Locomotion(_) => Kind::Locomotion,
-            Puppet::Body(_) => Kind::Body,
-            Puppet::Vision(_) => Kind::Vision,
+            Actor::Locomotion(_) => Kind::Locomotion,
+            Actor::Body(_) => Kind::Body,
+            Actor::Vision(_) => Kind::Vision,
         }
     }
 
     /// Whether it answers the slot named `name`.
     pub fn answers(&self, name: &str) -> bool {
         match self {
-            Puppet::Locomotion(c) => c.answers(name),
-            Puppet::Body(c) => c.answers(name),
-            Puppet::Vision(c) => c.answers(name),
+            Actor::Locomotion(c) => c.answers(name),
+            Actor::Body(c) => c.answers(name),
+            Actor::Vision(c) => c.answers(name),
         }
     }
 
     /// Its answer to the slot at `index` of its class's vtable; None: the component's own.
     pub fn dispatch(&self, index: usize, call: Call<'_>) -> Option<Reply> {
         match self {
-            Puppet::Locomotion(c) => dispatch_locomotion(&**c, index, call),
-            Puppet::Body(c) => dispatch_body(&**c, index, call),
-            Puppet::Vision(c) => dispatch_vision(&**c, index, call),
+            Actor::Locomotion(c) => dispatch_locomotion(&**c, index, call),
+            Actor::Body(c) => dispatch_body(&**c, index, call),
+            Actor::Vision(c) => dispatch_vision(&**c, index, call),
         }
     }
 }
@@ -267,7 +267,7 @@ impl Puppet {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::puppet::{plan, UPDATE};
+    use crate::actors::{plan, UPDATE};
     use std::cell::RefCell;
 
     /// A call of the slot's shape, as the binding makes one.
@@ -334,11 +334,11 @@ mod tests {
         }
     }
 
-    fn puppet_of(kind: Kind, by_name: Rc<ByName>) -> Puppet {
+    fn actor_of(kind: Kind, by_name: Rc<ByName>) -> Actor {
         match kind {
-            Kind::Locomotion => Puppet::Locomotion(by_name),
-            Kind::Body => Puppet::Body(by_name),
-            Kind::Vision => Puppet::Vision(by_name),
+            Kind::Locomotion => Actor::Locomotion(by_name),
+            Kind::Body => Actor::Body(by_name),
+            Kind::Vision => Actor::Vision(by_name),
         }
     }
 
@@ -360,7 +360,7 @@ mod tests {
         for slot in SLOTS {
             let by_name = Rc::new(ByName::default());
             let call = sample(slot);
-            let reply = puppet_of(slot.kind, by_name.clone()).dispatch(slot.index, call);
+            let reply = actor_of(slot.kind, by_name.clone()).dispatch(slot.index, call);
             let asked = by_name.asked.borrow();
             assert_eq!(asked.len(), 1, "{}", slot.name);
             assert_eq!(asked[0].0, slot.name);
@@ -384,7 +384,7 @@ mod tests {
     #[should_panic(expected = "is not called with")]
     fn test_dispatch_a_call_not_of_the_slots_shape_is_the_bindings_fault() {
         let by_name = Rc::new(ByName::default());
-        Puppet::Locomotion(by_name).dispatch(63, Call::Float(1.0));
+        Actor::Locomotion(by_name).dispatch(63, Call::Float(1.0));
     }
 
     /// A component in Rust: it answers its speed and stops, and nothing else.
@@ -410,33 +410,30 @@ mod tests {
         let steady = Rc::new(Steady {
             stopped: false.into(),
         });
-        let puppet = Puppet::Locomotion(steady.clone());
-        assert_eq!(
-            puppet.dispatch(87, Call::Nothing),
-            Some(Reply::Float(200.0))
-        );
-        assert_eq!(puppet.dispatch(57, Call::Nothing), Some(Reply::Handled));
-        assert_eq!(puppet.dispatch(87, Call::Nothing), Some(Reply::Float(0.0)));
+        let actor = Actor::Locomotion(steady.clone());
+        assert_eq!(actor.dispatch(87, Call::Nothing), Some(Reply::Float(200.0)));
+        assert_eq!(actor.dispatch(57, Call::Nothing), Some(Reply::Handled));
+        assert_eq!(actor.dispatch(87, Call::Nothing), Some(Reply::Float(0.0)));
     }
 
     #[test]
     fn test_dispatch_what_a_component_does_not_override_is_the_components_own() {
-        let puppet = Puppet::Locomotion(Rc::new(Steady {
+        let actor = Actor::Locomotion(Rc::new(Steady {
             stopped: false.into(),
         }));
-        assert_eq!(puppet.dispatch(82, Call::Nothing), None, "GetRunSpeed");
+        assert_eq!(actor.dispatch(82, Call::Nothing), None, "GetRunSpeed");
         assert_eq!(
-            puppet.dispatch(46, Call::VectorFloat(Vector([0.0; 3]), 1.0)),
+            actor.dispatch(46, Call::VectorFloat(Vector([0.0; 3]), 1.0)),
             None
         );
     }
 
     #[test]
     fn test_plan_installs_only_what_a_component_answers() {
-        let puppet = Puppet::Locomotion(Rc::new(Steady {
+        let actor = Actor::Locomotion(Rc::new(Steady {
             stopped: false.into(),
         }));
-        let names: Vec<_> = plan(puppet.kind(), |name| puppet.answers(name))
+        let names: Vec<_> = plan(actor.kind(), |name| actor.answers(name))
             .iter()
             .map(|s| s.name)
             .collect();

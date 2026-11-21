@@ -1,6 +1,6 @@
 //! `engine.NextBotVision` and `engine.NextBotBody`: a CLuaNextBot's `IVision` and `IBody`
 //! answering from `CLuaNextBotVision` and `CLuaNextBotBody` (`nextbot`), taken in the engine's
-//! own components' place through a copy of their vtables (`puppet_bind::adopt`).
+//! own components' place through a copy of their vtables (`actors_bind::adopt`).
 //!
 //! The components are plain Rust over `World`, `Opinion`, `Anatomy` and `Style`. What each
 //! asks of the engine is answered here by a Lua table the class gives (`LuaWorld`,
@@ -9,11 +9,13 @@
 //! read from `server.dll` as its vtables are. What the engine already hands the binding (an
 //! entity's index, its eyes) is not asked of Lua.
 //!
-//! The Lua tables are kept in the registry (`puppet_bind::keep`) for as long as the component
+//! The Lua tables are kept in the registry (`actors_bind::keep`) for as long as the component
 //! lives, and let go with it. An entity the engine removes is forgotten by every vision at
 //! once (`entity_removed`), so none holds an address past its entity.
 
-use crate::component::{Body, Entity, Puppet, Vector, Vision};
+use crate::actors::Kind;
+use crate::actors_bind::{ask, keep, number, truthy, unkeep};
+use crate::component::{Actor, Body, Entity, Vector, Vision};
 use crate::engine::{binding, entity_at, index_of_entity, push_entity, push_vector, Binding};
 use crate::layout::{GET_BODY, GET_VISION, INEXTBOT_OFFSET};
 use crate::nextbot::body::{
@@ -22,8 +24,6 @@ use crate::nextbot::body::{
 use crate::nextbot::known::{Event, Track};
 use crate::nextbot::vision::{phase_of, CLuaNextBotVision, Settings};
 use crate::nextbot::world::{Disposition, Opinion, Urgency, World};
-use crate::puppet::Kind;
-use crate::puppet_bind::{ask, keep, number, truthy, unkeep};
 use foundation::lua::{raise_where, CFunction, GLOBALSINDEX, L, TNUMBER, TTABLE, TUSERDATA};
 use foundation::userdata::{self, Native};
 use std::ffi::{c_int, CStr};
@@ -542,7 +542,7 @@ pub(crate) unsafe extern "C-unwind" fn vision(l: L) -> c_int {
     ));
     taken(
         l,
-        crate::puppet_bind::adopt(b, entity, Kind::Vision, own, Puppet::Vision(vision.clone())),
+        crate::actors_bind::adopt(b, entity, Kind::Vision, own, Actor::Vision(vision.clone())),
     );
     b.npc_parts.borrow_mut().entry(entity).or_default().vision = Some(vision.clone());
     userdata::push(l, NextBotVision(vision));
@@ -583,7 +583,7 @@ pub(crate) unsafe extern "C-unwind" fn body(l: L) -> c_int {
     let body = Rc::new(CLuaNextBotBody::new(host.clone(), host, frame));
     taken(
         l,
-        crate::puppet_bind::adopt(b, entity, Kind::Body, own, Puppet::Body(body.clone())),
+        crate::actors_bind::adopt(b, entity, Kind::Body, own, Actor::Body(body.clone())),
     );
     b.npc_parts.borrow_mut().entry(entity).or_default().body = Some(body.clone());
     userdata::push(l, NextBotBody(body));

@@ -14,8 +14,8 @@
 --   its life      a player's: alive while the player is (IsAlive), each life begun again
 --                 (Reset, from PlayerSpawn), hurt (OnInjured) and killed (OnKilled, OnDeath) by
 --                 the game's own hooks, which hand it the damage
---   components    its locomotion, body and vision answer the engine from its puppets
---                 (Puppet(kind), nextsoldier.player.puppets), which keep what it means to do on
+--   components    its locomotion, body and vision answer the engine from its actors
+--                 (Actor(kind), nextsoldier.player.actors), which keep what it means to do on
 --                 self.state.{loco, body, vision}
 -- and what a player has besides:
 --   commands      RunCommand(text) runs console commands as it, as a client's typed ones: its
@@ -28,7 +28,7 @@
 local Player = nextsoldier.player
 local Usercmd = nextsoldier.player.usercmd
 local Commands = nextsoldier.player.commands
-local Puppets = nextsoldier.player.puppets
+local Actors = nextsoldier.player.actors
 local Action = nextsoldier.behavior.action
 local Battery = nextsoldier.behavior.battery
 local Registry = action_registry
@@ -41,7 +41,7 @@ module ("nextsoldier.player.base_nextbot_player")
 -- How near its goal it stops (player_body's).
 ARRIVE = PlayerBody.ARRIVE
 
--- The components it puppets, by the engine's names.
+-- The components it actors, by the engine's names.
 KINDS = { "locomotion", "body", "vision" }
 
 local PLAYER = {}
@@ -156,16 +156,16 @@ function PLAYER:SetupProfile ()
 end
 
 -- Its profile first, which the class has its say over (OnProfile); then its state, its
--- puppets and last its root in the engine's Behavior. A class with more calls this through,
+-- actors and last its root in the engine's Behavior. A class with more calls this through,
 -- then builds its own. Without the binary its root is run from Lua (UpdateUnbound), and
 -- state.unbound says why.
 function PLAYER:Initialize ()
 	local engine = Player.current.Engine
 	self:SetupProfile ()
 	self:OnProfile ()
-	self.state = { puppets = {} }
+	self.state = { actors = {} }
 	self:Reset ()
-	self:PuppetComponents (engine)
+	self:ActorComponents (engine)
 	local root = self:RootAction ()
 	if engine.Insert then
 		engine.Insert (self, root, self)
@@ -192,25 +192,25 @@ function PLAYER:UpdateUnbound (now)
 	root.at = now
 end
 
--- Its components answer the engine from its puppets; one the binary does not puppet is driven
--- from Lua alone, and state.puppets.refused[kind] says why.
-function PLAYER:PuppetComponents (engine)
-	local puppets = self.state.puppets
-	local refused = engine.puppet_refused or {}
-	puppets.refused = {}
+-- Its components answer the engine from its actors; one the binary does not actor is driven
+-- from Lua alone, and state.actors.refused[kind] says why.
+function PLAYER:ActorComponents (engine)
+	local actors = self.state.actors
+	local refused = engine.actor_refused or {}
+	actors.refused = {}
 	for _, kind in ipairs (KINDS) do
-		local puppet = self:Puppet (kind)
-		local why = not engine.Puppet and "nextsoldier.engine has no Puppet" or refused [kind]
+		local actor = self:Actor (kind)
+		local why = not engine.Actor and "nextsoldier.engine has no Actor" or refused [kind]
 		if why then
-			puppets.refused [kind] = why
-		elseif puppet then
-			puppets [kind] = engine.Puppet (self, kind, puppet)
+			actors.refused [kind] = why
+		elseif actor then
+			actors [kind] = engine.Actor (self, kind, actor)
 		end
 	end
 end
 
--- The puppet its component of kind answers from (nil: the component's own): the base's.
-function PLAYER:Puppet (kind) return Puppets.DEFAULTS [kind] end
+-- The actor its component of kind answers from (nil: the component's own): the base's.
+function PLAYER:Actor (kind) return Actors.DEFAULTS [kind] end
 
 -- Its behaviour (PLAYER.Behavior), one per bot: a class whose root takes more than its name
 -- returns its own.
@@ -407,7 +407,7 @@ function PLAYER:ComposeUserCmd ()
 		buttons = Usercmd.Press (buttons, "jump")
 		loco.jump = nil
 	end
-	if body.posture == Puppets.Body.CROUCH then buttons = Usercmd.Press (buttons, "duck") end
+	if body.posture == Actors.Body.CROUCH then buttons = Usercmd.Press (buttons, "duck") end
 	fields.buttons = buttons
 	return Usercmd.New (fields)
 end

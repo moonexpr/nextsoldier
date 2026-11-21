@@ -92,11 +92,11 @@ Load("nextsoldier/squad/behaviors/fortify.lua")
 Load("nextsoldier/squad/behaviors/member.lua")
 
 -- The CLuaNextBotPlayer: a bot player run by a Lua class, as a CLuaNextBot is by its ENT; its
--- components answer the engine from Lua (nextsoldier.engine.Puppet)
+-- components answer the engine from Lua (nextsoldier.engine.Actor)
 Load("nextsoldier/player.lua")
 Load("nextsoldier/player/usercmd.lua")
 Load("nextsoldier/player/commands.lua")
-Load("nextsoldier/player/puppets.lua")
+Load("nextsoldier/player/actors.lua")
 Load("nextsoldier/player/base_nextbot_player.lua")
 
 -- What its bots reach the game through, on the server: the engine's bot players where the binary

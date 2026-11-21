@@ -2,8 +2,8 @@
 //! Action<CLuaNextBot>'s vtable with hooks that call Lua, and links Actions under a
 //! bot's CLuaBehaviour, or puts one of ours in its place (`engine.Adopt`, `root`). No engine
 //! code or shared vtable is written: what changes is one link on a NextBot, one
-//! intention's vtable pointer on a NextSoldier, and a puppeted component's vtable pointer on
-//! a bot player (`engine.Puppet`, `puppet_bind`).
+//! intention's vtable pointer on a NextSoldier, and an actor's component's vtable pointer on
+//! a bot player (`engine.Actor`, `actors_bind`).
 //!
 //! The engine's frames do not expect a Lua error to pass through them, so each
 //! hook is a pcall: a hook that fails is reported and answers as if undefined. Nor a Rust
@@ -100,8 +100,8 @@ pub(crate) struct Binding {
     event: RefCell<Option<EventCall>>,
     /// Where an Action's fields are: compiled, or as a gamedata file moves them (action_layout).
     pub(crate) action: ActionLayout,
-    /// A bot player's components answering from Lua (`engine.Puppet`).
-    pub(crate) puppets: RefCell<crate::puppet_bind::Puppets>,
+    /// A bot player's components answering from Lua (`engine.Actor`).
+    pub(crate) actors: RefCell<crate::actors_bind::Actors>,
     /// A CLuaNextBot's vision and body in Rust (`engine.NextBotVision`, `engine.NextBotBody`),
     /// by its address, until it is removed.
     pub(crate) npc_parts: RefCell<HashMap<usize, crate::nextbot_bind::Parts>>,
@@ -1201,7 +1201,7 @@ unsafe extern "C-unwind" fn entity_removed(l: L) -> c_int {
     if b.soldiers.borrow().is_empty()
         && b.npc_legs.borrow().is_empty()
         && b.adopted.borrow().is_empty()
-        && b.puppets.borrow().is_empty()
+        && b.actors.borrow().is_empty()
         && b.npc_parts.borrow().is_empty()
     {
         return 0;
@@ -1209,7 +1209,7 @@ unsafe extern "C-unwind" fn entity_removed(l: L) -> c_int {
     let (entity, _) = entity_at(l, 1);
     crate::nextbot_bind::entity_removed(b, entity);
     // its components are their own again before ~INextBot deletes them
-    crate::puppet_bind::entity_removed(b, entity);
+    crate::actors_bind::entity_removed(b, entity);
     // its root goes with it, by the engine's own destructors; a bot made later at the same
     // address is not taken for it
     b.adopted.borrow_mut().remove(&entity);
@@ -2039,11 +2039,11 @@ const FUNCTIONS: &[(&CStr, CFunction)] = &[
     (c"Live", live),
     (c"Panics", panics),
     (c"Defaults", defaults),
-    (c"Puppet", crate::puppet_bind::puppet),
-    (c"Unpuppet", crate::puppet_bind::unpuppet),
+    (c"Actor", crate::actors_bind::actor),
+    (c"Unactor", crate::actors_bind::unactor),
     (c"NextBotVision", crate::nextbot_bind::vision),
     (c"NextBotBody", crate::nextbot_bind::body),
-    (c"Puppets", crate::puppet_bind::puppets),
+    (c"Actors", crate::actors_bind::actors),
     (c"PressFireButton", press_fire_button),
     (c"ReleaseFireButton", release_fire_button),
 ];
@@ -2256,7 +2256,7 @@ unsafe fn bind(l: L) -> Result<Binding, String> {
     main_nextsoldier::install(&mut player_intention);
     let reach = crate::body::reach::read(&image)?;
     let components = crate::actor::read(&image).map(|c| base as usize + c.lua_vision);
-    let puppets = crate::puppet_bind::read(&image, base);
+    let actors = crate::actors_bind::read(&image, base);
     let player_input = crate::player_input::read(&image).map(|rva| base as usize + rva);
     // a path's native cost reads the engine's areas directly where their layout is as read
     crate::path_cost_bind::set_direct(base as usize, crate::area_layout::read(&image));
@@ -2304,7 +2304,7 @@ unsafe fn bind(l: L) -> Result<Binding, String> {
         roster: RefCell::new(crate::roster::Roster::default()),
         event: RefCell::new(None),
         action: fields,
-        puppets: RefCell::new(puppets),
+        actors: RefCell::new(actors),
         npc_parts: RefCell::new(HashMap::new()),
     })
 }
@@ -2328,8 +2328,8 @@ pub unsafe extern "C-unwind" fn gmod13_open(l: L) -> c_int {
             (api.getfield)(l, -1, c"traceback".as_ptr());
             (api.setfield)(l, REGISTRY, TRACEBACK.as_ptr());
             (api.settop)(l, -2);
-            crate::puppet_bind::open(l);
-            crate::puppet_bind::publish_refusal(l, &crate::engine::binding().puppets.borrow());
+            crate::actors_bind::open(l);
+            crate::actors_bind::publish_refusal(l, &crate::engine::binding().actors.borrow());
             for (name, function) in FUNCTIONS {
                 set_function(l, name, *function);
             }
@@ -2379,7 +2379,7 @@ pub unsafe extern "C-unwind" fn gmod13_close(_l: L) -> c_int {
 unsafe fn unbind() {
     let b = binding();
     crate::nextbot_bind::close(b);
-    crate::puppet_bind::close(b);
+    crate::actors_bind::close(b);
     let intentions: Vec<usize> = b.soldiers.borrow().keys().copied().collect();
     for intention in intentions {
         let soldier = b.soldiers.borrow_mut().remove(&intention);
