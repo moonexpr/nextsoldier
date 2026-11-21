@@ -1,6 +1,6 @@
 -- What a NextBot on NextSoldier's base needs of the mode hosting it, which NextSoldier does
 -- not read for itself: the mode installs a host as it loads, before any bot is made. Two
--- ports: what any base_nextbot2 needs (NEXTBOT), and what a soldier needs over it (SOLDIER).
+-- ports: what any base_nb2 needs (NEXTBOT), and what a soldier needs over it (SOLDIER).
 -- A host for plain NextBots answers the first alone; base_nextsoldier asks for the second.
 --
 -- NEXTBOT:

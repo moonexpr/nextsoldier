@@ -15,7 +15,7 @@ nextsoldier = nextsoldier or {}
 if SERVER and util.IsBinaryModuleInstalled("nextsoldier") then require("nextsoldier") end
 
 -- The actions a NextBot's engine runs, registered by name as player classes are
--- (base_nextbot2's ENT.Behavior and ENT.Legs): a global, before the action contract
+-- (base_nb2's ENT.Behavior and ENT.Legs): a global, before the action contract
 -- registers its root.
 if SERVER then AddCSLuaFile("includes/modules/action_registry.lua") end
 require("action_registry")

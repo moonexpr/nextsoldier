@@ -1,14 +1,14 @@
 -- base_nextbot_player: the class every CLuaNextBotPlayer comes to (nextsoldier.player), as
--- base_nextbot2 is the ENT every NextBot2 comes to, with its interface, on a player:
+-- base_nb2 is the ENT every NB2 comes to, with its interface, on a player:
 --   its profile   NextBotDefaults, LocomotionDefaults, BodyDefaults and VisionDefaults, each
 --                 bot's own copy reading through to its class's (SetupProfile, OnProfile)
 --   its behaviour the engine's Behavior that player.CreateNextSoldier gave its intention holds
 --                 its root at its top: the action PLAYER.Behavior names in action_registry
 --                 (NextBotPlayer, here, or a class's deriving from it), which sets its pace each
---                 update and contains InitialAction, as base_nextbot2's root does; its legs
+--                 update and contains InitialAction, as base_nb2's root does; its legs
 --                 (PLAYER.Legs) beside it
 --   its battery   its fatigue and the budget of its costly work (BatteryDefaults), as
---                 base_nextbot2's
+--                 base_nb2's
 --   a player      a regular one in the game: its team, spawns, health, model and loadout are the
 --                 gamemode's, as any player's; its class hears of them
 --   its life      a player's: alive while the player is (IsAlive), each life begun again
@@ -74,7 +74,7 @@ PLAYER.VisionDefaults =
 	MinRecognizeTime = 0.2
 }
 
--- Its battery (nextsoldier.behavior.battery), base_nextbot2's: its capacity, recharge a second,
+-- Its battery (nextsoldier.behavior.battery), base_nb2's: its capacity, recharge a second,
 -- the charge it is spent at and the one it recovers at; what its actions cost and what clever
 -- play gives back.
 PLAYER.BatteryDefaults =
@@ -97,7 +97,7 @@ PLAYER.Behavior = "NextBotPlayer"
 PLAYER.Legs = nil
 
 -------------------------------------------------------------------------------
--- Its root: NextBotPlayer, the action at its Behavior's top, as base_nextbot2's NextBot2. A
+-- Its root: NextBotPlayer, the action at its Behavior's top, as base_nb2's NB2. A
 -- class with more to do each update registers its own, deriving from this one, and names it:
 --
 --   local Base = action_registry.Get("NextBotPlayer")
@@ -298,7 +298,7 @@ end
 -------------------------------------------------------------------------------
 -- The update: no coroutine. Its root (PLAYER.Behavior) is its own each update; the game's Think
 -- hook runs Think and BodyUpdate each tick. BehaveStart and BehaveUpdate, which GMod's
--- CLuaBehaviour calls, are kept as base_nextbot2 keeps them: nothing calls them here.
+-- CLuaBehaviour calls, are kept as base_nb2 keeps them: nothing calls them here.
 
 function PLAYER:BehaveStart () end
 function PLAYER:BehaveUpdate (interval) end
@@ -489,7 +489,7 @@ function PLAYER:StepRoute (now)
 end
 
 -------------------------------------------------------------------------------
--- Debugging: the generic debug layer's behavior view, as base_nextbot2's. What its root holds,
+-- Debugging: the generic debug layer's behavior view, as base_nb2's. What its root holds,
 -- as the engine holds it, when it holds anything; else the class's own name for what it does
 -- (DebugBehavior).
 
@@ -520,7 +520,7 @@ end
 
 -------------------------------------------------------------------------------
 -- The hooks' defaults, for a class that does not define one or calls this one through:
--- base_nextbot2's, and a player's own.
+-- base_nb2's, and a player's own.
 
 function PLAYER:OnProfile () end
 function PLAYER:OnNewEnemy (enemy) end
@@ -540,4 +540,7 @@ function PLAYER:OnUserCmd (command) return nil end
 -- Whether its vision pays an entity no heed: nil leaves it to the component.
 function PLAYER:IsIgnoring (ent) return nil end
 
+-- The class itself, as its module's: what a class built on it reads at load, which a reload of
+-- nextsoldier.player (its registry made anew) leaves as it was.
+CLASS = PLAYER
 Player.Register (Player.ROOT_CLASS, PLAYER)

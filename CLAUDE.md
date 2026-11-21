@@ -64,6 +64,8 @@
 
 ## Naming: Source's prefixes, never `nextsoldier_`
 - No console command, convar, test or tool is prefixed `nextsoldier_`. Name it as Source would.
+- Our NextBot is `nb2`, never `nextbot2`: the base entity `base_nb2`, its root action `NB2`,
+  its convars `nb2_*` (`nb2_path_links`, `nb2_vision_pvs`, `nb2_path_budget_ms`).
 - `nb_`: what standard NextBot has: intention, vision, hearing, path costs, PathFollower,
   CTFBot, NextBotPlayer and its commands and user commands (jaycemod's `tests/nb_<part>_test.lua`).
 - `nb2_`: our optimizations and extra work beyond standard NextBot: squads, legs, batteries,

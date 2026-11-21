@@ -5,7 +5,7 @@
 //! whose hooks are Lua tables' methods, and links them under it: the engine then
 //! starts, updates, suspends, ends and deletes them. A bot player has no statechart
 //! of its own, so `player.CreateNextSoldier` gives it one. A NextBot may instead adopt a root
-//! of ours in CLuaBehaviour's place (`engine.Adopt`, `root`): base_nextbot2's way.
+//! of ours in CLuaBehaviour's place (`engine.Adopt`, `root`): base_nb2's way.
 
 pub mod act_layout;
 pub mod action_layout;

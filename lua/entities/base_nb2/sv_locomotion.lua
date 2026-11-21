@@ -158,9 +158,9 @@ function Loco:Repath()
 	self.failUntil = 0
 end
 
--- The most links one search prices (Pursuit.SEARCH_LINKS): nextbot2_path_links.
-local PATH_LINKS = CreateConVar("nextbot2_path_links", tostring(Pursuit.SEARCH_LINKS), FCVAR_ARCHIVE,
-	"The most links one NextBot2 path search prices before it gives up (0: no limit)", 0)
+-- The most links one search prices (Pursuit.SEARCH_LINKS): nb2_path_links.
+local PATH_LINKS = CreateConVar("nb2_path_links", tostring(Pursuit.SEARCH_LINKS), FCVAR_ARCHIVE,
+	"The most links one NB2 path search prices before it gives up (0: no limit)", 0)
 
 -- The path computed, and when a debugger watches (DebugPathWatch), its
 -- report raised as OnPathComputed: the route, its cost, and how long it took.
@@ -168,7 +168,7 @@ local function ComputePath(bot, path, goal)
 	-- its cost bounded (Pursuit.SearchBound): a route already dearer than the bound is no
 	-- route, so a search for a goal it cannot reach stops there rather than draining the mesh
 	local bound = Pursuit.SearchBound(bot:GetPos():Distance(goal))
-	-- and its links counted (nextbot2_path_links): past them each is refused, and the path is
+	-- and its links counted (nb2_path_links): past them each is refused, and the path is
 	-- made to the area nearest its goal the search reached, as for a goal it cannot reach
 	local links = PATH_LINKS:GetInt()
 	links = links > 0 and links or nil
@@ -227,9 +227,9 @@ local function ComputePath(bot, path, goal)
 	return found
 end
 
--- The path searches every bot's ticks share (Pursuit's budget): nextbot2_path_budget_ms a tick.
-local PATH_BUDGET = CreateConVar("nextbot2_path_budget_ms", tostring(Pursuit.PATH_BUDGET * 1000), FCVAR_ARCHIVE,
-	"What NextBot2 bots' path searches may spend together in one tick, in ms; the rest wait a tick (0: no limit)",
+-- The path searches every bot's ticks share (Pursuit's budget): nb2_path_budget_ms a tick.
+local PATH_BUDGET = CreateConVar("nb2_path_budget_ms", tostring(Pursuit.PATH_BUDGET * 1000), FCVAR_ARCHIVE,
+	"What NB2 bots' path searches may spend together in one tick, in ms; the rest wait a tick (0: no limit)",
 	0, 1000)
 local budget = Pursuit.NewBudget()
 -- What a bot with no path yet is given while its search waits its turn: never computed, so never

@@ -1,4 +1,4 @@
--- base_nextsoldier, server side: the soldier on base_nextbot2, which builds the bot's
+-- base_nextsoldier, server side: the soldier on base_nb2, which builds the bot's
 -- components (locomotion, body, senses, its root in the engine's Behavior) and owns its life;
 -- this adds a soldier's own to the state, each component's state and update its own file's:
 --   intention  sv_intention    whom it fights and how, its relations, AI on or off
@@ -12,12 +12,12 @@ local Intention = include("sv_intention.lua")
 
 local PlayerBody = nextsoldier.body.player_body
 local Director = nextsoldier.squad.interactions.director
-local BaseClass = baseclass.Get("base_nextbot2")
+local BaseClass = baseclass.Get("base_nb2")
 
 -------------------------------------------------------------------------------
 -- The soldier: setup
 
--- The bot (base_nextbot2's: its profile, components and root), then the soldier: its weapons'
+-- The bot (base_nb2's: its profile, components and root), then the soldier: its weapons'
 -- and aim's state on its body, its intention and ranges, a weapon from its profile, and the
 -- class's own (CustomInitialize).
 function ENT:Initialize()
@@ -45,7 +45,7 @@ function ENT:Initialize()
 	self:CustomInitialize()
 end
 
--- Its looks' factors (base_nextbot2's), with its squad's adherence to its director: a squad whose
+-- Its looks' factors (base_nb2's), with its squad's adherence to its director: a squad whose
 -- commander fails the director's commands looks the harder, every member of it.
 function ENT:ScanFactors(now)
 	local hurry, violence = BaseClass.ScanFactors(self, now)
@@ -59,18 +59,18 @@ function ENT:Team() return self:GetNW2Int("ws_team", TEAM_UNASSIGNED) end
 
 -------------------------------------------------------------------------------
 -- The update: NextSoldier, its behaviour at its Behavior's root (action_registry; derives
--- from base_nextbot2's NextBot2). Each update, alive and not scrambling or switched off, the
+-- from base_nb2's NB2). Each update, alive and not scrambling or switched off, the
 -- class's own (CustomThink), its pace and its intention (which looks, through its senses).
--- It contains the class's first engine action (base_nextbot2's InitialAction).
+-- It contains the class's first engine action (base_nb2's InitialAction).
 
 -- its base read as it runs: entity folders load in no promised order
-local Soldier = action_registry.Register("NextSoldier", {}, "NextBot2")
+local Soldier = action_registry.Register("NextSoldier", {}, "NB2")
 
 function Soldier:Update(me, interval)
 	if not me:IsAlive() then return self:Continue() end
 	me:CustomThink()
 	if me:IsScrambling() or me:IsAIDisabled() then return self:Continue() end
-	action_registry.Get("NextBot2").Update(self, me, interval)
+	action_registry.Get("NB2").Update(self, me, interval)
 	me:IntentionUpdate(interval)
 	return self:Continue()
 end
@@ -84,9 +84,9 @@ function ENT:MayAct()
 end
 
 -------------------------------------------------------------------------------
--- The soldier's hooks' defaults (the soldier's own; the rest are base_nextbot2's), for
+-- The soldier's hooks' defaults (the soldier's own; the rest are base_nb2's), for
 -- a class that does not define one or calls this one through. The ones with work of their own
--- are their component's: CalcDesiredSpeed (sv_intention), and base_nextbot2's OnStartClimbing
+-- are their component's: CalcDesiredSpeed (sv_intention), and base_nb2's OnStartClimbing
 -- and CustomClimbing (sv_jumps), OnSound (sv_vision), GetPathGenerator (sv_locomotion).
 
 function ENT:CustomInitialize() end

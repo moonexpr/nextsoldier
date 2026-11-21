@@ -1,6 +1,6 @@
 -- The CLuaNextBotPlayer: a bot player run by a Lua class, as a CLuaNextBot is by its ENT. GMod's
 -- NextBotPlayer<CGMOD_Player> is to it what NextBotPlayer<CTFPlayer> is to TF2's CTFBot: the
--- player with an INextBot in it, which this gives a class. The class has base_nextbot2's
+-- player with an INextBot in it, which this gives a class. The class has base_nb2's
 -- interface (its profile, its root in the engine's Behavior, its life and hooks) and what a
 -- player has besides: the console commands it runs (its parts commands) and the user command
 -- it is given each tick (usercmd). Its components (ILocomotion, IBody, IVision) answer the

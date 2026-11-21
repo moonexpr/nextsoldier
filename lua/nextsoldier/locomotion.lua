@@ -269,7 +269,7 @@ local function Valid (object)
 	return object:IsValid ()
 end
 
--- A NextBot's path cost, a spec priced in Lua (base_nextbot2's PathCostSpec): the twin of
+-- A NextBot's path cost, a spec priced in Lua (base_nb2's PathCostSpec): the twin of
 -- nextsoldier.locomotion.path_cost.New, which the binary publishes, and its oracle in the
 -- tests. Path:Compute's generator: (area, fromArea, ladder, elevator, length) -> the cost of the
 -- move, or -1.

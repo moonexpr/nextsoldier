@@ -1,5 +1,5 @@
 //! `nextsoldier.locomotion.path_cost`, native: the cost function `Path:Compute` calls for each
-//! link it expands, priced as base_nextbot2's Lua composition prices it (`ENT:GetPathGenerator`,
+//! link it expands, priced as base_nb2's Lua composition prices it (`ENT:GetPathGenerator`,
 //! its twin and oracle), with no Lua run per link once the hull's clearance is known.
 //!
 //!   nextsoldier.locomotion.path_cost.New(spec) -> cost(area, fromArea, ladder, elevator, length)

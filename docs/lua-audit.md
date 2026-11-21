@@ -6,10 +6,10 @@ verdict: **keep** (no native counterpart, or the Lua is the only realm that can
 run it), **twin** (keep as the native module's Lua twin: what clients and
 servers without the binary run, and the oracle the tests hold the native code
 to), **deprecate** (the native path replaces it on every server
-`base_nextbot2` runs on), or **move** (it does not belong in NextSoldier at
+`base_nb2` runs on), or **move** (it does not belong in NextSoldier at
 all).
 
-`base_nextbot2` requires the binary. A Lua path whose only purpose is to run
+`base_nb2` requires the binary. A Lua path whose only purpose is to run
 a NextBot *without* the binary is therefore dead for NPCs. It is not dead for
 the AI war's bot players or the gamemode's actor-model NPCs until those
 require the binary too. That decision is the operator's. Where a verdict
@@ -29,14 +29,14 @@ They are not call graphs.
 | `behavior/intention.lua` (51: `Ranges`, `Stage`, `Better`) | none | `base_nextsoldier`'s intention | **keep** (port candidate: pure arithmetic) |
 | `behavior/group_identity.lua` (827), `gib_behaviors.lua` (437), `squad/*` | `main_nextlegs.rs` is the legs' **root** only (`engine.NextLegs`) | the legs' actions and orders themselves | **keep**. They are behaviour content on the native root, not a twin of anything |
 | `behavior/ctfbot.lua`, `behavior/pathfollower.lua` | the native monitors they configure | their trees | **keep** |
-| `base.lua` (197: the DrGBase interface catalogue, `COMPONENTS`, `HOOKS`, `FIELDS`, `REPLACED`) | none needed: `base_nextbot2` is the interface, and the native components (`actor_bind`) are its objects | jaycemod's `nextsoldier_base_test` and `.devtools/bin/drg_interface.py` | **deprecate**. It exists to keep DrGBase's names in check, and nothing on `base_nextbot2` is DrGBase's any more. **Retired**, with jaycemod's test and tool |
+| `base.lua` (197: the DrGBase interface catalogue, `COMPONENTS`, `HOOKS`, `FIELDS`, `REPLACED`) | none needed: `base_nb2` is the interface, and the native components (`actor_bind`) are its objects | jaycemod's `nextsoldier_base_test` and `.devtools/bin/drg_interface.py` | **deprecate**. It exists to keep DrGBase's names in check, and nothing on `base_nb2` is DrGBase's any more. **Retired**, with jaycemod's test and tool |
 
 ## The senses and the body
 
 | Module | Native counterpart | Who still runs the Lua | Verdict |
 |---|---|---|---|
 | `body/attention.lua` (84) | `body/attention.rs`, published at the same global (`sh_init` loads the Lua only where the binary did not) | servers without the binary. No client loads it, though `sh_init` sends it to them | **twin**. Stop sending it to clients: nothing there reads it |
-| `senses/vision.lua` (224: seen, recognized, remembered, ranked, the contact) | the engine's own `IVision`, reachable now as `actor.vision` (`actor_bind.rs`, upstream `f8d43b2`); `vision.rs` has only `closest_known` | `base_nextbot2`'s `Senses` and the war's bot players (`sv_bots.lua`, `sv_bot_soldier.lua`). Nothing reads `actor.vision` yet | **deprecate, in steps.** The engine's `IVision` does in C++ what this does in Lua, at the bot's update rate, and §5.2's costliest Lua surface (`VisionUpdate`'s O(N·M) traces) goes with it. It needs the war's Lua `TellSight` events (sight, contact) re-expressed over `IVision`'s known set first. Measure before and after |
+| `senses/vision.lua` (224: seen, recognized, remembered, ranked, the contact) | the engine's own `IVision`, reachable now as `actor.vision` (`actor_bind.rs`, upstream `f8d43b2`); `vision.rs` has only `closest_known` | `base_nb2`'s `Senses` and the war's bot players (`sv_bots.lua`, `sv_bot_soldier.lua`). Nothing reads `actor.vision` yet | **deprecate, in steps.** The engine's `IVision` does in C++ what this does in Lua, at the bot's update rate, and §5.2's costliest Lua surface (`VisionUpdate`'s O(N·M) traces) goes with it. It needs the war's Lua `TellSight` events (sight, contact) re-expressed over `IVision`'s known set first. Measure before and after |
 | `body/gaze.lua` | `body/look.rs` turns a **bot player's** head in `Upkeep` | NPC heads, turned on the **client** (`cl_init`) | **keep**. It is the client side of an NPC's head; `look.rs` is a player's, on the server |
 | `body/player_body.lua` (290: a bot player's moves, aim and fire as keys) | none today, but see [gmod-player-bot.md](gmod-player-bot.md): the engine's `INextBotPlayerInput` is live in GMod's binary | the war's bot players (`StartCommand`) | **keep for now**. It becomes the override layer, or goes, if a native `PlayerLocomotion` lands |
 | `body/jump.lua`, `gestures.lua`, `noise.lua`, `responserules.lua`, `weapons.lua` | none | the bases and the war | **keep** |
@@ -46,7 +46,7 @@ They are not call graphs.
 | Module | Native counterpart | Who still runs the Lua | Verdict |
 |---|---|---|---|
 | `locomotion.lua` (261: detours, corners, rappels, stand points) | `locomotion.rs` has only the group separation push | the bases, the war's routes | **keep** (port candidate; the geometry is pure) |
-| `locomotion/pursuit.lua` (120) | none | `base_nextbot2`'s `Loco:Plan` | **keep** (port candidate: `Decide` is pure and tested) |
+| `locomotion/pursuit.lua` (120) | none | `base_nb2`'s `Loco:Plan` | **keep** (port candidate: `Decide` is pure and tested) |
 | `locomotion/ladder.lua`, `leap.lua`, `probe.lua`, `reach_memo.lua`, `route_record.lua`, `route_walk.lua` | none | the bases, the war, the dev tools | **keep** |
 | `world/*` (doors, portal, nav_gaps, nav_stairs) | none | map analysis at load, the bases | **keep**. One-off map work, not a hot surface |
 
@@ -55,7 +55,7 @@ They are not call graphs.
 | What | Where it is | Verdict |
 |---|---|---|
 | `wartactics.scenarios` | **published by NextSoldier's binary** (`scenarios.rs`, `scenarios_bind.rs`, `gmod13_open`), for the native `ScenarioMonitor` | **move.** It breaks the layering the operator set: no wartactics at NextSoldier's level. The registry is generic (entries by priority, indexed by mode, `Choose(context)`) and fits foundation as a formalism; the scenario semantics belong to wartactics. The native `ScenarioMonitor` should take a plain chooser, not wartactics' registry |
-| `nextsoldier.host`'s `PlayerFactions`, `FactionEnemy`, `Marksmanship` | the host port | **keep, but split**: `base_nextbot2` reads only `Movement`, `PathClearance`, `PathDebug`, `SolidMask` and `Marksmanship().track`. The soldier needs the rest. A generic NextBot host is the first four |
+| `nextsoldier.host`'s `PlayerFactions`, `FactionEnemy`, `Marksmanship` | the host port | **keep, but split**: `base_nb2` reads only `Movement`, `PathClearance`, `PathDebug`, `SolidMask` and `Marksmanship().track`. The soldier needs the rest. A generic NextBot host is the first four |
 
 ## In short
 

@@ -2,7 +2,7 @@
 -- registers player classes and drive its methods. A class is a table of hooks (OnStart,
 -- Update, InitialContainedAction, OnInjured, ShouldHurry, ...), registered once with the name
 -- the engine's stack shows and the class it derives from; an entity names the ones it runs
--- (base_nextbot2's ENT.Behavior and ENT.Legs) and gets an instance of each.
+-- (base_nb2's ENT.Behavior and ENT.Legs) and gets an instance of each.
 --
 -- The registry keeps the metatable formalism and does its wiring: a class is its instances'
 -- metatable (its __index itself), reads through to its base, takes its base's metamethods it

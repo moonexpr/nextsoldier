@@ -1,4 +1,4 @@
--- The soldier's aim: where its gun points and the hold its acts are chosen for (base_nextbot2's
+-- The soldier's aim: where its gun points and the hold its acts are chosen for (base_nb2's
 -- BodyAim and HoldType), its state the body's aim and hand (Initialize). What it holds is
 -- sv_weapons'.
 

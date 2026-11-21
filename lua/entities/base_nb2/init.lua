@@ -1,4 +1,4 @@
--- base_nextbot2, server side: the composition root. It builds the bot's components into
+-- base_nb2, server side: the composition root. It builds the bot's components into
 -- self.state, puts its root in the engine's Behavior and owns its life; each component's
 -- state and update are its own file's:
 --   net     shared.lua      what the clients are told
@@ -37,13 +37,13 @@ local function Life()
 end
 
 -- What it runs, by name in action_registry: its behaviour, the action at its Behavior's root
--- (sv_main's NextBot2, or a class's deriving from it), and its legs', the tree beside it
+-- (sv_main's NB2, or a class's deriving from it), and its legs', the tree beside it
 -- (L4D2's survivors' legs: its intention runs them after its behaviour and tells them the
 -- engine's events after it), or none.
-ENT.Behavior = "NextBot2"
+ENT.Behavior = "NB2"
 ENT.Legs = nil
 
--- Whether its looks skip tracing for what its PVS leaves out (sv_vision; nextbot2_vision_pvs
+-- Whether its looks skip tracing for what its PVS leaves out (sv_vision; nb2_vision_pvs
 -- turns it off for every bot).
 ENT.CullByPVS = true
 
@@ -74,7 +74,7 @@ function ENT:Initialize()
 	local engine = nextsoldier.engine
 	if not (engine and engine.Adopt) then
 		local refused = engine and engine.refused
-		Refuse(self, "base_nextbot2 needs NextSoldier's binary (nextsoldier.engine"
+		Refuse(self, "base_nb2 needs NextSoldier's binary (nextsoldier.engine"
 			.. (refused and ": " .. refused or ", not loaded") .. ")")
 		return
 	end

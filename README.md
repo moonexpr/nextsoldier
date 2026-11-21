@@ -34,9 +34,9 @@ batteries, [docs/batteries.md](docs/batteries.md).
 |---|---|
 | `lua/nextsoldier/sh_init.lua` | The loader. It `require`s the binary when it is installed and includes every file on a line of its own, in dependency order ([L13-L82](lua/nextsoldier/sh_init.lua#L13-L82)) |
 | `lua/nextsoldier/` | The soldier's collections: `world`, `body`, `locomotion`, `senses`, `behavior`, `squad`, `player`, plus `host` (the port a mode implements) and `base` (the DrGBase interface the base entity reimplements) |
-| `lua/entities/base_nextbot2/` | The NextBot base: GMod's `base_nextbot` remade on NextSoldier, TF2-shaped (no coroutine, no `MoveToPos`). `init.lua` builds `self.state.{body, life, loco, senses, net, cache}` and adopts its behaviour (`ENT.Behavior`, an engine `Action` registered by name) at its root in place of `CLuaBehaviour`, its legs (`ENT.Legs`) beside it (`sv_main.lua`); each component's update lives in its own `sv_*.lua` ([init.lua L1-L10](lua/entities/base_nextbot2/init.lua#L1-L10)). Needs the binary |
+| `lua/entities/base_nb2/` | The NextBot base: GMod's `base_nextbot` remade on NextSoldier, TF2-shaped (no coroutine, no `MoveToPos`). `init.lua` builds `self.state.{body, life, loco, senses, net, cache}` and adopts its behaviour (`ENT.Behavior`, an engine `Action` registered by name) at its root in place of `CLuaBehaviour`, its legs (`ENT.Legs`) beside it (`sv_main.lua`); each component's update lives in its own `sv_*.lua` ([init.lua L1-L10](lua/entities/base_nb2/init.lua#L1-L10)). Needs the binary |
 | `lua/entities/base_nextsoldier/` | The soldier on it: relations and factions, its intention, weapons and aim (`sv_intention`, `sv_weapons`, `sv_aim`) ([init.lua L1-L5](lua/entities/base_nextsoldier/init.lua#L1-L5)) |
-| `lua/nextsoldier/player.lua`, `lua/nextsoldier/player/` | The CLuaNextBotPlayer: a bot player run by a Lua class, as a CLuaNextBot is by its ENT. `nextsoldier.player` registers classes (`Register`, `Get`) and makes bots of them (`Create`, `Attach`); `base_nextbot_player` is `base_nextbot2`'s interface on a player, plus console commands (`RunCommand`, `commands`) and a user command it is given (`SetUserCmd`, `usercmd`); `puppets` are what its locomotion, body and vision answer the engine; `sandbox` is the default AI of a sandbox player (`sandbox_player`, its tree the binary's acts: `SandboxMainAction` > `TacticalMonitor` > `MissionMonitor` > its mission, `wander` (`SandboxGoToHidingSpot`, `SandboxHide`) from hiding spot to hiding spot the first, `build` (`SandboxGoToSite`, `SandboxBuild`, `SandboxDefend`; class `sandbox_builder`) a base blocked out (`sandbox/blockout`) on open ground and held the second; `sandbox/navmesh` the world it reads, from GMod's nav mesh, its routes through the map's teleporters (`world/teleports`)); a bot player walks a route its class plans (`MoveTo`, `Movement`); `bot_add [class] [name]` adds one |
+| `lua/nextsoldier/player.lua`, `lua/nextsoldier/player/` | The CLuaNextBotPlayer: a bot player run by a Lua class, as a CLuaNextBot is by its ENT. `nextsoldier.player` registers classes (`Register`, `Get`) and makes bots of them (`Create`, `Attach`); `base_nextbot_player` is `base_nb2`'s interface on a player, plus console commands (`RunCommand`, `commands`) and a user command it is given (`SetUserCmd`, `usercmd`); `puppets` are what its locomotion, body and vision answer the engine; `sandbox` is the default AI of a sandbox player (`sandbox_player`, its tree the binary's acts: `SandboxMainAction` > `TacticalMonitor` > `MissionMonitor` > its mission, `wander` (`SandboxGoToHidingSpot`, `SandboxHide`) from hiding spot to hiding spot the first, `build` (`SandboxGoToSite`, `SandboxBuild`, `SandboxDefend`; class `sandbox_builder`) a base blocked out (`sandbox/blockout`) on open ground and held the second; `sandbox/navmesh` the world it reads, from GMod's nav mesh, its routes through the map's teleporters (`world/teleports`)); a bot player walks a route its class plans (`MoveTo`, `Movement`); `bot_add [class] [name]` adds one |
 | `lua/includes/modules/responserules*.lua`, `scripts/responserules/` | Response rules: what a soldier says, and when |
 | `native/` | The Rust crate (`cdylib` + `rlib`). It depends on foundation's crate by path at `../../foundation/native` ([Cargo.toml](native/Cargo.toml#L12)) |
 | `native/src/layout.rs` | GMod's win64 NextBot object layout: slots, offsets and `#[repr(C)]` structs |
@@ -76,13 +76,13 @@ build loads but does not bind ([unbound.rs](native/src/unbound.rs#L1-L7)).
 
 ## Using it
 
-**An NPC.** Derive from `base_nextbot2` (any NextBot) or `base_nextsoldier`
+**An NPC.** Derive from `base_nb2` (any NextBot) or `base_nextsoldier`
 (a soldier), and name what it runs, by name in `action_registry`, as a
 player class is named:
 
 ```lua
 -- its behaviour, the root of its Behavior in CLuaBehaviour's place
-local Mine = action_registry.Register("Mine", {}, "NextSoldier")   -- or "NextBot2"
+local Mine = action_registry.Register("Mine", {}, "NextSoldier")   -- or "NB2"
 function Mine:Update(me, interval)
 	action_registry.Get("NextSoldier").Update(self, me, interval)
 	-- ...
@@ -95,11 +95,11 @@ function ENT:InitialAction() return action_registry.New("FirstThing") end  -- wh
 
 The `NEXTBOT` hooks (`ENT:OnInjured`, `ENT:OnKilled`, ...) still fire: the
 binary keeps `CLuaBehaviour`'s handlers on the root. `BehaveStart` and
-`BehaveUpdate` do not run. `NextBot2`'s update keeps the bot's pace;
+`BehaveUpdate` do not run. `NB2`'s update keeps the bot's pace;
 `NextSoldier`'s runs the soldier's Lua intention (sight, enemy choice, chase
 or back off, attack) and contains the class's `ENT:InitialAction()`
-([base_nextbot2 init.lua L57-L107](lua/entities/base_nextbot2/init.lua#L57-L107);
-[sv_main.lua](lua/entities/base_nextbot2/sv_main.lua#L1-L35);
+([base_nb2 init.lua L57-L107](lua/entities/base_nb2/init.lua#L57-L107);
+[sv_main.lua](lua/entities/base_nb2/sv_main.lua#L1-L35);
 [base_nextsoldier init.lua L61-L80](lua/entities/base_nextsoldier/init.lua#L61-L80)).
 `action_registry` keeps the classes' metatables: a class reads through to
 its base, takes its base's metamethods, and is refilled in place when its
@@ -211,7 +211,7 @@ The Lua is tested by the host monorepo's LuaJIT harness (jaycemod:
   go through `engine.Event`. An adopted root keeps `CLuaBehaviour`'s
   handlers, so its own `OnInjured` and `OnStuck` are the bot's `NEXTBOT`
   hooks, not its table's; the actions under it hear them as above.
-- `engine.Adopt` and `base_nextbot2` are checked against the binary's slots
+- `engine.Adopt` and `base_nb2` are checked against the binary's slots
   and by an offline run of the bases through a life, not yet on a live
   server.
 - The per-update cost of the engine-run trees has not been measured against

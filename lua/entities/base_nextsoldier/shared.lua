@@ -1,6 +1,6 @@
 -- base_nextsoldier: the soldier (issue #8 L1, docs/base-nextsoldier-plan.md) on
--- base_nextbot2, implementing what our code kept of DrGBase's interface
--- from scratch. base_nextbot2 is the bot: its life, locomotion, body, vision and its root in
+-- base_nb2, implementing what our code kept of DrGBase's interface
+-- from scratch. base_nb2 is the bot: its life, locomotion, body, vision and its root in
 -- the engine's Behavior; this adds what a soldier is: its relations and factions, whom it
 -- fights and how (its intention), what it holds and where it aims. No coroutine runs: TF2
 -- runs none per bot.
@@ -12,12 +12,12 @@
 --
 -- Files: shared.lua (this: the soldier's profile and networked fields), cl_init.lua (its
 -- head, drawn), init.lua (the soldier's setup and its update), sv_intention, sv_weapons and
--- sv_aim; base_nextbot2's for the rest.
+-- sv_aim; base_nb2's for the rest.
 --
 -- Its state lives in self.state, one table per component, each declared whole
 -- by its constructor; a class keeps its own fields beside state, never in it.
 
-ENT.Base = "base_nextbot2"
+ENT.Base = "base_nb2"
 ENT.Type = "nextbot"
 ENT.PrintName = "NextSoldier"
 ENT.Spawnable = false
@@ -27,7 +27,7 @@ ENT.IsNextSoldier = true
 -- sets only the values it changes, in a table of the same name
 -- (ENT.LocomotionDefaults = { WalkSpeed = 75 }); the rest are its base
 -- class's. Each bot reads its own copy under the same name
--- (self.LocomotionDefaults: base_nextbot2's SetupProfile), which only it changes.
+-- (self.LocomotionDefaults: base_nb2's SetupProfile), which only it changes.
 ENT.NextBotDefaults = {
 	SpawnHealth = 100,
 	RagdollOnDeath = true,
@@ -56,12 +56,12 @@ ENT.IntentionDefaults = {
 	MeleeAttackRange = 60,
 }
 
--- The profile's tables: base_nextbot2's and the soldier's intention.
+-- The profile's tables: base_nb2's and the soldier's intention.
 ENT.ProfileTables = { "NextBotDefaults", "LocomotionDefaults", "BodyDefaults", "BatteryDefaults", "IntentionDefaults" }
 
-local BaseClass = baseclass.Get("base_nextbot2")
+local BaseClass = baseclass.Get("base_nb2")
 
--- What the server tells the clients beside base_nextbot2's (its attention's focus), each
+-- What the server tells the clients beside base_nb2's (its attention's focus), each
 -- field an NW2 variable: whether it fights, and the enemy it fights (sv_aim).
 local NETWORKED
 
@@ -76,7 +76,7 @@ function ENT:NetworkedFields()
 	return NETWORKED
 end
 
--- What it reads of its model (base_nextbot2's), and of its guns' models: each gun's muzzle
+-- What it reads of its model (base_nb2's), and of its guns' models: each gun's muzzle
 -- attachment (GiveWeapon), found once, built again with the rest.
 function ENT:SetupCache()
 	BaseClass.SetupCache(self)

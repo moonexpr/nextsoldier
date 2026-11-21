@@ -1,4 +1,4 @@
--- NextBot2: the action at the root of a bot's Behavior (ENT.Behavior names it, in
+-- NB2: the action at the root of a bot's Behavior (ENT.Behavior names it, in
 -- action_registry), which the bot adopts in place of GMod's CLuaBehaviour
 -- (nextsoldier.engine.Adopt). The root is the entity's own behaviour, not a way into Lua
 -- hooks: each update it does what a NextBot does every update (its pace), and it contains
@@ -9,8 +9,8 @@
 -- A class with more to do each update registers its own, deriving from this one, and names
 -- it (base_nextsoldier's NextSoldier):
 --
---   local Base = action_registry.Get("NextBot2")
---   local Mine = action_registry.Register("Mine", {}, "NextBot2")
+--   local Base = action_registry.Get("NB2")
+--   local Mine = action_registry.Register("Mine", {}, "NB2")
 --   function Mine:Update(me, interval)
 --       Base.Update(self, me, interval)
 --       ...
@@ -21,7 +21,7 @@
 local Locomotion = nextsoldier.locomotion
 local Action = nextsoldier.behavior.action
 
-local Root = action_registry.Register("NextBot2", {})
+local Root = action_registry.Register("NB2", {})
 
 -- Alive and not scrambling, its pace: the class's, slowed while it recovers from a hard
 -- landing, and to its walk while its battery is exhausted; faster than its walk, a sprint, which

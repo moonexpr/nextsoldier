@@ -61,10 +61,10 @@ local HURT_SPAN, HEARD_VIOLENCE, FIGHT_VIOLENCE = 5, 0.5, 1
 -- A look skips tracing what its PVS leaves out (TestPVS, from where it stands, not its eyes),
 -- with ways back should that cull what it could see: never what it already knows of (its
 -- enemy, who hurt it, what it heard), never on every FULL_LOOK-th look, never in a class
--- with ENT.CullByPVS false, and not at all while nextbot2_vision_pvs is 0.
+-- with ENT.CullByPVS false, and not at all while nb2_vision_pvs is 0.
 local FULL_LOOK = 5
-local PVS_CULL = CreateConVar("nextbot2_vision_pvs", "1", FCVAR_ARCHIVE,
-	"Whether NextBot2 bots skip tracing for what their PVS leaves out (0: trace for all)", 0, 1)
+local PVS_CULL = CreateConVar("nb2_vision_pvs", "1", FCVAR_ARCHIVE,
+	"Whether NB2 bots skip tracing for what their PVS leaves out (0: trace for all)", 0, 1)
 -- Periodic steps are phased by entity index over this many parts of their interval, so bots
 -- made together (a respawn wave) do not all look on one tick (PERFORMANCE §2.2 #1).
 local PHASES = 8

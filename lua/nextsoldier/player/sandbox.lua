@@ -32,6 +32,7 @@
 --   Spawn(block, owner) -> a handle on the block placed ({ model, pos, ang }), or nil
 --   Standing(handle) -> whether it still stands
 local Player = nextsoldier.player
+local Base = nextsoldier.player.base_nextbot_player
 local Puppets = nextsoldier.player.puppets
 local Port = core.port
 local Blockout = nextsoldier.player.sandbox.blockout
@@ -121,7 +122,7 @@ local SANDBOX =
 
 do
 	local tables = {}
-	for _, key in ipairs (Player.Get (Player.ROOT_CLASS).ProfileTables) do tables [#tables + 1] = key end
+	for _, key in ipairs (Base.CLASS.ProfileTables) do tables [#tables + 1] = key end
 	tables [#tables + 1] = "SandboxDefaults"
 	SANDBOX.ProfileTables = tables
 end

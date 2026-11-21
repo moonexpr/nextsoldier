@@ -1,4 +1,4 @@
--- base_nextbot2: a NextBot base for GMod on NextSoldier's technology, in place of GMod's
+-- base_nb2: a NextBot base for GMod on NextSoldier's technology, in place of GMod's
 -- base_nextbot. Organised as TF2's NextBot in source-sdk-2013: the bot (its life) and its
 -- locomotion, body, vision and intention, each a component under self.state. No coroutine
 -- runs (TF2 runs none per bot): no RunBehaviour, no MoveToPos.
@@ -25,15 +25,15 @@
 -- removed. It reads its host (nextsoldier.host) for how a body steps and jumps, the clearance
 -- a path is priced by, and what it collides with.
 --
--- A class sets ENT.Base = "base_nextbot2", the profile values it changes (the *Defaults
+-- A class sets ENT.Base = "base_nb2", the profile values it changes (the *Defaults
 -- tables below), its first behaviour (InitialAction: an engine action, contained under its
 -- root) and the hooks it wants. base_nextsoldier is the soldier on it.
 
 ENT.Base = "base_entity"
 ENT.Type = "nextbot"
-ENT.PrintName = "NextBot2"
+ENT.PrintName = "NB2"
 ENT.Spawnable = false
-ENT.IsNextBot2 = true
+ENT.IsNB2 = true
 
 -- The profile's defaults, by component. A class sets only the values it changes, in a table
 -- of the same name (ENT.LocomotionDefaults = { WalkSpeed = 75 }); the rest are its base

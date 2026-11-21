@@ -194,7 +194,7 @@ end
 -- (the fall it survives) }. Each { a, b (ids: from a into b), from, to (the take-off INSIDE
 -- a's edge, the landing INSIDE b's), flight }. A server sweeps a walker's hull along the arc
 -- before it links them (ws/sv_nav.lua), and lays each it links (Lay), so a walker reaching one
--- jumps it (base_nextbot2's sv_jumps).
+-- jumps it (base_nb2's sv_jumps).
 SPRINT_GAP_MAX = 320
 
 function SprintCandidates (areas, zAt, linked, limits)
@@ -242,7 +242,7 @@ end
 function SprintOf (fromId, toId) return sprints:Get (fromId, toId) end
 function SprintLinks () return links end
 -- How many times the laid jumps were cleared: what is kept of them elsewhere (a bot's verdicts,
--- base_nextbot2's SprintTold) is kept by it.
+-- base_nb2's SprintTold) is kept by it.
 local generation = 0
 function SprintGeneration () return generation end
 function ClearSprints ()
