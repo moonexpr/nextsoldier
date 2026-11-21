@@ -60,6 +60,33 @@ local function sight_check(engine, origin, passing)
 	say("stage", "TraceLine alone")
 	local f, e, ss = engine.TraceLine(origin, origin + Vector(0, 0, 100))
 	say("TraceLine up", tostring(f), tostring(e), tostring(ss))
+	say("stage", "points")
+	do
+		local n, native_solid, lua_solid, content_solid, native_agrees, lua_agrees, in_world = 400, 0, 0, 0, 0, 0, 0
+		for _ = 1, n do
+			local p = point()
+			local _, fraction, _, nsolid = pcall(engine.TraceLine, p, p + Vector(0, 0, 1), nil, 1)
+			local lsolid = util.TraceLine({ start = p, endpos = p + Vector(0, 0, 1), mask = 1 }).StartSolid
+			local truth = bit.band(util.PointContents(p), 1) ~= 0
+			if nsolid then native_solid = native_solid + 1 end
+			if lsolid then lua_solid = lua_solid + 1 end
+			if truth then content_solid = content_solid + 1 end
+			if nsolid == truth then native_agrees = native_agrees + 1 end
+			if lsolid == truth then lua_agrees = lua_agrees + 1 end
+			if util.IsInWorld(p) then in_world = in_world + 1 end
+		end
+		say("points", "n", tostring(n), "native_solid", tostring(native_solid), "lua_solid", tostring(lua_solid),
+			"pointcontents_solid", tostring(content_solid), "native_agrees", tostring(native_agrees),
+			"lua_agrees", tostring(lua_agrees), "in_world", tostring(in_world))
+	end
+	-- a vertical line down through the map at a few places: where each says it ends
+	for i = 1, 6 do
+		local top = origin + Vector(math.random(-800, 800), math.random(-800, 800), 600)
+		local bottom = top - Vector(0, 0, 1400)
+		local _, fraction, hit, solid, endpos = pcall(engine.TraceLine, top, bottom)
+		local lua = util.TraceLine({ start = top, endpos = bottom, mask = MASK_SHOT })
+		say("down", tostring(top), "native", string.format("%.4f", fraction), tostring(endpos), "lua", string.format("%.4f", lua.Fraction), tostring(lua.HitPos))
+	end
 	say("stage", "masks")
 	for _, mask in ipairs({ 0x1, 0x200400B, MASK_SHOT, 0xFFFFFFFF, 0x4003 }) do
 		local off, solid_off_m, n = 0, 0, 200
