@@ -47,7 +47,7 @@ NextSoldier has two kinds of soldier:
   is the action's: its update (a NextBot's pace in `NextBot2`, the soldier's
   intention in `NextSoldier`) and the class's first behaviour, which it
   contains ([root.rs L1-L13](../native/src/root.rs#L1-L13);
-  [sv_main.lua](../lua/entities/base_nextbot2/sv_main.lua#L1-L35)). No
+  [sv_main.lua](../lua/entities/base_nextbot2/sv_main.lua#L1-L46)). No
   `BehaveStart` or `BehaveUpdate` runs. `CLuaNextBot::Spawn` resets the
   intention before it calls Lua's `Initialize`, so the root holds for the
   bot's life (read from `server.dll`: slot 22 calls the base `Spawn`, whose
@@ -62,7 +62,7 @@ NextSoldier has two kinds of soldier:
   under it ([engine.rs L914-L970](../native/src/engine.rs#L914-L970)). The
   entity's Lua hooks keep running alongside: `Think` handles locomotion and
   senses, `BodyUpdate` the body
-  ([base_nextbot2 init.lua L57-L107](../lua/entities/base_nextbot2/init.lua#L57-L107);
+  ([base_nextbot2 init.lua L238-L255](../lua/entities/base_nextbot2/init.lua#L238-L255);
   [base_nextsoldier init.lua L61-L80](../lua/entities/base_nextsoldier/init.lua#L61-L80)).
 - **A bot player** (`player.CreateNextSoldier`, a
   `NextBotPlayer<CGMOD_Player>`). Its plain `IIntention` gets a copied vtable.
@@ -157,6 +157,220 @@ Three constraints apply to every consumer that adopts it:
 so it cannot load a NextSoldier whose `sh_init.lua` requires `action_registry`;
 the CLuaNextBotPlayer's tests pass with that path given (`LUA_PATH`). Many of
 its other NextSoldier tests still name modules `main` has retired.
+
+### 1.2 base_nextbot2 as built
+
+This section is the inventory of `base_nextbot2`, the NPC base, as of commit
+`88d23f6`; the rest of the document cites it by line, and those links were
+re-read against that commit. It is GMod's `base_nextbot` remade on this
+technology, organised as TF2's `NextBot` is: the bot, and its locomotion,
+body, vision and intention as components, each one table under `self.state`
+([shared.lua L1-L30](../lua/entities/base_nextbot2/shared.lua#L1-L30)). No
+coroutine runs, so there is no `RunBehaviour` or `MoveToPos`. It **requires
+the binary**: without `nextsoldier.engine.Adopt` a spawned bot names what is
+missing and is removed on the next tick
+([init.lua L61-L82](../lua/entities/base_nextbot2/init.lua#L61-L82)).
+
+**Files.** The server's `init.lua` is the composition root; each component's
+state and update are its own file's.
+
+| File | Component | What it holds |
+|---|---|---|
+| [shared.lua](../lua/entities/base_nextbot2/shared.lua) | profile, net, cache | The four profile tables and their per-bot copies; the networked look fields; the model cache |
+| [sh_helpers.lua](../lua/entities/base_nextbot2/sh_helpers.lua) | helpers, both realms | `_Hull`, `_Timer`, `_TraceHull`, `_TraceLine`: DrGBase's names for them, kept apart with a leading `_` as the base's own |
+| [init.lua](../lua/entities/base_nextbot2/init.lua) | `life`, `battery`, the root | Setup, `Reset`, life and death, the battery, the hooks' defaults, the `Think` and `BodyUpdate` that run the components, the debug view |
+| [sv_main.lua](../lua/entities/base_nextbot2/sv_main.lua) | the root action | `NextBot2`, the `Action` at the top of its engine `Behavior` |
+| [sv_locomotion.lua](../lua/entities/base_nextbot2/sv_locomotion.lua) | `loco` | The path followed and priced, three ways to move, scrambles, ladders |
+| [sv_jumps.lua](../lua/entities/base_nextbot2/sv_jumps.lua) | `loco`'s jumps | Sprint jumps, ledges, gaps, vaults, hops |
+| [sv_vision.lua](../lua/entities/base_nextbot2/sv_vision.lua) | `senses` | Looks, hearing, the enemy it settles on, attention |
+| [sv_body.lua](../lua/entities/base_nextbot2/sv_body.lua) | `body` | Hull, posture, eyes, animation |
+| [cl_init.lua](../lua/entities/base_nextbot2/cl_init.lua) | client | Reads the networked look (`LookPoint`), draws the model |
+
+**A class's profile.** Four tables of defaults: `NextBotDefaults`
+(`SpawnHealth`, `RagdollOnDeath`), `LocomotionDefaults` (`WalkSpeed` 90,
+`RunSpeed` 220, `ClimbLedges`, `ClimbLedgesMaxHeight`, `DeathDropHeight`,
+`SprintJumps`), `BodyDefaults` (`Model`, and optionally `BloodColor`,
+`CollisionBounds`, `IdleAnimation`, `WalkAnimation`, `RunAnimation`) and
+`BatteryDefaults`. A class sets only what it changes in a table of the same
+name. `SetupProfile` gives each bot a table of its own that reads through the
+class's, and each class's through its base class's, so a class's
+`OnProfile` can change one bot's (a model drawn at random, a pace varied)
+without touching the class
+([shared.lua L38-L112](../lua/entities/base_nextbot2/shared.lua#L38-L112)).
+A class with a table of its own lists it in `ProfileTables`.
+
+**Spawn.** `Initialize` reads the profile (`SetupProfile`, `OnProfile`),
+sets health, the host's solid mask and `FL_NPC`, then builds the components
+in this order: `body` (its model, hull and blood), the model cache, `life`,
+`loco` (the engine's locomotion set once from the profile and the host),
+`senses`, `battery`, and the engine components as `self.body`,
+`self.vision` and `self.intention` (`engine.Components`). It then
+adopts its root (`engine.Adopt`, from `RootAction`, which names
+`ENT.Behavior` in `action_registry`) and its legs (`engine.InsertGroup`, from
+`LegsAction`, `ENT.Legs`, or none). A refusal of either removes the bot too
+([init.lua L73-L117](../lua/entities/base_nextbot2/init.lua#L73-L117)).
+`Reset` begins another life: `life`, `loco`, `senses`, `battery` and the
+networked fields again, and what it holds and how it stands kept
+([L136-L143](../lua/entities/base_nextbot2/init.lua#L136-L143)).
+
+**Its root and legs.** `NextBot2` is what the intention runs each update:
+alive and not scrambling, it sets the pace (the class's `CalcDesiredSpeed`,
+held to the walk while the battery is exhausted, with a sprint above the walk
+paid for by the second, and held down for `IMPACT_RECOVERY` (0.45 s) after a
+hard landing). It answers `ShouldRetreat` yes while exhausted, asked last so
+what the bot runs answers first, and contains the class's `InitialAction`
+([sv_main.lua L21-L46](../lua/entities/base_nextbot2/sv_main.lua#L21-L46)).
+A class with more to do each update derives from it and names it in
+`ENT.Behavior`. `BehaveStart` and `BehaveUpdate` are empty: only
+`CLuaBehaviour` calls them, on a bot whose behaviour was refused and is about
+to go. `OnRemove` ends root and legs while the entity is whole, since the
+engine's own end would come from a destructor, when an `OnEnd` could no
+longer use it. `IsAdopted` says whether the root still holds (false once
+something reset the intention and put a `CLuaBehaviour` back).
+
+**What runs each tick.** `Think` runs `loco:Update` then `senses:Update`
+for a live bot and asks to be called again at once (`NextThink(CurTime())`).
+`BodyUpdate` runs `body:Update`. The intention, at the engine's NextBot
+rate, runs the root and then the legs
+([init.lua L238-L255](../lua/entities/base_nextbot2/init.lua#L238-L255)).
+What each costs is [PERFORMANCE.md](PERFORMANCE.md)'s.
+
+**Life.** `OnInjured` notes whoever did it, to be noticed at the next look
+wherever it stands, and has the head turn to them at once. `OnKilled`
+marks it dead, drops its enemy and scramble, raises `OnNPCKilled`, then the
+class's `OnDeath`, then a ragdoll (`RagdollOnDeath`) or removal once
+`Linger` has run; `DeathSequence` plays one sequence as its last
+([init.lua L164-L212](../lua/entities/base_nextbot2/init.lua#L164-L212)).
+
+**Battery.** One `nextsoldier.behavior.battery` per life, filled from
+`BatteryDefaults` (`Capacity` 100, `Recharge` 8 a second, `Empty` 5,
+`Recovered` 50). Work draws on it (`SpendBattery`): a sprint a second
+(`SprintCost`), a look (`ScanCost`, scaled by `ScanCurve`), a path computed
+(`RepathCost`), a scramble (`ScrambleCost`), a sprint jump
+(`SprintJumpCost`). Clever play gives some back (`RewardBattery`): a
+scramble made with no violence about it (`ManeuverReward`), an ambush
+(`AmbushReward`). Exhausted, the bot walks, looks at its slowest and would
+rather retreat ([init.lua L145-L162](../lua/entities/base_nextbot2/init.lua#L145-L162);
+[batteries.md](batteries.md)).
+
+**Locomotion.**
+- *Three ways to move*, each a mode of `nextsoldier.locomotion.pursuit` with
+  TF2's repath guards: `ChasePath(target)` (a moving target: led, repathed
+  often, approached straight on once close and clear), `FollowPath(goal)` (a
+  goal that stands) and `PrecisePath(goal)` (a spot to stand on exactly). Each
+  answers `"unreachable"`, `"reached"`, `"obstacle"` or `"moving"`
+  ([sv_locomotion.lua L296-L381](../lua/entities/base_nextbot2/sv_locomotion.lua#L296-L381)).
+- *Planning.* `Plan` asks the mode (`Pursuit.Decide`) whether to keep the
+  path, retune it for another mode, or compute it afresh. A search is bounded
+  in cost and in links (`nextbot2_path_links`, default `Pursuit.SEARCH_LINKS`
+  3000), shares a per-tick time budget with every bot (`nextbot2_path_budget_ms`,
+  default 2 ms: the rest wait a tick) and, failing, holds its goal for
+  `0.005 × distance` seconds, at most 2 s
+  ([L247-L289](../lua/entities/base_nextbot2/sv_locomotion.lua#L247-L289)).
+- *Pricing.* `PathCostSpec` is the path's cost as data: the host's hull
+  clearance, the mode's strategy, a link rising past its jump or falling past
+  its death drop refused, a sprint jump the bot cannot make refused, the
+  class's `OnComputePath` on each link, and the bounds. A class with no
+  `OnComputePath` is priced by the engine's own search with no Lua a link
+  (`engine.ComputePath`); otherwise by `GetPathGenerator`, which is the Lua
+  twin unless the class sets `NativePathCost` and the binary reads the
+  engine's areas directly. The twin stays the default until the native beats
+  it ([L486-L533](../lua/entities/base_nextbot2/sv_locomotion.lua#L486-L533)).
+  A debugger watching a bot gets each search as `OnPathComputed`.
+- *A path's traits* (a ladder, a climb or gap, a laid sprint jump) are read
+  once per path, not each tick (`Loco:Traits`).
+- *Each tick* (`Loco:Update`): a scramble under way, else the target it
+  approaches straight on or the path its intention followed within
+  `FOLLOW_HOLD` (0.5 s), and the visible enemy faced while it walks
+  ([L101-L114](../lua/entities/base_nextbot2/sv_locomotion.lua#L101-L114)).
+- *Stuck.* Reported once as `"obstacle"`, then cleared and the path planned
+  again from where it stands, as TF2's `ClearStuckStatus` does: GMod's
+  locomotion would stay stuck until told.
+- *Scrambles* (`Scramble`): a parametric motion `at(t)` run over ticks, its
+  momentum stopped each step, with the animation it plays; nothing else moves
+  the bot and its intention waits until it ends. *Ladders* are climbed this
+  way (`ClimbPathLadder`), as GMod's follower never moves up one. `HoldStill`
+  stands it for seconds (a taunt); `HardLanding` slows it.
+
+**Jumps** ([sv_jumps.lua](../lua/entities/base_nextbot2/sv_jumps.lua)), each
+a scramble:
+- *Sprint jumps* the mesh lays (`nav_gaps`), made from within 48 units of the
+  take-off when its run, jump and gravity carry the flight, with the verdict
+  per laid link kept across searches (`SprintTold`); spent, it holds 0.5 s
+  and recharges rather than leap short.
+- *Ledges and gaps* its path asks for, when the class sets `ClimbLedges` and
+  `OnStartClimbing` agrees: a jump along `leap`'s arc after checking the way
+  up, across and the landing, not tried again for a second after finding no
+  way (`CustomClimbing`).
+- *Vaults* over what it cannot stand on (a railing), planned by tracing the
+  obstacle's top and the floor beyond (`VaultPlan`, `Leap.VaultFits`).
+- *Hops* on a command (`Hop`): a vault if one fits, else a plain hop at
+  `HOP_SPEED`, run at its next step (`TakeHop`), with why no vault fitted.
+
+**Vision and attention.**
+- *Looking.* A look is every `Vision.ScanInterval` of three factors from 0
+  to 1, `hurry` (its behaviour's `ShouldHurry`), `violence` (hurt lately, a
+  hostile heard, an enemy fought in sight, or its mode's `ScenarioViolence`)
+  and `adherence` (full here, a squad's director's in a class), from 1 s at
+  ease to 0.2 s; exhausted, always the slowest
+  ([sv_vision.lua L180-L192, L267-L284](../lua/entities/base_nextbot2/sv_vision.lua#L180-L192)).
+  Each bot's first look and its look round are phased by entity index over
+  eighths of the interval, so a wave does not look on one tick.
+- *What it sees.* Over every combatant (players, NPCs, NextBots, and what a
+  mode marks `Combatant`), one list rebuilt at most once a second, a
+  hostile (`Disposition` D_HT or D_FR) within 15000 units: seen in a 150°
+  cone, or near (200), or known of, by a line to its centre or its eyes. What
+  its PVS leaves out is not traced, except what it knows of and on every
+  fifth look (`ENT.CullByPVS`, `nextbot2_vision_pvs`)
+  ([L302-L324](../lua/entities/base_nextbot2/sv_vision.lua#L302-L324)).
+- *What it knows.* `nextsoldier.senses.vision`: recognized after 0.1 s,
+  remembered for 30 s, ranked by danger (`OnFetchEnemy`, then priority, then
+  range). Its events become `OnSpotted`, `OnLost`, `OnNewEnemy`,
+  `OnEnemyChange` and `OnLastEnemy`
+  ([L327-L353](../lua/entities/base_nextbot2/sv_vision.lua#L327-L353)).
+- *Hearing.* `OnSound`: a hostile source is known where it was heard and
+  noticed for two seconds wherever it stands; with no enemy the bot faces it.
+  `IsDeaf` and `GetHearingCoefficient` let a class turn that off.
+- *Attention.* Requests to look at an entity or a place, each with a priority
+  and a lifetime, held for that lifetime unless something more pressing asks.
+  What asks is the class's `AttentionStrategy` (`interval`, `urgent`, the
+  base's `path` and `hurt` requests, `Notice`). The focus is networked as
+  four NW2 fields and the clients turn the head
+  ([L19-L47, L150-L175](../lua/entities/base_nextbot2/sv_vision.lua#L19-L47);
+  [shared.lua L114-L171](../lua/entities/base_nextbot2/shared.lua#L114-L171)).
+
+**Body.** The hull from the profile (`_Hull`: a player's 20×72 box, else
+`CollisionBounds`), crouching by `SetCrouching` (36 high), eyes from the
+model's attachment else 64 (28 crouched). Each tick `BodyUpdate` picks its
+activity: a scramble's, then the jump in the air (the jump's start for 0.2 s,
+then the float, once its feet have been off the ground 0.1 s), then the
+class's `OnUpdateAnimation`, then `DefaultAnimation` (the profile's own, else
+a player model's `ACT_HL2MP_*` for its hold type, standing or crouched,
+idle, walking or running). A death sequence plays alone. Acts and the model's
+eyes and `aim_yaw` range are found once in `self.state.cache` and again when
+the model changes
+([sv_body.lua L72-L92](../lua/entities/base_nextbot2/sv_body.lua#L72-L92);
+[shared.lua L187-L203](../lua/entities/base_nextbot2/shared.lua#L187-L203)).
+
+**Console variables.**
+
+| Variable | Default | What it does |
+|---|---|---|
+| `nextbot2_path_links` | 3000 | The most links one path search prices; 0 for no limit |
+| `nextbot2_path_budget_ms` | 2 | What every bot's path searches may spend together in a tick; the rest wait a tick; 0 for no limit |
+| `nextbot2_vision_pvs` | 1 | Whether a look skips tracing for what the bot's PVS leaves out |
+
+**Hooks a class overrides**, all with empty defaults here: `OnProfile`,
+`OnDeath`, `OnNewEnemy`, `OnEnemyChange`, `OnLastEnemy`, `OnFetchEnemy`,
+`OnSpotted`, `OnLost`, `OnUpdateAnimation`, `OnComputePath`, `OnStartClimbing`,
+`CustomClimbing`, `OnSound`; with defaults of use: `CalcDesiredSpeed`,
+`AttentionStrategy`, `Disposition`, `ScenarioViolence`, `HoldType`,
+`BodyAim`, `PlaysJump`, `NetworkedFields`, `InitialAction`,
+`RootAction`, `LegsAction`, `GetPathGenerator`, `PathCostSpec`.
+
+**Not here.** No coroutine; no `Run` or `Walk` (the root sets the speed);
+`IsPotentiallyTraversable` is answered through the path cost's clearance
+traces; the soldier's weapons, aim and factions are `base_nextsoldier`'s.
 
 ---
 
@@ -352,17 +566,17 @@ Each soldier's state is one table, `self.state` (`self.NS` is the same
 table), with one subtable per component (`body`, `intention`, `life`,
 `loco`, `senses`, `net`, `cache`, and `debug`, the engine stack's view),
 built in base_nextbot2's
-[init.lua L57-L97](../lua/entities/base_nextbot2/init.lua#L57-L97), the
+[init.lua L73-L117](../lua/entities/base_nextbot2/init.lua#L73-L117), the
 soldier's `intention` and its body's weapons and aim in base_nextsoldier's
 ([init.lua L23-L57](../lua/entities/base_nextsoldier/init.lua#L23-L57)).
 `Reset` rebuilds `life`, `loco` and `senses` for each life
-([L116-L122](../lua/entities/base_nextbot2/init.lua#L116-L122)). Every repath
+([L136-L143](../lua/entities/base_nextbot2/init.lua#L136-L143)). Every repath
 allocates a new GMod `PathFollower`
-([sv_locomotion.lua L211](../lua/entities/base_nextbot2/sv_locomotion.lua#L211)).
+([sv_locomotion.lua L278](../lua/entities/base_nextbot2/sv_locomotion.lua#L278)).
 Vision builds a new `seen` table on every look
-([sv_vision.lua L276](../lua/entities/base_nextbot2/sv_vision.lua#L276)).
+([sv_vision.lua L305](../lua/entities/base_nextbot2/sv_vision.lua#L305)).
 One process-wide combatant list is rebuilt at most once a second
-([sv_vision.lua L70-L80](../lua/entities/base_nextbot2/sv_vision.lua#L70-L80)).
+([sv_vision.lua L80-L90](../lua/entities/base_nextbot2/sv_vision.lua#L80-L90)).
 
 ---
 
@@ -516,7 +730,7 @@ coroutine, `YieldCoroutine` and `PauseCoroutine` are replaced by locomotion
 processes ticked in `ILocomotion::Update` and by behaviours that wait in
 `IIntention::Update` ([shared.lua L3-L4](../lua/entities/base_nextbot2/shared.lua#L3-L4)). A scramble
 (ledge climb, vault, ladder) is a parametric motion `at(t)` advanced on every
-`Think` ([sv_locomotion.lua L110-L123](../lua/entities/base_nextbot2/sv_locomotion.lua#L110-L123)).
+`Think` ([sv_locomotion.lua L101-L129](../lua/entities/base_nextbot2/sv_locomotion.lua#L101-L129)).
 
 **Re-entrancy.** A hook calls Lua, and that Lua can call
 `nextsoldier.engine.*` (`Insert`, `Event`, `Query`), which reaches the
@@ -615,7 +829,7 @@ missing component itself:
 
 | Missing in GMod | NextSoldier's own | Source |
 |---|---|---|
-| `IVision` with known entities | `nextsoldier.senses.vision`: seen or heard, recognized after a reaction time, remembered, and ranked by danger; the contact pursued out of sight. `ENT:VisionUpdate` traces for it | [sv_vision.lua L1-L3, L302-L346](../lua/entities/base_nextbot2/sv_vision.lua#L302-L346) |
+| `IVision` with known entities | `nextsoldier.senses.vision`: seen or heard, recognized after a reaction time, remembered, and ranked by danger; the contact pursued out of sight. `ENT:VisionUpdate` traces for it | [sv_vision.lua L1-L3, L302-L344](../lua/entities/base_nextbot2/sv_vision.lua#L302-L344) |
 | `IVision::GetClosestKnown` | `vision::closest_known` (Rust) | [vision.rs L5-L20](../native/src/vision.rs#L5-L20) |
 | `IBody::AimHeadTowards` | `body/look.rs` for bot players, run from `Upkeep`; `nextsoldier.body.attention` plus a client-side gaze for NPCs | [look.rs L1-L4](../native/src/body/look.rs#L1-L4), [sv_vision.lua L5-L17](../lua/entities/base_nextbot2/sv_vision.lua#L5-L17) |
 | `IBody` posture, aim and activity | base_nextbot2's `sv_body.lua`: hull, posture, animation; the soldier's `sv_aim.lua`: the upper body's aim and hold | [sv_body.lua L72-L92](../lua/entities/base_nextbot2/sv_body.lua#L72-L92), [sv_aim.lua L34-L78](../lua/entities/base_nextsoldier/sv_aim.lua#L34-L78) |
@@ -639,7 +853,7 @@ with the SDK interface
 
 | | Methods |
 |---|---|
-| Exposed and used by NextSoldier | `SetStepHeight`, `SetJumpHeight`, `SetDeathDropHeight`, `SetGravity`, `SetDesiredSpeed`, `SetAcceleration`, `SetDeceleration`, `SetMaxYawRate` (all once, at spawn: [sv_locomotion.lua L47-L59](../lua/entities/base_nextbot2/sv_locomotion.lua#L47-L59)); `Approach` ([L102](../lua/entities/base_nextbot2/sv_locomotion.lua#L102)); `FaceTowards` ([L107](../lua/entities/base_nextbot2/sv_locomotion.lua#L107)); `SetVelocity` (stopping its momentum during a scramble, [L116](../lua/entities/base_nextbot2/sv_locomotion.lua#L116)); `IsStuck` / `ClearStuck` ([L244-L248](../lua/entities/base_nextbot2/sv_locomotion.lua#L244-L248)); `Jump`, `GetGravity` (a hop, [sv_jumps.lua L281-L283](../lua/entities/base_nextbot2/sv_jumps.lua#L281-L283)); `IsOnGround`, `GetVelocity` ([sv_body.lua L57, L189](../lua/entities/base_nextbot2/sv_body.lua#L57); [sv_aim.lua L58](../lua/entities/base_nextsoldier/sv_aim.lua#L58)) |
+| Exposed and used by NextSoldier | `SetStepHeight`, `SetJumpHeight`, `SetDeathDropHeight`, `SetGravity`, `SetDesiredSpeed`, `SetAcceleration`, `SetDeceleration`, `SetMaxYawRate` (all once, at spawn: [sv_locomotion.lua L51-L59](../lua/entities/base_nextbot2/sv_locomotion.lua#L51-L59)); `Approach` ([L106](../lua/entities/base_nextbot2/sv_locomotion.lua#L106)); `FaceTowards` ([L113](../lua/entities/base_nextbot2/sv_locomotion.lua#L113)); `SetVelocity` (stopping its momentum during a scramble, [L122](../lua/entities/base_nextbot2/sv_locomotion.lua#L122)); `IsStuck` / `ClearStuck` ([L320-L324](../lua/entities/base_nextbot2/sv_locomotion.lua#L320-L324)); `Jump`, `GetGravity` (a hop, [sv_jumps.lua L292-L295](../lua/entities/base_nextbot2/sv_jumps.lua#L292-L295)); `IsOnGround`, `GetVelocity` ([sv_body.lua L57, L189](../lua/entities/base_nextbot2/sv_body.lua#L57); [sv_aim.lua L58](../lua/entities/base_nextsoldier/sv_aim.lua#L58)) |
 | Exposed, not used | `JumpAcrossGap` (needs `ACT_JUMP` on the model: [Wiki](https://wiki.facepunch.com/gmod/CLuaLocomotion:JumpAcrossGap)); `IsUsingLadder`; `IsClimbingOrJumping`; `Set`/`GetClimbAllowed`, `Set`/`GetJumpGapsAllowed`, `Set`/`GetAvoidAllowed` (path-generation switches: [Wiki SetClimbAllowed](https://wiki.facepunch.com/gmod/CLuaLocomotion:SetClimbAllowed)); `IsAreaTraversable`; `GetGroundMotionVector`, `GetGroundNormal`, `GetCurrentAcceleration`, `IsAttemptingToMove`, `GetNextBot` |
 | In `ILocomotion`, not exposed | `DriveTo`; `ClimbUpToLedge`, `IsClimbingUpToLedge`, `IsJumpingAcrossGap`, `IsScrambling`; `ClimbLadder`, `DescendLadder`, `IsAscendingOrDescendingLadder`; `Run`, `Walk`, `Stop`, `IsRunning`, `GetRunSpeed`, `GetWalkSpeed`, `SetSpeedLimit`; `GetGround`, `GetGroundSpeed`, `GetSpeed`, `GetMotionVector`, `GetFeet`; `SetDesiredLean`; `IsPotentiallyTraversable`, `HasPotentialGap`, `IsGap`, `IsEntityTraversable`, `GetTraversableSlopeLimit`; `GetStuckDuration`; `ShouldCollideWith`; the `OnLeaveGround` / `OnLandOnGround` callbacks as methods (GMod exposes them as `NEXTBOT` hooks) |
 
@@ -648,7 +862,7 @@ NextSoldier fills these gaps in Lua:
 - **Ledges, gaps and ladders.** It runs them as **scrambles**: parametric
   motions advanced on each `Think`, with velocity zeroed. They stand in for
   `ClimbUpToLedge` / `JumpAcrossGap`
-  ([sv_locomotion.lua L307-L322](../lua/entities/base_nextbot2/sv_locomotion.lua#L307-L322)).
+  ([sv_locomotion.lua L388-L404](../lua/entities/base_nextbot2/sv_locomotion.lua#L388-L404)).
   For ladders, GMod's locomotion "takes hold of a ladder a PathFollower
   reaches, and never moves up it", so NextSoldier climbs them itself
   ([ladder.lua L1-L5](../lua/nextsoldier/locomotion/ladder.lua#L1-L5)).
@@ -664,7 +878,7 @@ NextSoldier fills these gaps in Lua:
   whose run and jump make the flight flies it as a scramble from its
   take-off, paying `SprintJumpCost`; spent, it holds and recharges rather
   than leap short; a class turns them off with `SprintJumps = false`
-  ([sv_jumps.lua L33-L86](../lua/entities/base_nextbot2/sv_jumps.lua#L33-L86)).
+  ([sv_jumps.lua L31-L97](../lua/entities/base_nextbot2/sv_jumps.lua#L31-L97)).
   Links are laid at a run of 300; a bot whose own run and jump fall short
   has the link priced impassable (`GetPathGenerator`), and the mode's other
   walkers (bot players, HL2 routes, its lanes) are refused it
@@ -673,10 +887,10 @@ NextSoldier fills these gaps in Lua:
   `SPRINT_GAP_MAX` (320) and a 72-unit jump is unverified.
 - **Traversability and gaps.** It answers these through the host's clearance
   traces in the path cost, not through `IsPotentiallyTraversable`
-  ([sv_locomotion.lua L398-L433](../lua/entities/base_nextbot2/sv_locomotion.lua#L398-L433)).
+  ([sv_locomotion.lua L486-L508](../lua/entities/base_nextbot2/sv_locomotion.lua#L486-L508)).
 - **Run and walk.** It sets the speed itself each update (`CalcDesiredSpeed`,
   with the slowdown after a hard landing) rather than calling `Run` / `Walk`
-  ([sv_main.lua L27-L33](../lua/entities/base_nextbot2/sv_main.lua#L27-L33)).
+  ([sv_main.lua L26-L38](../lua/entities/base_nextbot2/sv_main.lua#L26-L38)).
 - **Bot players** get no `CLuaLocomotion` at all, because GMod has no
   `PlayerLocomotion`. Their feet are keys sent through `StartCommand` (§5
   table).
