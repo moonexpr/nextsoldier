@@ -20,7 +20,7 @@ pub const STAND: i32 = 0;
 pub const CROUCH: i32 = 1;
 /// How fast its head turns, in degrees a second (`nextsoldier.body.gaze`'s `TURN_RATE`).
 pub const HEAD_TURN_RATE: f32 = 130.0;
-/// How high its hull is crouching, as a crouching player's.
+/// How high a crouching player's hull is, which a bot's is unless its class says otherwise.
 pub const CROUCH_HEIGHT: f32 = 36.0;
 /// How long off the ground its feet count as a jump, and how long of that it plays the jump's
 /// start before the fall.
@@ -100,7 +100,8 @@ pub trait Style {
 /// Why a body could not be made.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refused {
-    /// A hull is wider and taller than nothing.
+    /// A hull is wider than nothing, and taller standing than crouching, which is taller than
+    /// nothing.
     Hull,
     /// A solid mask is not negative.
     Mask,
@@ -111,15 +112,16 @@ pub enum Refused {
 pub struct Frame {
     mins: Vector,
     maxs: Vector,
+    crouch: f32,
     solid_mask: i32,
 }
 
 impl Frame {
-    /// A hull from `mins` to `maxs` (taller than it is crouched, wider than nothing), and the
-    /// mask of what it collides with.
-    pub fn new(mins: Vector, maxs: Vector, solid_mask: i32) -> Result<Frame, Refused> {
+    /// A hull from `mins` to `maxs`, `crouch` high crouching (more than nothing and less than
+    /// standing; wider than nothing), and the mask of what it collides with.
+    pub fn new(mins: Vector, maxs: Vector, crouch: f32, solid_mask: i32) -> Result<Frame, Refused> {
         let wide = maxs.0[0] > mins.0[0] && maxs.0[1] > mins.0[1];
-        if !(wide && maxs.0[2] > CROUCH_HEIGHT) {
+        if !(wide && crouch > 0.0 && crouch < maxs.0[2]) {
             return Err(Refused::Hull);
         }
         if solid_mask < 0 {
@@ -128,6 +130,7 @@ impl Frame {
         Ok(Frame {
             mins,
             maxs,
+            crouch,
             solid_mask,
         })
     }
@@ -138,7 +141,7 @@ impl Frame {
 
     fn height(&self, crouching: bool) -> f32 {
         if crouching {
-            CROUCH_HEIGHT
+            self.crouch
         } else {
             self.maxs.0[2]
         }
@@ -409,7 +412,7 @@ impl Body for CLuaNextBotBody {
     }
 
     fn crouch_hull_height(&self) -> Option<f32> {
-        Some(CROUCH_HEIGHT)
+        Some(self.frame.crouch)
     }
 
     fn solid_mask(&self) -> Option<i32> {
@@ -518,6 +521,7 @@ mod tests {
         Frame::new(
             Vector([-10.0, -10.0, 0.0]),
             Vector([10.0, 10.0, 72.0]),
+            CROUCH_HEIGHT,
             33636363,
         )
         .expect("a hull")
@@ -534,13 +538,35 @@ mod tests {
     #[test]
     fn test_frame_refuses_what_is_no_hull_or_no_mask() {
         let (lo, hi) = (Vector([-10.0, -10.0, 0.0]), Vector([10.0, 10.0, 72.0]));
-        assert_eq!(Frame::new(hi, lo, 1), Err(Refused::Hull));
+        assert_eq!(Frame::new(hi, lo, 36.0, 1), Err(Refused::Hull));
         assert_eq!(
-            Frame::new(lo, Vector([10.0, 10.0, 20.0]), 1),
-            Err(Refused::Hull)
+            Frame::new(lo, Vector([10.0, 10.0, 20.0]), 36.0, 1),
+            Err(Refused::Hull),
+            "crouching as tall as it stands"
         );
-        assert_eq!(Frame::new(lo, hi, -1), Err(Refused::Mask));
-        assert!(Frame::new(lo, hi, 0).is_ok());
+        assert_eq!(
+            Frame::new(lo, hi, 0.0, 1),
+            Err(Refused::Hull),
+            "crouching to nothing"
+        );
+        assert_eq!(
+            Frame::new(lo, hi, 80.0, 1),
+            Err(Refused::Hull),
+            "taller crouching"
+        );
+        assert_eq!(Frame::new(lo, hi, 36.0, -1), Err(Refused::Mask));
+        assert!(Frame::new(lo, hi, 36.0, 0).is_ok());
+    }
+
+    #[test]
+    fn test_hull_a_class_may_crouch_to_its_own_height() {
+        let (lo, hi) = (Vector([-10.0, -10.0, 0.0]), Vector([10.0, 10.0, 72.0]));
+        let scene = Rc::new(Scene::default());
+        let frame = Frame::new(lo, hi, 48.0, 0).expect("a hull");
+        let body = CLuaNextBotBody::new(scene.clone(), scene, frame);
+        body.set_crouching(true);
+        assert_eq!(body.crouch_hull_height(), Some(48.0));
+        assert_eq!(body.hull_height(), Some(48.0));
     }
 
     #[test]

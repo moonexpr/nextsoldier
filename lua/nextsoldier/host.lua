@@ -10,7 +10,7 @@
 --   PathDebug() -> what records a watched path search: NewCostRecorder(),
 --     NewPathReport(report)
 --   Marksmanship() -> { track, pan }: how a bot's eyes read where an enemy is going
---     (nextsoldier.senses.vision's track) and how a soldier's hand pans its aim onto it
+--     (CLuaNextBotVision's track) and how a soldier's hand pans its aim onto it
 --     (nextsoldier.body.player_body's Pan)
 --   SolidMask() -> what a body collides with on this map, player clips or not
 -- SOLDIER:

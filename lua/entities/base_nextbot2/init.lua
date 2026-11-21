@@ -3,8 +3,9 @@
 -- state and update are its own file's:
 --   net     shared.lua      what the clients are told
 --   loco    sv_locomotion   the path followed, scrambles, jumps (sv_jumps)
---   body    sv_body         hull, posture, animation, eyes
---   senses  sv_vision       what it sees and hears, its enemy, its attention
+--   body    sv_body         self.body, its CLuaNextBotBody: hull, posture, animation
+--   vision  sv_vision       self.vision, its CLuaNextBotVision: what it sees and hears, its
+--                           enemy; and its attention, what its head looks at
 --   root    sv_main         its behaviour, at its Behavior's top (ENT.Behavior), and its
 --                           legs beside it (ENT.Legs)
 --   life    here            alive, lingering, its death sequence
@@ -15,7 +16,7 @@ include("shared.lua")
 local Loco = include("sv_locomotion.lua")
 include("sv_jumps.lua")
 local Body = include("sv_body.lua")
-local Senses = include("sv_vision.lua")
+local Attending = include("sv_vision.lua")
 include("sv_main.lua")
 
 local Action = nextsoldier.behavior.action
@@ -78,6 +79,9 @@ function ENT:Initialize()
 			.. (refused and ": " .. refused or ", not loaded") .. ")")
 		return
 	end
+	-- the engine's components (self.loco is GMod's own; self.body, self.vision and
+	-- self.intention are made over them: the first two are ours below)
+	if engine.Components then engine.Components(self) end
 	self:SetupProfile()
 	self:OnProfile()
 	local nextbot = self.NextBotDefaults
@@ -91,16 +95,21 @@ function ENT:Initialize()
 	self.state = {}
 	self:SetupNWProps()
 	local state = self.state
-	state.body = Body.Initialize(self)
-	-- after the body, which sets its model
-	self:SetupCache()
-	state.life = Life()
-	state.loco = Loco.Initialize(self)
-	state.senses = Senses.New(self)
-	state.battery = NewBattery(self)
-	-- its engine components as GMod gives it loco: self.body, self.vision and
-	-- self.intention (addons/nextsoldier/native), where the binary bound them
-	if engine.Components then engine.Components(self) end
+	-- its body and its vision, in Rust: refused where the binary has none
+	local made, why = pcall(function()
+		state.body = Body.Initialize(self)
+		-- after the body, which sets its model
+		self:SetupCache()
+		state.life = Life()
+		state.loco = Loco.Initialize(self)
+		state.battery = NewBattery(self)
+		self:SetupVision()
+		state.attention = Attending.New(self)
+	end)
+	if not made then
+		Refuse(self, "its components were refused: " .. tostring(why))
+		return
+	end
 	Bots[self] = true
 	-- its behaviour, in CLuaBehaviour's place: CLuaNextBot::Spawn resets the intention before
 	-- it calls this, so the root holds for the bot's life; then its legs
@@ -137,9 +146,10 @@ function ENT:Reset()
 	local state = self.state
 	state.life = Life()
 	state.loco = Loco.New(self)
-	-- its vision in the binary is kept: it begins again (Senses.New)
-	state.senses = Senses.New(self, state.senses)
 	state.battery = NewBattery(self)
+	self.vision:Reset()
+	self.body:Reset()
+	state.attention = Attending.New(self)
 	self:SetupNWProps()
 end
 
@@ -172,10 +182,7 @@ function ENT:IsDown() return false end
 function ENT:OnInjured(dmg)
 	local attacker = dmg:GetAttacker()
 	if IsValid(attacker) and attacker ~= self then
-		local senses = self.state.senses
-		senses.attacker = attacker
-		senses.hurtAt = CurTime()
-		if senses.native then senses.native:Hurt(attacker) end
+		self.vision:Hurt(attacker)
 		self:AttendAs("hurt", attacker)
 		self:Refocus()
 	end
@@ -188,7 +195,7 @@ function ENT:OnKilled(dmg)
 	local life = self.state.life
 	if not life.alive then return end
 	life.alive, life.linger = false, 0
-	self.state.senses.enemy = nil
+	self.vision:Reset()
 	self.state.loco.scramble = nil
 	hook.Run("OnNPCKilled", self, dmg:GetAttacker(), dmg:GetInflictor())
 	self:OnDeath(dmg)
@@ -247,14 +254,15 @@ function ENT:Think()
 	if self:IsAlive() then
 		local now = CurTime()
 		self.state.loco:Update(now)
-		self.state.senses:Update(now)
+		self:DrainVision()
+		self.state.attention:Update(now)
 	end
 	self:NextThink(CurTime())
 	return true
 end
 
 function ENT:BodyUpdate()
-	if self.state then self.state.body:Update(CurTime()) end
+	if self.state and self.body then self.body:Tick() end
 end
 
 -------------------------------------------------------------------------------

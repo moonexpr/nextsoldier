@@ -1,18 +1,24 @@
--- Body (IBody): its hull and posture, its animation, where it looks from. Where the binary
--- has CLuaNextBotBody (engine.NextBotBody) the hull, posture, attention and the choice of
--- animation are Rust's, as its IBody: BodyHost is what it asks of this bot and its class
--- (hold type, scramble, jump acts) and the Lua below it its fallback.
--- What it holds and where it aims are a class's (BodyAim, HoldType: base_nextsoldier's
--- sv_aim and sv_weapons). Its state is self.state.body.
+-- Body (IBody): its hull and posture, its animation, its head's attention. self.body is the
+-- bot's CLuaNextBotBody, in Rust (engine.NextBotBody: nextsoldier's native/src/nextbot/body.rs):
+-- it keeps its posture and hull, picks what its animation plays each tick and keeps what its
+-- head is asked to look at; this file is what that body asks of a bot and its class
+-- (BodyHost), and the class's own hooks for it (BodyAim, HoldType: base_nextsoldier's sv_aim
+-- and sv_weapons).
+--
+-- What self.body answers (a handle, never a table of Lua's):
+--   :Tick()                      its animation for this game time (once, however many ask)
+--   :IsCrouching()  :SetCrouching(b)
+--   :Attend(key, pos, priority, seconds)   its head to look at pos, kept under key
+--   :Focus()                     what its head looks at: key, pos; or nil
+--   :Forget(key)  :Reset()
+--
+-- self.state.body is what a class keeps of its own on its body (base_nextsoldier's weapons
+-- and aim).
 
 local JumpActs = nextsoldier.body.jump
 
-local CROUCH_HEIGHT = ENT.CrouchHeight
 -- Its eyes where its model has none (TF2's VEC_VIEW and VEC_DUCK_VIEW, near enough).
 local EYE_HEIGHT, CROUCH_EYE_HEIGHT = 64, 28
--- How long off the ground its feet count as a jump, and how long of that it plays
--- the jump's start before the fall.
-local AIRBORNE, JUMP_START_TIME = 0.1, 0.2
 -- Faster than its walk by this, it runs (the run acts).
 local RUN_OVER_WALK = 10
 -- A player model's acts for a hold type are named ACT_HL2MP_<MOVE>_<HOLD>,
@@ -23,6 +29,9 @@ local HOLD_ACT_NAMES = {
 	normal = false,
 }
 local HOLD_DEFAULT = "normal"
+
+-- The hold type its acts are chosen for (the class's HoldType).
+local function HoldOf(bot) return bot:HoldType() end
 
 -- What CLuaNextBotBody asks of its bot and class (engine.NextBotBody's host): each method is
 -- called with its table and the bot, then its own arguments.
@@ -65,101 +74,29 @@ function BodyHost.DefaultAnimation(_, bot)
 	return { act = act, rate = rate }
 end
 
--- Its body as the binary's CLuaNextBotBody, or nil where the binary has none (or refuses it,
--- which is said once).
-local refusedNative
-local function NativeBody(bot, hullMins, hullMaxs)
-	local engine = nextsoldier.engine
-	if not (engine and engine.NextBotBody) then return nil end
-	local ok, native = pcall(engine.NextBotBody, bot, {
-		body = BodyHost,
-		mins = hullMins,
-		maxs = hullMaxs,
-		solidMask = bot:GetSolidMask(),
-	})
-	if ok then return native end
-	if not refusedNative then
-		refusedNative = true
-		ErrorNoHalt("base_nextbot2: no native body, its body is Lua's: " .. tostring(native) .. "\n")
-	end
-	return nil
-end
-
 local Body = {}
-Body.__index = Body
 
--- Its body made from its profile (BodyDefaults): its model, its blood, and
--- its hull standing (sh_helpers' _Hull); the body's state, which a class adds its
--- own fields to after (base_nextsoldier's weapons and aim).
+-- Its body made from its profile (BodyDefaults): its model, its blood, and its hull standing
+-- (sh_helpers' _Hull), and self.body, CLuaNextBotBody, which it needs: an error where the
+-- binary has none or refuses it. What it returns is the state a class adds its own fields to.
 function Body.Initialize(bot)
 	local profile = bot.BodyDefaults
 	bot:SetModel(profile.Model)
 	if profile.BloodColor then bot:SetBloodColor(profile.BloodColor) end
 	local hullMins, hullMaxs = bot:_Hull()
 	bot:SetCollisionBounds(hullMins, hullMaxs)
-	return setmetatable({
-		bot = bot,
-		hullMins = hullMins,
-		hullMaxs = hullMaxs,
-		crouching = false,
-		-- when its feet left the ground, or nil on it
-		airSince = nil,
-		-- its CLuaNextBotBody, where the binary has one: it keeps its posture and what it
-		-- looks at, and chooses its animation
-		native = NativeBody(bot, hullMins, hullMaxs),
-	}, Body)
-end
-
--- The hold type its acts are chosen for (the class's HoldType).
-local function HoldOf(bot) return bot:HoldType() end
-
--- What it plays in the air: its jump's start at first, then the fall, off the
--- ground AIRBORNE or more (a step's bump is no jump), or in a scramble that jumps.
-function Body:AirAct(scramble, now)
-	local bot = self.bot
-	local since
-	if scramble then
-		if not scramble.jumps then return nil end
-		since = scramble.began
-	elseif bot.loco:IsOnGround() or not bot:PlaysJump() then
-		self.airSince = nil
-		return nil
-	else
-		self.airSince = self.airSince or now
-		since = self.airSince
-		if now - since < AIRBORNE then return nil end
+	local engine = nextsoldier.engine
+	if not (engine and engine.NextBotBody) then
+		error("nextsoldier.engine has no NextBotBody" .. (engine and engine.refused and ": " .. engine.refused or ""), 0)
 	end
-	return bot:JumpAct(now - since < JUMP_START_TIME and JumpActs.START or JumpActs.FLOAT)
-end
-
--- Its animation each tick: a scramble's, its jump in the air, the class's
--- (OnUpdateAnimation -> act, rate), else its own; moving, its feet keep to
--- its speed. A death sequence plays out alone. Its cache is built again
--- first if its model has changed.
-function Body:Update(now)
-	if self.native then
-		self.native:Tick()
-		return
-	end
-	local bot = self.bot
-	bot:RefreshCache()
-	if bot.state.life.deathSequence then
-		bot:FrameAdvance()
-		return
-	end
-	bot:BodyAim(now)
-	local scramble = bot.state.loco.scramble
-	local act, rate
-	if scramble and scramble.act then
-		act, rate = scramble.act, scramble.rate
-	else
-		act, rate = self:AirAct(scramble, now), 1
-		if act == nil then act, rate = bot:OnUpdateAnimation() end
-		if act == nil then act, rate = bot:DefaultAnimation() end
-	end
-	if bot:GetActivity() ~= act then bot:StartActivity(act) end
-	if rate then bot:SetPlaybackRate(rate) end
-	if bot:IsMoving() then bot:BodyMoveXY() else bot:FrameAdvance() end
+	bot.body = engine.NextBotBody(bot, {
+		body = BodyHost,
+		mins = hullMins,
+		maxs = hullMaxs,
+		crouchHeight = bot.CrouchHeight,
+		solidMask = bot:GetSolidMask(),
+	})
+	return {}
 end
 
 -------------------------------------------------------------------------------
@@ -176,25 +113,8 @@ function ENT:BodyAim(now) end
 function ENT:HoldType() return HOLD_DEFAULT end
 
 -- Posture (IBody's): crouched, the hull a crouching player's.
-function ENT:IsCrouching()
-	local body = self.state.body
-	if body.native then return body.native:IsCrouching() end
-	return body.crouching
-end
-
-function ENT:SetCrouching(crouching)
-	crouching = crouching == true
-	local body = self.state.body
-	if body.native then
-		body.native:SetCrouching(crouching)
-		body.crouching = crouching
-		return
-	end
-	if crouching == body.crouching then return end
-	body.crouching = crouching
-	local hull = body.hullMaxs
-	self:SetCollisionBounds(body.hullMins, Vector(hull.x, hull.y, crouching and CROUCH_HEIGHT or hull.z))
-end
+function ENT:IsCrouching() return self.body:IsCrouching() end
+function ENT:SetCrouching(crouching) self.body:SetCrouching(crouching == true) end
 
 -- Where it looks from: its model's eyes, else a player's eye height (a
 -- NextBot's EyePos is its hips).

@@ -50,8 +50,7 @@ end
 -- attack if it is in sight and in range (the class's hook, else the body's).
 function Intention:Update(now)
 	local bot = self.bot
-	local senses = bot.state.senses
-	senses:Scan(now)
+	bot:VisionLook()
 	local enemy = bot:GetEnemy()
 	if not enemy then
 		self.stage = nil
@@ -77,7 +76,7 @@ function Intention:Update(now)
 		bot:FaceTowards(enemy)
 	end
 	local weapon = bot:GetActiveWeapon()
-	local visible = senses.sight:Visible(enemy) and senses.sight:Recognized(enemy, now)
+	local visible = bot.vision:Visible(enemy) and bot.vision:Recognized(enemy, now)
 	local attack = Ranges.Attack(distance, ranges, visible, bot:IsMeleeWeapon(weapon))
 	if attack == Ranges.MELEE then
 		if not bot:OnMeleeAttack(enemy, weapon) then bot:MeleeAttack(enemy, weapon) end

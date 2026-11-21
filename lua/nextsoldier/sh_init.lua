@@ -68,7 +68,6 @@ Load("nextsoldier/locomotion/route_record.lua")
 Load("nextsoldier/locomotion/route_walk.lua")
 
 Load("nextsoldier/senses.lua")
-Load("nextsoldier/senses/vision.lua")
 
 Load("nextsoldier/behavior.lua")
 Load("nextsoldier/behavior/intention.lua")

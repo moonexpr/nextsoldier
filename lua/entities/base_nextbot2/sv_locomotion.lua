@@ -110,7 +110,7 @@ function Loco:Update(now)
 		path:Update(bot)
 	end
 	local enemy = bot:GetEnemy()
-	if enemy and bot.state.senses.sight:Visible(enemy) then bot.loco:FaceTowards(enemy:GetPos()) end
+	if enemy and bot.vision:Visible(enemy) then bot.loco:FaceTowards(enemy:GetPos()) end
 end
 
 -- One step of the scramble under way, its momentum stopped; whether one was.
@@ -393,7 +393,7 @@ function ENT:Scramble(motion)
 		at = motion.at,
 		-- made with no violence about it (unseen, unhurt, fighting no one): clever, rewarded
 		done = function()
-			if self.state.senses:Violence(CurTime()) == 0 then self:RewardBattery("ManeuverReward") end
+			if self.vision:Violence(CurTime()) == 0 then self:RewardBattery("ManeuverReward") end
 			if done then done() end
 		end,
 		act = motion.act,

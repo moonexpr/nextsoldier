@@ -39,14 +39,14 @@ end
 -- the enemy where it really is (the networked enemy).
 function ENT:BodyAim(now)
 	local body = self.state.body
-	local sight = self.state.senses.sight
+	local vision = self.vision
 	local enemy = self:GetEnemy()
-	local fighting = enemy ~= nil and sight:Visible(enemy)
+	local fighting = enemy ~= nil and vision:Visible(enemy)
 	local facing = self:GetAngles().y
 	local aim, hand = body.aim, body.hand
 	if fighting then
 		local eye = self:GetEyePosition()
-		local at, moving = sight:Estimate(enemy, now)
+		local at, moving = vision:Estimate(enemy, now)
 		local center = enemy:WorldSpaceCenter() - enemy:GetPos()
 		local point = {
 			x = at.x + center.x,

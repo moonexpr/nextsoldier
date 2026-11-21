@@ -61,7 +61,7 @@ NextSoldier has two kinds of soldier:
   that adopts none keeps `CLuaBehaviour`, and the binding links our actions
   under it ([engine.rs L914-L970](../native/src/engine.rs#L914-L970)). The
   entity's Lua hooks keep running alongside: `Think` handles locomotion and
-  senses, `BodyUpdate` the body
+  attention, `BodyUpdate` ticks the body
   ([base_nextbot2 init.lua L238-L255](../lua/entities/base_nextbot2/init.lua#L238-L255);
   [base_nextsoldier init.lua L61-L80](../lua/entities/base_nextsoldier/init.lua#L61-L80)).
 - **A bot player** (`player.CreateNextSoldier`, a
@@ -182,8 +182,8 @@ state and update are its own file's.
 | [sv_main.lua](../lua/entities/base_nextbot2/sv_main.lua) | the root action | `NextBot2`, the `Action` at the top of its engine `Behavior` |
 | [sv_locomotion.lua](../lua/entities/base_nextbot2/sv_locomotion.lua) | `loco` | The path followed and priced, three ways to move, scrambles, ladders |
 | [sv_jumps.lua](../lua/entities/base_nextbot2/sv_jumps.lua) | `loco`'s jumps | Sprint jumps, ledges, gaps, vaults, hops |
-| [sv_vision.lua](../lua/entities/base_nextbot2/sv_vision.lua) | `senses` | Looks, hearing, the enemy it settles on, attention |
-| [sv_body.lua](../lua/entities/base_nextbot2/sv_body.lua) | `body` | Hull, posture, eyes, animation |
+| [sv_vision.lua](../lua/entities/base_nextbot2/sv_vision.lua) | `self.vision`, `attention` | What its vision asks of the world and the class, the class's hooks it tells, and its attention |
+| [sv_body.lua](../lua/entities/base_nextbot2/sv_body.lua) | `self.body` | What its body asks of the bot and the class, its hull from the profile, eyes and acts |
 | [cl_init.lua](../lua/entities/base_nextbot2/cl_init.lua) | client | Reads the networked look (`LookPoint`), draws the model |
 
 **A class's profile.** Four tables of defaults: `NextBotDefaults`
@@ -200,17 +200,19 @@ without touching the class
 A class with a table of its own lists it in `ProfileTables`.
 
 **Spawn.** `Initialize` reads the profile (`SetupProfile`, `OnProfile`),
-sets health, the host's solid mask and `FL_NPC`, then builds the components
-in this order: `body` (its model, hull and blood), the model cache, `life`,
-`loco` (the engine's locomotion set once from the profile and the host),
-`senses`, `battery`, and the engine components as `self.body`,
-`self.vision` and `self.intention` (`engine.Components`). It then
-adopts its root (`engine.Adopt`, from `RootAction`, which names
+sets health, the host's solid mask and `FL_NPC`, takes the engine's
+components (`engine.Components`: `self.intention`, and the pass-through
+`self.body` and `self.vision` that the next two replace), then builds in this
+order: its body (its model and blood, its hull, and `self.body`, the
+`CLuaNextBotBody`), the model cache, `life`, `loco` (the engine's locomotion
+set once from the profile and the host), `battery`, its vision (`self.vision`,
+the `CLuaNextBotVision`) and its attention. A refusal by either component
+removes the bot. It then adopts its root (`engine.Adopt`, from `RootAction`, which names
 `ENT.Behavior` in `action_registry`) and its legs (`engine.InsertGroup`, from
 `LegsAction`, `ENT.Legs`, or none). A refusal of either removes the bot too
 ([init.lua L73-L117](../lua/entities/base_nextbot2/init.lua#L73-L117)).
-`Reset` begins another life: `life`, `loco`, `senses`, `battery` and the
-networked fields again, and what it holds and how it stands kept
+`Reset` begins another life: `life`, `loco`, `battery`, its vision and body
+(`Reset`), its attention and the networked fields again, and what it holds and how it stands kept
 ([L136-L143](../lua/entities/base_nextbot2/init.lua#L136-L143)).
 
 **Its root and legs.** `NextBot2` is what the intention runs each update:
@@ -228,9 +230,11 @@ engine's own end would come from a destructor, when an `OnEnd` could no
 longer use it. `IsAdopted` says whether the root still holds (false once
 something reset the intention and put a `CLuaBehaviour` back).
 
-**What runs each tick.** `Think` runs `loco:Update` then `senses:Update`
-for a live bot and asks to be called again at once (`NextThink(CurTime())`).
-`BodyUpdate` runs `body:Update`. The intention, at the engine's NextBot
+**What runs each tick.** `Think` runs `loco:Update`, tells the class what
+its vision found (`DrainVision`) and updates its attention, for a live bot, and
+asks to be called again at once (`NextThink(CurTime())`). `BodyUpdate` ticks
+`self.body`. The vision looks as the engine updates it, and again when
+the class's intention asks (`VisionLook`). The intention, at the engine's NextBot
 rate, runs the root and then the legs
 ([init.lua L238-L255](../lua/entities/base_nextbot2/init.lua#L238-L255)).
 What each costs is [PERFORMANCE.md](PERFORMANCE.md)'s.
@@ -307,76 +311,65 @@ a scramble:
 - *Hops* on a command (`Hop`): a vault if one fits, else a plain hop at
   `HOP_SPEED`, run at its next step (`TakeHop`), with why no vault fitted.
 
-**Vision and attention.**
-- *Looking.* A look is every `Vision.ScanInterval` of three factors from 0
-  to 1, `hurry` (its behaviour's `ShouldHurry`), `violence` (hurt lately, a
-  hostile heard, an enemy fought in sight, or its mode's `ScenarioViolence`)
-  and `adherence` (full here, a squad's director's in a class), from 1 s at
-  ease to 0.2 s; exhausted, always the slowest
-  ([sv_vision.lua L180-L192, L267-L284](../lua/entities/base_nextbot2/sv_vision.lua#L180-L192)).
-  Each bot's first look and its look round are phased by entity index over
-  eighths of the interval, so a wave does not look on one tick.
-- *What it sees.* Over every combatant (players, NPCs, NextBots, and what a
-  mode marks `Combatant`), one list rebuilt at most once a second, a
-  hostile (`Disposition` D_HT or D_FR) within 15000 units: seen in a 150°
-  cone, or near (200), or known of, by a line to its centre or its eyes. What
-  its PVS leaves out is not traced, except what it knows of and on every
-  fifth look (`ENT.CullByPVS`, `nextbot2_vision_pvs`)
-  ([L302-L324](../lua/entities/base_nextbot2/sv_vision.lua#L302-L324)).
-- *What it knows.* `nextsoldier.senses.vision`: recognized after 0.1 s,
-  remembered for 30 s, ranked by danger (`OnFetchEnemy`, then priority, then
-  range). Its events become `OnSpotted`, `OnLost`, `OnNewEnemy`,
-  `OnEnemyChange` and `OnLastEnemy`
-  ([L327-L353](../lua/entities/base_nextbot2/sv_vision.lua#L327-L353)).
-- *Hearing.* `OnSound`: a hostile source is known where it was heard and
-  noticed for two seconds wherever it stands; with no enemy the bot faces it.
-  `IsDeaf` and `GetHearingCoefficient` let a class turn that off.
-- *Attention.* Requests to look at an entity or a place, each with a priority
-  and a lifetime, held for that lifetime unless something more pressing asks.
-  What asks is the class's `AttentionStrategy` (`interval`, `urgent`, the
-  base's `path` and `hurt` requests, `Notice`). The focus is networked as
-  four NW2 fields and the clients turn the head
-  ([L19-L47, L150-L175](../lua/entities/base_nextbot2/sv_vision.lua#L19-L47);
-  [shared.lua L114-L171](../lua/entities/base_nextbot2/shared.lua#L114-L171)).
+**The seam: `self.vision` and `self.body`.** A class built on `base_nextbot2` (the soldier is
+one) talks to a bot's vision and body through two handles on the bot, never through
+Lua tables of its own: `self.vision` is its `CLuaNextBotVision` and `self.body` its
+`CLuaNextBotBody`, both in Rust (`engine.NextBotVision`, `engine.NextBotBody`;
+[native/src/nextbot/](../native/src/nextbot)). They stand in the place of the engine's own
+`IVision` and `IBody`, so the engine's questions of them (`GetFieldOfView`,
+`IsLineOfSightClear`, `SetDesiredPosture`, `StartActivity`, `AimHeadTowards`, ...) reach them
+too. A bot without the binary, or whose components it refuses, is removed.
 
-**Body.** The hull from the profile (`_Hull`: a player's 20×72 box, else
-`CollisionBounds`), crouching by `SetCrouching` (36 high), eyes from the
-model's attachment else 64 (28 crouched). Each tick `BodyUpdate` picks its
-activity: a scramble's, then the jump in the air (the jump's start for 0.2 s,
-then the float, once its feet have been off the ground 0.1 s), then the
-class's `OnUpdateAnimation`, then `DefaultAnimation` (the profile's own, else
-a player model's `ACT_HL2MP_*` for its hold type, standing or crouched,
-idle, walking or running). A death sequence plays alone. Acts and the model's
-eyes and `aim_yaw` range are found once in `self.state.cache` and again when
-the model changes
-([sv_body.lua L72-L92](../lua/entities/base_nextbot2/sv_body.lua#L72-L92);
-[shared.lua L187-L203](../lua/entities/base_nextbot2/shared.lua#L187-L203)).
+| Handle | Methods |
+|---|---|
+| `self.vision` | `Look()`, `Events()` (`{ kind, entity }`: `OnSight`, `OnLostSight`, `OnContact`, `OnContactLost`), `Enemy()`, `Visible(ent)`, `Recognized(ent, now)`, `Estimate(ent, at)` (position and velocity as `{ x, y, z }`), `Violence(now)`, `Hurt(ent)`, `Hear(ent, pos)`, `Forget(ent)`, `Reset()` |
+| `self.body` | `Tick()`, `IsCrouching()`, `SetCrouching(b)`, `Attend(key, pos, priority, seconds)`, `Focus()`, `Forget(key)`, `Reset()` |
 
-**Vision and body in Rust.** Where the binary has them, a bot's `IVision` and `IBody`
-are not GMod's `CLuaNextBotVision` and `CLuaNextBotBody` answering from Lua hooks but ours,
-in Rust, taken over their vtables as a bot player's actors are
-(`engine.NextBotVision`, `engine.NextBotBody`;
-[nextbot_bind.rs](../native/src/nextbot_bind.rs),
-[actors_bind.rs `adopt`](../native/src/actors_bind.rs)). Each is plain Rust over interfaces
-and implements its `component` trait, so a test runs it over a table:
+The Lua left in `sv_vision.lua` and `sv_body.lua` is what the handles ask of the bot and its
+class, and the class's hooks they tell in turn; it holds no look, no memory and no animation
+logic:
+
+- *Vision's host.* `NativeWorld` is GMod's own Lua functions for what the engine's trace and
+  PVS code are not read from `server.dll` to give (a line traced, a PVS tested, an entity's
+  centre and eyes, the combatants, swept at most once a second); `NativeOpinion` is the
+  class's say (`Disposition`, `IsMoreDangerous`, the urgency of its looks from `ScanFactors`,
+  what a look costs its battery). `DrainVision` tells the class's `OnSpotted`, `OnLost`,
+  `OnNewEnemy`, `OnEnemyChange` and `OnLastEnemy` what `Events()` says, each tick and after
+  each look its intention makes (`VisionLook`).
+- *Body's host.* `BodyHost` gives the body the bot's ground, motion and activity, the scramble
+  under way, the jump acts its model has, the class's `BodyAim`, `OnUpdateAnimation` and
+  `DefaultAnimation`, and a model's cache refreshed. The engine's update of the body and the
+  entity's `BodyUpdate` both tick it, once a game time.
+- *Attention.* What its head looks at is the body's (`Attend`, `Focus`); `sv_vision.lua` keeps
+  the class's attention strategy (`interval`, `urgent`, `requests`, `Notice`) and tells the
+  clients its focus as networked fields.
+
+What each does in Rust is in the table below. The vision looks every `scan_interval` of its
+urgency, from 1 s at ease to 0.2 s (exhausted: always the slowest; each bot's first look is
+phased by entity index over eighths of the shortest): the hostile within 15000 units, in a
+150° cone or near (200) or noticed (its enemy, whoever hurt it, a noise it heard for two
+seconds), by a line from its eyes to their centre or their eyes, skipping the trace for what
+its PVS leaves out except what it knows of and on every fifth look (`ENT.CullByPVS`,
+`nextbot2_vision_pvs`). It recognizes after 0.1 s, remembers for 30 s and ranks by danger
+(`OnFetchEnemy`, then priority, then range). The body hull comes from the profile
+(`_Hull`, `CrouchHeight`), crouching at once, and its animation each tick is the scramble's,
+then the jump in the air (the start for 0.2 s, then the fall, once its feet have left the ground
+0.1 s), then its class's, then its own.
 
 | Rust | What it is |
 |---|---|
-| [nextbot/known.rs](../native/src/nextbot/known.rs) | What it knows of enemies: `senses/vision.lua` ported (recognition after the reaction time, memory, the contact, the alpha-beta-gamma reading of where an enemy goes) and the urgency of a look |
-| [nextbot/vision.rs](../native/src/nextbot/vision.rs) | `CLuaNextBotVision`: the look (range, cone, near, noticed, PVS cull, two traces), hearing, being hurt, violence, and the `IVision` slots it answers (`GetFieldOfView`, `SetFieldOfView`, `IsLineOfSightClear`, `GetTimeSinceVisible`, ...) |
-| [nextbot/body.rs](../native/src/nextbot/body.rs) | `CLuaNextBotBody`: hull and posture, the choice of animation each tick (a scramble's, the jump in the air, its class's, its own), what its head is asked to look at, and the `IBody` slots it answers (`SetDesiredPosture`, `StartActivity`, `AimHeadTowards`, hull sizes, ...) |
-| [nextbot/world.rs](../native/src/nextbot/world.rs) | `World` and `Opinion`, what vision asks of the world and of the class; `body.rs` has `Anatomy` and `Style` for the body |
+| [nextbot/known.rs](../native/src/nextbot/known.rs) | What it knows of enemies: recognition after the reaction time, memory, the contact, the alpha-beta-gamma reading of where an enemy goes, and the urgency of a look |
+| [nextbot/vision.rs](../native/src/nextbot/vision.rs) | `CLuaNextBotVision`: the look, hearing, being hurt, violence, and the `IVision` slots it answers |
+| [nextbot/body.rs](../native/src/nextbot/body.rs) | `CLuaNextBotBody`: hull and posture, the choice of animation, what its head is asked to look at, and the `IBody` slots it answers |
+| [nextbot/world.rs](../native/src/nextbot/world.rs) | `World` and `Opinion`, what vision asks of the world and of the class; `body.rs` has `Anatomy` and `Style` |
+| [nextbot_bind.rs](../native/src/nextbot_bind.rs) | The binding: Lua-table adapters for those interfaces, the two handles, and an entity removed forgotten by every vision at once so none keeps an address past its entity |
+| [actors_bind.rs `adopt`](../native/src/actors_bind.rs) | Takes a CLuaNextBot's component over, a copy of its class's vtable with the slots the actor answers (see *Actors* below) |
 
-What the components ask is answered by the Lua tables the class gives (`NativeWorld`,
-`NativeOpinion` and `BodyHost` in `sv_vision.lua` and `sv_body.lua`), called through
-`actors_bind::ask`: the trace, the PVS test and an entity's centre are GMod's own Lua
-functions, since the addresses of the engine's trace and PVS code are not read from
-`server.dll` as its vtables are. An entity the engine removes is forgotten by every vision at
-once, so none keeps an address past its entity. The body ticks once a game time, whether the
-engine's update or `BodyUpdate` calls it first. A binary that refuses either component (the
-class not read, or the vtable not as read) leaves the Lua of `sv_vision.lua` and
-`sv_body.lua` to do it, and says so once. None of this has run on a live server: the Rust is
-tested over fakes, the binding compiles for win64 and the Lua parses.
+An *actor* is what answers for an engine component in its slots: a Lua table for a bot
+player's (`engine.Actor`), or a component in Rust for a CLuaNextBot's. None of this has run on
+a live server: the Rust is tested over fakes, the binding compiles for win64 and the Lua
+parses. The traces and the PVS test are still GMod's Lua functions, called from Rust, so
+the cost of a look is unmeasured.
 
 **Console variables.**
 
@@ -590,19 +583,20 @@ the head's own clock ([look.rs L96, L127-L138](../native/src/body/look.rs#L127-L
 
 Each soldier's state is one table, `self.state` (`self.NS` is the same
 table), with one subtable per component (`body`, `intention`, `life`,
-`loco`, `senses`, `net`, `cache`, and `debug`, the engine stack's view),
+`loco`, `attention`, `net`, `cache`, and `debug`, the engine stack's view; its vision and body
+are `self.vision` and `self.body`),
 built in base_nextbot2's
 [init.lua L73-L117](../lua/entities/base_nextbot2/init.lua#L73-L117), the
 soldier's `intention` and its body's weapons and aim in base_nextsoldier's
 ([init.lua L23-L57](../lua/entities/base_nextsoldier/init.lua#L23-L57)).
-`Reset` rebuilds `life`, `loco` and `senses` for each life
+`Reset` rebuilds `life`, `loco`, `battery` and `attention` for each life
 ([L136-L143](../lua/entities/base_nextbot2/init.lua#L136-L143)). Every repath
 allocates a new GMod `PathFollower`
 ([sv_locomotion.lua L278](../lua/entities/base_nextbot2/sv_locomotion.lua#L278)).
-Vision builds a new `seen` table on every look
-([sv_vision.lua L305](../lua/entities/base_nextbot2/sv_vision.lua#L305)).
+Vision builds a new list of what it saw on every look
+([vision.rs `sight`](../native/src/nextbot/vision.rs#L295)).
 One process-wide combatant list is rebuilt at most once a second
-([sv_vision.lua L80-L90](../lua/entities/base_nextbot2/sv_vision.lua#L80-L90)).
+([sv_vision.lua L79-L89](../lua/entities/base_nextbot2/sv_vision.lua#L79-L89)).
 
 ---
 
@@ -855,9 +849,9 @@ missing component itself:
 
 | Missing in GMod | NextSoldier's own | Source |
 |---|---|---|
-| `IVision` with known entities | `nextsoldier.senses.vision`: seen or heard, recognized after a reaction time, remembered, and ranked by danger; the contact pursued out of sight. `ENT:VisionUpdate` traces for it | [sv_vision.lua L1-L3, L302-L344](../lua/entities/base_nextbot2/sv_vision.lua#L302-L344) |
+| `IVision` with known entities | `CLuaNextBotVision` (Rust), `self.vision`: seen or heard, recognized after a reaction time, remembered, and ranked by danger; the contact pursued out of sight | [nextbot/known.rs](../native/src/nextbot/known.rs), [nextbot/vision.rs](../native/src/nextbot/vision.rs) |
 | `IVision::GetClosestKnown` | `vision::closest_known` (Rust) | [vision.rs L5-L20](../native/src/vision.rs#L5-L20) |
-| `IBody::AimHeadTowards` | `body/look.rs` for bot players, run from `Upkeep`; `nextsoldier.body.attention` plus a client-side gaze for NPCs | [look.rs L1-L4](../native/src/body/look.rs#L1-L4), [sv_vision.lua L5-L17](../lua/entities/base_nextbot2/sv_vision.lua#L5-L17) |
+| `IBody::AimHeadTowards` | `body/look.rs` for bot players, run from `Upkeep`; `CLuaNextBotBody`'s attention (`self.body:Attend`, `Focus`) plus a client-side gaze for NPCs | [look.rs L1-L4](../native/src/body/look.rs#L1-L4), [nextbot/body.rs](../native/src/nextbot/body.rs) |
 | `IBody` posture, aim and activity | base_nextbot2's `sv_body.lua`: hull, posture, animation; the soldier's `sv_aim.lua`: the upper body's aim and hold | [sv_body.lua L72-L92](../lua/entities/base_nextbot2/sv_body.lua#L72-L92), [sv_aim.lua L34-L78](../lua/entities/base_nextsoldier/sv_aim.lua#L34-L78) |
 | `IIntention` statechart | the engine's own `Behavior`, through the binding (§1), or the Lua chart | [engine.rs L1-L8](../native/src/engine.rs#L1-L8) |
 
@@ -870,7 +864,7 @@ remembered in C++ at the bot's update rate (`GetPrimaryKnownThreat`,
 `Initialize` through `engine.Components`
 ([actor_bind.rs](../native/src/actor_bind.rs)). As in the SDK, a heard entity
 is a known one whose last known position has not been seen
-(`HasLastKnownPositionBeenSeen`); `senses` does not yet feed its noises to
+(`HasLastKnownPositionBeenSeen`); `self.vision` does not yet feed its noises to
 the engine's set (`AddKnownEntity`).
 
 **`CLuaLocomotion` against `ILocomotion`.** Comparing the wiki's method list

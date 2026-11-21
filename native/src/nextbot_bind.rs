@@ -19,9 +19,9 @@ use crate::component::{Actor, Body, Entity, Vector, Vision};
 use crate::engine::{binding, entity_at, index_of_entity, push_entity, push_vector, Binding};
 use crate::layout::{GET_BODY, GET_VISION, INEXTBOT_OFFSET};
 use crate::nextbot::body::{
-    Anatomy, Animation, CLuaNextBotBody, Frame, JumpPhase, Scramble, Style,
+    Anatomy, Animation, CLuaNextBotBody, Frame, JumpPhase, Scramble, Style, CROUCH_HEIGHT,
 };
-use crate::nextbot::known::{Event, Track};
+use crate::nextbot::known::{Event, Track, SCAN_MIN};
 use crate::nextbot::vision::{phase_of, CLuaNextBotVision, Settings};
 use crate::nextbot::world::{Disposition, Opinion, Urgency, World};
 use foundation::lua::{raise_where, CFunction, GLOBALSINDEX, L, TNUMBER, TTABLE, TUSERDATA};
@@ -290,7 +290,9 @@ impl Opinion for LuaOpinion {
                 "Looked",
                 |l| {
                     l.pushnumber(interval);
-                    1
+                    // how much quicker than its slowest it looked, as its battery pays for it
+                    l.pushnumber(SCAN_MIN / interval);
+                    2
                 },
                 |_| Some(()),
             );
@@ -512,7 +514,8 @@ unsafe fn track_of(l: L, host: c_int) -> Track {
 /// `vision` is its handle. `host` is `{ world = {...}, opinion = {...}, cullByPVS = bool,
 /// track = { alpha, beta, gamma } }`: `world`'s methods are `Combatants`, `Targetable`,
 /// `Alive`, `Center`, `Eyes`, `Facing`, `LineClear`, `InPVS` and `CullsByPVS`, `opinion`'s
-/// `Disposition`, `MoreDangerous`, `Urgency` and `Looked`; each called with the table and the
+/// `Disposition`, `MoreDangerous`, `Urgency` and `Looked` (told the interval and how much
+/// quicker than its slowest it looked); each called with the table and the
 /// bot, then the call's own arguments.
 pub(crate) unsafe extern "C-unwind" fn vision(l: L) -> c_int {
     l.settop(2);
@@ -550,7 +553,8 @@ pub(crate) unsafe extern "C-unwind" fn vision(l: L) -> c_int {
 }
 
 /// engine.NextBotBody(bot, host) -> body: the bot's `IBody` is `CLuaNextBotBody`, and `body`
-/// is its handle. `host` is `{ body = {...}, mins = Vector, maxs = Vector, solidMask = n }`,
+/// is its handle. `host` is `{ body = {...}, mins = Vector, maxs = Vector, crouchHeight = n,
+/// solidMask = n }` (a crouch as high as a crouching player's, where none is said),
 /// `body`'s methods those of `Anatomy` and `Style` (`OnGround`, `Moving`, `Activity`,
 /// `StartActivity`, `SetPlaybackRate`, `FrameAdvance`, `BodyMoveXY`, `SetCollisionBounds`;
 /// `Scramble`, `Dying`, `Refresh`, `Aim`, `PlaysJump`, `JumpAct`, `ClassAnimation`,
@@ -566,6 +570,7 @@ pub(crate) unsafe extern "C-unwind" fn body(l: L) -> c_int {
     l.getfield(2, c"maxs");
     let maxs = vector_top(l);
     let mask = field_number(l, 2, c"solidMask");
+    let crouch = field_number(l, 2, c"crouchHeight").map_or(CROUCH_HEIGHT, |height| height as f32);
     let (Some(mins), Some(maxs), Some(mask)) = (mins, maxs, mask) else {
         raise_where(
             l,
@@ -573,7 +578,7 @@ pub(crate) unsafe extern "C-unwind" fn body(l: L) -> c_int {
         )
     };
     l.settop(2);
-    let frame = match Frame::new(mins, maxs, mask as i32) {
+    let frame = match Frame::new(mins, maxs, crouch, mask as i32) {
         Ok(frame) => frame,
         Err(refused) => raise_where(l, format!("entity {entindex}'s hull: {refused:?}")),
     };
@@ -638,16 +643,19 @@ unsafe extern "C-unwind" fn vision_enemy(l: L) -> c_int {
     1
 }
 
+/// vision:Visible(entity) -> whether it is in sight as of the last look; none, or an entity
+/// that is not valid, is not.
 unsafe extern "C-unwind" fn vision_visible(l: L) -> c_int {
-    let visible = vision_at(l).visible(entity_arg(l, 2));
+    let visible = entity_here(l, 2).is_some_and(|who| vision_at(l).visible(who));
     l.pushboolean(visible as c_int);
     1
 }
 
-/// vision:Recognized(entity, now)
+/// vision:Recognized(entity, now) -> whether it has been in sight for its reaction time, or
+/// was.
 unsafe extern "C-unwind" fn vision_recognized(l: L) -> c_int {
-    let who = entity_arg(l, 2);
-    let recognized = vision_at(l).recognized(who, l.checknumber(3));
+    let now = l.checknumber(3);
+    let recognized = entity_here(l, 2).is_some_and(|who| vision_at(l).recognized(who, now));
     l.pushboolean(recognized as c_int);
     1
 }
@@ -658,14 +666,32 @@ unsafe extern "C-unwind" fn vision_reset(l: L) -> c_int {
     0
 }
 
+/// vision:Forget(entity): it is no more to it, and its contact is picked again.
+unsafe extern "C-unwind" fn vision_forget(l: L) -> c_int {
+    if let Some(who) = entity_here(l, 2) {
+        vision_at(l).forget(who);
+    }
+    0
+}
+
+/// A point or velocity as a plain table `{ x, y, z }`.
+unsafe fn push_plain(l: L, v: [f64; 3]) {
+    l.createtable(0, 3);
+    for (name, axis) in [c"x", c"y", c"z"].into_iter().zip(v) {
+        l.pushnumber(axis);
+        l.setfield(-2, name);
+    }
+}
+
+/// vision:Estimate(entity, at) -> position, velocity: where it believes the entity is at time
+/// `at` and how fast it goes, each `{ x, y, z }`; nothing for one it does not know.
 unsafe extern "C-unwind" fn vision_estimate(l: L) -> c_int {
-    let who = entity_arg(l, 2);
     let at = l.checknumber(3);
-    match vision_at(l).estimate(who, at) {
+    let known = entity_here(l, 2).and_then(|who| vision_at(l).estimate(who, at));
+    match known {
         Some((position, velocity)) => {
-            let narrow = |v: [f64; 3]| [v[0] as f32, v[1] as f32, v[2] as f32];
-            push_vector(l, &narrow(position));
-            push_vector(l, &narrow(velocity));
+            push_plain(l, position);
+            push_plain(l, velocity);
             2
         }
         None => {
@@ -704,6 +730,7 @@ impl Native for NextBotVision {
         (c"Visible", vision_visible),
         (c"Recognized", vision_recognized),
         (c"Reset", vision_reset),
+        (c"Forget", vision_forget),
         (c"Estimate", vision_estimate),
         (c"Hurt", vision_hurt),
         (c"Hear", vision_hear),
