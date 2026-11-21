@@ -514,6 +514,16 @@ unsafe extern "win64" fn bool_int_int<const I: usize>(this: usize, a: i32, b: u3
     answer(slot, || dispatch(this, slot, Call::IntUint(a, b)), own)
 }
 
+unsafe extern "win64" fn bool_int<const I: usize>(this: usize, value: i32) -> bool {
+    let slot = slot_of(I);
+    let own = || {
+        let own: unsafe extern "win64" fn(usize, i32) -> bool =
+            std::mem::transmute(base_slot(slot, this));
+        own(this, value)
+    };
+    answer(slot, || dispatch(this, slot, Call::Int(value)), own)
+}
+
 unsafe extern "win64" fn float_int<const I: usize>(this: usize, value: i32) -> f32 {
     let slot = slot_of(I);
     let own = || {
@@ -598,6 +608,7 @@ fn hook<const I: usize>() -> usize {
         Shape::BoolEntityInt => bool_entity_int::<I> as *const () as usize,
         Shape::BoolIntInt => bool_int_int::<I> as *const () as usize,
         Shape::FloatInt => float_int::<I> as *const () as usize,
+        Shape::BoolInt => bool_int::<I> as *const () as usize,
         Shape::AimEntity => aim_entity::<I> as *const () as usize,
         Shape::AimVector => aim_vector::<I> as *const () as usize,
     }
@@ -608,10 +619,10 @@ macro_rules! hooks {
 }
 
 /// Every slot's hook, by its place in `actors::SLOTS`.
-const HOOKS: [fn() -> usize; 70] = hooks!(
+const HOOKS: [fn() -> usize; 71] = hooks!(
     0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33
     34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64
-    65 66 67 68 69
+    65 66 67 68 69 70
 );
 const _: () = assert!(HOOKS.len() == actors::SLOTS.len());
 
@@ -891,6 +902,102 @@ pub(crate) unsafe fn adopt(
         },
     );
     Ok(names)
+}
+
+/// A bot player's component of `kind`, `entity`'s through its INextBot's getter: the engine
+/// makes it the first time it is asked.
+///
+/// # Safety
+/// `entity` must be a live NextBot player (`binding().player_vtable`), on Lua's thread.
+pub(crate) unsafe fn player_component(entity: usize, kind: Kind) -> usize {
+    let nextbot = entity + PLAYER_INEXTBOT_OFFSET;
+    let get: unsafe extern "win64" fn(usize) -> usize =
+        std::mem::transmute(*(*(nextbot as *const *const usize)).add(kind.accessor()));
+    get(nextbot)
+}
+
+/// A bot player's component of `kind`, at `component`, answers from `actor`, a component in
+/// Rust, in every slot it answers; the rest stay the plain component's own, as `engine.Actor`
+/// gives it a Lua actor. The names it took. Refused, saying why, when the kind is not read from
+/// this binary, the component is neither plain nor already ours, or the actor is of another
+/// kind.
+///
+/// # Safety
+/// `component` must be the live component of `kind` of the bot player at `entity`
+/// (`player_component`), on Lua's thread; the actor is let go with the entity
+/// (`entity_removed`), on unload (`close`) or `unadopt`.
+pub(crate) unsafe fn adopt_player(
+    b: &Binding,
+    entity: usize,
+    kind: Kind,
+    component: usize,
+    actor: Actor,
+) -> Result<Vec<&'static str>, String> {
+    if actor.kind() != kind {
+        return Err(format!(
+            "a {} actor cannot answer a {}",
+            actor.kind().name(),
+            kind.name()
+        ));
+    }
+    let (base, restore) = {
+        let actors = b.actors.borrow();
+        let table = actors.tables[kind.index()].as_ref().map_err(Clone::clone)?;
+        (table.clone(), actors.vtable[kind.index()])
+    };
+    let vtable = *(component as *const usize);
+    let ours = b
+        .actors
+        .borrow()
+        .entries
+        .get(&component)
+        .is_some_and(|e| e.vtable.as_ptr() as usize == vtable);
+    if vtable != restore && !ours {
+        return Err(format!(
+            "the bot player's {} is not a plain {}",
+            kind.name(),
+            kind.class()
+        ));
+    }
+    release(b, component);
+    let planned = actors::plan(kind, |name| actor.answers(name));
+    let mut hooks: Vec<(usize, usize)> = planned
+        .iter()
+        .map(|slot| {
+            let at = actors::SLOTS
+                .iter()
+                .position(|s| s == *slot)
+                .unwrap_or_default();
+            (slot.index, HOOKS[at]())
+        })
+        .collect();
+    hooks.push((actors::DESTRUCTOR, destructor as *const () as usize));
+    let composed = actors::compose(kind, &base, &hooks)
+        .ok_or_else(|| format!("{}'s vtable is not as read", kind.class()))?;
+    let names: Vec<&'static str> = planned.iter().map(|s| s.name).collect();
+    *(component as *mut usize) = composed.as_ptr() as usize;
+    b.actors.borrow_mut().entries.insert(
+        component,
+        Entry {
+            id: None,
+            kind,
+            entity,
+            vtable: composed,
+            base,
+            restore,
+            names: names.clone(),
+            actor,
+        },
+    );
+    Ok(names)
+}
+
+/// The component at `component` answers for itself again: its actor let go, if it has one.
+///
+/// # Safety
+/// On Lua's thread, `component` a live component or one the binding no longer holds.
+pub(crate) unsafe fn unadopt(b: &Binding, component: usize) {
+    release(b, component);
 }
 
 /// engine.Unactor(ply, kind) -> whether it had an actor: the component answers for itself again.

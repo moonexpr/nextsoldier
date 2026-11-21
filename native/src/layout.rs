@@ -73,6 +73,15 @@ pub const ENTITY_TEAM: usize = 0x2A4;
 // 0; sete al; ret` on CBaseEntity, CGMOD_Player and the bot player), and where every SendProp of
 // it puts it. reach.rs holds IsAlive to it before the roster reads it as a field.
 pub const ENTITY_LIFE_STATE: usize = 0x168;
+// CBaseEntity::m_fFlags, whose FL_ONGROUND bit IsOnGround reads (`movzx edx, byte ptr [rbx+0x194];
+// and dl, 1`); m_iEFlags, whose EFL_DIRTY_ABSVELOCITY GetVelocity tests before it has
+// CalcAbsoluteVelocity bring m_vecAbsVelocity up to date and reads it. reach.rs holds both methods
+// to them, and finds CalcAbsoluteVelocity by GetVelocity's call.
+pub const ENTITY_FLAGS: usize = 0x194;
+pub const FL_ONGROUND: u8 = 1;
+pub const ENTITY_EFLAGS: usize = 0x190;
+pub const EFL_DIRTY_ABSVELOCITY: u32 = 1 << 12;
+pub const ENTITY_ABS_VELOCITY: usize = 0x2D4;
 // GMod's player classes, whose IsPlayer answers `mov al, 1; ret`: a real player and a bot player.
 pub const GMOD_PLAYER_CLASS: &str = ".?AVCGMOD_Player@@";
 

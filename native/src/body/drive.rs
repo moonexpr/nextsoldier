@@ -457,6 +457,48 @@ impl Drive {
     }
 }
 
+/// What a command presses on a bot player's input: its move as `SetButtonScale`'s forward
+/// and right (the engine's PhysicsSimulate moves it at its run speed times each, whatever
+/// move keys are held), split against the eyes' new yaw as Source's are (right is yaw - 90);
+/// its other keys as they are.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Presses {
+    /// Along its eyes, -1 to 1.
+    pub forward: f64,
+    /// Across them, to its right, -1 to 1.
+    pub right: f64,
+    /// `IN_DUCK`.
+    pub crouch: bool,
+    /// `IN_JUMP`.
+    pub jump: bool,
+    /// `IN_USE`.
+    pub use_ahead: bool,
+    /// `IN_ATTACK`.
+    pub fire: bool,
+    /// `IN_RELOAD`.
+    pub reload: bool,
+}
+
+/// What `cmd` presses.
+pub fn presses(cmd: &Command) -> Presses {
+    let (forward, right) = match cmd.move_yaw {
+        Some(yaw) => {
+            let off = (yaw - cmd.yaw).to_radians();
+            (off.cos(), -off.sin())
+        }
+        None => (0.0, 0.0),
+    };
+    Presses {
+        forward,
+        right,
+        crouch: cmd.duck,
+        jump: cmd.jump,
+        use_ahead: cmd.use_ahead,
+        fire: cmd.attack,
+        reload: cmd.reload,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1145,5 +1187,88 @@ mod tests {
         };
         let cmd = run(&mut Drive::new(), 0.0, STUCK_TIME * 2.0, falling);
         assert!(near(cmd.move_yaw.expect("moves"), 0.0, 1e-6), "toward it");
+    }
+
+    #[test]
+    fn test_presses_a_move_along_its_eyes_is_forward_and_none_is_nothing() {
+        let along = presses(&Command {
+            move_yaw: Some(30.0),
+            yaw: 30.0,
+            ..Command::default()
+        });
+        assert!(
+            near(along.forward, 1.0, 1e-9) && near(along.right, 0.0, 1e-9),
+            "{along:?}"
+        );
+        let still = presses(&Command {
+            move_yaw: None,
+            yaw: 30.0,
+            ..Command::default()
+        });
+        assert_eq!(
+            (still.forward, still.right),
+            (0.0, 0.0),
+            "standing: no scale"
+        );
+    }
+
+    #[test]
+    fn test_presses_a_move_to_its_left_is_negative_right_and_behind_is_backward() {
+        let left = presses(&Command {
+            move_yaw: Some(90.0),
+            yaw: 0.0,
+            ..Command::default()
+        });
+        assert!(
+            near(left.forward, 0.0, 1e-9) && near(left.right, -1.0, 1e-9),
+            "Source's right is yaw - 90: {left:?}"
+        );
+        let right = presses(&Command {
+            move_yaw: Some(-90.0),
+            yaw: 0.0,
+            ..Command::default()
+        });
+        assert!(near(right.right, 1.0, 1e-9), "{right:?}");
+        let behind = presses(&Command {
+            move_yaw: Some(180.0),
+            yaw: 0.0,
+            ..Command::default()
+        });
+        assert!(
+            near(behind.forward, -1.0, 1e-9) && near(behind.right, 0.0, 1e-9),
+            "{behind:?}"
+        );
+        let diagonal = presses(&Command {
+            move_yaw: Some(45.0),
+            yaw: 0.0,
+            ..Command::default()
+        });
+        let half = 0.5f64.sqrt();
+        assert!(
+            near(diagonal.forward, half, 1e-9) && near(diagonal.right, -half, 1e-9),
+            "{diagonal:?}"
+        );
+    }
+
+    #[test]
+    fn test_presses_carry_the_commands_keys() {
+        let keys = presses(&Command {
+            duck: true,
+            jump: true,
+            use_ahead: true,
+            attack: true,
+            reload: false,
+            ..Command::default()
+        });
+        assert_eq!(
+            (
+                keys.crouch,
+                keys.jump,
+                keys.use_ahead,
+                keys.fire,
+                keys.reload
+            ),
+            (true, true, true, true, false)
+        );
     }
 }

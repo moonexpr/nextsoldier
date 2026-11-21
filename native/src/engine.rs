@@ -64,7 +64,7 @@ pub(crate) struct Binding {
     /// A NextBot player's INextBotPlayerInput vtable, absolute, held to the binary at bind
     /// (`player_input::check`); or why not, which refuses only engine.PressFireButton and
     /// engine.ReleaseFireButton.
-    player_input: Result<usize, String>,
+    pub(crate) player_input: Result<usize, String>,
     entity_list: usize,
     next_id: Cell<u32>,
     free_ids: RefCell<Vec<u32>>,
@@ -76,6 +76,9 @@ pub(crate) struct Binding {
     pub(crate) player_intention: Box<[usize]>,
     pub(crate) intention_update: usize,
     pub(crate) set_eye_angles: usize,
+    /// CBaseEntity::CalcAbsoluteVelocity, absolute (reach.rs): what brings m_vecAbsVelocity up to
+    /// date when m_iEFlags says it is dirty.
+    calc_abs_velocity: usize,
     /// Whether IsAlive is m_lifeState, read as a field (reach.rs).
     alive_is_field: bool,
     /// GMod's player classes' vtables, absolute; empty: IsPlayer asked.
@@ -1129,6 +1132,22 @@ pub(crate) unsafe fn eye_position(entity: usize) -> Point {
     at
 }
 
+/// Whether the entity stands on something: m_fFlags' FL_ONGROUND, as IsOnGround reads it.
+pub(crate) unsafe fn on_ground(entity: usize) -> bool {
+    *((entity + ENTITY_FLAGS) as *const u8) & FL_ONGROUND != 0
+}
+
+/// The entity's velocity in the world, as GetVelocity reads it: m_vecAbsVelocity, brought up to
+/// date first when m_iEFlags says it is dirty.
+pub(crate) unsafe fn abs_velocity(entity: usize) -> Point {
+    if *((entity + ENTITY_EFLAGS) as *const u32) & EFL_DIRTY_ABSVELOCITY != 0 {
+        let calc: unsafe extern "win64" fn(usize) =
+            std::mem::transmute(binding().calc_abs_velocity);
+        calc(entity);
+    }
+    *((entity + ENTITY_ABS_VELOCITY) as *const Point)
+}
+
 pub(crate) unsafe fn eye_angles(entity: usize) -> Angles {
     let get: unsafe extern "win64" fn(usize) -> *const [f32; 3] =
         std::mem::transmute(virtual_at(entity, EYE_ANGLES));
@@ -2129,6 +2148,8 @@ const FUNCTIONS: &[(&CStr, CFunction)] = &[
     (c"TraceLine", crate::nextbot_bind::trace_line),
     (c"InPVS", crate::nextbot_bind::in_pvs),
     (c"Actors", crate::actors_bind::actors),
+    (c"Drive", crate::drive_bind::drive),
+    (c"Undrive", crate::drive_bind::undrive),
     (c"PressFireButton", press_fire_button),
     (c"ReleaseFireButton", release_fire_button),
     (c"PressAltFireButton", press_alt_fire_button),
@@ -2394,6 +2415,7 @@ unsafe fn bind(l: L) -> Result<Binding, String> {
         player_intention,
         intention_update,
         set_eye_angles: base as usize + reach.set_eye_angles,
+        calc_abs_velocity: base as usize + reach.calc_abs_velocity,
         alive_is_field: reach.alive_is_field,
         player_vtables: reach
             .player_vtables

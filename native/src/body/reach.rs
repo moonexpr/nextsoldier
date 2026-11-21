@@ -5,8 +5,8 @@
 
 use crate::image::Image;
 use crate::layout::{
-    ENTITY_LIFE_STATE, ENTITY_TEAM, EYE_ANGLES, EYE_POSITION, GMOD_PLAYER_CLASS, IS_ALIVE,
-    IS_PLAYER, PLAYER_CLASS,
+    ENTITY_ABS_VELOCITY, ENTITY_EFLAGS, ENTITY_FLAGS, ENTITY_LIFE_STATE, ENTITY_TEAM, EYE_ANGLES,
+    EYE_POSITION, GMOD_PLAYER_CLASS, IS_ALIVE, IS_PLAYER, PLAYER_CLASS,
 };
 
 #[derive(Debug, PartialEq)]
@@ -20,6 +20,51 @@ pub struct Reach {
     /// a player is an entity with one of them. Empty when one did not check out: then the
     /// virtual is asked.
     pub player_vtables: Vec<usize>,
+    /// CBaseEntity::CalcAbsoluteVelocity, as an RVA: (this). What GetVelocity calls before it
+    /// reads m_vecAbsVelocity, when m_iEFlags says it is dirty.
+    pub calc_abs_velocity: usize,
+}
+
+/// `movzx edx, byte ptr [rbx + ENTITY_FLAGS]; and dl, 1`: IsOnGround reading FL_ONGROUND.
+fn reads_on_ground(code: &[u8]) -> bool {
+    let read = [
+        &[0x0F, 0xB6, 0x93][..],
+        &(ENTITY_FLAGS as u32).to_le_bytes(),
+        &[0x80, 0xE2, 0x01],
+    ]
+    .concat();
+    code.windows(read.len()).any(|w| w == read)
+}
+
+/// GetVelocity's CalcAbsoluteVelocity, as an RVA, from its code at `from`: after
+/// `mov eax, [rbx + ENTITY_EFLAGS]; shr eax, 12; test al, 1` and before it reads
+/// `movss xmm0, [rbx + ENTITY_ABS_VELOCITY]`, `mov rcx, rbx; call CalcAbsoluteVelocity`. None
+/// when the code is not so.
+fn calc_abs_velocity_call(code: &[u8], from: usize) -> Option<usize> {
+    let dirty = [
+        &[0x8B, 0x83][..],
+        &(ENTITY_EFLAGS as u32).to_le_bytes(),
+        &[0xC1, 0xE8, 0x0C, 0xA8, 0x01],
+    ]
+    .concat();
+    let read = [
+        &[0xF3, 0x0F, 0x10, 0x83][..],
+        &(ENTITY_ABS_VELOCITY as u32).to_le_bytes(),
+    ]
+    .concat();
+    let tested = code.windows(dirty.len()).position(|w| w == dirty)?;
+    let reads = code.windows(read.len()).position(|w| w == read)?;
+    let call = code[tested..reads]
+        .windows(8)
+        .position(|w| w[..4] == [0x48, 0x8B, 0xCB, 0xE8])?
+        + tested;
+    let relative = i32::from_le_bytes([
+        code[call + 4],
+        code[call + 5],
+        code[call + 6],
+        code[call + 7],
+    ]);
+    Some((from as i64 + call as i64 + 8 + relative as i64) as usize)
 }
 
 /// IsAlive as the field: `cmp byte ptr [rcx + ENTITY_LIFE_STATE], 0; sete al; ret`.
@@ -110,6 +155,22 @@ pub fn read(image: &Image) -> Result<Reach, String> {
     if !image.is_code(set_eye_angles) {
         return Err("SetEyeAngles's call lands outside code".into());
     }
+    let on_ground = method(image, "IsOnGround", GLUE_BYTES)?;
+    if !reads_on_ground(&on_ground) {
+        return Err(format!(
+            "IsOnGround no longer reads FL_ONGROUND at {ENTITY_FLAGS:#x}"
+        ));
+    }
+    let velocity_rva = image
+        .lua_method("GetVelocity")
+        .ok_or("GetVelocity is not among server.dll's Lua methods")?;
+    let velocity = method(image, "GetVelocity", GLUE_BYTES)?;
+    let calc_abs_velocity = calc_abs_velocity_call(&velocity, velocity_rva).ok_or(format!(
+        "GetVelocity no longer brings m_vecAbsVelocity ({ENTITY_ABS_VELOCITY:#x}) up to date by m_iEFlags ({ENTITY_EFLAGS:#x})"
+    ))?;
+    if !image.is_code(calc_abs_velocity) {
+        return Err("GetVelocity's CalcAbsoluteVelocity lands outside code".into());
+    }
     let players = [GMOD_PLAYER_CLASS, PLAYER_CLASS];
     let alive_is_field = [".?AVCBaseEntity@@", GMOD_PLAYER_CLASS, PLAYER_CLASS]
         .iter()
@@ -131,6 +192,7 @@ pub fn read(image: &Image) -> Result<Reach, String> {
         set_eye_angles,
         alive_is_field,
         player_vtables,
+        calc_abs_velocity,
     })
 }
 
@@ -165,6 +227,51 @@ mod tests {
             2,
             "CGMOD_Player and the bot player"
         );
+        assert_eq!(
+            reach.calc_abs_velocity, 0x2D_AED0,
+            "CalcAbsoluteVelocity, as GetVelocity calls it in the build read"
+        );
+    }
+
+    /// GetVelocity's bytes in the build read (server.dll, 2026.04.29), from its eflags test to its
+    /// read of the velocity's x, at rva 0x18C5BE.
+    const GET_VELOCITY: [u8; 29] = [
+        0x8B, 0x83, 0x90, 0x01, 0x00, 0x00, 0xC1, 0xE8, 0x0C, 0xA8, 0x01, 0x74, 0x08, 0x48, 0x8B,
+        0xCB, 0xE8, 0xFD, 0xE8, 0x14, 0x00, 0xF3, 0x0F, 0x10, 0x83, 0xD4, 0x02, 0x00, 0x00,
+    ];
+
+    #[test]
+    fn test_calc_abs_velocity_call_lands_where_getvelocity_calls_it() {
+        assert_eq!(
+            calc_abs_velocity_call(&GET_VELOCITY, 0x18_C5BE),
+            Some(0x2D_AED0)
+        );
+        let mut other_field = GET_VELOCITY;
+        other_field[25] = 0xD8;
+        assert_eq!(
+            calc_abs_velocity_call(&other_field, 0x18_C5BE),
+            None,
+            "another velocity"
+        );
+        let mut no_test = GET_VELOCITY;
+        no_test[2] = 0x94;
+        assert_eq!(
+            calc_abs_velocity_call(&no_test, 0x18_C5BE),
+            None,
+            "another flags field"
+        );
+    }
+
+    #[test]
+    fn test_reads_on_ground_only_the_exact_read() {
+        let exact = [0x0F, 0xB6, 0x93, 0x94, 0x01, 0x00, 0x00, 0x80, 0xE2, 0x01];
+        assert!(reads_on_ground(&exact));
+        let mut moved = exact;
+        moved[3] = 0x98;
+        assert!(!reads_on_ground(&moved), "another field");
+        let mut other_bit = exact;
+        other_bit[9] = 0x02;
+        assert!(!reads_on_ground(&other_bit), "another flag");
     }
 
     /// The entity fields the binding reads, as the server's own send tables make them: every

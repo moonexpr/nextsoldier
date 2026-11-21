@@ -27,6 +27,8 @@ pub mod path_compute;
 pub mod path_cost;
 pub(crate) mod path_cost_bind;
 pub mod player_input;
+pub mod player_locomotion;
+pub mod player_posture;
 pub mod root;
 pub mod roster;
 pub mod trace;
@@ -53,6 +55,9 @@ pub(crate) mod actors_bind;
 
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub(crate) mod path_compute_bind;
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub(crate) mod drive_bind;
 
 #[cfg(not(all(windows, target_arch = "x86_64")))]
 pub mod unbound;

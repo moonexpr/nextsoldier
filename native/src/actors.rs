@@ -13,10 +13,10 @@
 //! out: the 42 of `INextBotEventResponder` (Dota's block out), `INextBotComponent`'s `Reset`
 //! (42), `Update` (43), `Upkeep` (44) and `GetBot` (45), then each class's own in declaration
 //! order, a name's overloads together at its first and in reverse. `IBody`'s and `IVision`'s
-//! are held to `layout`'s, which were read from GMod's binary (`actor.rs`); `ILocomotion`'s are
-//! not yet read from it (it has 103 slots, the SDK's 102), so it is refused until they are
-//! ([`Kind::unverified`], docs/gmod-player-bot.md). The binding refuses a kind whose slot count
-//! is not [`Kind::slots`] in the running binary.
+//! are held to `layout`'s, which were read from GMod's binary (`actor.rs`); `ILocomotion`'s to
+//! `layout::LOCOMOTION_METHODS`, read from it with GMod's one extra virtual at 100 (103 slots,
+//! the SDK's 102; root.rs's test). A kind not yet read would be refused ([`Kind::unverified`]).
+//! The binding refuses a kind whose slot count is not [`Kind::slots`] in the running binary.
 
 /// A component a Lua table can actor.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -93,10 +93,7 @@ impl Kind {
     /// binary and held by a test.
     pub fn unverified(self) -> Option<&'static str> {
         match self {
-            Kind::Locomotion => Some(
-                "ILocomotion's slot order is not yet read from the binary (103 slots, the SDK's 102)",
-            ),
-            Kind::Body | Kind::Vision => None,
+            Kind::Locomotion | Kind::Body | Kind::Vision => None,
         }
     }
 
@@ -145,6 +142,8 @@ pub enum Shape {
     BoolIntInt,
     /// `float f(int) const`
     FloatInt,
+    /// `bool f(int) const` (a `PostureType`)
+    BoolInt,
     /// `void AimHeadTowards(CBaseEntity *, LookAtPriorityType, float, INextBotReply *, const char *)`
     AimEntity,
     /// `void AimHeadTowards(const Vector &, LookAtPriorityType, float, INextBotReply *, const char *)`
@@ -322,11 +321,56 @@ mod tests {
         );
     }
 
+    /// ILocomotion's own slots are where the binary has them: every one an actor may answer at
+    /// the slot `layout::LOCOMOTION_METHODS` names it (read from GMod's binary, held by root.rs's
+    /// test, GMod's extra virtual at 100 included); INextBotComponent's below are every kind's.
     #[test]
-    fn test_kind_only_locomotion_waits_for_the_binary() {
-        assert!(Locomotion.unverified().is_some());
-        assert!(Body.unverified().is_none());
-        assert!(Vision.unverified().is_none());
+    fn test_slots_locomotion_is_the_binarys() {
+        let mut held = 0;
+        let own = |s: &&Slot| s.kind == Locomotion && s.index >= crate::layout::LOCOMOTION_FIRST;
+        for slot in SLOTS.iter().filter(own) {
+            assert_eq!(
+                crate::layout::locomotion_slot(slot.name),
+                Some(slot.index),
+                "{} at {}",
+                slot.name,
+                slot.index
+            );
+            held += 1;
+        }
+        assert!(held > 30, "{held} slots held");
+        assert_eq!(
+            find(Locomotion, 82).map(|s| s.name),
+            Some("GetRunSpeed"),
+            "PhysicsSimulate's speed"
+        );
+    }
+
+    /// IBody's IsActualPosture is slot 68, between GetActualPosture and IsPostureMobile, and the
+    /// base's answers true whatever it is asked: so GMod's bot player, whose IBody is the base's,
+    /// reads as crouched to its PhysicsSimulate (which ORs IN_DUCK when it answers
+    /// IsActualPosture(CROUCH)) unless an actor answers it.
+    #[test]
+    fn test_slots_is_actual_posture_is_the_bases_true() {
+        assert_eq!(find(Body, 68).map(|s| s.name), Some("IsActualPosture"));
+        let Some(bytes) = crate::image::server_dll() else {
+            return;
+        };
+        let image = crate::image::Image::parse(&bytes, None).unwrap();
+        let table = image.vtables(crate::layout::BODY_CLASS).unwrap()[0].0;
+        let slot = image.slots(table)[68];
+        assert_eq!(
+            image.code(slot, 3),
+            Some(&[0xB0, 0x01, 0xC3][..]),
+            "mov al, 1; ret"
+        );
+    }
+
+    #[test]
+    fn test_kind_none_waits_for_the_binary() {
+        for kind in KINDS {
+            assert!(kind.unverified().is_none(), "{kind:?}");
+        }
     }
 
     #[test]

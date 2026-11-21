@@ -37,6 +37,9 @@ pub(crate) struct Soldier {
     pub(crate) paced: bool,
     /// Which way its group pushes it, from its last update.
     pub(crate) push: [f32; 2],
+    /// Its keys, made each tick in its Upkeep from its mode's standing orders (`engine.Drive`),
+    /// or none: its keys are its mode's own.
+    pub(crate) drive: Option<crate::drive_bind::Driven>,
 }
 
 /// A soldier's head, once its config is given, on a clock of its own ticks: a player's
@@ -132,10 +135,20 @@ unsafe fn upkeep(this: usize) {
     // every bot's upkeep runs once a tick: what tells the roster a new one has begun
     binding().roster.borrow_mut().upkeep(this);
     let set_eye_angles = binding().set_eye_angles;
-    let Some((entity, headed)) = with_soldier(this, |s| (s.entity, s.head.is_some())) else {
+    let Some((entity, headed, driven)) =
+        with_soldier(this, |s| (s.entity, s.head.is_some(), s.drive.is_some()))
+    else {
         return;
     };
-    if !headed || !is_alive(entity) {
+    if !is_alive(entity) {
+        return;
+    }
+    // a driven soldier's eyes are its drive's
+    if driven {
+        crate::drive_bind::upkeep(this, entity);
+        return;
+    }
+    if !headed {
         return;
     }
     let eye = eye_position(entity);
@@ -250,6 +263,7 @@ pub(crate) unsafe extern "C-unwind" fn create_next_soldier(l: L) -> c_int {
             group: None,
             paced: false,
             push: [0.0, 0.0],
+            drive: None,
         },
     );
     b.player_swap().install(intention);

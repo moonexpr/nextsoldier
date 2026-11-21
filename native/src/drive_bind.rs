@@ -1,0 +1,332 @@
+//! `engine.Drive (ply, orders)`: a NextSoldier bot player driven as TF2's bots drive theirs,
+//! its keys made every tick in its Upkeep (`main_nextsoldier`) from standing orders its mode
+//! sends at think intervals, with no Lua in the tick (`body::drive`).
+//!
+//! Each tick: where it stands and looks, how it moves and whether it stands on something are
+//! read from the player (`engine::eye_position`, `eye_angles`, `abs_velocity`, `on_ground`),
+//! its enemy and where it believes it is from its vision (`engine.NextBotVision`'s, recognized
+//! and in sight), and the command made of them and the orders: its eyes set, its move as its
+//! input's button scale (its locomotion answering `GetRunSpeed` with its gait's speed, the base
+//! `ILocomotion`'s being 0: `player_locomotion`), its crouch as its body's posture (the base
+//! `IBody` answering every posture, so a bot player crouched: `player_posture`), its keys
+//! pressed or released.
+
+use crate::actors::Kind;
+use crate::actors_bind::{adopt_player, player_component, unadopt};
+use crate::behavior::main_nextsoldier::Soldier;
+use crate::body::drive::{presses, Angles, Drive, Pan, Sense, Weapon, V3};
+use crate::component::Actor;
+use crate::engine::{
+    abs_velocity, binding, entity_at, eye_angles, eye_position, intention_of, on_ground,
+    with_soldier,
+};
+use crate::layout::PLAYER_INEXTBOT_OFFSET;
+use crate::player_input::{button_named, OFFSET, SET_BUTTON_SCALE};
+use crate::player_locomotion::PlayerLocomotion;
+use crate::player_posture::PlayerPosture;
+use foundation::lua::{raise_where, L, TNIL, TNUMBER, TTABLE, TUSERDATA};
+use std::ffi::{c_int, CStr};
+use std::rc::Rc;
+
+/// A driven soldier's drive: its keys' memory, its orders, its locomotion and its clock.
+pub(crate) struct Driven {
+    drive: Drive,
+    /// Its standing orders, as a Sense whose readings each tick fills in.
+    orders: Sense,
+    loco: Rc<PlayerLocomotion>,
+    posture: Rc<PlayerPosture>,
+    /// Game time as of its last orders, carried on a tick at a time.
+    now: f64,
+    /// A tick's length.
+    interval: f64,
+}
+
+// Reading the orders -------------------------------------------------------------------
+
+/// The field `name` of the table at `index` (absolute) on the top of the stack.
+unsafe fn field(l: L, index: c_int, name: &CStr) -> c_int {
+    l.getfield(index, name);
+    l.type_of(-1)
+}
+
+unsafe fn number(l: L, index: c_int, name: &CStr) -> Option<f64> {
+    let found = (field(l, index, name) == TNUMBER).then(|| l.tonumber(-1));
+    l.settop(-2);
+    found
+}
+
+unsafe fn required(l: L, index: c_int, name: &CStr) -> f64 {
+    number(l, index, name).unwrap_or_else(|| {
+        raise_where(
+            l,
+            format!("the orders' {} is not a number", name.to_string_lossy()),
+        )
+    })
+}
+
+unsafe fn flag(l: L, index: c_int, name: &CStr) -> bool {
+    field(l, index, name);
+    let on = l.toboolean(-1) != 0;
+    l.settop(-2);
+    on
+}
+
+/// A point: a Vector or a table with x, y and z; none for nil.
+unsafe fn point(l: L, index: c_int, name: &CStr) -> Option<V3> {
+    let kind = field(l, index, name);
+    if kind == TNIL {
+        l.settop(-2);
+        return None;
+    }
+    if kind != TTABLE && kind != TUSERDATA {
+        raise_where(
+            l,
+            format!("the orders' {} is not a point", name.to_string_lossy()),
+        )
+    }
+    let at = l.gettop();
+    let axis = |n: &CStr| required(l, at, n);
+    let p = [axis(c"x"), axis(c"y"), axis(c"z")];
+    l.settop(-2);
+    Some(p)
+}
+
+/// The sub-table `name`, read by `read`; none for nil.
+unsafe fn table<T>(l: L, index: c_int, name: &CStr, read: impl FnOnce(c_int) -> T) -> Option<T> {
+    match field(l, index, name) {
+        TNIL => {
+            l.settop(-2);
+            None
+        }
+        TTABLE => {
+            let found = read(l.gettop());
+            l.settop(-2);
+            Some(found)
+        }
+        _ => raise_where(
+            l,
+            format!("the orders' {} is not a table", name.to_string_lossy()),
+        ),
+    }
+}
+
+/// What the table at 2 orders, and its gait's speed, game time and tick length.
+unsafe fn orders_at(l: L) -> (Sense, f32, f64, f64) {
+    let t = 2;
+    let pan = table(l, t, c"pan", |p| Pan {
+        frequency: required(l, p, c"frequency"),
+        damping: required(l, p, c"damping"),
+        pursuit: required(l, p, c"pursuit"),
+    })
+    .unwrap_or_else(|| raise_where(l, "the orders have no pan".into()));
+    let weapon = table(l, t, c"weapon", |w| Weapon {
+        automatic: flag(l, w, c"automatic"),
+        melee: flag(l, w, c"melee"),
+        reach: required(l, w, c"reach"),
+        clip: required(l, w, c"clip") as i32,
+        reserve: required(l, w, c"reserve") as i32,
+    });
+    let sense = Sense {
+        pos: [0.0; 3],
+        eye_pos: [0.0; 3],
+        eye: Angles::default(),
+        speed: 0.0,
+        climb: 0.0,
+        on_ground: true,
+        target: point(l, t, c"target"),
+        walk: false,
+        crouch_area: flag(l, t, c"crouchArea"),
+        jump_area: flag(l, t, c"jumpArea"),
+        hop: flag(l, t, c"hop"),
+        low_blocked: flag(l, t, c"lowBlocked"),
+        head_blocked: flag(l, t, c"headBlocked"),
+        door_ahead: flag(l, t, c"doorAhead"),
+        look: point(l, t, c"look"),
+        look_priority: flag(l, t, c"lookPriority"),
+        aim: None,
+        aim_velocity: [0.0; 3],
+        pan,
+        aim_radius: number(l, t, c"aimRadius").unwrap_or(0.0),
+        chase: number(l, t, c"chase"),
+        avoid: number(l, t, c"avoid"),
+        fire: flag(l, t, c"fire"),
+        weapon,
+    };
+    (
+        sense,
+        required(l, t, c"speed") as f32,
+        required(l, t, c"now"),
+        required(l, t, c"interval"),
+    )
+}
+
+/// The soldier the bot player at 1 is, by its intention; a Lua error for any other.
+unsafe fn soldier_at(l: L) -> (usize, usize) {
+    let b = binding();
+    let (entity, entindex) = entity_at(l, 1);
+    if entity == 0 || *(entity as *const usize) != b.player_vtable {
+        raise_where(l, format!("entity {entindex} is not a NextBot player"));
+    }
+    let intention = intention_of(entity + PLAYER_INEXTBOT_OFFSET);
+    if with_soldier(intention, |_| ()).is_none() {
+        raise_where(
+            l,
+            format!("player {entindex} was not made with player.CreateNextSoldier"),
+        );
+    }
+    (entity, intention)
+}
+
+/// engine.Drive(ply, orders): the soldier drives itself every tick by these orders until the
+/// next: `now` (game time), `interval` (a tick), `speed` (its gait's), `target` (where it is
+/// sent, or nil), `crouchArea`, `jumpArea`, `hop`, `lowBlocked`, `headBlocked`, `doorAhead`,
+/// `look` (or nil) and `lookPriority`, `pan` ({ frequency, damping, pursuit }), `aimRadius`,
+/// `chase` and `avoid` (or nil), `fire`, `weapon` ({ automatic, melee, reach, clip, reserve },
+/// or nil). Its locomotion answers `GetRunSpeed` with `speed` from the first.
+pub(crate) unsafe extern "C-unwind" fn drive(l: L) -> c_int {
+    l.settop(2);
+    l.checktype(2, TTABLE);
+    let (entity, intention) = soldier_at(l);
+    let (orders, speed, now, interval) = orders_at(l);
+    let driving = with_soldier(intention, |s| match s.drive.as_mut() {
+        Some(driven) => {
+            driven.orders = orders.clone();
+            driven.loco.set_run_speed(speed);
+            driven.now = now;
+            driven.interval = interval;
+            true
+        }
+        None => false,
+    })
+    .unwrap_or(false);
+    if driving {
+        return 0;
+    }
+    let b = binding();
+    let loco = Rc::new(PlayerLocomotion::new(speed));
+    let component = player_component(entity, Kind::Locomotion);
+    if let Err(why) = adopt_player(
+        b,
+        entity,
+        Kind::Locomotion,
+        component,
+        Actor::Locomotion(loco.clone()),
+    ) {
+        raise_where(l, format!("its locomotion cannot be driven: {why}"))
+    }
+    let posture = Rc::new(PlayerPosture::new());
+    let body = player_component(entity, Kind::Body);
+    if let Err(why) = adopt_player(b, entity, Kind::Body, body, Actor::Body(posture.clone())) {
+        unadopt(b, component);
+        raise_where(l, format!("its body cannot be driven: {why}"))
+    }
+    with_soldier(intention, |s| {
+        s.drive = Some(Driven {
+            drive: Drive::new(),
+            orders,
+            loco,
+            posture,
+            now,
+            interval,
+        });
+    });
+    0
+}
+
+/// engine.Undrive(ply) -> whether it was driven: its keys its own again, its locomotion plain.
+pub(crate) unsafe extern "C-unwind" fn undrive(l: L) -> c_int {
+    let (entity, intention) = soldier_at(l);
+    let was = with_soldier(intention, |s: &mut Soldier| s.drive.take().is_some()).unwrap_or(false);
+    if was {
+        unadopt(binding(), player_component(entity, Kind::Locomotion));
+        unadopt(binding(), player_component(entity, Kind::Body));
+    }
+    l.pushboolean(was as c_int);
+    1
+}
+
+// Each tick ------------------------------------------------------------------------------
+
+fn v3(p: [f32; 3]) -> V3 {
+    [p[0] as f64, p[1] as f64, p[2] as f64]
+}
+
+/// A driven soldier's tick: its command, made and pressed. The soldier at `intention` must be
+/// alive; one not driven is left as it is.
+pub(crate) unsafe fn upkeep(intention: usize, entity: usize) {
+    let Some(mut driven) = with_soldier(intention, |s| s.drive.take()).flatten() else {
+        return;
+    };
+    let b = binding();
+    driven.now += driven.interval;
+    let eye = v3(eye_position(entity));
+    let was = eye_angles(entity);
+    let velocity = v3(abs_velocity(entity));
+    let mut sense = driven.orders.clone();
+    sense.pos = eye;
+    sense.eye_pos = eye;
+    sense.eye = Angles {
+        pitch: was.pitch as f64,
+        yaw: was.yaw as f64,
+    };
+    sense.speed = velocity[0].hypot(velocity[1]);
+    sense.climb = velocity[2];
+    sense.on_ground = on_ground(entity);
+    if let Some(vision) = crate::nextbot_bind::vision_of(b, entity) {
+        let engaged = vision
+            .enemy()
+            .filter(|&enemy| vision.visible(enemy) && vision.recognized(enemy, driven.now));
+        if let Some((at, moving)) = engaged.and_then(|enemy| vision.estimate(enemy, driven.now)) {
+            sense.aim = Some(at);
+            sense.aim_velocity = [
+                moving[0] - velocity[0],
+                moving[1] - velocity[1],
+                moving[2] - velocity[2],
+            ];
+        }
+    }
+    let cmd = driven.drive.command(driven.now, driven.interval, &sense);
+    let keys = presses(&cmd);
+    // what its PhysicsSimulate asks its body, which presses IN_DUCK for a crouch
+    driven.posture.set_crouched(keys.crouch);
+    let turned = [cmd.pitch as f32, cmd.yaw as f32, 0.0];
+    if turned[0] != was.pitch || turned[1] != was.yaw {
+        let set: unsafe extern "win64" fn(usize, *const [f32; 3]) =
+            std::mem::transmute(b.set_eye_angles);
+        set(entity, &turned);
+    }
+    if let Ok(vtable) = b.player_input {
+        let input = (entity + OFFSET) as *mut u8;
+        if *(input as *const usize) == vtable {
+            let slot = |n: usize| *(*(input as *const *const usize)).add(n);
+            let scale: unsafe extern "win64" fn(*mut u8, f32, f32) =
+                std::mem::transmute(slot(SET_BUTTON_SCALE));
+            scale(input, keys.forward as f32, keys.right as f32);
+            for (name, wanted) in [
+                ("Crouch", keys.crouch),
+                ("Jump", keys.jump),
+                ("Use", keys.use_ahead),
+                ("Fire", keys.fire),
+                ("Reload", keys.reload),
+            ] {
+                let Some(button) = button_named(name) else {
+                    continue;
+                };
+                if wanted {
+                    let press: unsafe extern "win64" fn(*mut u8, f32) =
+                        std::mem::transmute(slot(button.press));
+                    press(input, -1.0);
+                } else {
+                    let release: unsafe extern "win64" fn(*mut u8) =
+                        std::mem::transmute(slot(button.release));
+                    release(input);
+                }
+            }
+        }
+    }
+    with_soldier(intention, |s| {
+        if s.drive.is_none() {
+            s.drive = Some(driven);
+        }
+    });
+}

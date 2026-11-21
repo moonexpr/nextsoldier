@@ -40,6 +40,14 @@ pub(crate) struct Parts {
     body: Option<Rc<CLuaNextBotBody>>,
 }
 
+/// The vision `engine.NextBotVision` made for the entity at `entity`, while it lives.
+pub(crate) fn vision_of(b: &Binding, entity: usize) -> Option<Rc<CLuaNextBotVision>> {
+    b.npc_parts
+        .borrow()
+        .get(&entity)
+        .and_then(|p| p.vision.clone())
+}
+
 /// A Lua table kept in the registry, let go with this.
 struct Kept(u32);
 

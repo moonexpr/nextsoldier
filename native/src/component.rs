@@ -201,6 +201,7 @@ components! {
         63 SetDesiredPosture VoidInt fn set_desired_posture(posture: i32) -> () = [Call::Int(posture)];
         64 GetDesiredPosture Int fn desired_posture() -> i32 = [Call::Nothing];
         67 GetActualPosture Int fn actual_posture() -> i32 = [Call::Nothing];
+        68 IsActualPosture BoolInt fn is_actual_posture(posture: i32) -> bool = [Call::Int(posture)];
         69 IsPostureMobile Bool fn is_posture_mobile() -> bool = [Call::Nothing];
         70 IsPostureChanging Bool fn is_posture_changing() -> bool = [Call::Nothing];
         71 SetArousal VoidInt fn set_arousal(arousal: i32) -> () = [Call::Int(arousal)];
@@ -278,7 +279,7 @@ mod tests {
             Shape::Void if slot.index == UPDATE => Call::Float(0.1),
             Shape::Void | Shape::Bool | Shape::Float | Shape::Int => Call::Nothing,
             Shape::VoidFloat => Call::Float(2.5),
-            Shape::VoidInt | Shape::FloatInt => Call::Int(3),
+            Shape::VoidInt | Shape::FloatInt | Shape::BoolInt => Call::Int(3),
             Shape::VoidVector | Shape::BoolVector => Call::Vector(v),
             Shape::VoidVectorFloat => Call::VectorFloat(v, 0.5),
             Shape::BoolEntity => Call::Entity(e),
@@ -348,7 +349,8 @@ mod tests {
             | Shape::BoolVector
             | Shape::BoolEntity
             | Shape::BoolEntityInt
-            | Shape::BoolIntInt => Want::Bool,
+            | Shape::BoolIntInt
+            | Shape::BoolInt => Want::Bool,
             Shape::Float | Shape::FloatInt => Want::Float,
             Shape::Int => Want::Int,
             _ => Want::Handled,
