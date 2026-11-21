@@ -133,13 +133,19 @@ unsafe impl Sync for FilterTable {}
 static FILTER: FilterTable = FilterTable([
     should_hit as *const (),
     trace_type as *const (),
-    answers_no as *const (),
+    answers_yes as *const (),
     answers_no as *const (),
     answers_no as *const (),
     answers_no as *const (),
     answers_no as *const (),
     answers_no as *const (),
 ]);
+
+/// The filter's third virtual, which `TraceRay` turns into a flag (`or ebx, 8`) for what the
+/// engine traces against: yes, for what a bullet is stopped by includes the static props.
+unsafe extern "win64" fn answers_yes(_this: *const Filter) -> usize {
+    1
+}
 
 /// What a virtual of the filter that the SDK does not name is answered: no, and nothing done.
 unsafe extern "win64" fn answers_no(_this: *const Filter) -> usize {
