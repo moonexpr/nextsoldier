@@ -1,4 +1,7 @@
--- Body (IBody): its hull and posture, its animation, where it looks from.
+-- Body (IBody): its hull and posture, its animation, where it looks from. Where the binary
+-- has CLuaNextBotBody (engine.NextBotBody) the hull, posture, attention and the choice of
+-- animation are Rust's, as its IBody: BodyHost is what it asks of this bot and its class
+-- (hold type, scramble, jump acts) and the Lua below it its fallback.
 -- What it holds and where it aims are a class's (BodyAim, HoldType: base_nextsoldier's
 -- sv_aim and sv_weapons). Its state is self.state.body.
 
@@ -21,6 +24,67 @@ local HOLD_ACT_NAMES = {
 }
 local HOLD_DEFAULT = "normal"
 
+-- What CLuaNextBotBody asks of its bot and class (engine.NextBotBody's host): each method is
+-- called with its table and the bot, then its own arguments.
+local BodyHost = {}
+
+function BodyHost.OnGround(_, bot) return bot.loco:IsOnGround() end
+function BodyHost.Moving(_, bot) return bot:IsMoving() end
+function BodyHost.Activity(_, bot) return bot:GetActivity() end
+function BodyHost.StartActivity(_, bot, act) bot:StartActivity(act) end
+function BodyHost.SetPlaybackRate(_, bot, rate) bot:SetPlaybackRate(rate) end
+function BodyHost.FrameAdvance(_, bot) bot:FrameAdvance() end
+function BodyHost.BodyMoveXY(_, bot) bot:BodyMoveXY() end
+function BodyHost.SetCollisionBounds(_, bot, mins, maxs) bot:SetCollisionBounds(mins, maxs) end
+
+-- The scramble under way: what it plays (act, rate), whether it plays its jump, and when it began.
+function BodyHost.Scramble(_, bot)
+	local scramble = bot.state.loco.scramble
+	if not scramble then return nil end
+	return { act = scramble.act, rate = scramble.rate, jumps = scramble.jumps, began = scramble.began }
+end
+
+function BodyHost.Dying(_, bot) return bot.state.life.deathSequence ~= nil end
+function BodyHost.Refresh(_, bot) bot:RefreshCache() end
+function BodyHost.Aim(_, bot, now) bot:BodyAim(now) end
+function BodyHost.PlaysJump(_, bot) return bot:PlaysJump() end
+
+-- The act its model plays for a phase of a jump: 0 its start, 1 the fall.
+function BodyHost.JumpAct(_, bot, phase)
+	return bot:JumpAct(phase == 0 and JumpActs.START or JumpActs.FLOAT)
+end
+
+function BodyHost.ClassAnimation(_, bot)
+	local act, rate = bot:OnUpdateAnimation()
+	if act == nil then return nil end
+	return { act = act, rate = rate }
+end
+
+function BodyHost.DefaultAnimation(_, bot)
+	local act, rate = bot:DefaultAnimation()
+	return { act = act, rate = rate }
+end
+
+-- Its body as the binary's CLuaNextBotBody, or nil where the binary has none (or refuses it,
+-- which is said once).
+local refusedNative
+local function NativeBody(bot, hullMins, hullMaxs)
+	local engine = nextsoldier.engine
+	if not (engine and engine.NextBotBody) then return nil end
+	local ok, native = pcall(engine.NextBotBody, bot, {
+		body = BodyHost,
+		mins = hullMins,
+		maxs = hullMaxs,
+		solidMask = bot:GetSolidMask(),
+	})
+	if ok then return native end
+	if not refusedNative then
+		refusedNative = true
+		ErrorNoHalt("base_nextbot2: no native body, its body is Lua's: " .. tostring(native) .. "\n")
+	end
+	return nil
+end
+
 local Body = {}
 Body.__index = Body
 
@@ -40,6 +104,9 @@ function Body.Initialize(bot)
 		crouching = false,
 		-- when its feet left the ground, or nil on it
 		airSince = nil,
+		-- its CLuaNextBotBody, where the binary has one: it keeps its posture and what it
+		-- looks at, and chooses its animation
+		native = NativeBody(bot, hullMins, hullMaxs),
 	}, Body)
 end
 
@@ -70,6 +137,10 @@ end
 -- its speed. A death sequence plays out alone. Its cache is built again
 -- first if its model has changed.
 function Body:Update(now)
+	if self.native then
+		self.native:Tick()
+		return
+	end
 	local bot = self.bot
 	bot:RefreshCache()
 	if bot.state.life.deathSequence then
@@ -105,11 +176,20 @@ function ENT:BodyAim(now) end
 function ENT:HoldType() return HOLD_DEFAULT end
 
 -- Posture (IBody's): crouched, the hull a crouching player's.
-function ENT:IsCrouching() return self.state.body.crouching end
+function ENT:IsCrouching()
+	local body = self.state.body
+	if body.native then return body.native:IsCrouching() end
+	return body.crouching
+end
 
 function ENT:SetCrouching(crouching)
 	crouching = crouching == true
 	local body = self.state.body
+	if body.native then
+		body.native:SetCrouching(crouching)
+		body.crouching = crouching
+		return
+	end
 	if crouching == body.crouching then return end
 	body.crouching = crouching
 	local hull = body.hullMaxs

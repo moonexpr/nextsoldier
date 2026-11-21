@@ -170,6 +170,13 @@ impl CLuaNextBotVision {
             .is_ok_and(|state| state.known.visible(who))
     }
 
+    /// Whether `who` is recognized as of `now`: in sight for the reaction time, or so once.
+    pub fn recognized(&self, who: Entity, now: f64) -> bool {
+        self.state
+            .try_borrow()
+            .is_ok_and(|state| state.known.recognized(who, now))
+    }
+
     /// Where it believes `who` is at `at`, and how fast it goes then.
     pub fn estimate(&self, who: Entity, at: f64) -> Option<(V3, V3)> {
         self.state.try_borrow().ok()?.known.estimate(who, at)
@@ -867,6 +874,17 @@ mod tests {
         vision.forget(who(2));
         look_at(&vision, &world, 1.0);
         assert!(!vision.visible(who(2)));
+    }
+
+    #[test]
+    fn test_recognized_after_the_reaction_time_in_sight() {
+        let (world, opinion) = (Table::new(), Hates::new());
+        let vision = bot(&world, &opinion);
+        world.put(who(2), at(500.0, 0.0));
+        look_at(&vision, &world, 0.0);
+        assert!(!vision.recognized(who(2), 0.05));
+        assert!(vision.recognized(who(2), REACTION));
+        assert!(!vision.recognized(who(9), 5.0), "one it does not know");
     }
 
     #[test]

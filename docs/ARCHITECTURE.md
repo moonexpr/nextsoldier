@@ -352,6 +352,32 @@ the model changes
 ([sv_body.lua L72-L92](../lua/entities/base_nextbot2/sv_body.lua#L72-L92);
 [shared.lua L187-L203](../lua/entities/base_nextbot2/shared.lua#L187-L203)).
 
+**Vision and body in Rust.** Where the binary has them, a bot's `IVision` and `IBody`
+are not GMod's `CLuaNextBotVision` and `CLuaNextBotBody` answering from Lua hooks but ours,
+in Rust, taken over their vtables as a bot player's puppets are
+(`engine.NextBotVision`, `engine.NextBotBody`;
+[nextbot_bind.rs](../native/src/nextbot_bind.rs),
+[puppet_bind.rs `adopt`](../native/src/puppet_bind.rs)). Each is plain Rust over interfaces
+and implements its `component` trait, so a test runs it over a table:
+
+| Rust | What it is |
+|---|---|
+| [nextbot/known.rs](../native/src/nextbot/known.rs) | What it knows of enemies: `senses/vision.lua` ported (recognition after the reaction time, memory, the contact, the alpha-beta-gamma reading of where an enemy goes) and the urgency of a look |
+| [nextbot/vision.rs](../native/src/nextbot/vision.rs) | `CLuaNextBotVision`: the look (range, cone, near, noticed, PVS cull, two traces), hearing, being hurt, violence, and the `IVision` slots it answers (`GetFieldOfView`, `SetFieldOfView`, `IsLineOfSightClear`, `GetTimeSinceVisible`, ...) |
+| [nextbot/body.rs](../native/src/nextbot/body.rs) | `CLuaNextBotBody`: hull and posture, the choice of animation each tick (a scramble's, the jump in the air, its class's, its own), what its head is asked to look at, and the `IBody` slots it answers (`SetDesiredPosture`, `StartActivity`, `AimHeadTowards`, hull sizes, ...) |
+| [nextbot/world.rs](../native/src/nextbot/world.rs) | `World` and `Opinion`, what vision asks of the world and of the class; `body.rs` has `Anatomy` and `Style` for the body |
+
+What the components ask is answered by the Lua tables the class gives (`NativeWorld`,
+`NativeOpinion` and `BodyHost` in `sv_vision.lua` and `sv_body.lua`), called through
+`puppet_bind::ask`: the trace, the PVS test and an entity's centre are GMod's own Lua
+functions, since the addresses of the engine's trace and PVS code are not read from
+`server.dll` as its vtables are. An entity the engine removes is forgotten by every vision at
+once, so none keeps an address past its entity. The body ticks once a game time, whether the
+engine's update or `BodyUpdate` calls it first. A binary that refuses either component (the
+class not read, or the vtable not as read) leaves the Lua of `sv_vision.lua` and
+`sv_body.lua` to do it, and says so once. None of this has run on a live server: the Rust is
+tested over fakes, the binding compiles for win64 and the Lua parses.
+
 **Console variables.**
 
 | Variable | Default | What it does |

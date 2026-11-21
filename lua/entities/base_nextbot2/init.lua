@@ -137,7 +137,8 @@ function ENT:Reset()
 	local state = self.state
 	state.life = Life()
 	state.loco = Loco.New(self)
-	state.senses = Senses.New(self)
+	-- its vision in the binary is kept: it begins again (Senses.New)
+	state.senses = Senses.New(self, state.senses)
 	state.battery = NewBattery(self)
 	self:SetupNWProps()
 end
@@ -171,8 +172,10 @@ function ENT:IsDown() return false end
 function ENT:OnInjured(dmg)
 	local attacker = dmg:GetAttacker()
 	if IsValid(attacker) and attacker ~= self then
-		self.state.senses.attacker = attacker
-		self.state.senses.hurtAt = CurTime()
+		local senses = self.state.senses
+		senses.attacker = attacker
+		senses.hurtAt = CurTime()
+		if senses.native then senses.native:Hurt(attacker) end
 		self:AttendAs("hurt", attacker)
 		self:Refocus()
 	end

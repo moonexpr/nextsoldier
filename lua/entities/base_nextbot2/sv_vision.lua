@@ -2,6 +2,12 @@
 -- enemy it settles on, and its attention: what its head looks at. Its state
 -- is self.state.senses.
 --
+-- Where the binary has CLuaNextBotVision (engine.NextBotVision), the looks, what it knows and
+-- its memory are Rust's, as its IVision: this file keeps what a class has its say over (who
+-- it is hostile to, which threat is the worse, how urgent its looks are: NativeOpinion) and
+-- what reaches GMod's own Lua functions (NativeWorld), and tells the class's hooks what the
+-- vision tells it (Drain). Otherwise the looks below are Lua's.
+--
 -- Attention (nextsoldier.body.attention: native where the binary is, else
 -- its Lua twin) takes requests to look at an entity or a place, each with a
 -- priority and a lifetime, and holds its focus for that lifetime unless
@@ -106,6 +112,101 @@ end
 
 local function Hostile(disposition) return disposition == D_HT or disposition == D_FR end
 
+-------------------------------------------------------------------------------
+-- What CLuaNextBotVision asks of the world and of a class (engine.NextBotVision's host): each
+-- method is called with its table and the bot, then its own arguments.
+
+local NativeWorld = {}
+
+function NativeWorld.Combatants(_, bot) return Combatants(CurTime()) end
+
+function NativeWorld.Targetable(_, bot, other)
+	return IsValid(other) and other:Health() > 0 and not other:IsFlagSet(FL_NOTARGET)
+end
+
+function NativeWorld.Alive(_, bot, other) return Alive(other) end
+function NativeWorld.Center(_, bot, other) return IsValid(other) and other:WorldSpaceCenter() or nil end
+function NativeWorld.Eyes(_, bot, other) return IsValid(other) and EyesOf(other) or nil end
+function NativeWorld.Facing(_, bot, who) return IsValid(who) and who:GetForward() or nil end
+
+-- The line from `from` to `to` reaches `other` (or nothing, when there is no other).
+function NativeWorld.LineClear(_, bot, from, to, other)
+	local tr = util.TraceLine({ start = from, endpos = to, mask = MASK_SHOT, filter = bot })
+	if IsValid(other) then return not tr.Hit or tr.Entity == other end
+	return not tr.Hit
+end
+
+function NativeWorld.InPVS(_, bot, other) return bot:TestPVS(other) end
+function NativeWorld.CullsByPVS() return PVS_CULL:GetBool() end
+
+local NativeOpinion = {}
+
+function NativeOpinion.Disposition(_, bot, other) return (bot:Disposition(other)) end
+function NativeOpinion.MoreDangerous(_, bot, a, b) return bot:IsMoreDangerous(a, b) end
+
+-- Its looks' urgency (ScanFactors: its hurry, its violence and its adherence), and whether its
+-- battery leaves it the means to look often.
+function NativeOpinion.Urgency(_, bot, now)
+	local hurry, violence, adherence = bot:ScanFactors(now)
+	return { hurry = hurry, violence = violence, adherence = adherence, exhausted = bot:IsExhausted() }
+end
+
+-- A look costs its battery by how fast it looks (Senses:Scan's).
+function NativeOpinion.Looked(_, bot, interval)
+	local curve = bot.BatteryDefaults.ScanCurve or 1
+	bot:SpendBattery("ScanCost", (Vision.SCAN_MIN / interval) ^ curve)
+end
+
+-- Its vision's own reading of what it knows, as `senses.sight` has it (nextsoldier.senses.vision's
+-- Visible, Recognized and Estimate, whose points are tables).
+local function NativeSight(native)
+	local function Plain(v) return { x = v.x, y = v.y, z = v.z } end
+	return {
+		Visible = function(_, ent) return IsValid(ent) and native:Visible(ent) end,
+		Recognized = function(_, ent, now) return IsValid(ent) and native:Recognized(ent, now) end,
+		Estimate = function(_, ent, at)
+			local position, velocity = native:Estimate(ent, at)
+			if not position then return nil end
+			return Plain(position), Plain(velocity)
+		end,
+	}
+end
+
+-- Its attention, kept by its body (CLuaNextBotBody), as nextsoldier.body.attention is: what
+-- the engine's own AimHeadTowards asks reaches it too.
+local function NativeAttention(body)
+	return {
+		Track = function(_, now, key, x, y, z, priority, seconds)
+			body:Attend(key, Vector(x, y, z), priority, seconds)
+		end,
+		Focus = function()
+			local key, point = body:Focus()
+			if key then return key, point.x, point.y, point.z end
+		end,
+		Forget = function(_, key) body:Forget(key) end,
+	}
+end
+
+-- Its vision as the binary's CLuaNextBotVision, or nil where the binary has none (or refuses
+-- it, which is said once).
+local refusedNative
+local function NativeVision(bot)
+	local engine = nextsoldier.engine
+	if not (engine and engine.NextBotVision) then return nil end
+	local ok, native = pcall(engine.NextBotVision, bot, {
+		world = NativeWorld,
+		opinion = NativeOpinion,
+		cullByPVS = bot.CullByPVS,
+		track = Host.current:Marksmanship().track,
+	})
+	if ok then return native end
+	if not refusedNative then
+		refusedNative = true
+		ErrorNoHalt("base_nextbot2: no native vision, its looks are Lua's: " .. tostring(native) .. "\n")
+	end
+	return nil
+end
+
 local Senses = {}
 Senses.__index = Senses
 
@@ -115,23 +216,18 @@ local function Phased(bot, interval)
 	return CurTime() + interval * (bot:EntIndex() % PHASES) / PHASES
 end
 
-function Senses.New(bot)
-	return setmetatable({
+function Senses.New(bot, previous)
+	local self = setmetatable({
 		bot = bot,
 		-- its sight with its host's marksmanship: how its eyes read where an
 		-- enemy is going (nextsoldier.senses.vision's track)
-		sight = Vision.New({
-			reaction = REACTION,
-			memory = MEMORY,
-			unseen = true,
-			track = Host.current:Marksmanship().track,
-		}),
+		sight = nil,
 		-- the next look for enemies (Scan), and how many it has made
 		nextLook = Phased(bot, LOOK_INTERVAL),
 		looks = 0,
 		-- what its head looks at, as its strategy asks, the priority each was
 		-- asked at, by key, and the next look round (Update)
-		attention = Attention.New(),
+		attention = nil,
 		strategy = bot:AttentionStrategy(),
 		priorities = {},
 		nextFocus = Phased(bot, bot:AttentionStrategy().interval),
@@ -144,13 +240,39 @@ function Senses.New(bot)
 		enemy = nil,
 		-- which of two is the more dangerous, as vision ranks them
 		better = function(a, b) return bot:IsMoreDangerous(a, b) end,
+		-- its CLuaNextBotVision, where the binary has one: it looks, remembers and ranks
+		native = nil,
 	}, Senses)
+	local native = previous and previous.native or NativeVision(bot)
+	if native then
+		if previous and previous.native then native:Reset() end
+		self.native = native
+		self.sight = NativeSight(native)
+	else
+		self.sight = Vision.New({
+			reaction = REACTION,
+			memory = MEMORY,
+			unseen = true,
+			track = Host.current:Marksmanship().track,
+		})
+	end
+	local body = bot.state.body and bot.state.body.native
+	self.attention = body and NativeAttention(body) or Attention.New()
+	return self
+end
+
+-- What its vision has told since: the class's hooks hear of it (VisionTell). Nothing where its
+-- looks are Lua's, which tell as they look.
+function Senses:Drain()
+	local native = self.native
+	if native then self.bot:VisionTell(native:Events()) end
 end
 
 -- Each tick, a look round at its strategy's interval: whatever wants its
 -- eyes noticed, then its focus told to the clients (the networked look);
 -- an entity removed is forgotten at once.
 function Senses:Update(now)
+	self:Drain()
 	if now < self.nextFocus then return end
 	local bot, attention, strategy = self.bot, self.attention, self.strategy
 	self.nextFocus = now + strategy.interval
@@ -178,6 +300,13 @@ end
 -- the dead forgotten before any is ranked, then what it sees now
 -- (VisionUpdate).
 function Senses:Scan(now)
+	if self.native then
+		-- its own looks come as the engine updates it; this one is at its intention's pace, and
+		-- neither is before its time
+		self.native:Look()
+		self:Drain()
+		return
+	end
 	if now < self.nextLook then return end
 	local bot = self.bot
 	local interval = bot:ScanInterval(now)
@@ -199,6 +328,7 @@ end
 -- How violent it is about it now, from 0 to 1: an enemy fought in sight, being hurt lately
 -- (falling off over HURT_SPAN), a hostile heard lately.
 function Senses:Violence(now)
+	if self.native then return self.native:Violence(now) end
 	local violence = math.max(0, 1 - (now - self.hurtAt) / HURT_SPAN)
 	local enemy = self.enemy
 	if IsValid(enemy) and self.sight:Visible(enemy) then violence = math.max(violence, FIGHT_VIOLENCE) end
@@ -327,18 +457,20 @@ end
 function ENT:VisionTell(events)
 	local senses = self.state.senses
 	for _, event in ipairs(events) do
+		-- a Lua look's event holds its enemy as `handle`, its CLuaNextBotVision's as `entity`
+		local handle = event.entity or event.handle
 		if event.kind == Vision.SIGHT then
-			self:OnSpotted(event.handle)
+			self:OnSpotted(handle)
 		elseif event.kind == Vision.LOST_SIGHT then
-			self:OnLost(event.handle)
+			self:OnLost(handle)
 		elseif event.kind == Vision.CONTACT then
 			local old = self:GetEnemy()
-			senses.enemy = event.handle
+			senses.enemy = handle
 			-- a first enemy is new; another after it is a change (DrGBase's split)
-			if old then self:OnEnemyChange(old, event.handle) else self:OnNewEnemy(event.handle) end
+			if old then self:OnEnemyChange(old, handle) else self:OnNewEnemy(handle) end
 		elseif event.kind == Vision.CONTACT_LOST then
 			senses.enemy = nil
-			self:OnLastEnemy(event.handle)
+			self:OnLastEnemy(handle)
 		end
 	end
 end
@@ -359,8 +491,13 @@ function ENT:OnSound(ent, sound)
 	if not IsValid(ent) or not Hostile(self:Disposition(ent)) then return end
 	local senses = self.state.senses
 	local now = CurTime()
-	senses.noticed[ent] = now + HEARD_NOTICE
 	if not self:HasEnemy() then self:FaceTowards(sound.Pos) end
+	if senses.native then
+		-- known where it was heard, and noticed for its next looks wherever it stands
+		senses.native:Hear(ent, sound.Pos)
+		return
+	end
+	senses.noticed[ent] = now + HEARD_NOTICE
 	-- known where it was heard, as TF2's OnSound adds a known entity
 	self:VisionTell(senses.sight:Hear(now, ent, sound.Pos, senses.better))
 end

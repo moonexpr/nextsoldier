@@ -154,6 +154,9 @@ pub struct CLuaNextBotBody {
     arousal: Cell<i32>,
     /// When its feet left the ground, none on it.
     air_since: Cell<Option<f64>>,
+    /// When it last ticked: it ticks once a game time, however many ask (the engine's update
+    /// and its entity's `BodyUpdate` may both).
+    ticked: Cell<Option<f64>>,
     attention: RefCell<Attention>,
 }
 
@@ -168,6 +171,7 @@ impl CLuaNextBotBody {
             crouching: Cell::new(false),
             arousal: Cell::new(0),
             air_since: Cell::new(None),
+            ticked: Cell::new(None),
             attention: RefCell::new(Attention::new()),
         }
     }
@@ -254,12 +258,15 @@ impl CLuaNextBotBody {
     /// Each tick: a scramble's animation, its jump in the air, its class's, else its own;
     /// moving, its feet keep to its speed. A death sequence plays out alone.
     pub fn tick(&self) {
+        let now = self.anatomy.now();
+        if self.ticked.replace(Some(now)) == Some(now) {
+            return;
+        }
         self.style.refresh();
         if self.style.dying() {
             self.anatomy.frame_advance();
             return;
         }
-        let now = self.anatomy.now();
         self.style.aim(now);
         let (activity, rate) = self.animation(now);
         if self.anatomy.activity() != activity {
@@ -306,6 +313,7 @@ impl Body for CLuaNextBotBody {
         self.set_crouching(false);
         self.arousal.set(0);
         self.air_since.set(None);
+        self.ticked.set(None);
         *self.attention.borrow_mut() = Attention::new();
         Some(())
     }
@@ -669,6 +677,7 @@ mod tests {
         assert_eq!(scene.activity.get(), STANDING);
         assert_eq!(scene.advanced.get(), 1, "standing: its frame advances");
         scene.moving.set(true);
+        scene.now.set(0.1);
         body.tick();
         assert_eq!(scene.activity.get(), WALKING);
         assert_eq!(scene.moved.get(), 1, "moving: its feet keep to its speed");
@@ -676,9 +685,23 @@ mod tests {
     }
 
     #[test]
+    fn test_tick_twice_in_one_game_time_is_one_tick() {
+        let (scene, body) = body();
+        scene.now.set(2.0);
+        body.tick();
+        body.tick();
+        assert_eq!(scene.advanced.get(), 1, "its frame advances once");
+        assert_eq!(scene.refreshed.get(), 1);
+        scene.now.set(2.1);
+        body.tick();
+        assert_eq!(scene.advanced.get(), 2);
+    }
+
+    #[test]
     fn test_tick_an_activity_already_playing_is_not_started_again() {
         let (scene, body) = body();
         body.tick();
+        scene.now.set(0.1);
         body.tick();
         assert_eq!(scene.started.borrow()[..], [STANDING]);
     }

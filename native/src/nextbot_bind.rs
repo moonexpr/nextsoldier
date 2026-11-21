@@ -13,7 +13,7 @@
 //! lives, and let go with it. An entity the engine removes is forgotten by every vision at
 //! once (`entity_removed`), so none holds an address past its entity.
 
-use crate::component::{Entity, Puppet, Vector};
+use crate::component::{Body, Entity, Puppet, Vector, Vision};
 use crate::engine::{binding, entity_at, index_of_entity, push_entity, push_vector, Binding};
 use crate::layout::{GET_BODY, GET_VISION, INEXTBOT_OFFSET};
 use crate::nextbot::body::{
@@ -644,6 +644,20 @@ unsafe extern "C-unwind" fn vision_visible(l: L) -> c_int {
     1
 }
 
+/// vision:Recognized(entity, now)
+unsafe extern "C-unwind" fn vision_recognized(l: L) -> c_int {
+    let who = entity_arg(l, 2);
+    let recognized = vision_at(l).recognized(who, l.checknumber(3));
+    l.pushboolean(recognized as c_int);
+    1
+}
+
+/// vision:Reset(): a life begins again.
+unsafe extern "C-unwind" fn vision_reset(l: L) -> c_int {
+    vision_at(l).reset();
+    0
+}
+
 unsafe extern "C-unwind" fn vision_estimate(l: L) -> c_int {
     let who = entity_arg(l, 2);
     let at = l.checknumber(3);
@@ -688,6 +702,8 @@ impl Native for NextBotVision {
         (c"Events", vision_events),
         (c"Enemy", vision_enemy),
         (c"Visible", vision_visible),
+        (c"Recognized", vision_recognized),
+        (c"Reset", vision_reset),
         (c"Estimate", vision_estimate),
         (c"Hurt", vision_hurt),
         (c"Hear", vision_hear),
@@ -700,6 +716,12 @@ pub(crate) struct NextBotBody(Rc<CLuaNextBotBody>);
 
 unsafe fn body_at(l: L) -> Rc<CLuaNextBotBody> {
     Rc::clone(&userdata::get::<NextBotBody>(l, 1).0)
+}
+
+/// body:Reset(): a life begins again; it stands, and looks at nothing.
+unsafe extern "C-unwind" fn body_reset(l: L) -> c_int {
+    body_at(l).reset();
+    0
 }
 
 unsafe extern "C-unwind" fn body_tick(l: L) -> c_int {
@@ -753,6 +775,7 @@ impl Native for NextBotBody {
     const NAME: &'static CStr = c"CLuaNextBotBody";
     const METHODS: &'static [(&'static CStr, CFunction)] = &[
         (c"Tick", body_tick),
+        (c"Reset", body_reset),
         (c"IsCrouching", body_is_crouching),
         (c"SetCrouching", body_set_crouching),
         (c"Attend", body_attend),
