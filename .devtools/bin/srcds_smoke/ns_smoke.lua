@@ -60,6 +60,18 @@ local function sight_check(engine, origin, passing)
 	say("stage", "TraceLine alone")
 	local f, e, ss = engine.TraceLine(origin, origin + Vector(0, 0, 100))
 	say("TraceLine up", tostring(f), tostring(e), tostring(ss))
+	say("stage", "masks")
+	for _, mask in ipairs({ 0x1, 0x200400B, MASK_SHOT, 0xFFFFFFFF, 0x4003 }) do
+		local off, solid_off_m, n = 0, 0, 200
+		for _ = 1, n do
+			local from, to = point(), point()
+			local _, fraction, _, solid = pcall(engine.TraceLine, from, to, nil, mask)
+			local lua = util.TraceLine({ start = from, endpos = to, mask = mask })
+			if math.abs(fraction - lua.Fraction) > 0.001 then off = off + 1 end
+			if lua.StartSolid ~= solid then solid_off_m = solid_off_m + 1 end
+		end
+		say("mask", string.format("%#x", mask), "fraction_off", tostring(off), "startsolid_off", tostring(solid_off_m), "of", tostring(n))
+	end
 	say("stage", "lines")
 	local lines, fraction_off, entity_off, clear, clear_not_in_pvs, in_pvs, solid_off = 0, 0, 0, 0, 0, 0, 0
 	local worst = 0

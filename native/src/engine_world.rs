@@ -167,6 +167,20 @@ impl Engine {
     /// # Safety
     /// Lua's one thread, while the engine's interfaces are live.
     pub(crate) unsafe fn trace_line(&self, from: [f32; 3], to: [f32; 3], pass: usize) -> Trace {
+        self.trace_line_masked(from, to, pass, MASK_SHOT)
+    }
+
+    /// As `trace_line`, for the contents `mask` names.
+    ///
+    /// # Safety
+    /// As `trace_line`.
+    pub(crate) unsafe fn trace_line_masked(
+        &self,
+        from: [f32; 3],
+        to: [f32; 3],
+        pass: usize,
+        mask: u32,
+    ) -> Trace {
         let ray = Ray::line(from, to);
         let mut filter = Filter {
             vtable: &FILTER,
@@ -175,7 +189,7 @@ impl Engine {
         let mut trace = Trace::default();
         let trace_ray: unsafe extern "win64" fn(usize, *const Ray, u32, *mut Filter, *mut Trace) =
             slot(self.trace, TRACE_RAY);
-        trace_ray(self.trace, &ray, MASK_SHOT, &mut filter, &mut trace);
+        trace_ray(self.trace, &ray, mask, &mut filter, &mut trace);
         trace
     }
 

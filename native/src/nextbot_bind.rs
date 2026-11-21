@@ -568,7 +568,7 @@ unsafe fn world_engine(l: L) -> crate::engine_world::Engine {
     }
 }
 
-/// engine.TraceLine(from, to [, ignore]) -> fraction, entity, startSolid, endPos, contents: the engine's own
+/// engine.TraceLine(from, to [, ignore [, mask]]) -> fraction, entity, startSolid, endPos, contents: the engine's own
 /// trace of the line for what stops a bullet, `ignore` (an entity) not in the way, as a bot's
 /// sight makes it. What the smoke run holds `util.TraceLine` to.
 pub(crate) unsafe extern "C-unwind" fn trace_line(l: L) -> c_int {
@@ -579,7 +579,12 @@ pub(crate) unsafe extern "C-unwind" fn trace_line(l: L) -> c_int {
     } else {
         0
     };
-    let trace = engine.trace_line(from, to, ignore);
+    let mask = if l.type_of(4) == TNUMBER {
+        l.tonumber(4) as u32
+    } else {
+        crate::trace::MASK_SHOT
+    };
+    let trace = engine.trace_line_masked(from, to, ignore, mask);
     l.pushnumber(trace.fraction() as f64);
     push_entity(l, trace.entity());
     l.pushboolean(trace.start_solid() as c_int);
