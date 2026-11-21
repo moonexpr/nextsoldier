@@ -32,12 +32,17 @@ const PUPPETS: &CStr = c"nextsoldier.engine.puppets";
 
 /// A component taken by a puppet.
 struct Entry {
-    id: u32,
+    /// Its Lua table's id in the registry; none for a component in Rust.
+    id: Option<u32>,
     kind: Kind,
     /// The player it belongs to.
     entity: usize,
     /// Its vtable while puppeted; the component points at it.
     vtable: Box<[usize]>,
+    /// The component's own slots: what its class's vtable held, for the slots it left alone.
+    base: Box<[usize]>,
+    /// The vtable it points at again when it is its own: its class's.
+    restore: usize,
     /// The methods it took, in vtable order.
     names: Vec<&'static str>,
     /// What answers them.
@@ -49,6 +54,10 @@ struct Entry {
 pub(crate) struct Puppets {
     tables: [Result<Box<[usize]>, String>; 3],
     vtable: [usize; 3],
+    /// A CLuaNextBot's body and vision (`CLuaNextBotBody`, `CLuaNextBotVision`), as a bot
+    /// player's `tables` and `vtable` are its: their own class, so their own slots.
+    npc_tables: [Result<Box<[usize]>, String>; 3],
+    npc_vtable: [usize; 3],
     entries: HashMap<usize, Entry>,
     next_id: u32,
     free_ids: Vec<u32>,
@@ -85,13 +94,68 @@ pub(crate) fn read(image: &Image, base: u64) -> Puppets {
         vtable[kind.index()] = base as usize + rva;
         Ok(own.iter().map(|rva| base as usize + rva).collect())
     });
+    let mut npc_vtable = [0; 3];
+    let npc_tables = KINDS.map(|kind| {
+        let (class, slots) = kind.npc().ok_or("a CLuaNextBot's locomotion is its own")?;
+        let found = image
+            .vtables(class)
+            .map_err(|_| format!("{class} is not in server.dll"))?;
+        let rva = found.first().map(|t| t.0).ok_or("no vtable")?;
+        let own = image.slots(rva);
+        if own.len() != slots {
+            return Err(format!("{class} has {} slots, not {slots}", own.len()));
+        }
+        npc_vtable[kind.index()] = base as usize + rva;
+        Ok(own.iter().map(|rva| base as usize + rva).collect())
+    });
     Puppets {
         tables,
         vtable,
+        npc_tables,
+        npc_vtable,
         entries: HashMap::new(),
         next_id: 0,
         free_ids: Vec::new(),
     }
+}
+
+/// Keeps the Lua table at `table` and the entity at `player` in the registry, under an id of
+/// their own, to be called (`ask`) until `unkeep`.
+pub(crate) unsafe fn keep(l: L, table: c_int, player: c_int) -> u32 {
+    let b = binding();
+    let api = api();
+    let id = {
+        let mut puppets = b.puppets.borrow_mut();
+        puppets.free_ids.pop().unwrap_or_else(|| {
+            puppets.next_id += 1;
+            puppets.next_id
+        })
+    };
+    let top = (api.gettop)(l);
+    push_puppets(l);
+    (api.pushvalue)(l, table);
+    (api.rawseti)(l, -2, id as c_int * 2);
+    (api.pushvalue)(l, player);
+    (api.rawseti)(l, -2, id as c_int * 2 + 1);
+    (api.settop)(l, top);
+    id
+}
+
+/// What `keep` kept under `id` is let go, as the binding closes or the entity is removed; a
+/// call after the binding has gone does nothing.
+pub(crate) unsafe fn unkeep(id: u32) {
+    let Some(b) = crate::engine::binding_open() else {
+        return;
+    };
+    let (l, api) = (b.lua, api());
+    let top = (api.gettop)(l);
+    push_puppets(l);
+    for at in [id * 2, id * 2 + 1] {
+        (api.pushnil)(l);
+        (api.rawseti)(l, -2, at as c_int);
+    }
+    (api.settop)(l, top);
+    b.puppets.borrow_mut().free_ids.push(id);
 }
 
 /// The registry's table of puppets.
@@ -110,11 +174,12 @@ fn slot_of(index: usize) -> &'static Slot {
     &puppet::SLOTS[index]
 }
 
-/// The component's own slot, to answer what its puppet left to it.
-unsafe fn base_slot(slot: &Slot) -> usize {
-    match &binding().puppets.borrow().tables[slot.kind.index()] {
-        Ok(table) => table[slot.index],
-        Err(_) => unreachable!("a hook is installed only over a kind's table"),
+/// The slot of the component at `this` as its class has it, to answer what its puppet left
+/// to it.
+unsafe fn base_slot(slot: &Slot, this: usize) -> usize {
+    match binding().puppets.borrow().entries.get(&this) {
+        Some(entry) => entry.base[slot.index],
+        None => unreachable!("a hook is called only on a component taken by a puppet"),
     }
 }
 
@@ -221,7 +286,7 @@ unsafe fn push_call(l: L, call: Call<'_>) -> c_int {
 /// Calls the method `name` of the Lua puppet `id`, protected, with `args` pushed after the
 /// table and the player; then `read` reads its answer, nil being None. None as well when the
 /// method is gone or it failed (reported).
-unsafe fn ask<R>(
+pub(crate) unsafe fn ask<R>(
     id: u32,
     name: &str,
     args: impl FnOnce(L) -> c_int,
@@ -284,12 +349,12 @@ unsafe fn answer<R>(
     guard(slot.name, || asked().unwrap_or_else(&own), &own)
 }
 
-fn truthy(l: L) -> Option<bool> {
+pub(crate) fn truthy(l: L) -> Option<bool> {
     // SAFETY: called by ask on Lua's thread, with the answer at the top
     Some(unsafe { (api().toboolean)(l, -1) } != 0)
 }
 
-fn number(l: L) -> Option<f64> {
+pub(crate) fn number(l: L) -> Option<f64> {
     // SAFETY: called by ask on Lua's thread, with the answer at the top
     unsafe { ((api().type_of)(l, -1) == TNUMBER).then(|| (api().tonumber)(l, -1)) }
 }
@@ -307,7 +372,7 @@ unsafe extern "win64" fn void<const I: usize>(this: usize) {
         Call::Nothing
     };
     let own = || {
-        let own: unsafe extern "win64" fn(usize) = std::mem::transmute(base_slot(slot));
+        let own: unsafe extern "win64" fn(usize) = std::mem::transmute(base_slot(slot, this));
         own(this)
     };
     answer(slot, || dispatch::<()>(this, slot, call), own)
@@ -316,7 +381,8 @@ unsafe extern "win64" fn void<const I: usize>(this: usize) {
 unsafe extern "win64" fn boolean<const I: usize>(this: usize) -> bool {
     let slot = slot_of(I);
     let own = || {
-        let own: unsafe extern "win64" fn(usize) -> bool = std::mem::transmute(base_slot(slot));
+        let own: unsafe extern "win64" fn(usize) -> bool =
+            std::mem::transmute(base_slot(slot, this));
         own(this)
     };
     answer(slot, || dispatch(this, slot, Call::Nothing), own)
@@ -325,7 +391,8 @@ unsafe extern "win64" fn boolean<const I: usize>(this: usize) -> bool {
 unsafe extern "win64" fn float<const I: usize>(this: usize) -> f32 {
     let slot = slot_of(I);
     let own = || {
-        let own: unsafe extern "win64" fn(usize) -> f32 = std::mem::transmute(base_slot(slot));
+        let own: unsafe extern "win64" fn(usize) -> f32 =
+            std::mem::transmute(base_slot(slot, this));
         own(this)
     };
     answer(slot, || dispatch(this, slot, Call::Nothing), own)
@@ -334,7 +401,8 @@ unsafe extern "win64" fn float<const I: usize>(this: usize) -> f32 {
 unsafe extern "win64" fn int<const I: usize>(this: usize) -> i32 {
     let slot = slot_of(I);
     let own = || {
-        let own: unsafe extern "win64" fn(usize) -> i32 = std::mem::transmute(base_slot(slot));
+        let own: unsafe extern "win64" fn(usize) -> i32 =
+            std::mem::transmute(base_slot(slot, this));
         own(this)
     };
     answer(slot, || dispatch(this, slot, Call::Nothing), own)
@@ -343,7 +411,7 @@ unsafe extern "win64" fn int<const I: usize>(this: usize) -> i32 {
 unsafe extern "win64" fn void_float<const I: usize>(this: usize, value: f32) {
     let slot = slot_of(I);
     let own = || {
-        let own: unsafe extern "win64" fn(usize, f32) = std::mem::transmute(base_slot(slot));
+        let own: unsafe extern "win64" fn(usize, f32) = std::mem::transmute(base_slot(slot, this));
         own(this, value)
     };
     answer(slot, || dispatch::<()>(this, slot, Call::Float(value)), own)
@@ -352,7 +420,7 @@ unsafe extern "win64" fn void_float<const I: usize>(this: usize, value: f32) {
 unsafe extern "win64" fn void_int<const I: usize>(this: usize, value: i32) {
     let slot = slot_of(I);
     let own = || {
-        let own: unsafe extern "win64" fn(usize, i32) = std::mem::transmute(base_slot(slot));
+        let own: unsafe extern "win64" fn(usize, i32) = std::mem::transmute(base_slot(slot, this));
         own(this, value)
     };
     answer(slot, || dispatch::<()>(this, slot, Call::Int(value)), own)
@@ -362,7 +430,7 @@ unsafe extern "win64" fn void_vector<const I: usize>(this: usize, at: *const [f3
     let slot = slot_of(I);
     let own = || {
         let own: unsafe extern "win64" fn(usize, *const [f32; 3]) =
-            std::mem::transmute(base_slot(slot));
+            std::mem::transmute(base_slot(slot, this));
         own(this, at)
     };
     answer(
@@ -380,7 +448,7 @@ unsafe extern "win64" fn void_vector_float<const I: usize>(
     let slot = slot_of(I);
     let own = || {
         let own: unsafe extern "win64" fn(usize, *const [f32; 3], f32) =
-            std::mem::transmute(base_slot(slot));
+            std::mem::transmute(base_slot(slot, this));
         own(this, at, value)
     };
     answer(
@@ -394,7 +462,7 @@ unsafe extern "win64" fn bool_vector<const I: usize>(this: usize, at: *const [f3
     let slot = slot_of(I);
     let own = || {
         let own: unsafe extern "win64" fn(usize, *const [f32; 3]) -> bool =
-            std::mem::transmute(base_slot(slot));
+            std::mem::transmute(base_slot(slot, this));
         own(this, at)
     };
     answer(
@@ -414,7 +482,7 @@ unsafe extern "win64" fn bool_entity<const I: usize>(
     let slot = slot_of(I);
     let own = || {
         let own: unsafe extern "win64" fn(usize, usize, usize) -> bool =
-            std::mem::transmute(base_slot(slot));
+            std::mem::transmute(base_slot(slot, this));
         own(this, entity, extra)
     };
     answer(
@@ -432,7 +500,7 @@ unsafe extern "win64" fn bool_entity_int<const I: usize>(
     let slot = slot_of(I);
     let own = || {
         let own: unsafe extern "win64" fn(usize, usize, i32) -> bool =
-            std::mem::transmute(base_slot(slot));
+            std::mem::transmute(base_slot(slot, this));
         own(this, entity, value)
     };
     answer(
@@ -446,7 +514,7 @@ unsafe extern "win64" fn bool_int_int<const I: usize>(this: usize, a: i32, b: u3
     let slot = slot_of(I);
     let own = || {
         let own: unsafe extern "win64" fn(usize, i32, u32) -> bool =
-            std::mem::transmute(base_slot(slot));
+            std::mem::transmute(base_slot(slot, this));
         own(this, a, b)
     };
     answer(slot, || dispatch(this, slot, Call::IntUint(a, b)), own)
@@ -455,7 +523,8 @@ unsafe extern "win64" fn bool_int_int<const I: usize>(this: usize, a: i32, b: u3
 unsafe extern "win64" fn float_int<const I: usize>(this: usize, value: i32) -> f32 {
     let slot = slot_of(I);
     let own = || {
-        let own: unsafe extern "win64" fn(usize, i32) -> f32 = std::mem::transmute(base_slot(slot));
+        let own: unsafe extern "win64" fn(usize, i32) -> f32 =
+            std::mem::transmute(base_slot(slot, this));
         own(this, value)
     };
     answer(slot, || dispatch(this, slot, Call::Int(value)), own)
@@ -495,7 +564,7 @@ unsafe extern "win64" fn aim_entity<const I: usize>(
     );
     let own = || {
         let own: unsafe extern "win64" fn(usize, usize, i32, f32, usize, *const c_char) =
-            std::mem::transmute(base_slot(slot));
+            std::mem::transmute(base_slot(slot, this));
         own(this, subject, priority, duration, reply, reason)
     };
     answer(slot, || dispatch::<()>(this, slot, call), own)
@@ -513,7 +582,7 @@ unsafe extern "win64" fn aim_vector<const I: usize>(
     let call = Call::AimVector(Vector(*at), priority, duration, reason_at(reason));
     let own = || {
         let own: unsafe extern "win64" fn(usize, *const [f32; 3], i32, f32, usize, *const c_char) =
-            std::mem::transmute(base_slot(slot));
+            std::mem::transmute(base_slot(slot, this));
         own(this, at, priority, duration, reply, reason)
     };
     answer(slot, || dispatch::<()>(this, slot, call), own)
@@ -554,40 +623,40 @@ const _: () = assert!(HOOKS.len() == puppet::SLOTS.len());
 
 /// The component is being destroyed (~INextBot deletes its components): its puppet goes, and
 /// its own destructor runs.
-unsafe extern "win64" fn destructor<const K: usize>(this: usize, flags: u32) -> usize {
+unsafe extern "win64" fn destructor(this: usize, flags: u32) -> usize {
     let b = binding();
+    let own = b
+        .puppets
+        .borrow()
+        .entries
+        .get(&this)
+        .map(|entry| entry.base[puppet::DESTRUCTOR]);
     guard("puppet destructor", || release(b, this), || ());
-    let own = match &b.puppets.borrow().tables[K] {
-        Ok(table) => table[puppet::DESTRUCTOR],
-        Err(_) => unreachable!("a hook is installed only over a kind's table"),
+    let Some(own) = own else {
+        unreachable!("a destructor hook is called only on a component taken by a puppet")
     };
     let destroy: unsafe extern "win64" fn(usize, u32) -> usize = std::mem::transmute(own);
     destroy(this, flags)
 }
 
-const DESTRUCTORS: [unsafe extern "win64" fn(usize, u32) -> usize; 3] =
-    [destructor::<0>, destructor::<1>, destructor::<2>];
-
 /// The component at `this` is its own again, its Lua table and player let go.
 unsafe fn release(b: &Binding, this: usize) {
-    let (entry, vtable) = {
-        let mut puppets = b.puppets.borrow_mut();
-        let Some(entry) = puppets.entries.remove(&this) else {
-            return;
-        };
-        let vtable = puppets.vtable[entry.kind.index()];
-        (entry, vtable)
+    let Some(entry) = b.puppets.borrow_mut().entries.remove(&this) else {
+        return;
     };
-    *(this as *mut usize) = vtable;
+    *(this as *mut usize) = entry.restore;
+    let Some(id) = entry.id else {
+        return;
+    };
     let (l, api) = (b.lua, api());
     let top = (api.gettop)(l);
     push_puppets(l);
-    for at in [entry.id * 2, entry.id * 2 + 1] {
+    for at in [id * 2, id * 2 + 1] {
         (api.pushnil)(l);
         (api.rawseti)(l, -2, at as c_int);
     }
     (api.settop)(l, top);
-    b.puppets.borrow_mut().free_ids.push(entry.id);
+    b.puppets.borrow_mut().free_ids.push(id);
 }
 
 /// A player is removed: its components are their own again before ~INextBot runs.
@@ -711,14 +780,15 @@ pub(crate) unsafe extern "C-unwind" fn puppet(l: L) -> c_int {
             (slot.index, HOOKS[at]())
         })
         .collect();
-    hooks.push((puppet::DESTRUCTOR, DESTRUCTORS[kind.index()] as usize));
+    hooks.push((puppet::DESTRUCTOR, destructor as *const () as usize));
     let composed = match &b.puppets.borrow().tables[kind.index()] {
-        Ok(table) => puppet::compose(kind, table, &hooks),
+        Ok(table) => puppet::compose(kind, table, &hooks).map(|vtable| (vtable, table.clone())),
         Err(_) => None,
     };
-    let Some(vtable) = composed else {
+    let Some((vtable, base)) = composed else {
         raise_where(l, format!("{}'s vtable is not as read", kind.class()))
     };
+    let restore = b.puppets.borrow().vtable[kind.index()];
     let id = {
         let mut puppets = b.puppets.borrow_mut();
         puppets.free_ids.pop().unwrap_or_else(|| {
@@ -737,16 +807,96 @@ pub(crate) unsafe extern "C-unwind" fn puppet(l: L) -> c_int {
     b.puppets.borrow_mut().entries.insert(
         component,
         Entry {
-            id,
+            id: Some(id),
             kind,
             entity,
             vtable,
+            base,
+            restore,
             names: names.clone(),
             puppet: lua_puppet(kind, id, names.clone()),
         },
     );
     push_names(l, &names);
     1
+}
+
+/// A CLuaNextBot's body or vision, at `component` (`entity`'s `GetBodyInterface` or
+/// `GetVisionInterface`), answers from `puppet`, a component in Rust, in every slot it answers;
+/// the rest stay the class's own (`CLuaNextBotBody`, `CLuaNextBotVision`). The names it took.
+/// Refused, saying why, when the kind is not read from this binary, the component is not the
+/// class's plain one, or the puppet is of another kind.
+///
+/// # Safety
+/// `component` must be the live component of `kind` of the CLuaNextBot at `entity`, on Lua's
+/// thread; the puppet is let go with the entity (`entity_removed`) or unload (`close`).
+pub(crate) unsafe fn adopt(
+    b: &Binding,
+    entity: usize,
+    kind: Kind,
+    component: usize,
+    puppet: Puppet,
+) -> Result<Vec<&'static str>, String> {
+    if puppet.kind() != kind {
+        return Err(format!(
+            "a {} puppet cannot answer a {}",
+            puppet.kind().name(),
+            kind.name()
+        ));
+    }
+    let (base, restore) = {
+        let puppets = b.puppets.borrow();
+        let table = puppets.npc_tables[kind.index()]
+            .as_ref()
+            .map_err(Clone::clone)?;
+        (table.clone(), puppets.npc_vtable[kind.index()])
+    };
+    let vtable = *(component as *const usize);
+    let ours = b
+        .puppets
+        .borrow()
+        .entries
+        .get(&component)
+        .is_some_and(|e| e.vtable.as_ptr() as usize == vtable);
+    if vtable != restore && !ours {
+        return Err(format!(
+            "the bot's {} is not a plain CLuaNextBot{}",
+            kind.name(),
+            kind.npc_name()
+        ));
+    }
+    release(b, component);
+    let planned = puppet::plan(kind, |name| puppet.answers(name));
+    let mut hooks: Vec<(usize, usize)> = planned
+        .iter()
+        .map(|slot| {
+            let at = puppet::SLOTS
+                .iter()
+                .position(|s| s == *slot)
+                .unwrap_or_default();
+            (slot.index, HOOKS[at]())
+        })
+        .collect();
+    hooks.push((puppet::DESTRUCTOR, destructor as *const () as usize));
+    let (_, slots) = kind.npc().ok_or("a CLuaNextBot's locomotion is its own")?;
+    let composed = puppet::compose_over(&base, slots, &hooks)
+        .ok_or_else(|| format!("CLuaNextBot{}'s vtable is not as read", kind.npc_name()))?;
+    let names: Vec<&'static str> = planned.iter().map(|s| s.name).collect();
+    *(component as *mut usize) = composed.as_ptr() as usize;
+    b.puppets.borrow_mut().entries.insert(
+        component,
+        Entry {
+            id: None,
+            kind,
+            entity,
+            vtable: composed,
+            base,
+            restore,
+            names: names.clone(),
+            puppet,
+        },
+    );
+    Ok(names)
 }
 
 /// engine.Unpuppet(ply, kind) -> whether it had a puppet: the component answers for itself again.

@@ -58,6 +58,28 @@ impl Kind {
         }
     }
 
+    /// A CLuaNextBot's class for this kind and how many slots its vtable has: none for
+    /// locomotion, which only a bot player's is read.
+    pub fn npc(self) -> Option<(&'static str, usize)> {
+        match self {
+            Kind::Locomotion => None,
+            Kind::Body => Some((crate::layout::LUA_BODY_CLASS, crate::layout::BODY_SLOTS)),
+            Kind::Vision => Some((
+                crate::layout::LUA_VISION_CLASS,
+                crate::layout::LUA_VISION_SLOTS,
+            )),
+        }
+    }
+
+    /// What follows `CLuaNextBot` in that class's name.
+    pub fn npc_name(self) -> &'static str {
+        match self {
+            Kind::Locomotion => "Locomotion",
+            Kind::Body => "Body",
+            Kind::Vision => "Vision",
+        }
+    }
+
     /// How many slots its primary vtable has in GMod's binary.
     pub fn slots(self) -> usize {
         match self {
@@ -178,7 +200,17 @@ pub fn plan(kind: Kind, defines: impl Fn(&str) -> bool) -> Vec<&'static Slot> {
 /// A vtable for a puppet: the component's own `base`, with `hooks` (slot, address) in their
 /// slots. `None` when the base has not as many slots as its kind, or a hook is out of it.
 pub fn compose(kind: Kind, base: &[usize], hooks: &[(usize, usize)]) -> Option<Box<[usize]>> {
-    if base.len() != kind.slots() {
+    compose_over(base, kind.slots(), hooks)
+}
+
+/// A vtable of `slots` slots for a puppet: `base`, which has that many, with `hooks` (slot,
+/// address) in their slots. `None` when `base` has not as many, or a hook is out of it.
+pub fn compose_over(
+    base: &[usize],
+    slots: usize,
+    hooks: &[(usize, usize)],
+) -> Option<Box<[usize]>> {
+    if base.len() != slots {
         return None;
     }
     let mut table: Box<[usize]> = base.into();
@@ -363,5 +395,35 @@ mod tests {
     fn test_compose_refuses_a_hook_past_the_end() {
         let base: Vec<usize> = (0..Vision.slots()).collect();
         assert!(compose(Vision, &base, &[(Vision.slots(), 1)]).is_none());
+    }
+
+    #[test]
+    fn test_compose_over_takes_the_slots_the_classs_own_vtable_has() {
+        let base: Vec<usize> = (0..74).collect();
+        let table = compose_over(&base, 74, &[(58, 999), (0, 7)]).expect("composed");
+        assert_eq!((table[58], table[0], table[1]), (999, 7, 1));
+        assert!(
+            compose_over(&base, 73, &[]).is_none(),
+            "not as many as the class has"
+        );
+        assert!(
+            compose_over(&base, 74, &[(74, 1)]).is_none(),
+            "a hook out of the table"
+        );
+    }
+
+    #[test]
+    fn test_npc_a_nextbots_body_and_vision_have_their_own_classes_and_locomotion_none() {
+        assert_eq!(Locomotion.npc(), None);
+        assert_eq!(Body.npc().map(|c| c.1), Some(crate::layout::BODY_SLOTS));
+        assert_eq!(
+            Vision.npc().map(|c| c.1),
+            Some(crate::layout::LUA_VISION_SLOTS)
+        );
+        assert_ne!(
+            Vision.npc().map(|c| c.1),
+            Some(Vision.slots()),
+            "CLuaNextBotVision adds one"
+        );
     }
 }

@@ -202,6 +202,23 @@ impl CLuaNextBotVision {
         state.events.extend(events);
     }
 
+    /// `who` is no more (the engine removed the entity): forgotten at once, as a thing it
+    /// noticed, was hurt by or knew of, and its contact picked again.
+    pub fn forget(&self, who: Entity) {
+        let opinion = Rc::clone(&self.opinion);
+        let better = move |a, b| opinion.more_dangerous(a, b);
+        let Ok(mut state) = self.state.try_borrow_mut() else {
+            return;
+        };
+        state.noticed.remove(&who);
+        if state.attacker == Some(who) {
+            state.attacker = None;
+        }
+        let events = state.known.forget(who, Some(&better));
+        self.contact.set(state.known.contact());
+        state.events.extend(events);
+    }
+
     /// How violent it is about it now, from 0 to 1: an enemy fought in sight, being hurt
     /// lately (falling off over [`HURT_SPAN`]), a hostile heard lately.
     pub fn violence(&self, now: f64) -> f64 {
@@ -296,7 +313,7 @@ impl CLuaNextBotVision {
             };
             let to = minus(center, eye);
             let distance = length(to);
-            if distance > range || !self.opinion.disposition(other).0.hostile() {
+            if distance > range || !self.opinion.disposition(other).hostile() {
                 continue;
             }
             let known_of = Some(other) == enemy
@@ -528,11 +545,11 @@ mod tests {
     }
 
     impl Opinion for Hates {
-        fn disposition(&self, other: Entity) -> (Disposition, i32) {
+        fn disposition(&self, other: Entity) -> Disposition {
             if self.friends.borrow().contains(&other) {
-                (Disposition::Like, 0)
+                Disposition::Like
             } else {
-                (Disposition::Hate, 1)
+                Disposition::Hate
             }
         }
         fn more_dangerous(&self, a: Entity, b: Entity) -> bool {
@@ -816,6 +833,49 @@ mod tests {
         look_at(&vision, &world, 3.0);
         assert!(!vision.visible(who(3)), "its time has run out");
         assert!(vision.visible(who(2)), "its enemy is looked for still");
+    }
+
+    #[test]
+    fn test_forget_an_entity_removed_is_known_no_more_and_the_contact_is_picked_again() {
+        let (world, opinion) = (Table::new(), Hates::new());
+        let vision = bot(&world, &opinion);
+        world.put(who(2), at(500.0, 0.0));
+        world.put(who(3), at(500.0, 30.0));
+        opinion.urgency.set(Urgency {
+            hurry: 1.0,
+            ..Urgency::AT_EASE
+        });
+        look_at(&vision, &world, 0.0);
+        look_at(&vision, &world, 0.2);
+        assert_eq!(vision.enemy(), Some(who(2)));
+        vision.take_events();
+        vision.hurt(who(2));
+        vision.forget(who(2));
+        assert_eq!(vision.enemy(), Some(who(3)));
+        assert!(!vision.visible(who(2)));
+        assert_eq!(vision.take_events(), [Event::Contact(who(3))],);
+    }
+
+    #[test]
+    fn test_forget_whoever_hurt_it_is_noticed_no_more() {
+        let (world, opinion) = (Table::new(), Hates::new());
+        let vision = bot(&world, &opinion);
+        world.put(who(2), at(-1000.0, 0.0));
+        vision.hurt(who(2));
+        look_at(&vision, &world, 0.0);
+        assert!(vision.visible(who(2)), "noticed behind it, having hurt it");
+        vision.forget(who(2));
+        look_at(&vision, &world, 1.0);
+        assert!(!vision.visible(who(2)));
+    }
+
+    #[test]
+    fn test_forget_someone_unknown_changes_nothing() {
+        let (world, opinion) = (Table::new(), Hates::new());
+        let vision = bot(&world, &opinion);
+        vision.forget(who(9));
+        assert!(vision.take_events().is_empty());
+        assert_eq!(vision.enemy(), None);
     }
 
     #[test]

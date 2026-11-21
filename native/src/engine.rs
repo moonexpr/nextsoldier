@@ -102,6 +102,9 @@ pub(crate) struct Binding {
     pub(crate) action: ActionLayout,
     /// A bot player's components answering from Lua (`engine.Puppet`).
     pub(crate) puppets: RefCell<crate::puppet_bind::Puppets>,
+    /// A CLuaNextBot's vision and body in Rust (`engine.NextBotVision`, `engine.NextBotBody`),
+    /// by its address, until it is removed.
+    pub(crate) npc_parts: RefCell<HashMap<usize, crate::nextbot_bind::Parts>>,
 }
 
 impl Binding {
@@ -186,6 +189,14 @@ struct NativeTables {
 }
 
 static mut BINDING: Option<Binding> = None;
+
+/// The binding if it is open: a destructor Lua runs as it unloads asks, and finds none.
+///
+/// # Safety
+/// Lua's one thread.
+pub(crate) unsafe fn binding_open() -> Option<&'static Binding> {
+    (*std::ptr::addr_of!(BINDING)).as_ref()
+}
 
 /// The binding, shared: what changes in it is behind a `Cell` or `RefCell`.
 ///
@@ -1000,16 +1011,23 @@ pub(crate) unsafe fn entity_by_index(entindex: usize) -> usize {
     *(info as *const usize)
 }
 
+/// The index of the entity at `entity` in the engine's entity list, found by its address; none
+/// for null or one not in it (so an entity removed is not found, and nothing at its address is
+/// read).
+pub(crate) unsafe fn index_of_entity(entity: usize) -> Option<usize> {
+    let list = binding().entity_list + ENTITY_LIST_ENTRIES;
+    (entity != 0)
+        .then(|| {
+            (0..MAX_EDICTS).find(|&i| *((list + i * ENTITY_INFO_SIZE) as *const usize) == entity)
+        })
+        .flatten()
+}
+
 /// Pushes the entity at `entity` as Lua has it (`Entity(index)`), found in the entity list by
 /// its address; nil for null or one not in it.
 pub(crate) unsafe fn push_entity(l: L, entity: usize) {
     let api = api();
-    let list = binding().entity_list + ENTITY_LIST_ENTRIES;
-    let found = (entity != 0)
-        .then(|| {
-            (0..MAX_EDICTS).find(|&i| *((list + i * ENTITY_INFO_SIZE) as *const usize) == entity)
-        })
-        .flatten();
+    let found = index_of_entity(entity);
     let Some(index) = found else {
         (api.pushnil)(l);
         return;
@@ -1184,10 +1202,12 @@ unsafe extern "C-unwind" fn entity_removed(l: L) -> c_int {
         && b.npc_legs.borrow().is_empty()
         && b.adopted.borrow().is_empty()
         && b.puppets.borrow().is_empty()
+        && b.npc_parts.borrow().is_empty()
     {
         return 0;
     }
     let (entity, _) = entity_at(l, 1);
+    crate::nextbot_bind::entity_removed(b, entity);
     // its components are their own again before ~INextBot deletes them
     crate::puppet_bind::entity_removed(b, entity);
     // its root goes with it, by the engine's own destructors; a bot made later at the same
@@ -2021,6 +2041,8 @@ const FUNCTIONS: &[(&CStr, CFunction)] = &[
     (c"Defaults", defaults),
     (c"Puppet", crate::puppet_bind::puppet),
     (c"Unpuppet", crate::puppet_bind::unpuppet),
+    (c"NextBotVision", crate::nextbot_bind::vision),
+    (c"NextBotBody", crate::nextbot_bind::body),
     (c"Puppets", crate::puppet_bind::puppets),
     (c"PressFireButton", press_fire_button),
     (c"ReleaseFireButton", release_fire_button),
@@ -2283,6 +2305,7 @@ unsafe fn bind(l: L) -> Result<Binding, String> {
         event: RefCell::new(None),
         action: fields,
         puppets: RefCell::new(puppets),
+        npc_parts: RefCell::new(HashMap::new()),
     })
 }
 
@@ -2355,6 +2378,7 @@ pub unsafe extern "C-unwind" fn gmod13_close(_l: L) -> c_int {
 /// Every swap put back and every action of ours deleted, while their code is loaded.
 unsafe fn unbind() {
     let b = binding();
+    crate::nextbot_bind::close(b);
     crate::puppet_bind::close(b);
     let intentions: Vec<usize> = b.soldiers.borrow().keys().copied().collect();
     for intention in intentions {

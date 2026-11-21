@@ -42,6 +42,9 @@ pub(crate) mod act_bind;
 pub(crate) mod actor_bind;
 
 #[cfg(all(windows, target_arch = "x86_64"))]
+pub(crate) mod nextbot_bind;
+
+#[cfg(all(windows, target_arch = "x86_64"))]
 pub(crate) mod puppet_bind;
 
 #[cfg(all(windows, target_arch = "x86_64"))]

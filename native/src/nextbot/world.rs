@@ -100,11 +100,11 @@ impl Urgency {
 /// What a bot's class makes of others and of itself: the parts of looking that a class has
 /// its say over.
 pub trait Opinion {
-    /// How it regards `other`, and how pressing that is (higher is more).
-    fn disposition(&self, other: Entity) -> (Disposition, i32);
+    /// How it regards `other`.
+    fn disposition(&self, other: Entity) -> Disposition;
 
     /// Whether `a` is the more dangerous of two threats: its class's say, else the higher
-    /// priority, else the nearer.
+    /// priority of how it regards them, else the nearer.
     fn more_dangerous(&self, a: Entity, b: Entity) -> bool;
 
     /// How urgent its looks are now.

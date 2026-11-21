@@ -1,0 +1,785 @@
+//! `engine.NextBotVision` and `engine.NextBotBody`: a CLuaNextBot's `IVision` and `IBody`
+//! answering from `CLuaNextBotVision` and `CLuaNextBotBody` (`nextbot`), taken in the engine's
+//! own components' place through a copy of their vtables (`puppet_bind::adopt`).
+//!
+//! The components are plain Rust over `World`, `Opinion`, `Anatomy` and `Style`. What each
+//! asks of the engine is answered here by a Lua table the class gives (`LuaWorld`,
+//! `LuaOpinion`, `LuaBody`): a line traced, a PVS tested and an entity's centre are asked of
+//! GMod's own Lua functions, since the addresses of the engine's trace and PVS code are not
+//! read from `server.dll` as its vtables are. What the engine already hands the binding (an
+//! entity's index, its eyes) is not asked of Lua.
+//!
+//! The Lua tables are kept in the registry (`puppet_bind::keep`) for as long as the component
+//! lives, and let go with it. An entity the engine removes is forgotten by every vision at
+//! once (`entity_removed`), so none holds an address past its entity.
+
+use crate::component::{Entity, Puppet, Vector};
+use crate::engine::{binding, entity_at, index_of_entity, push_entity, push_vector, Binding};
+use crate::layout::{GET_BODY, GET_VISION, INEXTBOT_OFFSET};
+use crate::nextbot::body::{
+    Anatomy, Animation, CLuaNextBotBody, Frame, JumpPhase, Scramble, Style,
+};
+use crate::nextbot::known::{Event, Track};
+use crate::nextbot::vision::{phase_of, CLuaNextBotVision, Settings};
+use crate::nextbot::world::{Disposition, Opinion, Urgency, World};
+use crate::puppet::Kind;
+use crate::puppet_bind::{ask, keep, number, truthy, unkeep};
+use foundation::lua::{raise_where, CFunction, GLOBALSINDEX, L, TNUMBER, TTABLE, TUSERDATA};
+use foundation::userdata::{self, Native};
+use std::ffi::{c_int, CStr};
+use std::rc::Rc;
+
+/// A CLuaNextBot's vision and body in Rust, as far as it has them.
+#[derive(Default)]
+pub(crate) struct Parts {
+    vision: Option<Rc<CLuaNextBotVision>>,
+    body: Option<Rc<CLuaNextBotBody>>,
+}
+
+/// A Lua table kept in the registry, let go with this.
+struct Kept(u32);
+
+impl Drop for Kept {
+    fn drop(&mut self) {
+        // SAFETY: Lua's one thread; `unkeep` does nothing once the binding has gone
+        unsafe { unkeep(self.0) }
+    }
+}
+
+// Reading what Lua answers ------------------------------------------------------------
+
+/// The Vector at the top of the stack, or none for a value that is not one.
+unsafe fn vector_top(l: L) -> Option<Vector> {
+    if l.type_of(-1) != TUSERDATA {
+        return None;
+    }
+    let mut axes = [0.0f32; 3];
+    for (axis, name) in axes.iter_mut().zip([c"x", c"y", c"z"]) {
+        l.getfield(-1, name);
+        if l.type_of(-1) != TNUMBER {
+            l.settop(-2);
+            return None;
+        }
+        *axis = l.tonumber(-1) as f32;
+        l.settop(-2);
+    }
+    Some(Vector(axes))
+}
+
+/// A global function called with the value at `index` (absolute): its answer's truth.
+unsafe fn global_says(l: L, name: &CStr, index: c_int) -> bool {
+    l.getfield(GLOBALSINDEX, name);
+    l.pushvalue(index);
+    l.call(1, 1);
+    let says = l.toboolean(-1) != 0;
+    l.settop(-2);
+    says
+}
+
+/// The valid entity at `index` (absolute), or none for anything else: a NULL, a Vector, nil.
+unsafe fn entity_here(l: L, index: c_int) -> Option<Entity> {
+    if !global_says(l, c"isentity", index) || !global_says(l, c"IsValid", index) {
+        return None;
+    }
+    Entity::from_raw(entity_at(l, index).0)
+}
+
+/// The number in the field `name` of the table at `index` (absolute).
+unsafe fn field_number(l: L, index: c_int, name: &CStr) -> Option<f64> {
+    l.getfield(index, name);
+    let found = (l.type_of(-1) == TNUMBER).then(|| l.tonumber(-1));
+    l.settop(-2);
+    found
+}
+
+/// The animation a Lua table `{ act, rate }` says; the rate, none for the sequence's own.
+unsafe fn animation_top(l: L) -> Option<Animation> {
+    if l.type_of(-1) != TTABLE {
+        return None;
+    }
+    let top = l.gettop();
+    let act = field_number(l, top, c"act")? as i32;
+    Some((act, field_number(l, top, c"rate").map(|rate| rate as f32)))
+}
+
+/// Game time.
+unsafe fn cur_time() -> f64 {
+    let l = binding().lua;
+    l.getfield(GLOBALSINDEX, c"CurTime");
+    l.call(0, 1);
+    let now = l.tonumber(-1);
+    l.settop(-2);
+    now
+}
+
+unsafe fn push_entity_of(l: L, entity: Entity) -> c_int {
+    push_entity(l, entity.raw());
+    1
+}
+
+// The world, as a Lua table answers for it -------------------------------------------
+
+struct LuaWorld {
+    host: Kept,
+}
+
+impl LuaWorld {
+    fn says(&self, name: &str, args: impl FnOnce(L) -> c_int) -> bool {
+        // SAFETY: asked on Lua's thread, from a hook or a method, while the binding is open
+        unsafe { ask(self.host.0, name, args, truthy) }.unwrap_or(false)
+    }
+
+    fn point(&self, name: &str, who: Entity) -> Option<Vector> {
+        // SAFETY: as `says`
+        unsafe {
+            ask(
+                self.host.0,
+                name,
+                |l| push_entity_of(l, who),
+                |l| vector_top(l),
+            )
+        }
+    }
+}
+
+impl World for LuaWorld {
+    fn now(&self) -> f64 {
+        // SAFETY: as `says`
+        unsafe { cur_time() }
+    }
+
+    fn combatants(&self) -> Vec<Entity> {
+        // SAFETY: as `says`
+        unsafe {
+            ask(
+                self.host.0,
+                "Combatants",
+                |_| 0,
+                |l| {
+                    if l.type_of(-1) != TTABLE {
+                        return None;
+                    }
+                    let table = l.gettop();
+                    let mut all = Vec::new();
+                    for at in 1..=l.objlen(table) {
+                        l.rawgeti(table, at as c_int);
+                        all.extend(entity_here(l, l.gettop()));
+                        l.settop(table);
+                    }
+                    Some(all)
+                },
+            )
+        }
+        .unwrap_or_default()
+    }
+
+    fn targetable(&self, who: Entity) -> bool {
+        self.says("Targetable", |l| unsafe { push_entity_of(l, who) })
+    }
+
+    fn alive(&self, who: Entity) -> bool {
+        self.says("Alive", |l| unsafe { push_entity_of(l, who) })
+    }
+
+    fn center(&self, who: Entity) -> Option<Vector> {
+        self.point("Center", who)
+    }
+
+    fn eyes(&self, who: Entity) -> Option<Vector> {
+        self.point("Eyes", who)
+    }
+
+    fn facing(&self, who: Entity) -> Option<Vector> {
+        self.point("Facing", who)
+    }
+
+    fn line_clear(
+        &self,
+        from: Vector,
+        to: Vector,
+        _viewer: Entity,
+        target: Option<Entity>,
+    ) -> bool {
+        self.says("LineClear", |l| unsafe {
+            push_vector(l, &from.0);
+            push_vector(l, &to.0);
+            push_entity(l, target.map_or(0, Entity::raw));
+            3
+        })
+    }
+
+    fn in_pvs(&self, _viewer: Entity, other: Entity) -> bool {
+        self.says("InPVS", |l| unsafe { push_entity_of(l, other) })
+    }
+
+    fn culls_by_pvs(&self) -> bool {
+        self.says("CullsByPVS", |_| 0)
+    }
+}
+
+// What a class makes of others --------------------------------------------------------
+
+struct LuaOpinion {
+    host: Kept,
+}
+
+impl Opinion for LuaOpinion {
+    fn disposition(&self, other: Entity) -> Disposition {
+        // SAFETY: asked on Lua's thread, while the binding is open
+        let asked = unsafe {
+            ask(
+                self.host.0,
+                "Disposition",
+                |l| push_entity_of(l, other),
+                number,
+            )
+        };
+        asked
+            .and_then(|n| Disposition::from_engine(n as i32))
+            .unwrap_or(Disposition::Neutral)
+    }
+
+    fn more_dangerous(&self, a: Entity, b: Entity) -> bool {
+        // SAFETY: as `disposition`
+        unsafe {
+            ask(
+                self.host.0,
+                "MoreDangerous",
+                |l| push_entity_of(l, a) + push_entity_of(l, b),
+                truthy,
+            )
+        }
+        .unwrap_or(false)
+    }
+
+    fn urgency(&self, now: f64) -> Urgency {
+        // SAFETY: as `disposition`
+        unsafe {
+            ask(
+                self.host.0,
+                "Urgency",
+                |l| {
+                    l.pushnumber(now);
+                    1
+                },
+                |l| {
+                    if l.type_of(-1) != TTABLE {
+                        return None;
+                    }
+                    let top = l.gettop();
+                    l.getfield(top, c"exhausted");
+                    let exhausted = l.toboolean(-1) != 0;
+                    l.settop(top);
+                    Some(Urgency {
+                        hurry: field_number(l, top, c"hurry").unwrap_or(0.0),
+                        violence: field_number(l, top, c"violence").unwrap_or(0.0),
+                        adherence: field_number(l, top, c"adherence").unwrap_or(1.0),
+                        exhausted,
+                    })
+                },
+            )
+        }
+        .unwrap_or(Urgency::AT_EASE)
+    }
+
+    fn looked(&self, interval: f64) {
+        // SAFETY: as `disposition`
+        unsafe {
+            ask(
+                self.host.0,
+                "Looked",
+                |l| {
+                    l.pushnumber(interval);
+                    1
+                },
+                |_| Some(()),
+            );
+        }
+    }
+}
+
+// A body, as a Lua table answers for it ----------------------------------------------
+
+struct LuaBody {
+    host: Kept,
+}
+
+impl LuaBody {
+    fn says(&self, name: &str, args: impl FnOnce(L) -> c_int) -> Option<bool> {
+        // SAFETY: asked on Lua's thread, while the binding is open
+        unsafe { ask(self.host.0, name, args, truthy) }
+    }
+
+    fn tell(&self, name: &str, args: impl FnOnce(L) -> c_int) {
+        // SAFETY: as `says`
+        unsafe { ask(self.host.0, name, args, |_| Some(())) };
+    }
+
+    fn animation(&self, name: &str) -> Option<Animation> {
+        // SAFETY: as `says`
+        unsafe { ask(self.host.0, name, |_| 0, |l| animation_top(l)) }
+    }
+}
+
+impl Anatomy for LuaBody {
+    fn now(&self) -> f64 {
+        // SAFETY: as `says`
+        unsafe { cur_time() }
+    }
+
+    fn on_ground(&self) -> bool {
+        self.says("OnGround", |_| 0).unwrap_or(true)
+    }
+
+    fn moving(&self) -> bool {
+        self.says("Moving", |_| 0).unwrap_or(false)
+    }
+
+    fn activity(&self) -> i32 {
+        // SAFETY: as `says`
+        unsafe { ask(self.host.0, "Activity", |_| 0, number) }.map_or(0, |n| n as i32)
+    }
+
+    fn start_activity(&self, activity: i32) {
+        self.tell("StartActivity", |l| unsafe {
+            l.pushnumber(activity as f64);
+            1
+        });
+    }
+
+    fn set_playback_rate(&self, rate: f32) {
+        self.tell("SetPlaybackRate", |l| unsafe {
+            l.pushnumber(rate as f64);
+            1
+        });
+    }
+
+    fn frame_advance(&self) {
+        self.tell("FrameAdvance", |_| 0);
+    }
+
+    fn body_move_xy(&self) {
+        self.tell("BodyMoveXY", |_| 0);
+    }
+
+    fn set_collision_bounds(&self, mins: Vector, maxs: Vector) {
+        self.tell("SetCollisionBounds", |l| unsafe {
+            push_vector(l, &mins.0);
+            push_vector(l, &maxs.0);
+            2
+        });
+    }
+
+    fn key_of(&self, entity: Entity) -> u32 {
+        // SAFETY: Lua's one thread, while the binding is open
+        unsafe { index_of_entity(entity.raw()) }.unwrap_or(0) as u32
+    }
+}
+
+impl Style for LuaBody {
+    fn scramble(&self) -> Option<Scramble> {
+        // SAFETY: as `says`
+        unsafe {
+            ask(
+                self.host.0,
+                "Scramble",
+                |_| 0,
+                |l| {
+                    if l.type_of(-1) != TTABLE {
+                        return None;
+                    }
+                    let top = l.gettop();
+                    l.getfield(top, c"jumps");
+                    let jumps = l.toboolean(-1) != 0;
+                    l.settop(top);
+                    Some(Scramble {
+                        animation: field_number(l, top, c"act").map(|act| {
+                            (act as i32, field_number(l, top, c"rate").map(|r| r as f32))
+                        }),
+                        jumps,
+                        began: field_number(l, top, c"began").unwrap_or(0.0),
+                    })
+                },
+            )
+        }
+    }
+
+    fn dying(&self) -> bool {
+        self.says("Dying", |_| 0).unwrap_or(false)
+    }
+
+    fn refresh(&self) {
+        self.tell("Refresh", |_| 0);
+    }
+
+    fn aim(&self, now: f64) {
+        self.tell("Aim", |l| unsafe {
+            l.pushnumber(now);
+            1
+        });
+    }
+
+    fn plays_jump(&self) -> bool {
+        self.says("PlaysJump", |_| 0).unwrap_or(true)
+    }
+
+    fn jump_act(&self, phase: JumpPhase) -> Option<i32> {
+        // SAFETY: as `says`
+        unsafe {
+            ask(
+                self.host.0,
+                "JumpAct",
+                |l| {
+                    l.pushnumber(match phase {
+                        JumpPhase::Start => 0.0,
+                        JumpPhase::Float => 1.0,
+                    });
+                    1
+                },
+                number,
+            )
+        }
+        .map(|n| n as i32)
+    }
+
+    fn class_animation(&self) -> Option<Animation> {
+        self.animation("ClassAnimation")
+    }
+
+    fn default_animation(&self) -> Animation {
+        self.animation("DefaultAnimation").unwrap_or((0, None))
+    }
+}
+
+// What Lua calls -------------------------------------------------------------------------
+
+/// The CLuaNextBot at 1, its address and index; a Lua error for anything else.
+unsafe fn bot_at(l: L) -> (usize, usize) {
+    let b = binding();
+    let (entity, entindex) = entity_at(l, 1);
+    if entity == 0 || *(entity as *const usize) != b.bot_vtable {
+        raise_where(l, format!("entity {entindex} is not a CLuaNextBot"));
+    }
+    (entity, entindex)
+}
+
+/// The component the INextBot of the bot at `entity` hands out at `accessor`.
+unsafe fn component_of(entity: usize, accessor: usize) -> usize {
+    let nextbot = entity + INEXTBOT_OFFSET;
+    let get: unsafe extern "win64" fn(usize) -> usize =
+        std::mem::transmute(*(*(nextbot as *const *const usize)).add(accessor));
+    get(nextbot)
+}
+
+/// The table at `index` of `host`'s field `name`, kept with the bot at 1; a Lua error naming
+/// what is missing.
+unsafe fn kept_field(l: L, host: c_int, name: &CStr) -> Kept {
+    l.getfield(host, name);
+    if l.type_of(-1) != TTABLE {
+        raise_where(
+            l,
+            format!("the host has no {} table", name.to_string_lossy()),
+        );
+    }
+    let id = keep(l, l.gettop(), 1);
+    l.settop(-2);
+    Kept(id)
+}
+
+unsafe fn taken(l: L, why: Result<Vec<&'static str>, String>) {
+    if let Err(why) = why {
+        raise_where(l, why);
+    }
+}
+
+/// A `Track` from `host.track = { alpha, beta, gamma }`.
+unsafe fn track_of(l: L, host: c_int) -> Track {
+    l.getfield(host, c"track");
+    if l.type_of(-1) != TTABLE {
+        raise_where(l, "the host has no track table".into());
+    }
+    let table = l.gettop();
+    let gain = |name: &CStr| field_number(l, table, name);
+    let (Some(alpha), Some(beta), Some(gamma)) = (gain(c"alpha"), gain(c"beta"), gain(c"gamma"))
+    else {
+        raise_where(l, "track needs alpha, beta and gamma".into())
+    };
+    l.settop(-2);
+    Track { alpha, beta, gamma }
+}
+
+/// engine.NextBotVision(bot, host) -> vision: the bot's `IVision` is `CLuaNextBotVision`, and
+/// `vision` is its handle. `host` is `{ world = {...}, opinion = {...}, cullByPVS = bool,
+/// track = { alpha, beta, gamma } }`: `world`'s methods are `Combatants`, `Targetable`,
+/// `Alive`, `Center`, `Eyes`, `Facing`, `LineClear`, `InPVS` and `CullsByPVS`, `opinion`'s
+/// `Disposition`, `MoreDangerous`, `Urgency` and `Looked`; each called with the table and the
+/// bot, then the call's own arguments.
+pub(crate) unsafe extern "C-unwind" fn vision(l: L) -> c_int {
+    l.settop(2);
+    l.checktype(2, TTABLE);
+    let b = binding();
+    let (entity, entindex) = bot_at(l);
+    let own = component_of(entity, GET_VISION);
+    let Some(me) = Entity::from_raw(entity) else {
+        raise_where(l, format!("entity {entindex} is not a CLuaNextBot"))
+    };
+    l.getfield(2, c"cullByPVS");
+    let culls = l.toboolean(-1) != 0;
+    l.settop(2);
+    let track = track_of(l, 2);
+    l.settop(2);
+    let world = LuaWorld {
+        host: kept_field(l, 2, c"world"),
+    };
+    let opinion = LuaOpinion {
+        host: kept_field(l, 2, c"opinion"),
+    };
+    let vision = Rc::new(CLuaNextBotVision::new(
+        me,
+        Rc::new(world),
+        Rc::new(opinion),
+        Settings::new(phase_of(entindex), culls, track),
+    ));
+    taken(
+        l,
+        crate::puppet_bind::adopt(b, entity, Kind::Vision, own, Puppet::Vision(vision.clone())),
+    );
+    b.npc_parts.borrow_mut().entry(entity).or_default().vision = Some(vision.clone());
+    userdata::push(l, NextBotVision(vision));
+    1
+}
+
+/// engine.NextBotBody(bot, host) -> body: the bot's `IBody` is `CLuaNextBotBody`, and `body`
+/// is its handle. `host` is `{ body = {...}, mins = Vector, maxs = Vector, solidMask = n }`,
+/// `body`'s methods those of `Anatomy` and `Style` (`OnGround`, `Moving`, `Activity`,
+/// `StartActivity`, `SetPlaybackRate`, `FrameAdvance`, `BodyMoveXY`, `SetCollisionBounds`;
+/// `Scramble`, `Dying`, `Refresh`, `Aim`, `PlaysJump`, `JumpAct`, `ClassAnimation`,
+/// `DefaultAnimation`), called with the table and the bot, then the call's own arguments.
+pub(crate) unsafe extern "C-unwind" fn body(l: L) -> c_int {
+    l.settop(2);
+    l.checktype(2, TTABLE);
+    let b = binding();
+    let (entity, entindex) = bot_at(l);
+    let own = component_of(entity, GET_BODY);
+    l.getfield(2, c"mins");
+    let mins = vector_top(l);
+    l.getfield(2, c"maxs");
+    let maxs = vector_top(l);
+    let mask = field_number(l, 2, c"solidMask");
+    let (Some(mins), Some(maxs), Some(mask)) = (mins, maxs, mask) else {
+        raise_where(
+            l,
+            "the host needs mins, maxs (Vectors) and solidMask".into(),
+        )
+    };
+    l.settop(2);
+    let frame = match Frame::new(mins, maxs, mask as i32) {
+        Ok(frame) => frame,
+        Err(refused) => raise_where(l, format!("entity {entindex}'s hull: {refused:?}")),
+    };
+    let host = Rc::new(LuaBody {
+        host: kept_field(l, 2, c"body"),
+    });
+    let body = Rc::new(CLuaNextBotBody::new(host.clone(), host, frame));
+    taken(
+        l,
+        crate::puppet_bind::adopt(b, entity, Kind::Body, own, Puppet::Body(body.clone())),
+    );
+    b.npc_parts.borrow_mut().entry(entity).or_default().body = Some(body.clone());
+    userdata::push(l, NextBotBody(body));
+    1
+}
+
+// The handles --------------------------------------------------------------------------
+
+/// A bot's vision, as Lua holds it.
+pub(crate) struct NextBotVision(Rc<CLuaNextBotVision>);
+
+/// The vision at 1, cloned out so a method re-entered by Lua's own callbacks is not refused.
+unsafe fn vision_at(l: L) -> Rc<CLuaNextBotVision> {
+    Rc::clone(&userdata::get::<NextBotVision>(l, 1).0)
+}
+
+/// An entity argument at `index`: a valid one, or a Lua error.
+unsafe fn entity_arg(l: L, index: c_int) -> Entity {
+    match entity_here(l, index) {
+        Some(entity) => entity,
+        None => raise_where(l, format!("argument {index} is not a valid entity")),
+    }
+}
+
+unsafe extern "C-unwind" fn vision_look(l: L) -> c_int {
+    vision_at(l).look();
+    0
+}
+
+unsafe extern "C-unwind" fn vision_events(l: L) -> c_int {
+    let events = vision_at(l).take_events();
+    l.createtable(events.len() as c_int, 0);
+    for (at, event) in events.into_iter().enumerate() {
+        let (kind, who) = match event {
+            Event::Sight(who) => ("OnSight", who),
+            Event::LostSight(who) => ("OnLostSight", who),
+            Event::Contact(who) => ("OnContact", who),
+            Event::ContactLost(who) => ("OnContactLost", who),
+        };
+        l.createtable(0, 2);
+        foundation::lua::push_str(l, kind);
+        l.setfield(-2, c"kind");
+        push_entity(l, who.raw());
+        l.setfield(-2, c"entity");
+        l.rawseti(-2, at as c_int + 1);
+    }
+    1
+}
+
+unsafe extern "C-unwind" fn vision_enemy(l: L) -> c_int {
+    push_entity(l, vision_at(l).enemy().map_or(0, Entity::raw));
+    1
+}
+
+unsafe extern "C-unwind" fn vision_visible(l: L) -> c_int {
+    let visible = vision_at(l).visible(entity_arg(l, 2));
+    l.pushboolean(visible as c_int);
+    1
+}
+
+unsafe extern "C-unwind" fn vision_estimate(l: L) -> c_int {
+    let who = entity_arg(l, 2);
+    let at = l.checknumber(3);
+    match vision_at(l).estimate(who, at) {
+        Some((position, velocity)) => {
+            let narrow = |v: [f64; 3]| [v[0] as f32, v[1] as f32, v[2] as f32];
+            push_vector(l, &narrow(position));
+            push_vector(l, &narrow(velocity));
+            2
+        }
+        None => {
+            l.pushnil();
+            1
+        }
+    }
+}
+
+unsafe extern "C-unwind" fn vision_hurt(l: L) -> c_int {
+    vision_at(l).hurt(entity_arg(l, 2));
+    0
+}
+
+unsafe extern "C-unwind" fn vision_hear(l: L) -> c_int {
+    let who = entity_arg(l, 2);
+    l.pushvalue(3);
+    let Some(at) = vector_top(l) else {
+        raise_where(l, "argument 3 is not a Vector".into())
+    };
+    vision_at(l).hear(who, at);
+    0
+}
+
+unsafe extern "C-unwind" fn vision_violence(l: L) -> c_int {
+    l.pushnumber(vision_at(l).violence(l.checknumber(2)));
+    1
+}
+
+impl Native for NextBotVision {
+    const NAME: &'static CStr = c"CLuaNextBotVision";
+    const METHODS: &'static [(&'static CStr, CFunction)] = &[
+        (c"Look", vision_look),
+        (c"Events", vision_events),
+        (c"Enemy", vision_enemy),
+        (c"Visible", vision_visible),
+        (c"Estimate", vision_estimate),
+        (c"Hurt", vision_hurt),
+        (c"Hear", vision_hear),
+        (c"Violence", vision_violence),
+    ];
+}
+
+/// A bot's body, as Lua holds it.
+pub(crate) struct NextBotBody(Rc<CLuaNextBotBody>);
+
+unsafe fn body_at(l: L) -> Rc<CLuaNextBotBody> {
+    Rc::clone(&userdata::get::<NextBotBody>(l, 1).0)
+}
+
+unsafe extern "C-unwind" fn body_tick(l: L) -> c_int {
+    body_at(l).tick();
+    0
+}
+
+unsafe extern "C-unwind" fn body_is_crouching(l: L) -> c_int {
+    l.pushboolean(body_at(l).is_crouching() as c_int);
+    1
+}
+
+unsafe extern "C-unwind" fn body_set_crouching(l: L) -> c_int {
+    body_at(l).set_crouching(l.toboolean(2) != 0);
+    0
+}
+
+/// body:Attend(key, point, priority, seconds)
+unsafe extern "C-unwind" fn body_attend(l: L) -> c_int {
+    let key = l.checknumber(2) as u32;
+    l.pushvalue(3);
+    let Some(at) = vector_top(l) else {
+        raise_where(l, "argument 3 is not a Vector".into())
+    };
+    let point = [at.0[0] as f64, at.0[1] as f64, at.0[2] as f64];
+    body_at(l).attend(key, point, l.checknumber(4) as i32, l.checknumber(5));
+    0
+}
+
+/// body:Focus() -> key, point: what its head looks at, or nothing.
+unsafe extern "C-unwind" fn body_focus(l: L) -> c_int {
+    match body_at(l).focus() {
+        Some((key, point)) => {
+            l.pushnumber(key as f64);
+            push_vector(l, &[point[0] as f32, point[1] as f32, point[2] as f32]);
+            2
+        }
+        None => {
+            l.pushnil();
+            1
+        }
+    }
+}
+
+unsafe extern "C-unwind" fn body_forget(l: L) -> c_int {
+    body_at(l).forget(l.checknumber(2) as u32);
+    0
+}
+
+impl Native for NextBotBody {
+    const NAME: &'static CStr = c"CLuaNextBotBody";
+    const METHODS: &'static [(&'static CStr, CFunction)] = &[
+        (c"Tick", body_tick),
+        (c"IsCrouching", body_is_crouching),
+        (c"SetCrouching", body_set_crouching),
+        (c"Attend", body_attend),
+        (c"Focus", body_focus),
+        (c"Forget", body_forget),
+    ];
+}
+
+// Lifetime -----------------------------------------------------------------------------
+
+/// The entity at `entity` is removed: it is forgotten by every vision, so none holds its
+/// address past it, and its own components are let go.
+pub(crate) unsafe fn entity_removed(b: &Binding, entity: usize) {
+    let Some(gone) = Entity::from_raw(entity) else {
+        return;
+    };
+    let visions: Vec<Rc<CLuaNextBotVision>> = {
+        let mut parts = b.npc_parts.borrow_mut();
+        parts.remove(&entity);
+        parts.values().filter_map(|p| p.vision.clone()).collect()
+    };
+    for vision in visions {
+        vision.forget(gone);
+    }
+}
+
+/// The code the components point at is about to unload: they are let go.
+pub(crate) unsafe fn close(b: &Binding) {
+    b.npc_parts.borrow_mut().clear();
+}
