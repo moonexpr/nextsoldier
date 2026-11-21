@@ -20,6 +20,7 @@ pub(crate) mod hook;
 pub mod image;
 pub mod layout;
 pub mod locomotion;
+pub mod nextbot;
 pub mod outcome;
 pub mod path_compute;
 pub mod path_cost;

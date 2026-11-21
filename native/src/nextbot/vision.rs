@@ -1,0 +1,970 @@
+//! A CLuaNextBot's `IVision`, in Rust: `CLuaNextBotVision` looks for the hostile among what it
+//! may look at, remembers them as a bot should (`known`), and answers the engine's questions
+//! of it. It is `base_nextbot2`'s `sv_vision.lua` and the Lua of `nextsoldier.senses.vision`,
+//! moved here, with what reaches the engine asked through [`World`] and what a class thinks
+//! asked through [`Opinion`].
+//!
+//! A look is every [`scan_interval`] of the bot's urgency, from 1 s at ease to 0.2 s: the
+//! hostile within its range, in its cone or near it or noticed (its enemy, whoever hurt it, a
+//! noise it heard), by a line from its eyes to their centre or their eyes. What its PVS leaves
+//! out is not traced, except what it knows of and on every fifth look.
+//!
+//! Re-entrancy: a class answering [`Opinion`] may ask this vision again while it looks. Its
+//! enemy is then the one it had when the look began; anything else unknown to it is read as
+//! unknown.
+
+use super::known::{scan_interval, Event, Known, Track, Tuning, SCAN_MAX, SCAN_MIN, V3};
+use super::world::{Opinion, World};
+use crate::component::{Entity, Vector, Vision};
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::rc::Rc;
+
+/// IVision's answer for "never": what `GetTimeSinceVisible` is when nothing was ever visible.
+pub const NEVER: f32 = 9_999_999_999.9;
+/// How far it sees, in units.
+pub const SIGHT_RANGE: f32 = 15_000.0;
+/// How wide it sees (the whole cone), in degrees; near DrGBase's, which the war's orders were
+/// tuned against.
+pub const FIELD_OF_VIEW: f32 = 150.0;
+/// What is this near is noticed wherever it stands.
+pub const NOTICE_NEAR: f32 = 200.0;
+/// How soon it recognizes what it sees, and how long it remembers (DrGBase's SpotDuration).
+pub const REACTION: f64 = 0.1;
+/// See [`REACTION`].
+pub const MEMORY: f64 = 30.0;
+/// How long being hurt keeps it violent about it, falling off over the span.
+pub const HURT_SPAN: f64 = 5.0;
+/// How violent a hostile it heard lately counts, and an enemy fought in sight.
+pub const HEARD_VIOLENCE: f64 = 0.5;
+/// See [`HEARD_VIOLENCE`].
+pub const FIGHT_VIOLENCE: f64 = 1.0;
+/// How long a hostile noise it heard keeps its source noticed.
+pub const HEARD_NOTICE: f64 = 2.0;
+/// Every this-many'th look is a full one, tracing for what its PVS leaves out.
+pub const FULL_LOOK: u64 = 5;
+/// Looks are phased over this many parts of the shortest interval.
+pub const PHASES: u64 = 8;
+
+/// How it sees: what the profile and the class give it, held to what sight can be.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Settings {
+    range: f32,
+    field_of_view: f32,
+    notice_near: f32,
+    phase: f64,
+    cull_by_pvs: bool,
+    tuning: Tuning,
+}
+
+impl Settings {
+    /// The base's sight, its looks `phase` (0 to 1: its entity index over [`PHASES`]) of the
+    /// way through the shortest interval, reading motion with `track`. `cull_by_pvs`: whether
+    /// its class lets looks skip what its PVS leaves out.
+    pub fn new(phase: f64, cull_by_pvs: bool, track: Track) -> Settings {
+        Settings {
+            range: SIGHT_RANGE,
+            field_of_view: FIELD_OF_VIEW,
+            notice_near: NOTICE_NEAR,
+            phase: phase.clamp(0.0, 1.0),
+            cull_by_pvs,
+            tuning: Tuning {
+                reaction: REACTION,
+                memory: MEMORY,
+                unseen: true,
+                track,
+            },
+        }
+    }
+}
+
+/// An entity's place in the order of phases.
+pub fn phase_of(entity_index: usize) -> f64 {
+    (entity_index as u64 % PHASES) as f64 / PHASES as f64
+}
+
+/// What a bot has gone through since its last look, which its next look reads.
+struct State {
+    known: Known,
+    next_look: f64,
+    looks: u64,
+    /// The hostile it heard, noticed wherever they stand until their time.
+    noticed: HashMap<Entity, f64>,
+    /// Who last hurt it, noticed wherever they stand, and when.
+    attacker: Option<Entity>,
+    hurt_at: f64,
+    /// The last look that saw anyone, and the one before.
+    seen_at: Option<f64>,
+    events: Vec<Event>,
+    range: f32,
+    field_of_view: f32,
+}
+
+/// A CLuaNextBot's `IVision`.
+pub struct CLuaNextBotVision {
+    me: Entity,
+    world: Rc<dyn World>,
+    opinion: Rc<dyn Opinion>,
+    settings: Settings,
+    state: RefCell<State>,
+    /// Its contact as of the last look, readable while it looks.
+    contact: Cell<Option<Entity>>,
+}
+
+fn point(v: Vector) -> V3 {
+    [v.0[0] as f64, v.0[1] as f64, v.0[2] as f64]
+}
+
+fn dot(a: Vector, b: Vector) -> f32 {
+    a.0[0] * b.0[0] + a.0[1] * b.0[1] + a.0[2] * b.0[2]
+}
+
+fn minus(a: Vector, b: Vector) -> Vector {
+    Vector([a.0[0] - b.0[0], a.0[1] - b.0[1], a.0[2] - b.0[2]])
+}
+
+fn length(a: Vector) -> f32 {
+    dot(a, a).sqrt()
+}
+
+impl CLuaNextBotVision {
+    /// The vision of `me`, looking through `world` and asking `opinion`; its first look comes
+    /// in a phase of the shortest interval, so bots made together do not look on one tick.
+    pub fn new(
+        me: Entity,
+        world: Rc<dyn World>,
+        opinion: Rc<dyn Opinion>,
+        settings: Settings,
+    ) -> CLuaNextBotVision {
+        let now = world.now();
+        CLuaNextBotVision {
+            me,
+            world,
+            opinion,
+            settings,
+            state: RefCell::new(State {
+                known: Known::new(settings.tuning),
+                next_look: now + SCAN_MIN * settings.phase,
+                looks: 0,
+                noticed: HashMap::new(),
+                attacker: None,
+                hurt_at: f64::NEG_INFINITY,
+                seen_at: None,
+                events: Vec::new(),
+                range: settings.range,
+                field_of_view: settings.field_of_view,
+            }),
+            contact: Cell::new(None),
+        }
+    }
+
+    /// The enemy it settled on, as of its last look.
+    pub fn enemy(&self) -> Option<Entity> {
+        self.contact.get()
+    }
+
+    /// Whether `who` is in sight as of the last look.
+    pub fn visible(&self, who: Entity) -> bool {
+        self.state
+            .try_borrow()
+            .is_ok_and(|state| state.known.visible(who))
+    }
+
+    /// Where it believes `who` is at `at`, and how fast it goes then.
+    pub fn estimate(&self, who: Entity, at: f64) -> Option<(V3, V3)> {
+        self.state.try_borrow().ok()?.known.estimate(who, at)
+    }
+
+    /// What changed in what it knows since this was last asked, in order: its class's
+    /// `OnSpotted`, `OnLost`, `OnNewEnemy`, `OnLastEnemy` follow them.
+    pub fn take_events(&self) -> Vec<Event> {
+        std::mem::take(&mut self.state.borrow_mut().events)
+    }
+
+    /// It was hurt by `attacker`: noticed at the next look, wherever it stands.
+    pub fn hurt(&self, attacker: Entity) {
+        let now = self.world.now();
+        let mut state = self.state.borrow_mut();
+        state.attacker = Some(attacker);
+        state.hurt_at = now;
+    }
+
+    /// It heard `who`, a hostile source, at `at`: known where it was heard, noticed for its
+    /// next looks wherever it stands.
+    pub fn hear(&self, who: Entity, at: Vector) {
+        let now = self.world.now();
+        let opinion = Rc::clone(&self.opinion);
+        let better = move |a, b| opinion.more_dangerous(a, b);
+        let mut state = self.state.borrow_mut();
+        state.noticed.insert(who, now + HEARD_NOTICE);
+        let events = state.known.hear(now, who, point(at), &better);
+        self.contact.set(state.known.contact());
+        state.events.extend(events);
+    }
+
+    /// How violent it is about it now, from 0 to 1: an enemy fought in sight, being hurt
+    /// lately (falling off over [`HURT_SPAN`]), a hostile heard lately.
+    pub fn violence(&self, now: f64) -> f64 {
+        let state = self.state.borrow();
+        let mut violence = (1.0 - (now - state.hurt_at) / HURT_SPAN).max(0.0);
+        if state
+            .known
+            .contact()
+            .is_some_and(|enemy| state.known.visible(enemy))
+        {
+            violence = violence.max(FIGHT_VIOLENCE);
+        }
+        if state.noticed.values().any(|until| *until > now) {
+            violence = violence.max(HEARD_VIOLENCE);
+        }
+        violence
+    }
+
+    /// A look at the bot's own pace: nothing before its time, else the hostile in sight
+    /// found, its knowledge updated and its class told what its urgency was.
+    pub fn look(&self) {
+        let now = self.world.now();
+        let (looks, noticed, attacker, enemy, range, fov) = {
+            let state = self.state.borrow();
+            if now < state.next_look {
+                return;
+            }
+            (
+                state.looks,
+                state.noticed.clone(),
+                state.attacker,
+                self.contact.get(),
+                state.range,
+                state.field_of_view,
+            )
+        };
+        let urgency = self.opinion.urgency(now);
+        let interval = if urgency.exhausted {
+            SCAN_MAX
+        } else {
+            scan_interval(
+                urgency.hurry,
+                urgency.violence.max(self.violence(now)),
+                urgency.adherence,
+            )
+        };
+        self.opinion.looked(interval);
+        let seen = self.sight(now, looks, &noticed, attacker, enemy, range, fov);
+        let opinion = Rc::clone(&self.opinion);
+        let better = move |a, b| opinion.more_dangerous(a, b);
+        let world = Rc::clone(&self.world);
+        let mut state = self.state.borrow_mut();
+        state.next_look = now + interval;
+        state.looks += 1;
+        state.noticed.retain(|_, until| *until > now);
+        let mut events = state.known.prune(&|who| world.alive(who), &better);
+        events.extend(state.known.update(now, &seen, &better));
+        if !seen.is_empty() {
+            state.seen_at = Some(now);
+        }
+        self.contact.set(state.known.contact());
+        state.events.extend(events);
+    }
+
+    /// The hostile in sight at `now`, and where.
+    #[allow(clippy::too_many_arguments)] // one look's inputs, read once from its state
+    fn sight(
+        &self,
+        now: f64,
+        looks: u64,
+        noticed: &HashMap<Entity, f64>,
+        attacker: Option<Entity>,
+        enemy: Option<Entity>,
+        range: f32,
+        fov: f32,
+    ) -> Vec<(Entity, V3)> {
+        let (Some(eye), Some(facing)) = (self.world.eyes(self.me), self.world.facing(self.me))
+        else {
+            return Vec::new();
+        };
+        let cos_half = (fov.to_radians() / 2.0).cos();
+        let culls = self.settings.cull_by_pvs
+            && self.world.culls_by_pvs()
+            && !looks.is_multiple_of(FULL_LOOK);
+        let mut seen = Vec::new();
+        for other in self.world.combatants() {
+            if other == self.me || !self.world.targetable(other) {
+                continue;
+            }
+            let Some(center) = self.world.center(other) else {
+                continue;
+            };
+            let to = minus(center, eye);
+            let distance = length(to);
+            if distance > range || !self.opinion.disposition(other).0.hostile() {
+                continue;
+            }
+            let known_of = Some(other) == enemy
+                || Some(other) == attacker
+                || noticed.get(&other).is_some_and(|until| *until > now);
+            let in_view = distance <= self.settings.notice_near
+                || known_of
+                || dot(to, facing) >= cos_half * distance;
+            // what its PVS leaves out it cannot see: no trace for it, but for what it knows of,
+            // and on its full looks
+            if !in_view || (culls && !known_of && !self.world.in_pvs(self.me, other)) {
+                continue;
+            }
+            let clear = self.world.line_clear(eye, center, self.me, Some(other))
+                || self
+                    .world
+                    .eyes(other)
+                    .is_some_and(|theirs| self.world.line_clear(eye, theirs, self.me, Some(other)));
+            if clear {
+                seen.push((other, point(center)));
+            }
+        }
+        seen
+    }
+}
+
+impl Vision for CLuaNextBotVision {
+    fn answers(&self, name: &str) -> bool {
+        matches!(
+            name,
+            "Reset"
+                | "Update"
+                | "GetTimeSinceVisible"
+                | "GetMaxVisionRange"
+                | "GetMinRecognizeTime"
+                | "IsIgnored"
+                | "IsVisibleEntityNoticed"
+                | "GetDefaultFieldOfView"
+                | "GetFieldOfView"
+                | "SetFieldOfView"
+                | "IsLineOfSightClear"
+                | "IsLineOfSightClearToEntity"
+        )
+    }
+
+    fn reset(&self) -> Option<()> {
+        let now = self.world.now();
+        let mut state = self.state.borrow_mut();
+        state.known.forget_all();
+        state.noticed.clear();
+        state.attacker = None;
+        state.hurt_at = f64::NEG_INFINITY;
+        state.seen_at = None;
+        state.events.clear();
+        state.looks = 0;
+        state.next_look = now + SCAN_MIN * self.settings.phase;
+        self.contact.set(None);
+        Some(())
+    }
+
+    fn update(&self, _interval: f32) -> Option<()> {
+        self.look();
+        Some(())
+    }
+
+    fn time_since_visible(&self, _team: i32) -> Option<f32> {
+        let now = self.world.now();
+        let state = self.state.try_borrow().ok()?;
+        if state.known.each().any(|who| state.known.visible(who)) {
+            return Some(0.0);
+        }
+        Some(state.seen_at.map_or(NEVER, |at| (now - at) as f32))
+    }
+
+    fn max_vision_range(&self) -> Option<f32> {
+        Some(self.state.try_borrow().ok()?.range)
+    }
+
+    fn min_recognize_time(&self) -> Option<f32> {
+        Some(self.settings.tuning.reaction as f32)
+    }
+
+    /// Whoever is untargetable is ignored.
+    fn is_ignored(&self, entity: Option<Entity>) -> Option<bool> {
+        Some(entity.is_some_and(|who| !self.world.targetable(who)))
+    }
+
+    fn is_visible_entity_noticed(&self, entity: Option<Entity>) -> Option<bool> {
+        let who = entity?;
+        let now = self.world.now();
+        let state = self.state.try_borrow().ok()?;
+        Some(state.known.visible(who) && state.known.recognized(who, now))
+    }
+
+    fn default_field_of_view(&self) -> Option<f32> {
+        Some(self.settings.field_of_view)
+    }
+
+    fn field_of_view(&self) -> Option<f32> {
+        Some(self.state.try_borrow().ok()?.field_of_view)
+    }
+
+    /// A field of view is more than none and no more than all the way round.
+    fn set_field_of_view(&self, fov: f32) -> Option<()> {
+        if !(fov > 0.0 && fov <= 360.0) {
+            return None;
+        }
+        self.state.try_borrow_mut().ok()?.field_of_view = fov;
+        Some(())
+    }
+
+    fn is_line_of_sight_clear(&self, at: Vector) -> Option<bool> {
+        let eye = self.world.eyes(self.me)?;
+        Some(self.world.line_clear(eye, at, self.me, None))
+    }
+
+    fn is_line_of_sight_clear_to_entity(&self, entity: Option<Entity>) -> Option<bool> {
+        let who = entity?;
+        let (eye, center) = (self.world.eyes(self.me)?, self.world.center(who)?);
+        Some(self.world.line_clear(eye, center, self.me, Some(who)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::world::{Disposition, Urgency};
+    use super::*;
+    use std::collections::HashSet;
+
+    fn who(n: usize) -> Entity {
+        Entity::from_raw(n).expect("a nonzero handle")
+    }
+
+    fn at(x: f32, y: f32) -> Vector {
+        Vector([x, y, 0.0])
+    }
+
+    const TRACK: Track = Track {
+        alpha: 0.5,
+        beta: 0.4,
+        gamma: 0.0,
+    };
+
+    /// A world as a table: where each is, who is hostile and what blocks sight.
+    struct Table {
+        now: Cell<f64>,
+        places: RefCell<HashMap<Entity, Vector>>,
+        untargetable: RefCell<HashSet<Entity>>,
+        dead: RefCell<HashSet<Entity>>,
+        walled: RefCell<HashSet<Entity>>,
+        outside_pvs: RefCell<HashSet<Entity>>,
+        traces: Cell<u32>,
+        pvs_tests: Cell<u32>,
+        culls: Cell<bool>,
+    }
+
+    impl Table {
+        fn new() -> Rc<Table> {
+            Rc::new(Table {
+                now: Cell::new(0.0),
+                places: RefCell::default(),
+                untargetable: RefCell::default(),
+                dead: RefCell::default(),
+                walled: RefCell::default(),
+                outside_pvs: RefCell::default(),
+                traces: Cell::new(0),
+                pvs_tests: Cell::new(0),
+                culls: Cell::new(true),
+            })
+        }
+
+        fn put(&self, who: Entity, at: Vector) {
+            self.places.borrow_mut().insert(who, at);
+        }
+    }
+
+    impl World for Table {
+        fn now(&self) -> f64 {
+            self.now.get()
+        }
+        fn combatants(&self) -> Vec<Entity> {
+            let mut all: Vec<Entity> = self.places.borrow().keys().copied().collect();
+            all.sort_by_key(|e| e.raw());
+            all
+        }
+        fn targetable(&self, who: Entity) -> bool {
+            !self.untargetable.borrow().contains(&who) && self.alive(who)
+        }
+        fn alive(&self, who: Entity) -> bool {
+            self.places.borrow().contains_key(&who) && !self.dead.borrow().contains(&who)
+        }
+        fn center(&self, who: Entity) -> Option<Vector> {
+            self.places.borrow().get(&who).copied()
+        }
+        fn eyes(&self, who: Entity) -> Option<Vector> {
+            self.center(who)
+        }
+        fn facing(&self, _: Entity) -> Option<Vector> {
+            Some(Vector([1.0, 0.0, 0.0]))
+        }
+        fn line_clear(&self, _: Vector, _: Vector, _: Entity, target: Option<Entity>) -> bool {
+            self.traces.set(self.traces.get() + 1);
+            target.is_none_or(|t| !self.walled.borrow().contains(&t))
+        }
+        fn in_pvs(&self, _: Entity, other: Entity) -> bool {
+            self.pvs_tests.set(self.pvs_tests.get() + 1);
+            !self.outside_pvs.borrow().contains(&other)
+        }
+        fn culls_by_pvs(&self) -> bool {
+            self.culls.get()
+        }
+    }
+
+    /// Hates everyone but the bot's friends; the lower handle is the more dangerous.
+    struct Hates {
+        friends: RefCell<HashSet<Entity>>,
+        urgency: Cell<Urgency>,
+        looked: RefCell<Vec<f64>>,
+    }
+
+    impl Hates {
+        fn new() -> Rc<Hates> {
+            Rc::new(Hates {
+                friends: RefCell::default(),
+                urgency: Cell::new(Urgency::AT_EASE),
+                looked: RefCell::default(),
+            })
+        }
+    }
+
+    impl Opinion for Hates {
+        fn disposition(&self, other: Entity) -> (Disposition, i32) {
+            if self.friends.borrow().contains(&other) {
+                (Disposition::Like, 0)
+            } else {
+                (Disposition::Hate, 1)
+            }
+        }
+        fn more_dangerous(&self, a: Entity, b: Entity) -> bool {
+            a.raw() < b.raw()
+        }
+        fn urgency(&self, _: f64) -> Urgency {
+            self.urgency.get()
+        }
+        fn looked(&self, interval: f64) {
+            self.looked.borrow_mut().push(interval);
+        }
+    }
+
+    const ME: usize = 1;
+
+    fn bot(world: &Rc<Table>, opinion: &Rc<Hates>) -> CLuaNextBotVision {
+        world.put(who(ME), at(0.0, 0.0));
+        CLuaNextBotVision::new(
+            who(ME),
+            world.clone(),
+            opinion.clone(),
+            Settings::new(0.0, true, TRACK),
+        )
+    }
+
+    /// Looks at `time`, however long after the last look that is.
+    fn look_at(vision: &CLuaNextBotVision, world: &Table, time: f64) {
+        world.now.set(time);
+        vision.look();
+    }
+
+    #[test]
+    fn test_look_sees_the_hostile_ahead_and_not_behind() {
+        let (world, opinion) = (Table::new(), Hates::new());
+        let vision = bot(&world, &opinion);
+        world.put(who(2), at(1000.0, 0.0));
+        world.put(who(3), at(-1000.0, 0.0));
+        look_at(&vision, &world, 0.0);
+        assert!(vision.visible(who(2)));
+        assert!(!vision.visible(who(3)), "behind it, beyond what is near");
+    }
+
+    #[test]
+    fn test_look_what_is_near_is_seen_wherever_it_stands() {
+        let (world, opinion) = (Table::new(), Hates::new());
+        let vision = bot(&world, &opinion);
+        world.put(who(2), at(-150.0, 0.0));
+        look_at(&vision, &world, 0.0);
+        assert!(vision.visible(who(2)));
+    }
+
+    #[test]
+    fn test_look_beyond_its_range_is_not_seen() {
+        let (world, opinion) = (Table::new(), Hates::new());
+        let vision = bot(&world, &opinion);
+        world.put(who(2), at(SIGHT_RANGE + 1.0, 0.0));
+        look_at(&vision, &world, 0.0);
+        assert!(!vision.visible(who(2)));
+    }
+
+    #[test]
+    fn test_look_a_friend_and_the_untargetable_are_not_looked_for() {
+        let (world, opinion) = (Table::new(), Hates::new());
+        let vision = bot(&world, &opinion);
+        world.put(who(2), at(100.0, 0.0));
+        world.put(who(3), at(100.0, 10.0));
+        opinion.friends.borrow_mut().insert(who(2));
+        world.untargetable.borrow_mut().insert(who(3));
+        look_at(&vision, &world, 0.0);
+        assert!(!vision.visible(who(2)) && !vision.visible(who(3)));
+    }
+
+    #[test]
+    fn test_look_a_wall_between_hides_it_unless_its_eyes_see_past() {
+        let (world, opinion) = (Table::new(), Hates::new());
+        let vision = bot(&world, &opinion);
+        world.put(who(2), at(500.0, 0.0));
+        world.walled.borrow_mut().insert(who(2));
+        look_at(&vision, &world, 0.0);
+        assert!(!vision.visible(who(2)));
+        assert_eq!(world.traces.get(), 2, "its centre, then its eyes");
+    }
+
+    #[test]
+    fn test_look_the_pvs_cull_skips_the_trace_for_what_it_leaves_out() {
+        let (world, opinion) = (Table::new(), Hates::new());
+        let vision = bot(&world, &opinion);
+        world.put(who(2), at(500.0, 0.0));
+        world.outside_pvs.borrow_mut().insert(who(2));
+        look_at(&vision, &world, 0.0);
+        // the first look is a full one: looks % FULL_LOOK == 0
+        assert!(vision.visible(who(2)));
+        world.traces.set(0);
+        look_at(&vision, &world, 5.0);
+        assert!(!vision.visible(who(2)));
+        assert_eq!(
+            world.traces.get(),
+            0,
+            "no trace for what its PVS leaves out"
+        );
+    }
+
+    #[test]
+    fn test_look_every_fifth_look_traces_for_all() {
+        let (world, opinion) = (Table::new(), Hates::new());
+        let vision = bot(&world, &opinion);
+        world.put(who(2), at(500.0, 0.0));
+        world.outside_pvs.borrow_mut().insert(who(2));
+        let mut full = Vec::new();
+        for n in 0..10 {
+            world.traces.set(0);
+            look_at(&vision, &world, n as f64 * 2.0);
+            full.push(world.traces.get() > 0);
+        }
+        assert_eq!(
+            full,
+            [true, false, false, false, false, true, false, false, false, false]
+        );
+    }
+
+    #[test]
+    fn test_look_the_cull_is_off_when_the_world_says_so() {
+        let (world, opinion) = (Table::new(), Hates::new());
+        let vision = bot(&world, &opinion);
+        world.culls.set(false);
+        world.put(who(2), at(500.0, 0.0));
+        world.outside_pvs.borrow_mut().insert(who(2));
+        look_at(&vision, &world, 0.0);
+        look_at(&vision, &world, 5.0);
+        assert!(vision.visible(who(2)));
+        assert_eq!(world.pvs_tests.get(), 0);
+    }
+
+    #[test]
+    fn test_look_a_class_that_never_culls_traces_for_all() {
+        let (world, opinion) = (Table::new(), Hates::new());
+        world.put(who(ME), at(0.0, 0.0));
+        let vision = CLuaNextBotVision::new(
+            who(ME),
+            world.clone(),
+            opinion.clone(),
+            Settings::new(0.0, false, TRACK),
+        );
+        world.put(who(2), at(500.0, 0.0));
+        world.outside_pvs.borrow_mut().insert(who(2));
+        look_at(&vision, &world, 0.0);
+        look_at(&vision, &world, 5.0);
+        assert!(vision.visible(who(2)));
+    }
+
+    #[test]
+    fn test_look_not_before_its_time() {
+        let (world, opinion) = (Table::new(), Hates::new());
+        let vision = bot(&world, &opinion);
+        world.put(who(2), at(500.0, 0.0));
+        look_at(&vision, &world, 0.0);
+        world.put(who(3), at(500.0, 20.0));
+        look_at(&vision, &world, 0.5);
+        assert!(!vision.visible(who(3)), "the next look is a second after");
+        look_at(&vision, &world, 1.0);
+        assert!(vision.visible(who(3)));
+    }
+
+    #[test]
+    fn test_look_costs_what_its_interval_says_and_is_told_to_its_class() {
+        let (world, opinion) = (Table::new(), Hates::new());
+        let vision = bot(&world, &opinion);
+        look_at(&vision, &world, 0.0);
+        opinion.urgency.set(Urgency {
+            hurry: 1.0,
+            ..Urgency::AT_EASE
+        });
+        look_at(&vision, &world, 1.0);
+        let told = opinion.looked.borrow().clone();
+        assert_eq!(told.len(), 2);
+        assert_eq!(told[0], SCAN_MAX);
+        assert!((told[1] - SCAN_MIN).abs() < 1e-12);
+    }
+
+    #[test]
+    fn test_look_exhausted_it_looks_at_its_slowest() {
+        let (world, opinion) = (Table::new(), Hates::new());
+        let vision = bot(&world, &opinion);
+        opinion.urgency.set(Urgency {
+            hurry: 1.0,
+            exhausted: true,
+            ..Urgency::AT_EASE
+        });
+        look_at(&vision, &world, 0.0);
+        assert_eq!(opinion.looked.borrow()[0], SCAN_MAX);
+    }
+
+    #[test]
+    fn test_look_the_first_look_is_phased_within_the_shortest_interval() {
+        let (world, opinion) = (Table::new(), Hates::new());
+        world.put(who(ME), at(0.0, 0.0));
+        let vision = CLuaNextBotVision::new(
+            who(ME),
+            world.clone(),
+            opinion.clone(),
+            Settings::new(0.5, true, TRACK),
+        );
+        look_at(&vision, &world, 0.05);
+        assert!(
+            opinion.looked.borrow().is_empty(),
+            "not yet: phased by half"
+        );
+        look_at(&vision, &world, SCAN_MIN * 0.5);
+        assert_eq!(opinion.looked.borrow().len(), 1);
+    }
+
+    #[test]
+    fn test_phase_of_spreads_entity_indexes_over_eighths() {
+        assert_eq!(phase_of(0), 0.0);
+        assert_eq!(phase_of(4), 0.5);
+        assert_eq!(phase_of(8), 0.0);
+        assert!(phase_of(7) < 1.0);
+    }
+
+    #[test]
+    fn test_look_an_enemy_seen_long_enough_is_the_contact_and_events_are_taken_once() {
+        let (world, opinion) = (Table::new(), Hates::new());
+        let vision = bot(&world, &opinion);
+        world.put(who(2), at(500.0, 0.0));
+        opinion.urgency.set(Urgency {
+            hurry: 1.0,
+            ..Urgency::AT_EASE
+        });
+        look_at(&vision, &world, 0.0);
+        look_at(&vision, &world, 0.2);
+        assert_eq!(vision.enemy(), Some(who(2)));
+        assert_eq!(
+            vision.take_events(),
+            [Event::Sight(who(2)), Event::Contact(who(2))]
+        );
+        assert!(vision.take_events().is_empty());
+    }
+
+    #[test]
+    fn test_look_the_dead_are_forgotten_before_they_are_ranked() {
+        let (world, opinion) = (Table::new(), Hates::new());
+        let vision = bot(&world, &opinion);
+        world.put(who(2), at(500.0, 0.0));
+        opinion.urgency.set(Urgency {
+            hurry: 1.0,
+            ..Urgency::AT_EASE
+        });
+        look_at(&vision, &world, 0.0);
+        look_at(&vision, &world, 0.2);
+        vision.take_events();
+        world.dead.borrow_mut().insert(who(2));
+        look_at(&vision, &world, 0.4);
+        assert_eq!(vision.enemy(), None);
+        assert_eq!(vision.take_events(), [Event::ContactLost(who(2))]);
+    }
+
+    #[test]
+    fn test_hurt_the_attacker_is_noticed_behind_it() {
+        let (world, opinion) = (Table::new(), Hates::new());
+        let vision = bot(&world, &opinion);
+        world.put(who(2), at(-1000.0, 0.0));
+        look_at(&vision, &world, 0.0);
+        assert!(!vision.visible(who(2)));
+        vision.hurt(who(2));
+        look_at(&vision, &world, 1.0);
+        assert!(vision.visible(who(2)));
+    }
+
+    #[test]
+    fn test_hear_a_noise_is_noticed_for_two_seconds_and_known_where_it_was() {
+        let (world, opinion) = (Table::new(), Hates::new());
+        let vision = bot(&world, &opinion);
+        // two heard: the one more dangerous is its enemy, which it looks for wherever it walks
+        world.put(who(2), at(-1000.0, 0.0));
+        world.put(who(3), at(-1000.0, 50.0));
+        vision.hear(who(2), at(-900.0, 0.0));
+        vision.hear(who(3), at(-900.0, 50.0));
+        assert_eq!(vision.enemy(), Some(who(2)), "pursued out of sight");
+        look_at(&vision, &world, 0.0);
+        assert!(vision.visible(who(3)), "noticed behind it");
+        look_at(&vision, &world, 3.0);
+        assert!(!vision.visible(who(3)), "its time has run out");
+        assert!(vision.visible(who(2)), "its enemy is looked for still");
+    }
+
+    #[test]
+    fn test_violence_rises_when_hurt_and_falls_off() {
+        let (world, opinion) = (Table::new(), Hates::new());
+        let vision = bot(&world, &opinion);
+        assert_eq!(vision.violence(0.0), 0.0);
+        vision.hurt(who(2));
+        assert_eq!(vision.violence(0.0), 1.0);
+        assert!((vision.violence(2.5) - 0.5).abs() < 1e-12);
+        assert_eq!(vision.violence(HURT_SPAN), 0.0);
+    }
+
+    #[test]
+    fn test_violence_a_noise_heard_counts_for_half() {
+        let (world, opinion) = (Table::new(), Hates::new());
+        let vision = bot(&world, &opinion);
+        vision.hear(who(2), at(1.0, 0.0));
+        assert_eq!(vision.violence(0.0), HEARD_VIOLENCE);
+    }
+
+    #[test]
+    fn test_time_since_visible_is_never_until_something_was_seen() {
+        let (world, opinion) = (Table::new(), Hates::new());
+        let vision = bot(&world, &opinion);
+        assert_eq!(vision.time_since_visible(-2), Some(NEVER));
+        world.put(who(2), at(500.0, 0.0));
+        look_at(&vision, &world, 0.0);
+        assert_eq!(vision.time_since_visible(-2), Some(0.0));
+        world.dead.borrow_mut().insert(who(2));
+        look_at(&vision, &world, 1.0);
+        world.now.set(4.0);
+        assert_eq!(
+            vision.time_since_visible(-2),
+            Some(4.0),
+            "since the look that saw it"
+        );
+    }
+
+    #[test]
+    fn test_field_of_view_is_held_to_what_sight_can_be() {
+        let (world, opinion) = (Table::new(), Hates::new());
+        let vision = bot(&world, &opinion);
+        assert_eq!(vision.field_of_view(), Some(FIELD_OF_VIEW));
+        assert_eq!(vision.set_field_of_view(60.0), Some(()));
+        assert_eq!(vision.field_of_view(), Some(60.0));
+        assert_eq!(vision.default_field_of_view(), Some(FIELD_OF_VIEW));
+        for refused in [0.0, -5.0, 400.0, f32::NAN] {
+            assert_eq!(vision.set_field_of_view(refused), None, "{refused}");
+        }
+        assert_eq!(vision.field_of_view(), Some(60.0));
+    }
+
+    #[test]
+    fn test_look_a_narrower_field_of_view_misses_what_a_wider_sees() {
+        let (world, opinion) = (Table::new(), Hates::new());
+        let vision = bot(&world, &opinion);
+        world.put(who(2), at(1000.0, 800.0));
+        vision.set_field_of_view(60.0);
+        look_at(&vision, &world, 0.0);
+        assert!(!vision.visible(who(2)));
+        vision.set_field_of_view(150.0);
+        look_at(&vision, &world, 1.0);
+        assert!(vision.visible(who(2)));
+    }
+
+    #[test]
+    fn test_is_ignored_the_untargetable_and_the_unknown() {
+        let (world, opinion) = (Table::new(), Hates::new());
+        let vision = bot(&world, &opinion);
+        world.put(who(2), at(1.0, 0.0));
+        assert_eq!(vision.is_ignored(Some(who(2))), Some(false));
+        world.untargetable.borrow_mut().insert(who(2));
+        assert_eq!(vision.is_ignored(Some(who(2))), Some(true));
+        assert_eq!(vision.is_ignored(None), Some(false));
+    }
+
+    #[test]
+    fn test_is_visible_entity_noticed_needs_sight_and_recognition() {
+        let (world, opinion) = (Table::new(), Hates::new());
+        let vision = bot(&world, &opinion);
+        world.put(who(2), at(500.0, 0.0));
+        opinion.urgency.set(Urgency {
+            hurry: 1.0,
+            ..Urgency::AT_EASE
+        });
+        look_at(&vision, &world, 0.0);
+        assert_eq!(vision.is_visible_entity_noticed(Some(who(2))), Some(false));
+        world.now.set(0.2);
+        look_at(&vision, &world, 0.2);
+        assert_eq!(vision.is_visible_entity_noticed(Some(who(2))), Some(true));
+        assert_eq!(vision.is_visible_entity_noticed(None), None);
+    }
+
+    #[test]
+    fn test_line_of_sight_to_a_point_and_to_an_entity() {
+        let (world, opinion) = (Table::new(), Hates::new());
+        let vision = bot(&world, &opinion);
+        world.put(who(2), at(500.0, 0.0));
+        assert_eq!(vision.is_line_of_sight_clear(at(9.0, 9.0)), Some(true));
+        assert_eq!(
+            vision.is_line_of_sight_clear_to_entity(Some(who(2))),
+            Some(true)
+        );
+        world.walled.borrow_mut().insert(who(2));
+        assert_eq!(
+            vision.is_line_of_sight_clear_to_entity(Some(who(2))),
+            Some(false)
+        );
+        assert_eq!(vision.is_line_of_sight_clear_to_entity(None), None);
+    }
+
+    #[test]
+    fn test_reset_begins_again() {
+        let (world, opinion) = (Table::new(), Hates::new());
+        let vision = bot(&world, &opinion);
+        world.put(who(2), at(500.0, 0.0));
+        vision.hurt(who(2));
+        look_at(&vision, &world, 0.0);
+        assert!(vision.visible(who(2)));
+        assert_eq!(vision.reset(), Some(()));
+        assert!(!vision.visible(who(2)));
+        assert_eq!(vision.enemy(), None);
+        assert_eq!(vision.violence(0.0), 0.0);
+        assert!(vision.take_events().is_empty());
+    }
+
+    #[test]
+    fn test_update_is_a_look() {
+        let (world, opinion) = (Table::new(), Hates::new());
+        let vision = bot(&world, &opinion);
+        world.put(who(2), at(500.0, 0.0));
+        assert_eq!(vision.update(0.1), Some(()));
+        assert!(vision.visible(who(2)));
+    }
+
+    #[test]
+    fn test_answers_only_what_it_has() {
+        let (world, opinion) = (Table::new(), Hates::new());
+        let vision = bot(&world, &opinion);
+        assert!(Vision::answers(&vision, "GetFieldOfView"));
+        assert!(!Vision::answers(&vision, "AddKnownEntity"));
+    }
+
+    #[test]
+    fn test_max_vision_range_and_reaction_time() {
+        let (world, opinion) = (Table::new(), Hates::new());
+        let vision = bot(&world, &opinion);
+        assert_eq!(vision.max_vision_range(), Some(SIGHT_RANGE));
+        assert_eq!(vision.min_recognize_time(), Some(REACTION as f32));
+    }
+}
