@@ -8,7 +8,8 @@
 --   PathClearance(bot) -> the hull's clearance a path is priced by (the
 --     navigation's: whether the body fits each area and opening)
 --   PathDebug() -> what records a watched path search: NewCostRecorder(),
---     NewPathReport(report)
+--     NewPathReport(report); nextsoldier.debug.model, the debug layer's own, for a host
+--     that shows it (nextsoldier_nb_*)
 --   Marksmanship() -> { track, pan }: how a bot's eyes read where an enemy is going
 --     (CLuaNextBotVision's track) and how a soldier's hand pans its aim onto it
 --     (nextsoldier.body.player_body's Pan)

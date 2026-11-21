@@ -37,6 +37,12 @@ local function LoadServer(path)
 	if not CLIENT then include(path) end
 end
 
+-- A file only clients run: sent to them, run on none but them.
+local function LoadClient(path)
+	if SERVER then AddCSLuaFile(path) end
+	if CLIENT then include(path) end
+end
+
 if SERVER then AddCSLuaFile("nextsoldier/sh_init.lua") end
 
 Load("nextsoldier/host.lua")
@@ -90,6 +96,14 @@ Load("nextsoldier/squad/behaviors/ambush.lua")
 Load("nextsoldier/squad/behaviors/occupy.lua")
 Load("nextsoldier/squad/behaviors/fortify.lua")
 Load("nextsoldier/squad/behaviors/member.lua")
+
+-- The debug layer (nextsoldier_nb_*, and a context menu on every bot): its rules and wire on both
+-- realms, its controller on the server, its view and menu on clients
+Load("nextsoldier/debug/model.lua")
+Load("nextsoldier/debug/wire.lua")
+LoadServer("nextsoldier/debug/sv.lua")
+LoadClient("nextsoldier/debug/cl.lua")
+LoadClient("nextsoldier/debug/cl_menu.lua")
 
 -- The CLuaNextBotPlayer: a bot player run by a Lua class, as a CLuaNextBot is by its ENT; its
 -- components answer the engine from Lua (nextsoldier.engine.Actor)
