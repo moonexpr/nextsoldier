@@ -67,7 +67,7 @@ local function sight_check(engine, origin, passing)
 	for i = 1, 500 do
 		local from, to = point(), point()
 		local ignore = (i % 2 == 0) and passing or nil
-		local ok, fraction, hit, solid = pcall(engine.TraceLine, from, to, ignore)
+		local ok, fraction, hit, solid, endpos, contents = pcall(engine.TraceLine, from, to, ignore)
 		if not ok then
 			say("FAIL", "engine.TraceLine", tostring(fraction))
 			return
@@ -85,7 +85,9 @@ local function sight_check(engine, origin, passing)
 				shown = shown + 1
 				say("mismatch", ignore and "ignore" or "none", string.format("native %.3f lua %.3f", fraction, lua.Fraction),
 					tostring(hit), tostring(lua.Entity), "solid", tostring(solid), tostring(lua.StartSolid),
-					"len", string.format("%.0f", (to - from):Length()))
+					"len", string.format("%.0f", (to - from):Length()),
+					"from", tostring(from), "to", tostring(to), "native_end", tostring(endpos), "lua_hit", tostring(lua.HitPos),
+					"contents", tostring(contents))
 			end
 		end
 		if lua.StartSolid ~= solid then solid_off = solid_off + 1 end

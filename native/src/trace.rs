@@ -75,6 +75,19 @@ impl Trace {
         ])
     }
 
+    /// Where it ended, as the engine says (`endpos`, after the start position at 0).
+    pub fn end_position(&self) -> [f32; 3] {
+        let f = |at: usize| {
+            f32::from_le_bytes([self.0[at], self.0[at + 1], self.0[at + 2], self.0[at + 3]])
+        };
+        [f(12), f(16), f(20)]
+    }
+
+    /// The contents it stopped at (`contents`, after the fraction).
+    pub fn contents(&self) -> i32 {
+        i32::from_le_bytes([self.0[48], self.0[49], self.0[50], self.0[51]])
+    }
+
     /// Whether it began inside something solid.
     pub fn start_solid(&self) -> bool {
         self.0[START_SOLID] != 0
