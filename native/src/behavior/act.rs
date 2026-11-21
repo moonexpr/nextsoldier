@@ -286,9 +286,10 @@ pub trait Act {
         fn on_sight(subject: Option<Entity>);
         /// It lost sight of `subject`.
         fn on_lost_sight(subject: Option<Entity>);
-        /// It heard `source` at `at`.
+        /// It heard `source` at `at`. GMod's server never sends this (its NextBotManager's
+        /// OnSound has no caller): the slot is held to the binary, but nothing raises it.
         fn on_sound(source: Option<Entity>, at: Vector);
-        /// `shooter` fired `weapon`.
+        /// `shooter` fired `weapon`. As `on_sound`, GMod's server never sends it.
         fn on_weapon_fired(shooter: Option<Entity>, weapon: Option<Entity>);
         /// It walked onto another nav area; which is not told.
         fn on_nav_area_changed();

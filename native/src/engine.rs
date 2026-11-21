@@ -775,8 +775,10 @@ macro_rules! event_hook {
 // GMod raises as NEXTBOT hooks (OnSight, OnKilled, OnContact...) reach them through the mode
 // (an ENT hook's npc:Event, the war's own vision), with the damage and what NextSoldier means
 // by them (its OnContact is an enemy settled on, not a touch): sent here too, each would arrive
-// twice. OnWeaponFired and OnSound are the manager's fan-out to every bot (PERFORMANCE §2.2
-// #4), left to the host's rate limit. A Path is not told: its layout is held by no check.
+// twice. OnWeaponFired and OnSound would be NextBotManager's fan-out to every bot, but GMod's
+// server never calls the manager's (its only virtual calls through TheNextBots() are Update,
+// OnMapLoaded and OnKilled), so no engine event of either reaches an action: hearing is the
+// mode's own (PERFORMANCE §2.2 #4). A Path is not told: its layout is held by no check.
 event_hook!(on_move_to_success, "OnMoveToSuccess", (path: usize), |l| 0);
 event_hook!(on_move_to_failure, "OnMoveToFailure", (path: usize, reason: i32), |l| {
     (api().pushnumber)(l, reason as f64);
@@ -1522,6 +1524,41 @@ unsafe fn send_command(l: L, bot: c_int, command: *const c_char) {
     send(nextbot, command);
 }
 
+/// engine.ProbeResponder(bot, "OnSound" | "OnWeaponFired") (the `probe` feature): that event
+/// sent to the bot through its own INextBot responder slot, as NextBotManager's fan-out would
+/// (GMod's server never calls the manager's for these), with no source, weapon or keys and the
+/// origin as the sound's position: what its components, intention, Behavior and every action
+/// hear. For checking live that each event reaches its Action slot.
+#[cfg(feature = "probe")]
+pub(crate) unsafe extern "C-unwind" fn probe_responder(l: L) -> c_int {
+    use crate::act_layout::RESPONDER_TO_ACTION;
+    let b = binding();
+    let (entity, _) = entity_at(l, 1);
+    let offset = if *(entity as *const usize) == b.bot_vtable {
+        INEXTBOT_OFFSET
+    } else {
+        PLAYER_INEXTBOT_OFFSET
+    };
+    let nextbot = entity + offset;
+    let table = *(nextbot as *const *const usize);
+    match string_at(l, 2) {
+        Some(b"OnSound") => {
+            let send: unsafe extern "win64" fn(usize, usize, *const [f32; 3], usize) =
+                std::mem::transmute(*table.add(ON_SOUND - RESPONDER_TO_ACTION));
+            send(nextbot, 0, &[0.0; 3], 0);
+        }
+        Some(b"OnWeaponFired") => {
+            let send: unsafe extern "win64" fn(usize, usize, usize) =
+                std::mem::transmute(*table.add(ON_WEAPON_FIRED - RESPONDER_TO_ACTION));
+            send(nextbot, 0, 0);
+        }
+        _ => {
+            foundation::lua::raise_where(l, "ProbeResponder sends OnSound or OnWeaponFired".into())
+        }
+    }
+    0
+}
+
 unsafe fn name_at(l: L, index: c_int) -> CString {
     let text = string_at(l, index).unwrap_or_default();
     match CString::new(text) {
@@ -2053,6 +2090,8 @@ const FUNCTIONS: &[(&CStr, CFunction)] = &[
     (c"Actors", crate::actors_bind::actors),
     (c"PressFireButton", press_fire_button),
     (c"ReleaseFireButton", release_fire_button),
+    #[cfg(feature = "probe")]
+    (c"ProbeResponder", probe_responder),
 ];
 
 // Open and close -------------------------------------------------------------------
