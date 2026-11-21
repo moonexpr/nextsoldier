@@ -63,6 +63,7 @@ local function sight_check(engine, origin, passing)
 	say("stage", "lines")
 	local lines, fraction_off, entity_off, clear, clear_not_in_pvs, in_pvs, solid_off = 0, 0, 0, 0, 0, 0, 0
 	local worst = 0
+	local kinds, shown = {}, 0
 	for i = 1, 500 do
 		local from, to = point(), point()
 		local ignore = (i % 2 == 0) and passing or nil
@@ -75,7 +76,18 @@ local function sight_check(engine, origin, passing)
 		lines = lines + 1
 		local off = math.abs(fraction - lua.Fraction)
 		worst = math.max(worst, off)
-		if off > 0.001 then fraction_off = fraction_off + 1 end
+		if off > 0.001 then
+			fraction_off = fraction_off + 1
+			kinds[(fraction >= 1 and "native_clear_lua_hit") or (lua.Fraction >= 1 and "native_hit_lua_clear") or "both_hit_differ"] =
+				(kinds[(fraction >= 1 and "native_clear_lua_hit") or (lua.Fraction >= 1 and "native_hit_lua_clear") or "both_hit_differ"] or 0) + 1
+			kinds[ignore and "with_ignore" or "no_ignore"] = (kinds[ignore and "with_ignore" or "no_ignore"] or 0) + 1
+			if shown < 10 then
+				shown = shown + 1
+				say("mismatch", ignore and "ignore" or "none", string.format("native %.3f lua %.3f", fraction, lua.Fraction),
+					tostring(hit), tostring(lua.Entity), "solid", tostring(solid), tostring(lua.StartSolid),
+					"len", string.format("%.0f", (to - from):Length()))
+			end
+		end
 		if lua.StartSolid ~= solid then solid_off = solid_off + 1 end
 		-- the entity it stopped at, where it stopped short
 		if lua.Fraction < 1 and fraction < 1 then
@@ -92,6 +104,7 @@ local function sight_check(engine, origin, passing)
 	end
 	say("sight lines", tostring(lines), "fraction_off", tostring(fraction_off), "worst", string.format("%.4f", worst),
 		"entity_off", tostring(entity_off), "startsolid_off", tostring(solid_off))
+	say("sight kinds", json(kinds))
 	say("sight pvs", "clear", tostring(clear), "clear_not_in_pvs", tostring(clear_not_in_pvs), "in_pvs", tostring(in_pvs))
 	-- speed: the engine's own against Lua's, the same lines
 	local from, to = point(), point()
