@@ -39,8 +39,15 @@ local BodyHost = {}
 
 function BodyHost.OnGround(_, bot) return bot.loco:IsOnGround() end
 function BodyHost.Moving(_, bot) return bot:IsMoving() end
-function BodyHost.Activity(_, bot) return bot:GetActivity() end
-function BodyHost.StartActivity(_, bot, act) bot:StartActivity(act) end
+-- Plays act on its model: the act's sequence, from its start. Not bot:StartActivity, which
+-- on a NextBot is its body's IBody::StartActivity, CLuaNextBotBody's own, which asked this:
+-- it would call itself until the stack ran out. A model with no sequence for the act keeps
+-- the one it plays.
+function BodyHost.StartActivity(_, bot, act)
+	local sequence = bot:SelectWeightedSequence(act)
+	if sequence < 0 then return end
+	bot:ResetSequence(sequence)
+end
 function BodyHost.SetPlaybackRate(_, bot, rate) bot:SetPlaybackRate(rate) end
 function BodyHost.FrameAdvance(_, bot) bot:FrameAdvance() end
 function BodyHost.BodyMoveXY(_, bot) bot:BodyMoveXY() end
