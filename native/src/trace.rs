@@ -44,6 +44,24 @@ impl Ray {
     }
 }
 
+impl Ray {
+    /// The ray of the line from `from` to `to` with its two flags (`m_IsRay`, `m_IsSwept`, both
+    /// set) written at byte `at` and the one after, past its 64 bytes of vectors, and nothing
+    /// else there (no transform): for finding where this engine reads them from.
+    pub fn line_flags_at(from: [f32; 3], to: [f32; 3], at: usize) -> Ray {
+        let mut ray = Ray::line(from, to);
+        // SAFETY: `Ray` is `repr(C)` and 80 bytes; the bytes written are within it and a pointer, a
+        // bool and a bool take any bit pattern here
+        let bytes = unsafe { &mut *(&mut ray as *mut Ray).cast::<[u8; 80]>() };
+        bytes[64..80].fill(0);
+        if (64..79).contains(&at) {
+            bytes[at] = 1;
+            bytes[at + 1] = 1;
+        }
+        ray
+    }
+}
+
 /// How many bytes a `trace_t` may take: the SDK's takes 104 on win64, and what the engine fills
 /// is only what it is.
 pub const TRACE_BYTES: usize = 256;

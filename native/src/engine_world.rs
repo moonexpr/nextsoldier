@@ -181,7 +181,14 @@ impl Engine {
         pass: usize,
         mask: u32,
     ) -> Trace {
-        let ray = Ray::line(from, to);
+        self.trace_ray(Ray::line(from, to), pass, mask)
+    }
+
+    /// Traces `ray` for the contents `mask` names, `pass` not in the way.
+    ///
+    /// # Safety
+    /// As `trace_line`.
+    pub(crate) unsafe fn trace_ray(&self, ray: Ray, pass: usize, mask: u32) -> Trace {
         let mut filter = Filter {
             vtable: &FILTER,
             pass,
