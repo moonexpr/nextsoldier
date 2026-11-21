@@ -329,13 +329,14 @@ The Lua left in `sv_vision.lua` and `sv_body.lua` is what the handles ask of the
 class, and the class's hooks they tell in turn; it holds no look, no memory and no animation
 logic:
 
-- *Vision's host.* `NativeWorld` is GMod's own Lua functions for what the engine's trace and
-  PVS code are not read from `server.dll` to give (a line traced, a PVS tested, an entity's
-  centre and eyes, the combatants, swept at most once a second); `NativeOpinion` is the
-  class's say (`Disposition`, `IsMoreDangerous`, the urgency of its looks from `ScanFactors`,
-  what a look costs its battery). `DrainVision` tells the class's `OnSpotted`, `OnLost`,
-  `OnNewEnemy`, `OnEnemyChange` and `OnLastEnemy` what `Events()` says, each tick and after
-  each look its intention makes (`VisionLook`).
+- *Vision's host.* `NativeWorld` hands Rust the bodies it may look at, once a game tick for every
+  bot (`Snapshot`: the players, NPCs and NextBots that are alive and targetable, as a flat array
+  of ten numbers each) and says whether looks use the PVS; `NativeOpinion` is the class's say
+  (`Disposition`, cached a second in Rust, `IsMoreDangerous`, the urgency of its looks from
+  `ScanFactors`, what a look costs its battery). The traces and the PVS are the engine's own
+  (*Native trace and PVS* below). `DrainVision` tells the class's `OnSpotted`, `OnLost`,
+  `OnNewEnemy`, `OnEnemyChange` and `OnLastEnemy` what `Events()` says, each tick and after each
+  look its intention makes (`VisionLook`).
 - *Body's host.* `BodyHost` gives the body the bot's ground, motion and activity, the scramble
   under way, the jump acts its model has, the class's `BodyAim`, `OnUpdateAnimation` and
   `DefaultAnimation`, and a model's cache refreshed. The engine's update of the body and the
@@ -365,11 +366,26 @@ then the jump in the air (the start for 0.2 s, then the fall, once its feet have
 | [nextbot_bind.rs](../native/src/nextbot_bind.rs) | The binding: Lua-table adapters for those interfaces, the two handles, and an entity removed forgotten by every vision at once so none keeps an address past its entity |
 | [actors_bind.rs `adopt`](../native/src/actors_bind.rs) | Takes a CLuaNextBot's component over, a copy of its class's vtable with the slots the actor answers (see *Actors* below) |
 
+**Native trace and PVS.** [engine_world.rs](../native/src/engine_world.rs) calls the engine's own
+`IEngineTrace::TraceRay` and `IVEngineServer`'s `GetClusterForOrigin`, `GetPVSForCluster` and
+`GetClusterCount`, with no Lua in between. The interfaces come from `engine.dll`'s `CreateInterface`
+(`EngineTraceServer003`, `VEngineServer021`, which GMod's build names, as holylib gets its own)
+and are held at bind to the engine's classes (`CEngineTraceServer`, `CVEngineServer`: the
+vtable is theirs, and `IVEngineServer` has the 132 slots of GMod's header). A look makes one PVS,
+then tests each candidate with a cluster lookup and a bit; it traces with a static filter and
+a 256-byte buffer on the stack. Where GMod's build differs from the SDK's headers, found live
+by holding the trace to `util.TraceLine` (`ns_smoke.lua`, on a real server under Wine):
+`TraceRay` is the fifth slot of an interface of 23, as the header's order has it;
+its filter has a third virtual at +0x10 that it reads as a bool (a flag for what it traces
+against), so the filter's vtable is padded; and `Ray_t` has its two flags at 64 and 65, before
+the transform pointer at 72, which the SDK's header has after it. With those, 500 random lines at
+five masks agree with `util.TraceLine` in fraction, entity hit and start-solid, and a trace costs
+1.7 µs against Lua's 5.2.
+
 An *actor* is what answers for an engine component in its slots: a Lua table for a bot
-player's (`engine.Actor`), or a component in Rust for a CLuaNextBot's. None of this has run on
-a live server: the Rust is tested over fakes, the binding compiles for win64 and the Lua
-parses. The traces and the PVS test are still GMod's Lua functions, called from Rust, so
-the cost of a look is unmeasured.
+player's (`engine.Actor`), or a component in Rust for a CLuaNextBot's. The trace and the PVS have run on a live
+server (above); a `base_nextbot2` bot's vision and body in Rust have not: those are tested over
+fakes, the binding compiles for win64 and the Lua parses.
 
 **Console variables.**
 

@@ -137,7 +137,9 @@ local function sight_check(engine, origin, passing)
 				entity_off = entity_off + 1
 			end
 		end
-		if fraction >= 1 then
+		-- a clear line between two points in the world is within one's PVS (a point outside the map
+		-- is in no cluster)
+		if fraction >= 1 and util.IsInWorld(from) and util.IsInWorld(to) then
 			clear = clear + 1
 			if not engine.InPVS(from, to) then clear_not_in_pvs = clear_not_in_pvs + 1 end
 		end
