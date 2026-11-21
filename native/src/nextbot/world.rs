@@ -49,11 +49,33 @@ pub struct Body {
     pub eyes: Vector,
     /// The unit vector it faces.
     pub facing: Vector,
+    /// The team it fights for, as `CBaseEntity::GetTeamNumber` (its mode's answer).
+    pub team: i32,
 }
 
 /// How many numbers a body is in the flat array Lua hands over: its entity's index, its centre,
-/// its eyes and the way it faces.
-pub const BODY_NUMBERS: usize = 10;
+/// its eyes, the way it faces and its team.
+pub const BODY_NUMBERS: usize = 11;
+
+/// Source's teams that play no game: none chosen, and watching (`shareddefs.h`).
+pub const TEAM_UNASSIGNED: i32 = 0;
+/// See [`TEAM_UNASSIGNED`].
+pub const TEAM_SPECTATOR: i32 = 1;
+/// The first team that plays (`FIRST_GAME_TEAM`); TF2's RED and BLU, and its Halloween team,
+/// which fights both.
+pub const FIRST_GAME_TEAM: i32 = 2;
+
+/// How one on team `mine` regards one on `theirs`, as TF2's bots do (`CTFBot::IsEnemy`): game
+/// teams apart are enemies, one game team friends, and a team that plays no game neither.
+pub fn by_teams(mine: i32, theirs: i32) -> Disposition {
+    if mine < FIRST_GAME_TEAM || theirs < FIRST_GAME_TEAM {
+        Disposition::Neutral
+    } else if mine == theirs {
+        Disposition::Like
+    } else {
+        Disposition::Hate
+    }
+}
 
 /// The bodies a flat array of numbers says (`BODY_NUMBERS` each), as `entity_of` finds their
 /// entities; one it cannot find, or a last one that does not say all its numbers, is left out.
@@ -68,6 +90,7 @@ pub fn bodies_of(numbers: &[f64], entity_of: impl Fn(usize) -> Option<Entity>) -
                 center: v(1),
                 eyes: v(4),
                 facing: v(7),
+                team: n[10] as i32,
             })
         })
         .collect()
@@ -200,8 +223,8 @@ mod tests {
     #[test]
     fn test_bodies_of_reads_each_bodys_numbers() {
         let numbers = [
-            5.0, 1.0, 2.0, 3.0, 1.0, 2.0, 67.0, 1.0, 0.0, 0.0, //
-            9.0, 4.0, 5.0, 6.0, 4.0, 5.0, 70.0, 0.0, 1.0, 0.0,
+            5.0, 1.0, 2.0, 3.0, 1.0, 2.0, 67.0, 1.0, 0.0, 0.0, 2.0, //
+            9.0, 4.0, 5.0, 6.0, 4.0, 5.0, 70.0, 0.0, 1.0, 0.0, 3.0,
         ];
         let bodies = bodies_of(&numbers, found);
         assert_eq!(bodies.len(), 2);
@@ -209,14 +232,47 @@ mod tests {
         assert_eq!(bodies[0].center, Vector([1.0, 2.0, 3.0]));
         assert_eq!(bodies[0].eyes, Vector([1.0, 2.0, 67.0]));
         assert_eq!(bodies[1].facing, Vector([0.0, 1.0, 0.0]));
+        assert_eq!(
+            (bodies[0].team, bodies[1].team),
+            (2, 3),
+            "the team each fights for"
+        );
     }
 
     #[test]
     fn test_bodies_of_leaves_out_what_has_no_entity_or_numbers() {
-        let mut numbers = vec![0.0, 1.0, 2.0, 3.0, 1.0, 2.0, 67.0, 1.0, 0.0, 0.0];
-        numbers.extend([-4.0, 1.0, 2.0, 3.0, 1.0, 2.0, 67.0, 1.0, 0.0, 0.0]);
+        let mut numbers = vec![0.0, 1.0, 2.0, 3.0, 1.0, 2.0, 67.0, 1.0, 0.0, 0.0, 2.0];
+        numbers.extend([-4.0, 1.0, 2.0, 3.0, 1.0, 2.0, 67.0, 1.0, 0.0, 0.0, 2.0]);
         numbers.extend([3.0; 4]);
         assert!(bodies_of(&numbers, found).is_empty());
+    }
+
+    #[test]
+    fn test_by_teams_two_game_teams_apart_are_enemies_and_one_is_friends() {
+        assert_eq!(by_teams(2, 3), Disposition::Hate);
+        assert_eq!(
+            by_teams(3, 5),
+            Disposition::Hate,
+            "a third game team fights both"
+        );
+        assert_eq!(by_teams(2, 2), Disposition::Like);
+    }
+
+    #[test]
+    fn test_by_teams_no_game_team_is_neither_friend_nor_enemy() {
+        for (mine, theirs) in [
+            (2, TEAM_UNASSIGNED),
+            (2, TEAM_SPECTATOR),
+            (TEAM_UNASSIGNED, 3),
+            (0, 0),
+            (2, -1),
+        ] {
+            assert_eq!(
+                by_teams(mine, theirs),
+                Disposition::Neutral,
+                "{mine} and {theirs}"
+            );
+        }
     }
 
     #[test]

@@ -23,11 +23,14 @@ use crate::nextbot::body::{
     Anatomy, Animation, CLuaNextBotBody, Frame, JumpPhase, Scramble, Style, CROUCH_HEIGHT,
 };
 use crate::nextbot::known::{Event, Track, SCAN_MIN};
-use crate::nextbot::vision::{phase_of, CLuaNextBotVision, Overrides, Settings};
+use crate::nextbot::vision::{phase_of, CLuaNextBotVision, Hostility, Overrides, Settings};
 use crate::nextbot::world::{Disposition, Opinion, Urgency};
-use foundation::lua::{raise_where, CFunction, GLOBALSINDEX, L, TNUMBER, TTABLE, TUSERDATA};
+use foundation::lua::{
+    raise_where, CFunction, GLOBALSINDEX, L, TNIL, TNUMBER, TSTRING, TTABLE, TUSERDATA,
+};
 use foundation::userdata::{self, Native};
 use std::ffi::{c_int, CStr};
+use std::ptr::null_mut;
 use std::rc::Rc;
 
 /// A CLuaNextBot's vision and body in Rust, as far as it has them.
@@ -466,6 +469,33 @@ unsafe fn overrides_of(l: L, host: c_int) -> Overrides {
         range: field_number(l, host, c"range").map(|d| d as f32),
         field_of_view: field_number(l, host, c"fieldOfView").map(|f| f as f32),
         notice_near: field_number(l, host, c"noticeNear").map(|d| d as f32),
+        hostility: hostility_of(l, host),
+    }
+}
+
+/// Who `host.hostility` says the bot is hostile to: "opinion" (its class's `Disposition`) or
+/// "teams" (the teams its world's bodies fight for); none said keeps the base's, and any other
+/// word is a Lua error naming it.
+unsafe fn hostility_of(l: L, host: c_int) -> Option<Hostility> {
+    l.getfield(host, c"hostility");
+    let said =
+        (l.type_of(-1) == TSTRING).then(|| CStr::from_ptr(l.tolstring(-1, null_mut())).to_owned());
+    let missing = l.type_of(-1) == TNIL;
+    l.settop(-2);
+    match said.as_deref().map(CStr::to_bytes) {
+        Some(b"opinion") => Some(Hostility::Opinion),
+        Some(b"teams") => Some(Hostility::Teams),
+        _ if missing => None,
+        other => raise_where(
+            l,
+            format!(
+                "hostility is \"opinion\" or \"teams\", not {}",
+                other.map_or("a non-string".into(), |w| format!(
+                    "{:?}",
+                    String::from_utf8_lossy(w)
+                ))
+            ),
+        ),
     }
 }
 
@@ -728,6 +758,16 @@ unsafe extern "C-unwind" fn vision_estimate(l: L) -> c_int {
     }
 }
 
+/// vision:GetEnemyLastKnownPos(entity) -> `{ x, y, z }`, where it last saw the entity (its
+/// centre), as GMod's NPC:GetEnemyLastKnownPos; nothing for one it does not know.
+unsafe extern "C-unwind" fn vision_enemy_last_known_pos(l: L) -> c_int {
+    match entity_here(l, 2).and_then(|who| vision_at(l).enemy_last_known_pos(who)) {
+        Some(at) => push_plain(l, at),
+        None => l.pushnil(),
+    }
+    1
+}
+
 unsafe extern "C-unwind" fn vision_hurt(l: L) -> c_int {
     vision_at(l).hurt(entity_arg(l, 2));
     0
@@ -759,6 +799,7 @@ impl Native for NextBotVision {
         (c"Reset", vision_reset),
         (c"Forget", vision_forget),
         (c"Estimate", vision_estimate),
+        (c"GetEnemyLastKnownPos", vision_enemy_last_known_pos),
         (c"Hurt", vision_hurt),
         (c"Hear", vision_hear),
         (c"Violence", vision_violence),

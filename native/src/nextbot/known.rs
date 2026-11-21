@@ -525,7 +525,13 @@ mod tests {
     /// every 0.2 s; and how far off its speed once it has run on steadily until 12 s.
     fn read_a_turn(track: Track) -> (f64, f64) {
         const LOOK: f64 = 0.2;
-        let path = |t: f64| if t < 3.0 { 250.0 * t } else { 250.0 * (6.0 - t) };
+        let path = |t: f64| {
+            if t < 3.0 {
+                250.0 * t
+            } else {
+                250.0 * (6.0 - t)
+            }
+        };
         let mut known = Known::new(Tuning {
             reaction: 0.0,
             memory: 30.0,
@@ -562,9 +568,18 @@ mod tests {
         };
         let (slow_off, slow_speed) = read_a_turn(slow);
         let (quick_off, quick_speed) = read_a_turn(quick);
-        assert!(slow_off > quick_off, "{slow_off} after a turn, against {quick_off}");
-        assert!(slow_speed < 1.0, "slow gains off a steady speed by {slow_speed}");
-        assert!(quick_speed < 1.0, "quick gains off a steady speed by {quick_speed}");
+        assert!(
+            slow_off > quick_off,
+            "{slow_off} after a turn, against {quick_off}"
+        );
+        assert!(
+            slow_speed < 1.0,
+            "slow gains off a steady speed by {slow_speed}"
+        );
+        assert!(
+            quick_speed < 1.0,
+            "quick gains off a steady speed by {quick_speed}"
+        );
     }
 
     #[test]

@@ -41,18 +41,19 @@ end
 World = {}
 
 -- The bodies it may look at as of this game time (Rust asks once a tick, for every bot): the
--- players, NPCs and NextBots that are alive and may be targeted, as a flat array of ten numbers
--- each: the entity's index, its centre, its eyes and the way it faces. A dead bot is in none, so
--- it looks at nothing.
+-- players, NPCs and NextBots that are alive and may be targeted, as a flat array of eleven
+-- numbers each: the entity's index, its centre, its eyes, the way it faces and the team it
+-- fights for (the host's TeamOf). A dead bot is in none, so it looks at nothing.
 function World.Snapshot(_, bot, now)
-	local out, n = {}, 0
+	local host, out, n = nextsoldier.host.current, {}, 0
 	for _, ent in ipairs(Combatants(now)) do
 		if IsValid(ent) and ent:Health() > 0 and not ent:IsFlagSet(FL_NOTARGET) then
 			local center, eyes, facing = ent:WorldSpaceCenter(), EyesOf(ent), ent:GetForward()
 			out[n + 1], out[n + 2], out[n + 3], out[n + 4] = ent:EntIndex(), center.x, center.y, center.z
 			out[n + 5], out[n + 6], out[n + 7] = eyes.x, eyes.y, eyes.z
 			out[n + 8], out[n + 9], out[n + 10] = facing.x, facing.y, facing.z
-			n = n + 10
+			out[n + 11] = host:TeamOf(ent)
+			n = n + 11
 		end
 	end
 	return out
@@ -66,8 +67,10 @@ end
 -- The vision of bot (a CLuaNextBot, or a bot player player.CreateNextSoldier made), looking at
 -- World and asking opinion (Disposition, MoreDangerous, Urgency, Looked: engine.NextBotVision's)
 -- as sight says: track (its alpha-beta-gamma gains) and cullByPVS, and, each in place of the
--- base's where given, reaction and memory (seconds), range and noticeNear (units) and
--- fieldOfView (degrees). An error where the binary has no vision or refuses it.
+-- base's where given, reaction and memory (seconds), range and noticeNear (units), fieldOfView
+-- (degrees) and hostility ("opinion": opinion's Disposition; "teams": game teams apart are
+-- enemies, by each body's team, with no call into Lua). An error where the binary has no vision
+-- or refuses it.
 function Vision(bot, opinion, sight)
 	local engine = nextsoldier.engine
 	if not (engine and engine.NextBotVision) then
@@ -83,5 +86,6 @@ function Vision(bot, opinion, sight)
 		range = sight.range,
 		fieldOfView = sight.fieldOfView,
 		noticeNear = sight.noticeNear,
+		hostility = sight.hostility,
 	})
 end

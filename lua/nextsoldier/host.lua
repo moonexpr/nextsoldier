@@ -13,6 +13,9 @@
 --     (CLuaNextBotVision's track) and how a soldier's hand pans its aim onto it
 --     (nextsoldier.body.player_body's Pan)
 --   SolidMask() -> what a body collides with on this map, player clips or not
+--   TeamOf(ent) -> the team ent fights for, as CBaseEntity::GetTeamNumber: what each
+--     body in every bot's world carries (nextsoldier.senses.sight), which a vision
+--     hostile by teams reads (game teams apart are enemies)
 -- SOLDIER:
 --   PlayerFactions(ply) -> the factions a player is in, a list
 --   FactionEnemy(faction) -> the faction this one is hostile to on sight, or nil
@@ -22,7 +25,7 @@ local Port = core.port
 local error, ipairs, type = error, ipairs, type
 module ("nextsoldier.host")
 
-NEXTBOT = Port.New ("NextBot host", { "Movement", "PathClearance", "PathDebug", "Marksmanship", "SolidMask" })
+NEXTBOT = Port.New ("NextBot host", { "Movement", "PathClearance", "PathDebug", "Marksmanship", "SolidMask", "TeamOf" })
 SOLDIER = Port.New ("NextSoldier host", { "PlayerFactions", "FactionEnemy", "GazeUpdate" })
 
 -- Both, as a soldier's mode gives them.
@@ -35,7 +38,8 @@ PORT = Port.New ("NextSoldier host",
 		"PathDebug",
 		"GazeUpdate",
 		"Marksmanship",
-		"SolidMask"
+		"SolidMask",
+		"TeamOf"
 	}
 )
 

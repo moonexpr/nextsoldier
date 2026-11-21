@@ -14,7 +14,7 @@
 //! unknown.
 
 use super::known::{scan_interval, Event, Known, Track, Tuning, SCAN_MAX, SCAN_MIN, V3};
-use super::world::{Disposition, Opinion, World};
+use super::world::{by_teams, Disposition, Opinion, World};
 use crate::component::{Entity, Vector, Vision};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -58,6 +58,7 @@ pub struct Settings {
     phase: f64,
     cull_by_pvs: bool,
     tuning: Tuning,
+    hostility: Hostility,
 }
 
 impl Settings {
@@ -77,6 +78,7 @@ impl Settings {
                 unseen: true,
                 track,
             },
+            hostility: Hostility::Opinion,
         }
     }
 
@@ -95,11 +97,17 @@ impl Settings {
         if let Some(range) = overrides.range.filter(|d| length(*d)) {
             self.range = range;
         }
-        if let Some(fov) = overrides.field_of_view.filter(|f| length(*f) && *f <= 360.0) {
+        if let Some(fov) = overrides
+            .field_of_view
+            .filter(|f| length(*f) && *f <= 360.0)
+        {
             self.field_of_view = fov;
         }
         if let Some(near) = overrides.notice_near.filter(|d| *d >= 0.0) {
             self.notice_near = near;
+        }
+        if let Some(hostility) = overrides.hostility {
+            self.hostility = hostility;
         }
         self
     }
@@ -120,6 +128,20 @@ pub struct Overrides {
     pub field_of_view: Option<f32>,
     /// What is this near is noticed wherever it stands ([`NOTICE_NEAR`]).
     pub notice_near: Option<f32>,
+    /// Who it is hostile to ([`Hostility::Opinion`]).
+    pub hostility: Option<Hostility>,
+}
+
+/// Who a bot is hostile to: what its class says ([`Opinion::disposition`], a call into its class
+/// a second for each it may see), or the teams its world says each body fights for
+/// ([`by_teams`], as TF2's bots: no call).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Hostility {
+    /// Its class's say.
+    #[default]
+    Opinion,
+    /// The teams' (`by_teams`).
+    Teams,
 }
 
 /// An entity's place in the order of phases.
@@ -227,6 +249,12 @@ impl CLuaNextBotVision {
     /// Where it believes `who` is at `at`, and how fast it goes then.
     pub fn estimate(&self, who: Entity, at: f64) -> Option<(V3, V3)> {
         self.state.try_borrow().ok()?.known.estimate(who, at)
+    }
+
+    /// Where it last saw `who` (its centre), as GMod's `NPC:GetEnemyLastKnownPos` and the SDK's
+    /// `CKnownEntity::GetLastKnownPosition`; none for one it does not know.
+    pub fn enemy_last_known_pos(&self, who: Entity) -> Option<V3> {
+        Some(self.state.try_borrow().ok()?.known.last_known(who)?.0)
     }
 
     /// What changed in what it knows since this was last asked, in order: its class's
@@ -349,7 +377,13 @@ impl CLuaNextBotVision {
                 return *disposition;
             }
         }
-        let disposition = self.opinion.disposition(other);
+        let disposition = match self.settings.hostility {
+            Hostility::Opinion => self.opinion.disposition(other),
+            Hostility::Teams => match (self.world.body_of(self.me), self.world.body_of(other)) {
+                (Some(me), Some(them)) => by_teams(me.team, them.team),
+                _ => Disposition::Neutral,
+            },
+        };
         self.regards
             .borrow_mut()
             .insert(other, (disposition, now + DISPOSITION_TTL));
@@ -557,6 +591,8 @@ mod tests {
         pvs_made: Cell<u32>,
         pvs_tests: Cell<u32>,
         culls: Cell<bool>,
+        /// The team each fights for; none said is unassigned.
+        teams: RefCell<HashMap<Entity, i32>>,
     }
 
     impl Table {
@@ -572,6 +608,7 @@ mod tests {
                 pvs_made: Cell::new(0),
                 pvs_tests: Cell::new(0),
                 culls: Cell::new(true),
+                teams: RefCell::default(),
             })
         }
 
@@ -597,6 +634,7 @@ mod tests {
                     center: *at,
                     eyes: *at,
                     facing: Vector([1.0, 0.0, 0.0]),
+                    team: self.teams.borrow().get(who).copied().unwrap_or(0),
                 })
                 .collect();
             all.sort_by_key(|body| body.who.raw());
@@ -1236,7 +1274,10 @@ mod tests {
         );
         world.put(who(2), at(500.0, 0.0));
         look_at(&vision, &world, 0.0);
-        assert!(!vision.recognized(who(2), REACTION), "the base's reaction is too soon");
+        assert!(
+            !vision.recognized(who(2), REACTION),
+            "the base's reaction is too soon"
+        );
         assert!(vision.recognized(who(2), reaction));
         assert_eq!(vision.min_recognize_time(), Some(reaction as f32));
     }
@@ -1258,9 +1299,15 @@ mod tests {
         look_at(&vision, &world, 1.0);
         world.put(who(2), at(SIGHT_RANGE + 1.0, 0.0));
         look_at(&vision, &world, 2.0);
-        assert!(vision.estimate(who(2), 2.0).is_some(), "out of sight, remembered");
+        assert!(
+            vision.estimate(who(2), 2.0).is_some(),
+            "out of sight, remembered"
+        );
         look_at(&vision, &world, 2.0 + memory);
-        assert!(vision.estimate(who(2), 2.0 + memory).is_none(), "forgotten after its memory");
+        assert!(
+            vision.estimate(who(2), 2.0 + memory).is_none(),
+            "forgotten after its memory"
+        );
     }
 
     #[test]
@@ -1280,7 +1327,10 @@ mod tests {
         world.put(who(4), at(500.0, 100.0));
         look_at(&vision, &world, 0.0);
         assert!(!vision.visible(who(2)), "beyond its range");
-        assert!(!vision.visible(who(3)), "outside its 90 degrees, within the base's 150");
+        assert!(
+            !vision.visible(who(3)),
+            "outside its 90 degrees, within the base's 150"
+        );
         assert!(vision.visible(who(4)));
         assert_eq!(vision.max_vision_range(), Some(1000.0));
         assert_eq!(vision.default_field_of_view(), Some(90.0));
@@ -1300,6 +1350,60 @@ mod tests {
         world.put(who(2), at(-NOTICE_NEAR * 1.5, 0.0));
         look_at(&vision, &world, 0.0);
         assert!(vision.visible(who(2)));
+    }
+
+    #[test]
+    fn test_with_hostility_by_teams_sees_the_other_game_teams_and_never_asks_its_class() {
+        let (world, opinion) = (Table::new(), Hates::new());
+        let vision = bot_with(
+            &world,
+            &opinion,
+            Overrides {
+                hostility: Some(Hostility::Teams),
+                ..Overrides::default()
+            },
+        );
+        let teams = [(ME, 2), (2, 3), (3, 2), (4, 0), (5, 5)];
+        for (n, team) in teams {
+            world.teams.borrow_mut().insert(who(n), team);
+        }
+        for n in 2..=5 {
+            world.put(who(n), at(500.0, n as f32 * 10.0));
+        }
+        look_at(&vision, &world, 0.0);
+        assert!(vision.visible(who(2)), "the other side");
+        assert!(!vision.visible(who(3)), "its own side");
+        assert!(!vision.visible(who(4)), "on no game team");
+        assert!(vision.visible(who(5)), "a third game team, fighting both");
+        assert_eq!(
+            opinion.asked.get(),
+            0,
+            "its class is not asked who it is hostile to"
+        );
+    }
+
+    #[test]
+    fn test_enemy_last_known_pos_is_where_it_was_last_seen_and_none_once_forgotten() {
+        let (world, opinion) = (Table::new(), Hates::new());
+        let vision = bot(&world, &opinion);
+        world.put(who(2), at(500.0, 0.0));
+        look_at(&vision, &world, 0.0);
+        look_at(&vision, &world, 1.0);
+        world.put(who(2), at(SIGHT_RANGE + 1.0, 0.0));
+        look_at(&vision, &world, 2.0);
+        assert!(!vision.visible(who(2)));
+        assert_eq!(
+            vision.enemy_last_known_pos(who(2)),
+            Some([500.0, 0.0, 0.0]),
+            "where it last saw it"
+        );
+        assert_eq!(
+            vision.enemy_last_known_pos(who(9)),
+            None,
+            "one it never knew"
+        );
+        vision.forget(who(2));
+        assert_eq!(vision.enemy_last_known_pos(who(2)), None, "forgotten");
     }
 
     #[test]
