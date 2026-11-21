@@ -23,7 +23,7 @@ use crate::nextbot::body::{
     Anatomy, Animation, CLuaNextBotBody, Frame, JumpPhase, Scramble, Style, CROUCH_HEIGHT,
 };
 use crate::nextbot::known::{Event, Track, SCAN_MIN};
-use crate::nextbot::vision::{phase_of, CLuaNextBotVision, Settings};
+use crate::nextbot::vision::{phase_of, CLuaNextBotVision, Overrides, Settings};
 use crate::nextbot::world::{Disposition, Opinion, Urgency};
 use foundation::lua::{raise_where, CFunction, GLOBALSINDEX, L, TNUMBER, TTABLE, TUSERDATA};
 use foundation::userdata::{self, Native};
@@ -457,28 +457,44 @@ unsafe fn track_of(l: L, host: c_int) -> Track {
     Track { alpha, beta, gamma }
 }
 
-/// engine.NextBotVision(bot, host) -> vision: the bot's `IVision` is `CLuaNextBotVision`, and
-/// `vision` is its handle. `host` is `{ world = {...}, opinion = {...}, cullByPVS = bool,
-/// track = { alpha, beta, gamma } }`: `world`'s methods are `Snapshot` (a flat array of numbers,
-/// ten to a body that may be looked at: its entity's index, its centre, its eyes and the way it
-/// faces; built once a game tick for every bot) and `CullsByPVS`, `opinion`'s
-/// `Disposition`, `MoreDangerous`, `Urgency` and `Looked` (told the interval and how much
-/// quicker than its slowest it looked); each called with the table and the
-/// bot, then the call's own arguments.
+/// What `host` says of its bot's sight in place of the base's: `reaction` and `memory` in
+/// seconds, `range` and `noticeNear` in units, `fieldOfView` in degrees, each optional.
+unsafe fn overrides_of(l: L, host: c_int) -> Overrides {
+    Overrides {
+        reaction: field_number(l, host, c"reaction"),
+        memory: field_number(l, host, c"memory"),
+        range: field_number(l, host, c"range").map(|d| d as f32),
+        field_of_view: field_number(l, host, c"fieldOfView").map(|f| f as f32),
+        notice_near: field_number(l, host, c"noticeNear").map(|d| d as f32),
+    }
+}
+
+/// engine.NextBotVision(bot, host) -> vision: a CLuaNextBot's `IVision` is `CLuaNextBotVision`,
+/// and `vision` is its handle; a NextSoldier bot player (`player.CreateNextSoldier`) is given
+/// the same sight, which its mode reads and drives, its `IVision` left to its actor. `host` is
+/// `{ world = {...}, opinion = {...}, cullByPVS = bool, track = { alpha, beta, gamma } }`, and
+/// what it says of its sight in place of the base's (`overrides_of`): `world`'s methods are
+/// `Snapshot` (a flat array of numbers, ten to a body that may be looked at: its entity's index,
+/// its centre, its eyes and the way it faces; built once a game tick for every bot) and
+/// `CullsByPVS`, `opinion`'s `Disposition`, `MoreDangerous`, `Urgency` and `Looked` (told the
+/// interval and how much quicker than its slowest it looked); each called with the table and
+/// the bot, then the call's own arguments.
 pub(crate) unsafe extern "C-unwind" fn vision(l: L) -> c_int {
     l.settop(2);
     l.checktype(2, TTABLE);
     let b = binding();
-    let (entity, entindex) = bot_at(l);
-    let own = component_of(entity, GET_VISION);
+    let player = crate::actor_bind::is_bot_player(l, 1);
+    let (entity, entindex) = entity_at(l, 1);
+    let own = (!player).then(|| component_of(entity, GET_VISION));
     let Some(me) = Entity::from_raw(entity) else {
-        raise_where(l, format!("entity {entindex} is not a CLuaNextBot"))
+        raise_where(l, format!("entity {entindex} is gone"))
     };
     l.getfield(2, c"cullByPVS");
     let culls = l.toboolean(-1) != 0;
     l.settop(2);
     let track = track_of(l, 2);
     l.settop(2);
+    let overrides = overrides_of(l, 2);
     if let Err(why) = &b.world {
         raise_where(
             l,
@@ -493,12 +509,14 @@ pub(crate) unsafe extern "C-unwind" fn vision(l: L) -> c_int {
         me,
         Rc::new(world),
         Rc::new(opinion),
-        Settings::new(phase_of(entindex), culls, track),
+        Settings::new(phase_of(entindex), culls, track).with(overrides),
     ));
-    taken(
-        l,
-        crate::actors_bind::adopt(b, entity, Kind::Vision, own, Actor::Vision(vision.clone())),
-    );
+    if let Some(own) = own {
+        taken(
+            l,
+            crate::actors_bind::adopt(b, entity, Kind::Vision, own, Actor::Vision(vision.clone())),
+        );
+    }
     b.npc_parts.borrow_mut().entry(entity).or_default().vision = Some(vision.clone());
     userdata::push(l, NextBotVision(vision));
     1

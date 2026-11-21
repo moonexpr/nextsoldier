@@ -79,6 +79,47 @@ impl Settings {
             },
         }
     }
+
+    /// These settings with what a host said of its bot's sight in place of the base's; what
+    /// sight cannot be (a negative time, no range, a field of view past all the way round) is
+    /// not taken.
+    pub fn with(mut self, overrides: Overrides) -> Settings {
+        let time = |t: f64| t >= 0.0;
+        let length = |d: f32| d > 0.0;
+        if let Some(reaction) = overrides.reaction.filter(|t| time(*t)) {
+            self.tuning.reaction = reaction;
+        }
+        if let Some(memory) = overrides.memory.filter(|t| time(*t)) {
+            self.tuning.memory = memory;
+        }
+        if let Some(range) = overrides.range.filter(|d| length(*d)) {
+            self.range = range;
+        }
+        if let Some(fov) = overrides.field_of_view.filter(|f| length(*f) && *f <= 360.0) {
+            self.field_of_view = fov;
+        }
+        if let Some(near) = overrides.notice_near.filter(|d| *d >= 0.0) {
+            self.notice_near = near;
+        }
+        self
+    }
+}
+
+/// What a host may say of its bot's sight in place of the base's, as a mode tunes its own
+/// (the AI war's bot players: its difficulty's reaction, TF2's 90 degrees); each none keeps
+/// the base's.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Overrides {
+    /// Seconds in sight before an enemy is recognized ([`REACTION`]).
+    pub reaction: Option<f64>,
+    /// Seconds out of sight before a recognized enemy is forgotten ([`MEMORY`]).
+    pub memory: Option<f64>,
+    /// How far it sees ([`SIGHT_RANGE`]).
+    pub range: Option<f32>,
+    /// How wide it sees, the whole cone, in degrees ([`FIELD_OF_VIEW`]).
+    pub field_of_view: Option<f32>,
+    /// What is this near is noticed wherever it stands ([`NOTICE_NEAR`]).
+    pub notice_near: Option<f32>,
 }
 
 /// An entity's place in the order of phases.
@@ -1161,5 +1202,132 @@ mod tests {
         let vision = bot(&world, &opinion);
         assert_eq!(vision.max_vision_range(), Some(SIGHT_RANGE));
         assert_eq!(vision.min_recognize_time(), Some(REACTION as f32));
+    }
+
+    fn bot_with(world: &Rc<Table>, opinion: &Rc<Hates>, overrides: Overrides) -> CLuaNextBotVision {
+        world.put(who(ME), at(0.0, 0.0));
+        CLuaNextBotVision::new(
+            who(ME),
+            world.clone(),
+            opinion.clone(),
+            Settings::new(0.0, true, TRACK).with(overrides),
+        )
+    }
+
+    #[test]
+    fn test_with_nothing_said_keeps_the_base_sight() {
+        assert_eq!(
+            Settings::new(0.5, true, TRACK).with(Overrides::default()),
+            Settings::new(0.5, true, TRACK)
+        );
+    }
+
+    #[test]
+    fn test_with_a_slower_reaction_recognizes_later() {
+        let (world, opinion) = (Table::new(), Hates::new());
+        let reaction = REACTION * 10.0;
+        let vision = bot_with(
+            &world,
+            &opinion,
+            Overrides {
+                reaction: Some(reaction),
+                ..Overrides::default()
+            },
+        );
+        world.put(who(2), at(500.0, 0.0));
+        look_at(&vision, &world, 0.0);
+        assert!(!vision.recognized(who(2), REACTION), "the base's reaction is too soon");
+        assert!(vision.recognized(who(2), reaction));
+        assert_eq!(vision.min_recognize_time(), Some(reaction as f32));
+    }
+
+    #[test]
+    fn test_with_a_shorter_memory_forgets_sooner() {
+        let (world, opinion) = (Table::new(), Hates::new());
+        let memory = MEMORY / 10.0;
+        let vision = bot_with(
+            &world,
+            &opinion,
+            Overrides {
+                memory: Some(memory),
+                ..Overrides::default()
+            },
+        );
+        world.put(who(2), at(500.0, 0.0));
+        look_at(&vision, &world, 0.0);
+        look_at(&vision, &world, 1.0);
+        world.put(who(2), at(SIGHT_RANGE + 1.0, 0.0));
+        look_at(&vision, &world, 2.0);
+        assert!(vision.estimate(who(2), 2.0).is_some(), "out of sight, remembered");
+        look_at(&vision, &world, 2.0 + memory);
+        assert!(vision.estimate(who(2), 2.0 + memory).is_none(), "forgotten after its memory");
+    }
+
+    #[test]
+    fn test_with_a_shorter_range_and_a_narrower_view_sees_less() {
+        let (world, opinion) = (Table::new(), Hates::new());
+        let vision = bot_with(
+            &world,
+            &opinion,
+            Overrides {
+                range: Some(1000.0),
+                field_of_view: Some(90.0),
+                ..Overrides::default()
+            },
+        );
+        world.put(who(2), at(1500.0, 0.0));
+        world.put(who(3), at(500.0, 700.0));
+        world.put(who(4), at(500.0, 100.0));
+        look_at(&vision, &world, 0.0);
+        assert!(!vision.visible(who(2)), "beyond its range");
+        assert!(!vision.visible(who(3)), "outside its 90 degrees, within the base's 150");
+        assert!(vision.visible(who(4)));
+        assert_eq!(vision.max_vision_range(), Some(1000.0));
+        assert_eq!(vision.default_field_of_view(), Some(90.0));
+    }
+
+    #[test]
+    fn test_with_a_wider_notice_sees_what_is_near_behind() {
+        let (world, opinion) = (Table::new(), Hates::new());
+        let vision = bot_with(
+            &world,
+            &opinion,
+            Overrides {
+                notice_near: Some(NOTICE_NEAR * 2.0),
+                ..Overrides::default()
+            },
+        );
+        world.put(who(2), at(-NOTICE_NEAR * 1.5, 0.0));
+        look_at(&vision, &world, 0.0);
+        assert!(vision.visible(who(2)));
+    }
+
+    #[test]
+    fn test_with_what_sight_cannot_be_keeps_the_base_sight() {
+        let base = Settings::new(0.0, true, TRACK);
+        for overrides in [
+            Overrides {
+                reaction: Some(-1.0),
+                ..Overrides::default()
+            },
+            Overrides {
+                memory: Some(f64::NAN),
+                ..Overrides::default()
+            },
+            Overrides {
+                range: Some(0.0),
+                ..Overrides::default()
+            },
+            Overrides {
+                field_of_view: Some(400.0),
+                ..Overrides::default()
+            },
+            Overrides {
+                notice_near: Some(-5.0),
+                ..Overrides::default()
+            },
+        ] {
+            assert_eq!(base.with(overrides), base, "{overrides:?}");
+        }
     }
 }

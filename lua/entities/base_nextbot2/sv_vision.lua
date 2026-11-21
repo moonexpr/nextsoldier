@@ -14,9 +14,9 @@
 --   :Hurt(ent)  :Hear(ent, pos)  :Forget(ent)  :Reset()
 --
 -- What it asks of the world and the class, called with its table and the bot, then its own
--- arguments: NativeWorld (the bodies it may look at, once a game tick for every bot) and
--- NativeOpinion (who it is hostile to, which threat is the worse, how urgent its looks are).
--- The line traced and the PVS tested are the engine's own, from Rust.
+-- arguments: nextsoldier.senses.sight's World (the bodies it may look at, once a game tick for
+-- every bot) and NativeOpinion (who it is hostile to, which threat is the worse, how urgent its
+-- looks are). The line traced and the PVS tested are the engine's own, from Rust.
 --
 -- Attention takes requests to look at an entity or a place, each with a priority and a
 -- lifetime, and holds its focus for that lifetime unless something more pressing asks; the
@@ -34,6 +34,7 @@ local Gaze = nextsoldier.body.gaze
 local Intention = nextsoldier.behavior.intention
 local ANSWER_YES = nextsoldier.behavior.action.ANSWER_YES
 local Host = nextsoldier.host
+local Sight = nextsoldier.senses.sight
 
 -- The events its vision tells, by kind (the binary's names for them).
 local SIGHT, LOST_SIGHT, CONTACT, CONTACT_LOST = "OnSight", "OnLostSight", "OnContact", "OnContactLost"
@@ -64,61 +65,20 @@ function DefaultAttention:Notice(bot, now) end
 -- A look skips tracing what its PVS leaves out (TestPVS, from where it stands, not its eyes),
 -- with ways back should that cull what it could see: never what it already knows of (its
 -- enemy, who hurt it, what it heard), never on every fifth look, never in a class with
--- ENT.CullByPVS false, and not at all while nextbot2_vision_pvs is 0.
-local PVS_CULL = CreateConVar("nextbot2_vision_pvs", "1", FCVAR_ARCHIVE,
+-- ENT.CullByPVS false, and not at all while nextbot2_vision_pvs is 0. Every bot's vision reads
+-- it (nextsoldier.senses.sight's World), a bot player's too.
+CreateConVar("nextbot2_vision_pvs", "1", FCVAR_ARCHIVE,
 	"Whether NextBot2 bots skip tracing for what their PVS leaves out (0: trace for all)", 0, 1)
 -- Periodic steps are phased by entity index over this many parts of their interval, so bots
 -- made together (a respawn wave) do not all look on one tick (PERFORMANCE §2.2 #1).
 local PHASES = 8
--- What any of them may look at: the players, NPCs and NextBots, and what
--- else a mode marks as fought (ent.Combatant: a team's sentry), gathered
--- once a COMBATANTS_EVERY seconds for every bot's looks.
-local COMBATANTS_EVERY = 1
-local combatants, combatantsAt = {}, -math.huge
-
-local function Combatants(now)
-	if now - combatantsAt < COMBATANTS_EVERY then return combatants end
-	combatants, combatantsAt = {}, now
-	for _, ent in ents.Iterator() do
-		if ent:IsPlayer() or ent:IsNPC() or ent:IsNextBot() or ent.Combatant then combatants[#combatants + 1] = ent end
-	end
-	return combatants
-end
-
--- Another's eyes: a soldier's own, else its EyePos.
-local function EyesOf(other)
-	if other.GetEyePosition then return other:GetEyePosition() end
-	return other:EyePos()
-end
 
 local function Hostile(disposition) return disposition == D_HT or disposition == D_FR end
 
 -------------------------------------------------------------------------------
--- What its vision asks of Lua (engine.NextBotVision's host): once a tick the bodies it may look
--- at, once a look whether the PVS is used, and what the class says of who it is hostile to; the
--- traces and the PVS are the engine's own (native/src/engine_world.rs).
-
-local NativeWorld = {}
-
--- The bodies it may look at as of this game time (Rust asks once a tick, for every bot): the
--- players, NPCs and NextBots that are alive and may be targeted, as a flat array of ten numbers
--- each: the entity's index, its centre, its eyes and the way it faces. A dead bot is in none, so
--- it looks at nothing.
-function NativeWorld.Snapshot(_, bot, now)
-	local out, n = {}, 0
-	for _, ent in ipairs(Combatants(now)) do
-		if IsValid(ent) and ent:Health() > 0 and not ent:IsFlagSet(FL_NOTARGET) then
-			local center, eyes, facing = ent:WorldSpaceCenter(), EyesOf(ent), ent:GetForward()
-			out[n + 1], out[n + 2], out[n + 3], out[n + 4] = ent:EntIndex(), center.x, center.y, center.z
-			out[n + 5], out[n + 6], out[n + 7] = eyes.x, eyes.y, eyes.z
-			out[n + 8], out[n + 9], out[n + 10] = facing.x, facing.y, facing.z
-			n = n + 10
-		end
-	end
-	return out
-end
-
-function NativeWorld.CullsByPVS() return PVS_CULL:GetBool() end
+-- What its vision asks of the class (engine.NextBotVision's opinion): who it is hostile to,
+-- which threat is the worse, how urgent its looks are. The world it looks at is every bot's
+-- (nextsoldier.senses.sight.World).
 
 local NativeOpinion = {}
 
@@ -142,13 +102,7 @@ end
 -- Its vision as CLuaNextBotVision, which it needs: an error where the binary has none or
 -- refuses it.
 function ENT:SetupVision()
-	local engine = nextsoldier.engine
-	if not (engine and engine.NextBotVision) then
-		error("nextsoldier.engine has no NextBotVision" .. (engine and engine.refused and ": " .. engine.refused or ""), 0)
-	end
-	self.vision = engine.NextBotVision(self, {
-		world = NativeWorld,
-		opinion = NativeOpinion,
+	self.vision = Sight.Vision(self, NativeOpinion, {
 		cullByPVS = self.CullByPVS,
 		track = Host.current:Marksmanship().track,
 	})

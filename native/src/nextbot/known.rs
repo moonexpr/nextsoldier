@@ -520,6 +520,53 @@ mod tests {
         assert!((position[0] - 200.0).abs() < 1e-9);
     }
 
+    /// How far off eyes reading with `track` are about an enemy that runs at 250 u/s and turns
+    /// back at 3 s, summed over the two seconds after it turned (units by seconds), looking
+    /// every 0.2 s; and how far off its speed once it has run on steadily until 12 s.
+    fn read_a_turn(track: Track) -> (f64, f64) {
+        const LOOK: f64 = 0.2;
+        let path = |t: f64| if t < 3.0 { 250.0 * t } else { 250.0 * (6.0 - t) };
+        let mut known = Known::new(Tuning {
+            reaction: 0.0,
+            memory: 30.0,
+            track,
+            ..TUNING
+        });
+        let (mut turned, mut look) = (0.0, 0);
+        loop {
+            let t = look as f64 * LOOK;
+            if t >= 12.0 {
+                let (_, velocity) = known.estimate(who(1), t).expect("known");
+                return (turned, (velocity[0] + 250.0).abs());
+            }
+            known.update(t, &[(who(1), at(path(t)))], &lower);
+            if t > 3.0 && t < 5.0 {
+                let (position, _) = known.estimate(who(1), t).expect("known");
+                turned += (position[0] - path(t)).abs() * LOOK;
+            }
+            look += 1;
+        }
+    }
+
+    #[test]
+    fn test_estimate_higher_gains_read_a_turn_sooner_and_every_gain_settles_on_a_steady_speed() {
+        let slow = Track {
+            alpha: 0.4,
+            beta: 0.1,
+            gamma: 0.0,
+        };
+        let quick = Track {
+            alpha: 0.8,
+            beta: 0.5,
+            gamma: 0.1,
+        };
+        let (slow_off, slow_speed) = read_a_turn(slow);
+        let (quick_off, quick_speed) = read_a_turn(quick);
+        assert!(slow_off > quick_off, "{slow_off} after a turn, against {quick_off}");
+        assert!(slow_speed < 1.0, "slow gains off a steady speed by {slow_speed}");
+        assert!(quick_speed < 1.0, "quick gains off a steady speed by {quick_speed}");
+    }
+
     #[test]
     fn test_estimate_unknown_is_none() {
         assert_eq!(Known::new(TUNING).estimate(who(1), 1.0), None);

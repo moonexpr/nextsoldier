@@ -28,6 +28,12 @@ struct Actor {
     entity: usize,
 }
 
+/// Whether the Lua entity at `index` is a NextSoldier bot player rather than a CLuaNextBot; a
+/// Lua error for anything else, as [`Actor::at`] raises.
+pub(crate) unsafe fn is_bot_player(l: L, index: c_int) -> bool {
+    Actor::at(l, index).offset() == Some(PLAYER_INEXTBOT_OFFSET)
+}
+
 /// What an actor's argument is aimed at: an entity's address, or a point.
 enum Target {
     Entity(usize),
