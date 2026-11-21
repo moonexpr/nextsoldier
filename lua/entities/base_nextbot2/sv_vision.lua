@@ -14,9 +14,9 @@
 --   :Hurt(ent)  :Hear(ent, pos)  :Forget(ent)  :Reset()
 --
 -- What it asks of the world and the class, called with its table and the bot, then its own
--- arguments: NativeWorld (GMod's own Lua functions for the traces, the PVS and an entity's
--- places) and NativeOpinion (who it is hostile to, which threat is the worse, how urgent its
--- looks are).
+-- arguments: NativeWorld (the bodies it may look at, once a game tick for every bot) and
+-- NativeOpinion (who it is hostile to, which threat is the worse, how urgent its looks are).
+-- The line traced and the PVS tested are the engine's own, from Rust.
 --
 -- Attention takes requests to look at an entity or a place, each with a priority and a
 -- lifetime, and holds its focus for that lifetime unless something more pressing asks; the
@@ -85,9 +85,6 @@ local function Combatants(now)
 	return combatants
 end
 
--- Whether a known enemy is still there to fight.
-local function Alive(ent) return IsValid(ent) and ent:Health() > 0 end
-
 -- Another's eyes: a soldier's own, else its EyePos.
 local function EyesOf(other)
 	if other.GetEyePosition then return other:GetEyePosition() end
@@ -97,33 +94,30 @@ end
 local function Hostile(disposition) return disposition == D_HT or disposition == D_FR end
 
 -------------------------------------------------------------------------------
--- What its vision asks of the world and of a class (engine.NextBotVision's host)
+-- What its vision asks of Lua (engine.NextBotVision's host): once a tick the bodies it may look
+-- at, once a look whether the PVS is used, and what the class says of who it is hostile to; the
+-- traces and the PVS are the engine's own (native/src/engine_world.rs).
 
 local NativeWorld = {}
 
--- A dead bot looks at nothing: what the engine's own updates would still make it look for.
-function NativeWorld.Combatants(_, bot)
-	if not bot:IsAlive() then return {} end
-	return Combatants(CurTime())
+-- The bodies it may look at as of this game time (Rust asks once a tick, for every bot): the
+-- players, NPCs and NextBots that are alive and may be targeted, as a flat array of ten numbers
+-- each: the entity's index, its centre, its eyes and the way it faces. A dead bot is in none, so
+-- it looks at nothing.
+function NativeWorld.Snapshot(_, bot, now)
+	local out, n = {}, 0
+	for _, ent in ipairs(Combatants(now)) do
+		if IsValid(ent) and ent:Health() > 0 and not ent:IsFlagSet(FL_NOTARGET) then
+			local center, eyes, facing = ent:WorldSpaceCenter(), EyesOf(ent), ent:GetForward()
+			out[n + 1], out[n + 2], out[n + 3], out[n + 4] = ent:EntIndex(), center.x, center.y, center.z
+			out[n + 5], out[n + 6], out[n + 7] = eyes.x, eyes.y, eyes.z
+			out[n + 8], out[n + 9], out[n + 10] = facing.x, facing.y, facing.z
+			n = n + 10
+		end
+	end
+	return out
 end
 
-function NativeWorld.Targetable(_, bot, other)
-	return IsValid(other) and other:Health() > 0 and not other:IsFlagSet(FL_NOTARGET)
-end
-
-function NativeWorld.Alive(_, bot, other) return Alive(other) end
-function NativeWorld.Center(_, bot, other) return IsValid(other) and other:WorldSpaceCenter() or nil end
-function NativeWorld.Eyes(_, bot, other) return IsValid(other) and EyesOf(other) or nil end
-function NativeWorld.Facing(_, bot, who) return IsValid(who) and who:GetForward() or nil end
-
--- The line from `from` to `to` reaches `other` (or nothing, when there is no other).
-function NativeWorld.LineClear(_, bot, from, to, other)
-	local tr = util.TraceLine({ start = from, endpos = to, mask = MASK_SHOT, filter = bot })
-	if IsValid(other) then return not tr.Hit or tr.Entity == other end
-	return not tr.Hit
-end
-
-function NativeWorld.InPVS(_, bot, other) return bot:TestPVS(other) end
 function NativeWorld.CullsByPVS() return PVS_CULL:GetBool() end
 
 local NativeOpinion = {}

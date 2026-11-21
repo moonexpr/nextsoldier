@@ -17,13 +17,14 @@ use crate::actors::Kind;
 use crate::actors_bind::{ask, keep, number, truthy, unkeep};
 use crate::component::{Actor, Body, Entity, Vector, Vision};
 use crate::engine::{binding, entity_at, index_of_entity, push_entity, push_vector, Binding};
+use crate::engine_world::EngineWorld;
 use crate::layout::{GET_BODY, GET_VISION, INEXTBOT_OFFSET};
 use crate::nextbot::body::{
     Anatomy, Animation, CLuaNextBotBody, Frame, JumpPhase, Scramble, Style, CROUCH_HEIGHT,
 };
 use crate::nextbot::known::{Event, Track, SCAN_MIN};
 use crate::nextbot::vision::{phase_of, CLuaNextBotVision, Settings};
-use crate::nextbot::world::{Disposition, Opinion, Urgency, World};
+use crate::nextbot::world::{Disposition, Opinion, Urgency};
 use foundation::lua::{raise_where, CFunction, GLOBALSINDEX, L, TNUMBER, TTABLE, TUSERDATA};
 use foundation::userdata::{self, Native};
 use std::ffi::{c_int, CStr};
@@ -103,7 +104,7 @@ unsafe fn animation_top(l: L) -> Option<Animation> {
 }
 
 /// Game time.
-unsafe fn cur_time() -> f64 {
+pub(crate) unsafe fn cur_time() -> f64 {
     let l = binding().lua;
     l.getfield(GLOBALSINDEX, c"CurTime");
     l.call(0, 1);
@@ -117,103 +118,49 @@ unsafe fn push_entity_of(l: L, entity: Entity) -> c_int {
     1
 }
 
-// The world, as a Lua table answers for it -------------------------------------------
+// The world's host --------------------------------------------------------------------
 
-struct LuaWorld {
-    host: Kept,
-}
+/// The Lua table a bot's world is given by (`host.world`), kept in the registry: what its
+/// sight asks of Lua is once a game tick (`Snapshot`) and once a look (`CullsByPVS`); the rest
+/// of the world is the engine's (`engine_world`).
+pub(crate) struct Host(Kept);
 
-impl LuaWorld {
-    fn says(&self, name: &str, args: impl FnOnce(L) -> c_int) -> bool {
+impl Host {
+    /// Whether the host's method `name` answers true.
+    pub(crate) fn says(&self, name: &str) -> bool {
         // SAFETY: asked on Lua's thread, from a hook or a method, while the binding is open
-        unsafe { ask(self.host.0, name, args, truthy) }.unwrap_or(false)
+        unsafe { ask(self.0 .0, name, |_| 0, truthy) }.unwrap_or(false)
     }
 
-    fn point(&self, name: &str, who: Entity) -> Option<Vector> {
+    /// The bodies of game time `now`, as the flat array of numbers its `Snapshot` answers
+    /// (`BODY_NUMBERS` each).
+    pub(crate) fn snapshot(&self, now: f64) -> Vec<f64> {
         // SAFETY: as `says`
         unsafe {
             ask(
-                self.host.0,
-                name,
-                |l| push_entity_of(l, who),
-                |l| vector_top(l),
-            )
-        }
-    }
-}
-
-impl World for LuaWorld {
-    fn now(&self) -> f64 {
-        // SAFETY: as `says`
-        unsafe { cur_time() }
-    }
-
-    fn combatants(&self) -> Vec<Entity> {
-        // SAFETY: as `says`
-        unsafe {
-            ask(
-                self.host.0,
-                "Combatants",
-                |_| 0,
+                self.0 .0,
+                "Snapshot",
+                |l| {
+                    l.pushnumber(now);
+                    1
+                },
                 |l| {
                     if l.type_of(-1) != TTABLE {
                         return None;
                     }
                     let table = l.gettop();
-                    let mut all = Vec::new();
-                    for at in 1..=l.objlen(table) {
+                    let count = l.objlen(table);
+                    let mut numbers = Vec::with_capacity(count);
+                    for at in 1..=count {
                         l.rawgeti(table, at as c_int);
-                        all.extend(entity_here(l, l.gettop()));
+                        numbers.push(l.tonumber(-1));
                         l.settop(table);
                     }
-                    Some(all)
+                    Some(numbers)
                 },
             )
         }
         .unwrap_or_default()
-    }
-
-    fn targetable(&self, who: Entity) -> bool {
-        self.says("Targetable", |l| unsafe { push_entity_of(l, who) })
-    }
-
-    fn alive(&self, who: Entity) -> bool {
-        self.says("Alive", |l| unsafe { push_entity_of(l, who) })
-    }
-
-    fn center(&self, who: Entity) -> Option<Vector> {
-        self.point("Center", who)
-    }
-
-    fn eyes(&self, who: Entity) -> Option<Vector> {
-        self.point("Eyes", who)
-    }
-
-    fn facing(&self, who: Entity) -> Option<Vector> {
-        self.point("Facing", who)
-    }
-
-    fn line_clear(
-        &self,
-        from: Vector,
-        to: Vector,
-        _viewer: Entity,
-        target: Option<Entity>,
-    ) -> bool {
-        self.says("LineClear", |l| unsafe {
-            push_vector(l, &from.0);
-            push_vector(l, &to.0);
-            push_entity(l, target.map_or(0, Entity::raw));
-            3
-        })
-    }
-
-    fn in_pvs(&self, _viewer: Entity, other: Entity) -> bool {
-        self.says("InPVS", |l| unsafe { push_entity_of(l, other) })
-    }
-
-    fn culls_by_pvs(&self) -> bool {
-        self.says("CullsByPVS", |_| 0)
     }
 }
 
@@ -512,8 +459,9 @@ unsafe fn track_of(l: L, host: c_int) -> Track {
 
 /// engine.NextBotVision(bot, host) -> vision: the bot's `IVision` is `CLuaNextBotVision`, and
 /// `vision` is its handle. `host` is `{ world = {...}, opinion = {...}, cullByPVS = bool,
-/// track = { alpha, beta, gamma } }`: `world`'s methods are `Combatants`, `Targetable`,
-/// `Alive`, `Center`, `Eyes`, `Facing`, `LineClear`, `InPVS` and `CullsByPVS`, `opinion`'s
+/// track = { alpha, beta, gamma } }`: `world`'s methods are `Snapshot` (a flat array of numbers,
+/// ten to a body that may be looked at: its entity's index, its centre, its eyes and the way it
+/// faces; built once a game tick for every bot) and `CullsByPVS`, `opinion`'s
 /// `Disposition`, `MoreDangerous`, `Urgency` and `Looked` (told the interval and how much
 /// quicker than its slowest it looked); each called with the table and the
 /// bot, then the call's own arguments.
@@ -531,9 +479,13 @@ pub(crate) unsafe extern "C-unwind" fn vision(l: L) -> c_int {
     l.settop(2);
     let track = track_of(l, 2);
     l.settop(2);
-    let world = LuaWorld {
-        host: kept_field(l, 2, c"world"),
-    };
+    if let Err(why) = &b.world {
+        raise_where(
+            l,
+            format!("the engine's trace and PVS are not bound: {why}"),
+        );
+    }
+    let world = EngineWorld::new(Host(kept_field(l, 2, c"world")));
     let opinion = LuaOpinion {
         host: kept_field(l, 2, c"opinion"),
     };
@@ -592,6 +544,56 @@ pub(crate) unsafe extern "C-unwind" fn body(l: L) -> c_int {
     );
     b.npc_parts.borrow_mut().entry(entity).or_default().body = Some(body.clone());
     userdata::push(l, NextBotBody(body));
+    1
+}
+
+// Diagnostics -------------------------------------------------------------------------
+
+/// The Vector at `index` (absolute) as three numbers, or a Lua error naming the argument.
+unsafe fn vector_arg(l: L, index: c_int) -> [f32; 3] {
+    l.pushvalue(index);
+    match vector_top(l) {
+        Some(v) => v.0,
+        None => raise_where(l, format!("argument {index} is not a Vector")),
+    }
+}
+
+unsafe fn world_engine(l: L) -> crate::engine_world::Engine {
+    match &binding().world {
+        Ok(engine) => *engine,
+        Err(why) => raise_where(
+            l,
+            format!("the engine's trace and PVS are not bound: {why}"),
+        ),
+    }
+}
+
+/// engine.TraceLine(from, to [, ignore]) -> fraction, entity, startSolid: the engine's own
+/// trace of the line for what stops a bullet, `ignore` (an entity) not in the way, as a bot's
+/// sight makes it. What the smoke run holds `util.TraceLine` to.
+pub(crate) unsafe extern "C-unwind" fn trace_line(l: L) -> c_int {
+    let engine = world_engine(l);
+    let (from, to) = (vector_arg(l, 1), vector_arg(l, 2));
+    let ignore = if l.type_of(3) > 0 {
+        entity_here(l, 3).map_or(0, Entity::raw)
+    } else {
+        0
+    };
+    let trace = engine.trace_line(from, to, ignore);
+    l.pushnumber(trace.fraction() as f64);
+    push_entity(l, trace.entity());
+    l.pushboolean(trace.start_solid() as c_int);
+    3
+}
+
+/// engine.InPVS(from, to) -> whether the point `to` is in the PVS of the one `from` stands in.
+pub(crate) unsafe extern "C-unwind" fn in_pvs(l: L) -> c_int {
+    let engine = world_engine(l);
+    let (from, to) = (vector_arg(l, 1), vector_arg(l, 2));
+    let seen = engine
+        .pvs_of(engine.cluster_of(from))
+        .is_some_and(|pvs| pvs.sees(engine.cluster_of(to)));
+    l.pushboolean(seen as c_int);
     1
 }
 

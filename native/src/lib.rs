@@ -29,6 +29,7 @@ pub(crate) mod path_cost_bind;
 pub mod player_input;
 pub mod root;
 pub mod roster;
+pub mod trace;
 pub mod types;
 pub mod vision;
 
@@ -40,6 +41,9 @@ pub(crate) mod act_bind;
 
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub(crate) mod actor_bind;
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub(crate) mod engine_world;
 
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub(crate) mod nextbot_bind;

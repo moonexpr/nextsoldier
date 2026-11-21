@@ -105,6 +105,11 @@ pub(crate) struct Binding {
     /// A CLuaNextBot's vision and body in Rust (`engine.NextBotVision`, `engine.NextBotBody`),
     /// by its address, until it is removed.
     pub(crate) npc_parts: RefCell<HashMap<usize, crate::nextbot_bind::Parts>>,
+    /// The engine's own trace and PVS for a bot's sight (`engine_world`); or why not, which
+    /// refuses engine.NextBotVision.
+    pub(crate) world: Result<crate::engine_world::Engine, String>,
+    /// The bodies of this game time, shared by every bot that looks in it.
+    pub(crate) snapshot: RefCell<crate::engine_world::Snapshot>,
 }
 
 impl Binding {
@@ -2043,6 +2048,8 @@ const FUNCTIONS: &[(&CStr, CFunction)] = &[
     (c"Unactor", crate::actors_bind::unactor),
     (c"NextBotVision", crate::nextbot_bind::vision),
     (c"NextBotBody", crate::nextbot_bind::body),
+    (c"TraceLine", crate::nextbot_bind::trace_line),
+    (c"InPVS", crate::nextbot_bind::in_pvs),
     (c"Actors", crate::actors_bind::actors),
     (c"PressFireButton", press_fire_button),
     (c"ReleaseFireButton", release_fire_button),
@@ -2306,6 +2313,8 @@ unsafe fn bind(l: L) -> Result<Binding, String> {
         action: fields,
         actors: RefCell::new(actors),
         npc_parts: RefCell::new(HashMap::new()),
+        world: crate::engine_world::open(),
+        snapshot: RefCell::new(crate::engine_world::Snapshot::empty()),
     })
 }
 

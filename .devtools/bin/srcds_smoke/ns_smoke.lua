@@ -44,6 +44,61 @@ local function lua_action(name)
 	return { name = name }
 end
 
+-- The engine's own trace and PVS (engine.TraceLine, engine.InPVS) held to GMod's Lua: on random
+-- lines about `origin`, with and without a bot to pass, the fraction and the entity hit are
+-- util.TraceLine's (MASK_SHOT, the bot as its filter); and a clear line is a point in the PVS.
+local function sight_check(engine, origin, passing)
+	if not (engine.TraceLine and engine.InPVS) then
+		say("FAIL", "no engine.TraceLine or InPVS", tostring(engine.NextBotVision))
+		return
+	end
+	local function point()
+		return origin + Vector(math.random(-1500, 1500), math.random(-1500, 1500), math.random(0, 300))
+	end
+	local lines, fraction_off, entity_off, clear, clear_not_in_pvs, in_pvs, solid_off = 0, 0, 0, 0, 0, 0, 0
+	local worst = 0
+	for i = 1, 500 do
+		local from, to = point(), point()
+		local ignore = (i % 2 == 0) and passing or nil
+		local ok, fraction, hit, solid = pcall(engine.TraceLine, from, to, ignore)
+		if not ok then
+			say("FAIL", "engine.TraceLine", tostring(fraction))
+			return
+		end
+		local lua = util.TraceLine({ start = from, endpos = to, mask = MASK_SHOT, filter = ignore })
+		lines = lines + 1
+		local off = math.abs(fraction - lua.Fraction)
+		worst = math.max(worst, off)
+		if off > 0.001 then fraction_off = fraction_off + 1 end
+		if lua.StartSolid ~= solid then solid_off = solid_off + 1 end
+		-- the entity it stopped at, where it stopped short
+		if lua.Fraction < 1 and fraction < 1 then
+			local want = lua.Entity
+			if want ~= hit and not (not IsValid(want) and not IsValid(hit)) and not (want == game.GetWorld() and hit == game.GetWorld()) then
+				entity_off = entity_off + 1
+			end
+		end
+		if fraction >= 1 then
+			clear = clear + 1
+			if not engine.InPVS(from, to) then clear_not_in_pvs = clear_not_in_pvs + 1 end
+		end
+		if engine.InPVS(from, to) then in_pvs = in_pvs + 1 end
+	end
+	say("sight lines", tostring(lines), "fraction_off", tostring(fraction_off), "worst", string.format("%.4f", worst),
+		"entity_off", tostring(entity_off), "startsolid_off", tostring(solid_off))
+	say("sight pvs", "clear", tostring(clear), "clear_not_in_pvs", tostring(clear_not_in_pvs), "in_pvs", tostring(in_pvs))
+	-- speed: the engine's own against Lua's, the same lines
+	local from, to = point(), point()
+	local n = 20000
+	local t = SysTime()
+	for _ = 1, n do engine.TraceLine(from, to, passing) end
+	local native = (SysTime() - t) * 1e6 / n
+	t = SysTime()
+	for _ = 1, n do util.TraceLine({ start = from, endpos = to, mask = MASK_SHOT, filter = passing }) end
+	local lua = (SysTime() - t) * 1e6 / n
+	say("sight cost us per trace", "native", string.format("%.2f", native), "lua", string.format("%.2f", lua))
+end
+
 local function run()
 	local ok = try("require", require, "nextsoldier")
 	local engine = nextsoldier and nextsoldier.engine
@@ -65,6 +120,7 @@ local function run()
 
 	-- A: the probe
 	local a = spawn(origin + Vector(0, 0, 10))
+	try("sight check", sight_check, engine, origin + Vector(0, 0, 40), a)
 	local probe = engine.EventProbe and engine.EventProbe({ heard = {} })
 	if not probe then say("FAIL", "no EventProbe: not the probe build") end
 

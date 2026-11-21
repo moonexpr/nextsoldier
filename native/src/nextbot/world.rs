@@ -1,9 +1,10 @@
 //! What a CLuaNextBot's components ask of what is outside them. Their rules are plain Rust;
-//! everything that reaches the engine (a line traced, a PVS tested, the entities to look at,
+//! everything that reaches the engine (a line traced, a PVS tested, the bodies to look at,
 //! a body's animation) is asked through these, so the binding makes one over the engine and a
 //! test makes one over a table.
 
 use crate::component::{Entity, Vector};
+use std::rc::Rc;
 
 /// How a bot regards another: only the hostile are looked for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,38 +38,82 @@ impl Disposition {
     }
 }
 
+/// What a bot sees of another body, as of one game time.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Body {
+    /// Whose it is.
+    pub who: Entity,
+    /// The middle of it.
+    pub center: Vector,
+    /// Where it looks from.
+    pub eyes: Vector,
+    /// The unit vector it faces.
+    pub facing: Vector,
+}
+
+/// How many numbers a body is in the flat array Lua hands over: its entity's index, its centre,
+/// its eyes and the way it faces.
+pub const BODY_NUMBERS: usize = 10;
+
+/// The bodies a flat array of numbers says (`BODY_NUMBERS` each), as `entity_of` finds their
+/// entities; one it cannot find, or a last one that does not say all its numbers, is left out.
+pub fn bodies_of(numbers: &[f64], entity_of: impl Fn(usize) -> Option<Entity>) -> Vec<Body> {
+    numbers
+        .chunks_exact(BODY_NUMBERS)
+        .filter_map(|n| {
+            let who = entity_of(usize::try_from(n[0] as i64).ok()?)?;
+            let v = |at: usize| Vector([n[at] as f32, n[at + 1] as f32, n[at + 2] as f32]);
+            Some(Body {
+                who,
+                center: v(1),
+                eyes: v(4),
+                facing: v(7),
+            })
+        })
+        .collect()
+}
+
+/// The cells of the map a bot's eyes can see into, as the engine lays them out: one bit a
+/// cluster, a set bit one it can see. Made by [`World::pvs_from`], asked by [`World::in_pvs`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Pvs(pub Vec<u8>);
+
+impl Pvs {
+    /// Whether the bit of `cluster` is set; a cluster outside the map (negative) or past the
+    /// bytes is not seen.
+    pub fn sees(&self, cluster: i32) -> bool {
+        usize::try_from(cluster)
+            .ok()
+            .and_then(|c| self.0.get(c >> 3).map(|byte| byte & (1 << (c & 7)) != 0))
+            .unwrap_or(false)
+    }
+}
+
 /// The world a bot looks at, read and traced.
 pub trait World {
     /// Game time, in seconds.
     fn now(&self) -> f64;
 
-    /// Everything a bot may look at: the players, NPCs and NextBots, and what a mode marks as
-    /// fought. A world may keep the list a while (the sweep is every entity); it is the same
-    /// list for every bot.
-    fn combatants(&self) -> Vec<Entity>;
+    /// Every body a bot may look at as of this game time: those of the players, NPCs and
+    /// NextBots (and what a mode marks as fought) that are alive and may be targeted. The same
+    /// list for every bot, built once a tick however many look, so reading it costs a bot no
+    /// call into the engine.
+    fn bodies(&self) -> Rc<[Body]>;
 
-    /// Whether `who` is a valid entity with health left and not marked untargetable
-    /// (`FL_NOTARGET`): what a look may find.
-    fn targetable(&self, who: Entity) -> bool;
-
-    /// Whether `who` is still there and alive: what a bot knows of is kept while it is.
-    fn alive(&self, who: Entity) -> bool;
-
-    /// The middle of `who`'s body.
-    fn center(&self, who: Entity) -> Option<Vector>;
-
-    /// Where `who` looks from.
-    fn eyes(&self, who: Entity) -> Option<Vector>;
-
-    /// The unit vector `who` faces.
-    fn facing(&self, who: Entity) -> Option<Vector>;
+    /// The body of `who`, when it is in [`World::bodies`]: alive and targetable.
+    fn body_of(&self, who: Entity) -> Option<Body> {
+        self.bodies().iter().find(|body| body.who == who).copied()
+    }
 
     /// Whether the line from `from` to `to` reaches `target` or nothing, `viewer` itself not in
     /// the way.
     fn line_clear(&self, from: Vector, to: Vector, viewer: Entity, target: Option<Entity>) -> bool;
 
-    /// Whether `other` is in the PVS `viewer` stands in.
-    fn in_pvs(&self, viewer: Entity, other: Entity) -> bool;
+    /// The PVS `eye` stands in; none where it stands outside the map.
+    fn pvs_from(&self, eye: Vector) -> Option<Pvs>;
+
+    /// Whether `point` is in `pvs`.
+    fn in_pvs(&self, pvs: &Pvs, point: Vector) -> bool;
 
     /// Whether looks skip tracing for what the PVS leaves out at all (a convar's say).
     fn culls_by_pvs(&self) -> bool;
@@ -112,4 +157,70 @@ pub trait Opinion {
 
     /// It looked, at this interval: what that costs it.
     fn looked(&self, interval: f64);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_pvs_sees_the_set_bits_of_the_clusters() {
+        let pvs = Pvs(vec![0b0000_0101, 0b1000_0000]);
+        assert!(pvs.sees(0) && pvs.sees(2));
+        assert!(!pvs.sees(1) && !pvs.sees(7));
+        assert!(pvs.sees(15), "the last bit of the second byte");
+        assert!(!pvs.sees(8));
+    }
+
+    #[test]
+    fn test_pvs_a_cluster_outside_the_map_or_the_bytes_is_not_seen() {
+        let pvs = Pvs(vec![0xFF]);
+        assert!(!pvs.sees(-1), "outside the map");
+        assert!(!pvs.sees(8), "past the bytes");
+        assert!(!pvs.sees(i32::MAX));
+        assert!(!Pvs(Vec::new()).sees(0));
+    }
+
+    #[test]
+    fn test_disposition_from_engine_names_the_four_and_refuses_the_rest() {
+        assert_eq!(Disposition::from_engine(1), Some(Disposition::Hate));
+        assert_eq!(Disposition::from_engine(2), Some(Disposition::Fear));
+        assert_eq!(Disposition::from_engine(3), Some(Disposition::Like));
+        assert_eq!(Disposition::from_engine(4), Some(Disposition::Neutral));
+        assert_eq!(Disposition::from_engine(0), None, "D_ER is an error");
+        assert_eq!(Disposition::from_engine(9), None);
+        assert!(Disposition::Hate.hostile() && Disposition::Fear.hostile());
+        assert!(!Disposition::Like.hostile() && !Disposition::Neutral.hostile());
+    }
+
+    fn found(index: usize) -> Option<Entity> {
+        (index != 0).then(|| Entity::from_raw(index * 16)).flatten()
+    }
+
+    #[test]
+    fn test_bodies_of_reads_each_bodys_numbers() {
+        let numbers = [
+            5.0, 1.0, 2.0, 3.0, 1.0, 2.0, 67.0, 1.0, 0.0, 0.0, //
+            9.0, 4.0, 5.0, 6.0, 4.0, 5.0, 70.0, 0.0, 1.0, 0.0,
+        ];
+        let bodies = bodies_of(&numbers, found);
+        assert_eq!(bodies.len(), 2);
+        assert_eq!(bodies[0].who, Entity::from_raw(80).expect("a handle"));
+        assert_eq!(bodies[0].center, Vector([1.0, 2.0, 3.0]));
+        assert_eq!(bodies[0].eyes, Vector([1.0, 2.0, 67.0]));
+        assert_eq!(bodies[1].facing, Vector([0.0, 1.0, 0.0]));
+    }
+
+    #[test]
+    fn test_bodies_of_leaves_out_what_has_no_entity_or_numbers() {
+        let mut numbers = vec![0.0, 1.0, 2.0, 3.0, 1.0, 2.0, 67.0, 1.0, 0.0, 0.0];
+        numbers.extend([-4.0, 1.0, 2.0, 3.0, 1.0, 2.0, 67.0, 1.0, 0.0, 0.0]);
+        numbers.extend([3.0; 4]);
+        assert!(bodies_of(&numbers, found).is_empty());
+    }
+
+    #[test]
+    fn test_bodies_of_nothing_is_no_bodies() {
+        assert!(bodies_of(&[], found).is_empty());
+    }
 }
