@@ -1697,10 +1697,9 @@ unsafe fn push_buttons(l: L, input: *mut u8) -> c_int {
     1
 }
 
-/// engine.PressFireButton(ply[, seconds]) -> the buttons it holds after: the bot player's own
-/// PressFireButton (INextBotPlayerInput's slot 0), held `seconds` (-1, the SDK's default: until
-/// released). Its PhysicsSimulate presses IN_ATTACK into the command it runs while held.
-pub(crate) unsafe extern "C-unwind" fn press_fire_button(l: L) -> c_int {
+/// Presses the input's button whose press is `slot`, held `seconds` (argument 2; -1, the SDK's
+/// default, when none: one tick), and pushes the buttons it holds after.
+unsafe fn press_button(l: L, slot: usize) -> c_int {
     let api = api();
     let seconds = if (api.type_of)(l, 2) == foundation::lua::TNIL {
         -1.0
@@ -1709,19 +1708,61 @@ pub(crate) unsafe extern "C-unwind" fn press_fire_button(l: L) -> c_int {
     };
     let input = player_input_at(l);
     let press: unsafe extern "win64" fn(*mut u8, f32) =
-        std::mem::transmute(input_slot(input, crate::player_input::PRESS_FIRE));
+        std::mem::transmute(input_slot(input, slot));
     press(input, seconds);
     push_buttons(l, input)
 }
 
-/// engine.ReleaseFireButton(ply) -> the buttons it holds after: its own ReleaseFireButton
-/// (slot 1), IN_ATTACK cleared and its timer stopped.
-pub(crate) unsafe extern "C-unwind" fn release_fire_button(l: L) -> c_int {
+/// Releases the input's button whose release is `slot`: its bit cleared, its timer stopped;
+/// pushes the buttons it holds after.
+unsafe fn release_button(l: L, slot: usize) -> c_int {
     let input = player_input_at(l);
-    let release: unsafe extern "win64" fn(*mut u8) =
-        std::mem::transmute(input_slot(input, crate::player_input::RELEASE_FIRE));
+    let release: unsafe extern "win64" fn(*mut u8) = std::mem::transmute(input_slot(input, slot));
     release(input);
     push_buttons(l, input)
+}
+
+/// engine.Press<X>Button(ply[, seconds]) and engine.Release<X>Button(ply) -> the buttons it
+/// holds after: the bot player's own INextBotPlayerInput slots (`player_input::BUTTONS_PRESSED`,
+/// and AltFire's), held `seconds` (-1, the SDK's default: until its next command). Its
+/// PhysicsSimulate presses the button's bit into the command it runs while held.
+macro_rules! buttons {
+    ($($press:ident, $release:ident, $slot:expr;)*) => {$(
+        pub(crate) unsafe extern "C-unwind" fn $press(l: L) -> c_int {
+            press_button(l, $slot)
+        }
+        pub(crate) unsafe extern "C-unwind" fn $release(l: L) -> c_int {
+            release_button(l, $slot + 1)
+        }
+    )*};
+}
+
+buttons! {
+    press_fire_button, release_fire_button, 0;
+    press_alt_fire_button, release_alt_fire_button, 2;
+    press_melee_button, release_melee_button, 4;
+    press_use_button, release_use_button, 6;
+    press_reload_button, release_reload_button, 8;
+    press_forward_button, release_forward_button, 10;
+    press_backward_button, release_backward_button, 12;
+    press_left_button, release_left_button, 14;
+    press_right_button, release_right_button, 16;
+    press_jump_button, release_jump_button, 18;
+    press_crouch_button, release_crouch_button, 20;
+    press_walk_button, release_walk_button, 22;
+}
+
+/// engine.SetButtonScale(ply, forward, right): how far its move buttons push it, each -1 to 1,
+/// for the next 0.01 s (slot 24): a mover sets it every tick.
+pub(crate) unsafe extern "C-unwind" fn set_button_scale(l: L) -> c_int {
+    let api = api();
+    let forward = (api.checknumber)(l, 2) as f32;
+    let right = (api.checknumber)(l, 3) as f32;
+    let input = player_input_at(l);
+    let scale: unsafe extern "win64" fn(*mut u8, f32, f32) =
+        std::mem::transmute(input_slot(input, crate::player_input::SET_BUTTON_SCALE));
+    scale(input, forward, right);
+    0
 }
 
 /// engine.Query(bot, name, ...) -> the first answer from the innermost action out, or nil.
@@ -2090,6 +2131,29 @@ const FUNCTIONS: &[(&CStr, CFunction)] = &[
     (c"Actors", crate::actors_bind::actors),
     (c"PressFireButton", press_fire_button),
     (c"ReleaseFireButton", release_fire_button),
+    (c"PressAltFireButton", press_alt_fire_button),
+    (c"ReleaseAltFireButton", release_alt_fire_button),
+    (c"PressMeleeButton", press_melee_button),
+    (c"ReleaseMeleeButton", release_melee_button),
+    (c"PressUseButton", press_use_button),
+    (c"ReleaseUseButton", release_use_button),
+    (c"PressReloadButton", press_reload_button),
+    (c"ReleaseReloadButton", release_reload_button),
+    (c"PressForwardButton", press_forward_button),
+    (c"ReleaseForwardButton", release_forward_button),
+    (c"PressBackwardButton", press_backward_button),
+    (c"ReleaseBackwardButton", release_backward_button),
+    (c"PressLeftButton", press_left_button),
+    (c"ReleaseLeftButton", release_left_button),
+    (c"PressRightButton", press_right_button),
+    (c"ReleaseRightButton", release_right_button),
+    (c"PressJumpButton", press_jump_button),
+    (c"ReleaseJumpButton", release_jump_button),
+    (c"PressCrouchButton", press_crouch_button),
+    (c"ReleaseCrouchButton", release_crouch_button),
+    (c"PressWalkButton", press_walk_button),
+    (c"ReleaseWalkButton", release_walk_button),
+    (c"SetButtonScale", set_button_scale),
     #[cfg(feature = "probe")]
     (c"ProbeResponder", probe_responder),
 ];
