@@ -2,8 +2,8 @@
 //! `Ray_t` of a line and the `trace_t` it fills, and whether a line reached its target.
 //! `engine_world` calls the engine with them; nothing here touches it.
 //!
-//! The layouts are the Source SDK's on win64: `Ray_t` is four 16-byte aligned vectors, a
-//! pointer and two flags, 80 bytes; `trace_t` begins with `CBaseTrace` (its fraction at 44, its
+//! The layouts are the Source SDK's on win64, but for the one thing found live: `Ray_t` is four
+//! 16-byte aligned vectors, two flags and a pointer, 80 bytes (this build has the flags first); `trace_t` begins with `CBaseTrace` (its fraction at 44, its
 //! `allsolid` and `startsolid` flags at 54 and 55) and `CGameTrace` ends with the entity hit,
 //! a pointer at 88. They are what the smoke run checks the engine's own traces against
 //! (`ns_smoke.lua`), not something read from the binary.
@@ -20,9 +20,11 @@ pub struct Ray {
     delta: [f32; 4],
     start_offset: [f32; 4],
     extents: [f32; 4],
-    world_axis_transform: usize,
+    /// At 64 and 65, before the transform: found by writing the two flags at each byte past the
+    /// vectors and holding a trace to `util.TraceLine` (the SDK's header has them after it).
     is_ray: bool,
     is_swept: bool,
+    world_axis_transform: usize,
 }
 
 const _: () = assert!(std::mem::size_of::<Ray>() == 80);
@@ -41,24 +43,6 @@ impl Ray {
             is_ray: true,
             is_swept: delta != [0.0; 3],
         }
-    }
-}
-
-impl Ray {
-    /// The ray of the line from `from` to `to` with its two flags (`m_IsRay`, `m_IsSwept`, both
-    /// set) written at byte `at` and the one after, past its 64 bytes of vectors, and nothing
-    /// else there (no transform): for finding where this engine reads them from.
-    pub fn line_flags_at(from: [f32; 3], to: [f32; 3], at: usize) -> Ray {
-        let mut ray = Ray::line(from, to);
-        // SAFETY: `Ray` is `repr(C)` and 80 bytes; the bytes written are within it and a pointer, a
-        // bool and a bool take any bit pattern here
-        let bytes = unsafe { &mut *(&mut ray as *mut Ray).cast::<[u8; 80]>() };
-        bytes[64..80].fill(0);
-        if (64..79).contains(&at) {
-            bytes[at] = 1;
-            bytes[at + 1] = 1;
-        }
-        ray
     }
 }
 
@@ -142,6 +126,18 @@ mod tests {
         assert_eq!(ray.extents, [0.0; 4], "a line has no extent");
         assert!(ray.is_ray && ray.is_swept);
         assert_eq!(ray.world_axis_transform, 0);
+    }
+
+    #[test]
+    fn test_ray_the_flags_are_at_64_and_65_and_the_transform_at_72() {
+        let ray = Ray::line([0.0; 3], [1.0, 0.0, 0.0]);
+        let at = |field: *const u8| field as usize - &ray as *const Ray as usize;
+        assert_eq!(at(&ray.is_ray as *const bool as *const u8), 64);
+        assert_eq!(at(&ray.is_swept as *const bool as *const u8), 65);
+        assert_eq!(
+            at(&ray.world_axis_transform as *const usize as *const u8),
+            72
+        );
     }
 
     #[test]

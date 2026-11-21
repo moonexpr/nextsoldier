@@ -79,17 +79,6 @@ local function sight_check(engine, origin, passing)
 			"pointcontents_solid", tostring(content_solid), "native_agrees", tostring(native_agrees),
 			"lua_agrees", tostring(lua_agrees), "in_world", tostring(in_world))
 	end
-	-- where the engine reads the ray's two flags from: a vertical line down, with them written at
-	-- each byte past the vectors; the offset that reaches the ground is the one it reads
-	do
-		local top = origin + Vector(300, 300, 600)
-		local bottom = top - Vector(0, 0, 1400)
-		local lua = util.TraceLine({ start = top, endpos = bottom, mask = MASK_SHOT })
-		for at = 64, 78 do
-			local ok, fraction = pcall(engine.TraceLine, top, bottom, nil, MASK_SHOT, at)
-			say("flags at", tostring(at), ok and string.format("%.4f", fraction) or tostring(fraction), "lua", string.format("%.4f", lua.Fraction))
-		end
-	end
 	-- a vertical line down through the map at a few places: where each says it ends
 	for i = 1, 6 do
 		local top = origin + Vector(math.random(-800, 800), math.random(-800, 800), 600)
