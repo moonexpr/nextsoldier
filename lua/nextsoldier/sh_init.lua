@@ -27,6 +27,7 @@ require("action_registry")
 nextsoldier.bots = nextsoldier.bots or setmetatable({}, { __mode = "k", __index = { ACTIVE_TARGET = 32 } })
 
 local function Load(path)
+	-- TODO(Claude): Only send what the client absolutely needs to know about. Clients do not need the entire library available as this may result in system tampering.
 	if SERVER then AddCSLuaFile(path) end
 	include(path)
 end

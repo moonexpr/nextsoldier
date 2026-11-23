@@ -31,7 +31,7 @@
 
 ENT.Base = "base_entity"
 ENT.Type = "nextbot"
-ENT.PrintName = "NextBot2"
+ENT.PrintName = "NextBot2 Base Entity"
 ENT.Spawnable = false
 ENT.IsNextBot2 = true
 
