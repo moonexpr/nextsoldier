@@ -9,6 +9,9 @@
 --              Simulate, ClampMotorForces); each think that velocity is steered toward its goal,
 --              HOVER_HEIGHT over the ground beneath it (SCANNER_NOSPOTLIGHT_FLY_HEIGHT), off what is
 --              near, with its bob, and held to FLY_SPEED (SCANNER_MAX_SPEED; MoveExecute_Alive)
+--   routes     over the map's air nodes (maps/graphs/<map>.ain, read once a map: the nodegraph
+--              feature's or a mapper's), by the links its hull flies (nextsoldier.locomotion.airways);
+--              straight at its goal where it can fly there, or where the map has none
 --   whom       HL2's relationships (hl2_gamerules.cpp): it hates players and rebels and is neutral to
 --              the rest; it inspects the nearest player or passive citizen it sees within
 --              INSPECT_RANGE that it neither likes nor fights (CNPC_CScanner::BestInspectTarget)
@@ -66,6 +69,20 @@ if CLIENT then return end
 
 local Scanner = nextsoldier.behavior.cscanner
 local Flight = nextsoldier.locomotion.flight
+local Airways = nextsoldier.locomotion.airways
+
+-- By map: its air nodes' airways for the scanner's hull, or false where it has no graph to read.
+local airwaysOf = {}
+
+local function MapAirways()
+	local map = game.GetMap()
+	if airwaysOf[map] == nil then
+		local data = file.Read("maps/graphs/" .. map .. ".ain", "GAME")
+		local graph = data and nodegraph.Decode(data)
+		airwaysOf[map] = graph and Airways.New(graph, HULL_TINY_CENTERED) or false
+	end
+	return airwaysOf[map] or nil
+end
 
 function ENT:OnProfile()
 	local health = GetConVar("sk_scanner_health")
@@ -194,6 +211,7 @@ function ENT:SetupFlight()
 	self:StartMotionController()
 	self.loco:SetGravity(0)
 	self.flyGoal, self.holdAt = nil, self:GetPos()
+	self.course = Airways.Course(MapAirways())
 	self.flight = {
 		velocity = Vector(0, 0, 0),
 		mod = Flight.NoiseMod(math.random),
@@ -228,6 +246,12 @@ end
 
 local function ToVector(p) return Vector(p.x, p.y, p.z) end
 
+-- Whether its hull flies straight from a to b, nothing in the way.
+function ENT:Reaches(a, b)
+	return not util.TraceHull({ start = ToVector(a), endpos = ToVector(b), mins = HULL_MINS, maxs = HULL_MAXS,
+		mask = MASK_NPCSOLID, filter = self }).Hit
+end
+
 -- Each think, the velocity it wants (MoveToTarget, then MoveExecute_Alive's avoiding, bob and
 -- limits), and where its head faces: its enemy, whom it inspects, else its way.
 function ENT:Fly()
@@ -236,7 +260,9 @@ function ENT:Fly()
 	flight.at = now
 	if interval <= 0 then return end
 	local enemy = self:Enemy()
-	local velocity, dir = Flight.Steer(flight.velocity, self:GetPos(), self:FlightPoint(), interval)
+	local pos = self:GetPos()
+	local toward = self.course:Toward(pos, self:FlightPoint(), now, function(a, b) return self:Reaches(a, b) end)
+	local velocity, dir = Flight.Steer(flight.velocity, pos, toward, interval)
 	velocity = ToVector(velocity)
 	flight.banking = ToVector(Flight.Banking(dir, self:GetRight(), velocity:Length(), FLY_SPEED))
 	velocity = velocity + ToVector(Flight.Avoid(velocity, self:FlightTraces(velocity, interval)))
@@ -244,8 +270,8 @@ function ENT:Fly()
 	local limits = Flight.Limits(FLY_SPEED, enemy ~= nil)
 	flight.velocity = ToVector(Flight.Limit(velocity, limits.speed, limits.fall))
 	local facing = enemy or self:Target()
-	local toward = facing and facing:GetPos() or self.flyGoal
-	if toward then flight.headYaw = (toward - self:GetPos()):Angle().y end
+	local look = facing and facing:GetPos() or ToVector(toward)
+	flight.headYaw = (look - pos):Angle().y
 	local phys = self:GetPhysicsObject()
 	if IsValid(phys) then phys:Wake() end
 	-- the ground locomotion moves it nowhere: the physics object does

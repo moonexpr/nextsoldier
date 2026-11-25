@@ -67,6 +67,7 @@ Load("nextsoldier/locomotion/reach_memo.lua")
 Load("nextsoldier/locomotion/route_record.lua")
 Load("nextsoldier/locomotion/route_walk.lua")
 Load("nextsoldier/locomotion/flight.lua")
+Load("nextsoldier/locomotion/airways.lua")
 
 Load("nextsoldier/senses.lua")
 LoadServer("nextsoldier/senses/sight.lua")
