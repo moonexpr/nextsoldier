@@ -3,10 +3,12 @@
 -- monitor over a patrol, and the family's follow, attack and evacuate, each answering ShouldFollow,
 -- ShouldEvacuate and ShouldAttack); this file is the body those actions drive, their port
 -- (cscanner.PORT):
---   flight     NextBot's locomotion walks; HL2's scanner flies (NAV_FLY, MOVETYPE_VPHYSICS). Gravity
---              off, it is flown by its own velocity each tick toward its goal, HOVER_HEIGHT over the
---              ground beneath it (SCANNER_NOSPOTLIGHT_FLY_HEIGHT), at most FLY_SPEED (SCANNER_MAX_SPEED),
---              twice that with an enemy (CNPC_BaseScanner::MoveExecute_Alive)
+--   flight     HL2's physics flyer (CAI_BasePhysicsFlyingBot, nextsoldier.locomotion.flight): a
+--              physics box (VPhysicsInitNormal (SOLID_BBOX, FSOLID_NOT_STANDABLE)) its motion
+--              controller pushes each physics step toward the velocity it wants (PhysicsSimulate:
+--              Simulate, ClampMotorForces); each think that velocity is steered toward its goal,
+--              HOVER_HEIGHT over the ground beneath it (SCANNER_NOSPOTLIGHT_FLY_HEIGHT), off what is
+--              near, with its bob, and held to FLY_SPEED (SCANNER_MAX_SPEED; MoveExecute_Alive)
 --   whom       HL2's relationships (hl2_gamerules.cpp): it hates players and rebels and is neutral to
 --              the rest; it inspects the nearest player or passive citizen it sees within
 --              INSPECT_RANGE that it neither likes nor fights (CNPC_CScanner::BestInspectTarget)
@@ -14,10 +16,12 @@
 --              each whiting out a player facing it in clear sight (CNPC_CScanner::BlindFlashTarget)
 --   health     sk_scanner_health, as HL2 reads it
 --
--- Not yet tried on a live server: the flight above is the riskiest part (NextBot's ground
--- locomotion may hold a bot to the ground whatever its velocity), and its centred hull is not one
--- the base's (on its feet) was written for. Dying, HL2's scanner dive-bombs and breaks into gibs;
--- this one bursts.
+-- Not yet tried on a live server. NextBot's ground locomotion still updates it each tick, and
+-- NextSoldier's binary cannot yet take a CLuaNextBot's locomotion over (actors_bind: "a
+-- CLuaNextBot's locomotion is its own"), so it is held still (no gravity, no velocity) and the
+-- physics object moves the body; whether the locomotion lets it is for the live server to say. Its
+-- centred hull is not one the base's (on its feet) was written for. Dying, HL2's scanner dive-bombs
+-- and breaks into gibs; this one bursts.
 AddCSLuaFile()
 DEFINE_BASECLASS("base_nextbot2")
 
@@ -47,9 +51,9 @@ ENT.BodyDefaults = {
 
 -- HULL_TINY_CENTERED (ai_hull.cpp): about its middle, not on its feet as the base's.
 local HULL_MINS, HULL_MAXS = Vector(-8, -8, -4), Vector(8, 8, 4)
--- How high over the ground beneath its goal it hovers, how fast it flies, and how sharply it slows
--- as it nears its goal (speed per unit of distance left: this port's own).
-local HOVER_HEIGHT, FLY_SPEED, FLY_GAIN = 72, 250, 2.5
+-- How high over the ground beneath its goal it hovers (and the least height it keeps:
+-- MinGroundDist), and how fast it flies.
+local HOVER_HEIGHT, FLY_SPEED = 72, 250
 -- Whom it inspects: within SCANNER_CIT_INSPECT_FLY_DIST.
 local INSPECT_RANGE = 1500
 -- Its flash: how far off a player's eyes must face it (dot), how bright it whites them out at most
@@ -61,6 +65,7 @@ function ENT:_Hull() return HULL_MINS, HULL_MAXS end
 if CLIENT then return end
 
 local Scanner = nextsoldier.behavior.cscanner
+local Flight = nextsoldier.locomotion.flight
 
 function ENT:OnProfile()
 	local health = GetConVar("sk_scanner_health")
@@ -72,9 +77,10 @@ function ENT:Initialize()
 	-- refused by its base (no binary): it is being removed
 	if not (self.state and self.state.debug) then return end
 	Scanner.PORT:Check(self)
-	self.loco:SetGravity(0)
-	self.flyGoal = nil
-	self.holdAt = self:GetPos()
+	if not self:SetupFlight() then
+		ErrorNoHalt("nextbot_cscanner: no physics object for its hull; removed\n")
+		SafeRemoveEntityDelayed(self, 0)
+	end
 end
 
 function ENT:InitialAction() return Scanner.ScannerMonitor:New() end
@@ -174,6 +180,30 @@ function ENT:Hover()
 	self.holdAt = self.holdAt or self:GetPos()
 end
 
+-- Its physics body and controller (CAI_BasePhysicsFlyingBot::CreateVPhysics), and what its flight
+-- keeps: the velocity it wants, its bob (CNPC_BaseScanner::Spawn's), its banking and where it
+-- faces. The ground locomotion held still. False where no physics object could be made.
+function ENT:SetupFlight()
+	self:PhysicsInitBox(HULL_MINS, HULL_MAXS)
+	self:SetMoveType(MOVETYPE_VPHYSICS)
+	self:SetSolid(SOLID_BBOX)
+	self:AddSolidFlags(FSOLID_NOT_STANDABLE)
+	local phys = self:GetPhysicsObject()
+	if not IsValid(phys) then return false end
+	phys:Wake()
+	self:StartMotionController()
+	self.loco:SetGravity(0)
+	self.flyGoal, self.holdAt = nil, self:GetPos()
+	self.flight = {
+		velocity = Vector(0, 0, 0),
+		mod = Flight.NoiseMod(math.random),
+		banking = Vector(0, 0, 0),
+		headYaw = self:GetAngles().y,
+		at = CurTime(),
+	}
+	return true
+end
+
 -- Where it flies now: HOVER_HEIGHT over the ground beneath its goal.
 function ENT:FlightPoint()
 	local goal = self.flyGoal or self.holdAt or self:GetPos()
@@ -182,23 +212,65 @@ function ENT:FlightPoint()
 	return Vector(goal.x, goal.y, ground.HitPos.z + HOVER_HEIGHT)
 end
 
+-- What VelocityToAvoidObstacles traces: its hull along the velocity it wants this think (the
+-- normal of what it meets, or nil), and down its least height (the fraction at which it meets the
+-- ground, or nil).
+function ENT:FlightTraces(velocity, interval)
+	local pos = self:GetPos()
+	local ahead = util.TraceEntity({ start = pos, endpos = pos + velocity * interval,
+		mask = bit.bor(MASK_NPCSOLID, CONTENTS_WATER), filter = self }, self)
+	if ahead.Hit then return ahead.HitNormal, nil end
+	local down = util.TraceLine({ start = pos, endpos = pos - Vector(0, 0, HOVER_HEIGHT),
+		mask = bit.bor(MASK_NPCSOLID_BRUSHONLY, CONTENTS_WATER), filter = self })
+	if down.Hit then return nil, down.Fraction end
+	return nil, nil
+end
+
+local function ToVector(p) return Vector(p.x, p.y, p.z) end
+
+-- Each think, the velocity it wants (MoveToTarget, then MoveExecute_Alive's avoiding, bob and
+-- limits), and where its head faces: its enemy, whom it inspects, else its way.
 function ENT:Fly()
-	local delta = self:FlightPoint() - self:GetPos()
-	local distance = delta:Length()
+	local flight, now = self.flight, CurTime()
+	local interval = now - flight.at
+	flight.at = now
+	if interval <= 0 then return end
 	local enemy = self:Enemy()
-	local top = enemy and FLY_SPEED * 2 or FLY_SPEED
-	if distance < 1 then
-		self.loco:SetVelocity(vector_origin)
-	else
-		self.loco:SetVelocity(delta:GetNormalized() * math.min(top, distance * FLY_GAIN))
-	end
+	local velocity, dir = Flight.Steer(flight.velocity, self:GetPos(), self:FlightPoint(), interval)
+	velocity = ToVector(velocity)
+	flight.banking = ToVector(Flight.Banking(dir, self:GetRight(), velocity:Length(), FLY_SPEED))
+	velocity = velocity + ToVector(Flight.Avoid(velocity, self:FlightTraces(velocity, interval)))
+	velocity = Flight.Noise(velocity, flight.mod, now, Flight.NOISE_SCALE)
+	local limits = Flight.Limits(FLY_SPEED, enemy ~= nil)
+	flight.velocity = ToVector(Flight.Limit(velocity, limits.speed, limits.fall))
 	local facing = enemy or self:Target()
-	if facing then self:FaceTowards(facing) elseif self.flyGoal then self:FaceTowards(self.flyGoal) end
+	local toward = facing and facing:GetPos() or self.flyGoal
+	if toward then flight.headYaw = (toward - self:GetPos()):Angle().y end
+	local phys = self:GetPhysicsObject()
+	if IsValid(phys) then phys:Wake() end
+	-- the ground locomotion moves it nowhere: the physics object does
+	self.loco:SetVelocity(vector_origin)
+end
+
+-- Each physics step, its controller's push toward the velocity it wants.
+function ENT:PhysicsSimulate(phys, deltaTime)
+	local flight = self.flight
+	if not (flight and self:IsAlive()) then return SIM_NOTHING end
+	local angles = phys:GetAngles()
+	local linear, angular = Flight.Thrust({
+		want = flight.velocity,
+		velocity = phys:GetVelocity(),
+		angles = { p = angles.p, y = angles.y, r = angles.r },
+		angularVelocity = phys:GetAngleVelocity(),
+		banking = flight.banking,
+		headYaw = flight.headYaw,
+	}, deltaTime)
+	return ToVector(angular), ToVector(linear), SIM_GLOBAL_ACCELERATION
 end
 
 function ENT:Think()
 	local result = BaseClass.Think(self)
-	if self.state and self.state.debug and self:IsAlive() then self:Fly() end
+	if self.flight and self:IsAlive() then self:Fly() end
 	return result
 end
 
