@@ -211,6 +211,22 @@ removes the bot. It then adopts its root (`engine.Adopt`, from `RootAction`, whi
 `ENT.Behavior` in `action_registry`) and its legs (`engine.InsertGroup`, from
 `LegsAction`, `ENT.Legs`, or none). A refusal of either removes the bot too
 ([init.lua L73-L117](../lua/entities/base_nextbot2/init.lua#L73-L117)).
+
+**Cutting a component.** A class does without any of `behavior`, `locomotion`, `body` and
+`vision` by naming it in `ENT.Cut` (`ENT.Cut = { vision = true }`). Before anything is built,
+`nextsoldier.components.Parts` parses the cut with what the class needs
+(`ENT:NeededComponents()`: the base needs `behavior` when it has `Legs`; `base_nextsoldier`
+needs all four), and refuses the spawn when a name is unknown, a value is not a boolean, a kept
+component needs a cut one (locomotion needs a body: its paths are priced for a hull that
+crouches), or the class needs a cut one. Each cut component is built as a stand-in with the same
+surface, so nothing that calls it checks whether it is there:
+
+| Cut | Stand-in | What the engine keeps |
+|---|---|---|
+| `behavior` | no root adopted, no legs | GMod's `CLuaBehaviour`, which calls `BehaveStart` and `BehaveUpdate`: the class drives the bot there, or from `Think` |
+| `locomotion` | `Still` (`sv_locomotion.lua`): no update; `ChasePath`, `FollowPath`, `PrecisePath`, `PlanPath` and `Scramble` raise an error; `leapRetry` never comes, so ledge climbs and vaults are declined | `self.loco`, configured from the profile as before: it still falls and turns |
+| `body` | `Headless` (`sv_body.lua`): plays nothing, never crouches (`SetCrouching` raises an error), its head attends to nothing; model, blood and hull are still set | GMod's own `IBody`, which calls `BodyUpdate`, where the class animates its model |
+| `vision` | `Blind` (`sv_vision.lua`): no events, no enemy, sees and recognizes no one, violence 0 | nothing: `engine.Components(self, false)` leaves the stock `IVision` unmade, so the engine never updates it |
 `Reset` begins another life: `life`, `loco`, `battery`, its vision and body
 (`Reset`), its attention and the networked fields again, and what it holds and how it stands kept
 ([L136-L143](../lua/entities/base_nextbot2/init.lua#L136-L143)).

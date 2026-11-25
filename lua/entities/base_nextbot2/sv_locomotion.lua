@@ -45,8 +45,8 @@ local Loco = {}
 Loco.__index = Loco
 
 -- Its engine locomotion set from its profile (LocomotionDefaults) and its
--- host, once; the first life's locomotion state.
-function Loco.Initialize(bot)
+-- host, once, whether or not its locomotion is cut: the engine moves it either way.
+local function Configure(bot)
 	local profile, loco = bot.LocomotionDefaults, bot.loco
 	loco:SetStepHeight(STEP_HEIGHT)
 	loco:SetJumpHeight(JUMP_HEIGHT)
@@ -57,6 +57,11 @@ function Loco.Initialize(bot)
 	loco:SetAcceleration(ACCELERATION)
 	loco:SetDeceleration(DECELERATION)
 	loco:SetMaxYawRate(MAX_YAW_RATE)
+end
+
+-- Its engine locomotion set (Configure); the first life's locomotion state.
+function Loco.Initialize(bot)
+	Configure(bot)
 	return Loco.New(bot)
 end
 
@@ -93,6 +98,45 @@ function Loco.New(bot)
 		hopWhy = nil,
 	}, Loco)
 end
+
+-- The next life's locomotion state, of its kind.
+function Loco:Renew() return Loco.New(self.bot) end
+
+-- A scramble begun: nothing else moves it until it ends.
+function Loco:Begin(scramble) self.scramble = scramble end
+
+-- A bot cut still (ENT.Cut.locomotion): its locomotion's stand-in. GMod's own (self.loco) is set
+-- as ever (Configure), so it falls, turns and is pushed as the engine moves it; but it follows no
+-- path and makes no scramble, climb or leap. Asked to (ChasePath, FollowPath, PrecisePath,
+-- PlanPath, Scramble), it refuses with an error: its class's mistake, since it cut them. Its
+-- state is a life's, which only the engine's hooks write: it never retries a leap (leapRetry
+-- never comes), so the engine's ledge climbs and its vaults are declined.
+local Still = setmetatable({}, { __index = Loco })
+Still.__index = Still
+
+local function Refused(what)
+	error("its locomotion is cut (ENT.Cut.locomotion): it cannot " .. what, 3)
+end
+
+function Loco.Still(bot)
+	local still = Loco.New(bot)
+	still.leapRetry = math.huge
+	return setmetatable(still, Still)
+end
+
+-- Its engine locomotion set (Configure); the first life's still state.
+function Loco.InitializeStill(bot)
+	Configure(bot)
+	return Loco.Still(bot)
+end
+
+function Still:Renew() return Loco.Still(self.bot) end
+function Still:Update(now) end
+function Still:ScrambleUpdate(now) return false end
+function Still:Plan(mode, goal, tolerance, now) Refused("plan a path") end
+function Still:Move(mode, goal, tolerance, now) Refused("follow a path") end
+function Still:Chase(target, now) Refused("chase") end
+function Still:Begin(scramble) Refused("scramble") end
 
 -- Each tick (TF2's ILocomotion::Update): a scramble under way, else the
 -- target it approaches straight on or the path its intention follows; an
@@ -386,9 +430,8 @@ function ENT:PrecisePath(goal) return self.state.loco:Move(PRECISE, goal, nil, C
 -- (it plays its jump) }, its momentum stopped each step; nothing else moves
 -- it, and its intention waits, until it ends.
 function ENT:Scramble(motion)
-	self:SpendBattery("ScrambleCost")
 	local done = motion.done
-	self.state.loco.scramble = {
+	self.state.loco:Begin({
 		duration = motion.duration,
 		at = motion.at,
 		-- made with no violence about it (unseen, unhurt, fighting no one): clever, rewarded
@@ -400,7 +443,8 @@ function ENT:Scramble(motion)
 		rate = motion.rate,
 		jumps = motion.jumps,
 		began = CurTime(),
-	}
+	})
+	self:SpendBattery("ScrambleCost")
 end
 
 function ENT:IsScrambling() return self.state.loco.scramble ~= nil end

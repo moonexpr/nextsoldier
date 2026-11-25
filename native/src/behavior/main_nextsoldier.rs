@@ -269,7 +269,7 @@ pub(crate) unsafe extern "C-unwind" fn create_next_soldier(l: L) -> c_int {
     b.player_swap().install(intention);
     (api.settop)(l, player);
     if b.components.is_ok() {
-        crate::actor_bind::attach(l, player);
+        crate::actor_bind::attach(l, player, true);
     }
     1
 }

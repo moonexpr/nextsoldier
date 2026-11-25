@@ -106,6 +106,10 @@ LoadServer("nextsoldier/debug/sv.lua")
 LoadClient("nextsoldier/debug/cl.lua")
 LoadClient("nextsoldier/debug/cl_menu.lua")
 
+-- Which of its components a base_nextbot2 class builds (ENT.Cut), on the server alone: no
+-- client builds a bot
+LoadServer("nextsoldier/components.lua")
+
 -- The CLuaNextBotPlayer: a bot player run by a Lua class, as a CLuaNextBot is by its ENT; its
 -- components answer the engine from Lua (nextsoldier.engine.Actor)
 Load("nextsoldier/player.lua")

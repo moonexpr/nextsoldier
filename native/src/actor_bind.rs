@@ -859,14 +859,18 @@ impl Native for CLuaIntention {
 
 // Attaching ---------------------------------------------------------------------------
 
-/// Sets `body`, `vision` and `intention` on the actor at `index`. Its vision is made now,
-/// if it was not, so the engine updates it from now on.
-pub(crate) unsafe fn attach(l: L, index: c_int) {
+/// Sets `body`, `vision` and `intention` on the actor at `index`. Where it `sees`, its vision
+/// is made now, if it was not, so the engine updates it from now on; where not, it is left
+/// unmade (GMod's CLuaNextBot makes it on first use), and the engine never updates it unless
+/// something asks it of `actor.vision`.
+pub(crate) unsafe fn attach(l: L, index: c_int, sees: bool) {
     if let Err(why) = &binding().components {
         raise_where(l, format!("the components are not bound: {why}"));
     }
     let actor = Actor::at(l, index);
-    actor.component(l, GET_VISION);
+    if sees {
+        actor.component(l, GET_VISION);
+    }
     userdata::push(l, CLuaBody(actor));
     l.setfield(index, c"body");
     userdata::push(l, CLuaVision(actor));
@@ -875,11 +879,18 @@ pub(crate) unsafe fn attach(l: L, index: c_int) {
     l.setfield(index, c"intention");
 }
 
-/// engine.Components(actor) -> actor, its body, vision and intention set: a CLuaNextBot's
-/// or a NextSoldier's (player.CreateNextSoldier sets them itself).
+/// engine.Components(actor[, sees]) -> actor, its body, vision and intention set: a
+/// CLuaNextBot's or a NextSoldier's (player.CreateNextSoldier sets them itself). `sees` false
+/// leaves its IVision unmade (base_nextbot2's ENT.Cut.vision); none or nil makes it.
 unsafe extern "C-unwind" fn components(l: L) -> c_int {
+    let given = l.gettop() >= 2;
+    let kind = given.then(|| l.type_of(2));
+    let sees = match crate::actor::sees_from(kind, given && l.toboolean(2) != 0) {
+        Ok(sees) => sees,
+        Err(why) => raise_where(l, format!("engine.Components: {why}")),
+    };
     l.settop(1);
-    attach(l, 1);
+    attach(l, 1, sees);
     1
 }
 

@@ -145,9 +145,46 @@ pub fn field_of_view(check: bool) -> i32 {
     }
 }
 
+/// Whether `engine.Components` makes the actor's IVision, from its second argument's Lua type
+/// (`None` where it was not given) and truthiness: none or nil, it does, as it did before it
+/// took one; a boolean, as it says (false for a bot cut blind, whose IVision the engine would
+/// otherwise update for nothing); anything else is refused, since a string's truth says nothing.
+pub fn sees_from(kind: Option<std::ffi::c_int>, truthy: bool) -> Result<bool, String> {
+    match kind {
+        None | Some(foundation::lua::TNIL) => Ok(true),
+        Some(foundation::lua::TBOOLEAN) => Ok(truthy),
+        Some(other) => Err(format!(
+            "sees is a Lua value of type {other}, not a boolean"
+        )),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use foundation::lua::{TBOOLEAN, TNIL, TSTRING};
+
+    #[test]
+    fn test_sees_from_absent_sees() {
+        assert_eq!(sees_from(None, false), Ok(true));
+    }
+
+    #[test]
+    fn test_sees_from_nil_sees() {
+        assert_eq!(sees_from(Some(TNIL), false), Ok(true));
+    }
+
+    #[test]
+    fn test_sees_from_boolean_is_itself() {
+        assert_eq!(sees_from(Some(TBOOLEAN), true), Ok(true));
+        assert_eq!(sees_from(Some(TBOOLEAN), false), Ok(false));
+    }
+
+    #[test]
+    fn test_sees_from_other_refused() {
+        // a truthy string is no answer: "false" would read as true
+        assert!(sees_from(Some(TSTRING), true).is_err());
+    }
 
     #[test]
     fn test_handle_index_takes_the_low_14_bits() {

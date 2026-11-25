@@ -81,17 +81,41 @@ function BodyHost.DefaultAnimation(_, bot)
 	return { act = act, rate = rate }
 end
 
+-- A bot cut bodiless (ENT.Cut.body): its body's stand-in, in CLuaNextBotBody's place. The
+-- engine's own IBody stays and calls BodyUpdate, where a class that wants its model animated
+-- animates it; this plays nothing. It never crouches, and crouching it is refused (locomotion,
+-- which crouches it on a ladder, needs a body). Its head is not there: asked to look at
+-- something it looks at nothing, so its attention never has a focus and its clients turn its
+-- head nowhere. It holds nothing, so every bodiless bot shares it.
+local Headless = {}
+function Headless:Tick() end
+function Headless:IsCrouching() return false end
+function Headless:SetCrouching(crouching)
+	error("its body is cut (ENT.Cut.body): it has no posture to crouch", 2)
+end
+function Headless:Attend(key, pos, priority, seconds) end
+function Headless:Focus() return nil end
+function Headless:Forget(key) end
+function Headless:Reset() end
+
 local Body = {}
 
--- Its body made from its profile (BodyDefaults): its model, its blood, and its hull standing
--- (sh_helpers' _Hull), and self.body, CLuaNextBotBody, which it needs: an error where the
--- binary has none or refuses it. What it returns is the state a class adds its own fields to.
-function Body.Initialize(bot)
+-- Its form from its profile (BodyDefaults): its model, its blood, and its hull standing
+-- (sh_helpers' _Hull), which it has whether or not its body is cut.
+local function Form(bot)
 	local profile = bot.BodyDefaults
 	bot:SetModel(profile.Model)
 	if profile.BloodColor then bot:SetBloodColor(profile.BloodColor) end
 	local hullMins, hullMaxs = bot:_Hull()
 	bot:SetCollisionBounds(hullMins, hullMaxs)
+	return hullMins, hullMaxs
+end
+
+-- Its body made from its profile: its form, and self.body, CLuaNextBotBody, which it needs: an
+-- error where the binary has none or refuses it. What it returns is the state a class adds its
+-- own fields to.
+function Body.Initialize(bot)
+	local hullMins, hullMaxs = Form(bot)
 	local engine = nextsoldier.engine
 	if not (engine and engine.NextBotBody) then
 		error("nextsoldier.engine has no NextBotBody" .. (engine and engine.refused and ": " .. engine.refused or ""), 0)
@@ -103,6 +127,14 @@ function Body.Initialize(bot)
 		crouchHeight = bot.CrouchHeight,
 		solidMask = bot:GetSolidMask(),
 	})
+	return {}
+end
+
+-- Its body cut (ENT.Cut.body): its form, and self.body, the stand-in (Headless). What it
+-- returns is the state a class adds its own fields to, as Initialize's.
+function Body.Headless(bot)
+	Form(bot)
+	bot.body = Headless
 	return {}
 end
 

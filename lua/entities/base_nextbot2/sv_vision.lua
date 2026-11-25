@@ -99,8 +99,31 @@ function NativeOpinion.Looked(_, bot, interval, quickness)
 	bot:SpendBattery("ScanCost", quickness ^ curve)
 end
 
+-- A bot cut blind (ENT.Cut.vision): its vision's stand-in, in CLuaNextBotVision's place, the
+-- engine's own IVision never made. It sees and hears no one, so it has no enemy, knows of no one
+-- and tells its class nothing; hurt or heard, it notes nothing; and it is never violent about
+-- anything, so every scramble it makes is rewarded as one made unseen. It holds nothing, so
+-- every blind bot shares it.
+local NO_EVENTS = setmetatable({}, {
+	__newindex = function() error("a blind vision's events are none, and stay none", 2) end,
+})
+
+local Blind = {}
+function Blind:Look() end
+function Blind:Events() return NO_EVENTS end
+function Blind:Enemy() return nil end
+function Blind:Visible(ent) return false end
+function Blind:Recognized(ent, now) return false end
+function Blind:Estimate(ent, at) return nil end
+function Blind:GetEnemyLastKnownPos(ent) return nil end
+function Blind:Violence(now) return 0 end
+function Blind:Hurt(ent) end
+function Blind:Hear(ent, pos) end
+function Blind:Forget(ent) end
+function Blind:Reset() end
+
 -- Its vision as CLuaNextBotVision, which it needs: an error where the binary has none or
--- refuses it.
+-- refuses it. Not called for a bot cut blind (Blind).
 function ENT:SetupVision()
 	self.vision = Sight.Vision(self, NativeOpinion, {
 		cullByPVS = self.CullByPVS,
@@ -282,4 +305,7 @@ function ENT:OnSound(ent, sound)
 	self.vision:Hear(ent, sound.Pos)
 end
 
-return Attending
+return {
+	Attending = Attending,
+	Blind = Blind,
+}
