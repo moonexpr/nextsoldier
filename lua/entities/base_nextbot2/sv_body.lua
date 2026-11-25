@@ -13,7 +13,9 @@
 --   :Forget(key)  :Reset()
 --
 -- self.state.body is what a class keeps of its own on its body (base_nextsoldier's weapons
--- and aim).
+-- and aim). self.body is whatever implements nextsoldier.components' body interface: this
+-- native one (Body.NATIVE), a stand-in, or a class's own; the rest of the bot reaches it only
+-- through the ENT methods below.
 
 local JumpActs = nextsoldier.body.jump
 
@@ -55,7 +57,7 @@ function BodyHost.SetCollisionBounds(_, bot, mins, maxs) bot:SetCollisionBounds(
 
 -- The scramble under way: what it plays (act, rate), whether it plays its jump, and when it began.
 function BodyHost.Scramble(_, bot)
-	local scramble = bot.state.loco.scramble
+	local scramble = bot:CurrentScramble()
 	if not scramble then return nil end
 	return { act = scramble.act, rate = scramble.rate, jumps = scramble.jumps, began = scramble.began }
 end
@@ -83,28 +85,35 @@ end
 
 local Body = {}
 
--- Its body made from its profile (BodyDefaults): its model, its blood, and its hull standing
--- (sh_helpers' _Hull), and self.body, CLuaNextBotBody, which it needs: an error where the
--- binary has none or refuses it. What it returns is the state a class adds its own fields to.
-function Body.Initialize(bot)
+-- Its form from its profile (BodyDefaults): its model, its blood, and its hull standing
+-- (sh_helpers' _Hull), whatever implements its body.
+function Body.Form(bot)
 	local profile = bot.BodyDefaults
 	bot:SetModel(profile.Model)
 	if profile.BloodColor then bot:SetBloodColor(profile.BloodColor) end
 	local hullMins, hullMaxs = bot:_Hull()
 	bot:SetCollisionBounds(hullMins, hullMaxs)
-	local engine = nextsoldier.engine
-	if not (engine and engine.NextBotBody) then
-		error("nextsoldier.engine has no NextBotBody" .. (engine and engine.refused and ": " .. engine.refused or ""), 0)
-	end
-	bot.body = engine.NextBotBody(bot, {
-		body = BodyHost,
-		mins = hullMins,
-		maxs = hullMaxs,
-		crouchHeight = bot.CrouchHeight,
-		solidMask = bot:GetSolidMask(),
-	})
-	return {}
+	return hullMins, hullMaxs
 end
+
+-- The native body, as nextsoldier.components.Parts takes it: CLuaNextBotBody over its form's
+-- hull (Body.Form first), which it needs: an error where the binary has none or refuses it.
+Body.NATIVE = {
+	make = function(bot)
+		local engine = nextsoldier.engine
+		if not (engine and engine.NextBotBody) then
+			error("nextsoldier.engine has no NextBotBody" .. (engine and engine.refused and ": " .. engine.refused or ""), 0)
+		end
+		local hullMins, hullMaxs = bot:_Hull()
+		return engine.NextBotBody(bot, {
+			body = BodyHost,
+			mins = hullMins,
+			maxs = hullMaxs,
+			crouchHeight = bot.CrouchHeight,
+			solidMask = bot:GetSolidMask(),
+		})
+	end,
+}
 
 -------------------------------------------------------------------------------
 -- The ENT's body (TF2's IBody and its posture, as NextBot's)
@@ -122,6 +131,13 @@ function ENT:HoldType() return HOLD_DEFAULT end
 -- Posture (IBody's): crouched, the hull a crouching player's.
 function ENT:IsCrouching() return self.body:IsCrouching() end
 function ENT:SetCrouching(crouching) self.body:SetCrouching(crouching == true) end
+
+-- Its head (IBody's AimHeadTowards, kept by its body): pos looked at, kept under key, at
+-- priority, for at least seconds; what it looks at (key, pos), or nil; key forgotten. Its
+-- attention (sv_vision) decides what; its body keeps it.
+function ENT:HeadAttend(key, pos, priority, seconds) self.body:Attend(key, pos, priority, seconds) end
+function ENT:HeadFocus() return self.body:Focus() end
+function ENT:HeadForget(key) self.body:Forget(key) end
 
 -- Where it looks from: its model's eyes, else a player's eye height (a
 -- NextBot's EyePos is its hips).

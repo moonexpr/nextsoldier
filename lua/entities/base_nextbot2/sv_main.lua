@@ -18,7 +18,6 @@
 --   end
 --   ENT.Behavior = "Mine"
 
-local Locomotion = nextsoldier.locomotion
 local Action = nextsoldier.behavior.action
 
 local Root = action_registry.Register("NextBot2", {})
@@ -32,7 +31,7 @@ function Root:Update(me, interval)
 		local speed = me:CalcDesiredSpeed()
 		if me:IsExhausted() then speed = math.min(speed, walk) end
 		if speed > walk then me:SpendBattery("SprintCost", interval) end
-		me.loco:SetDesiredSpeed(Locomotion.Recovering(speed, CurTime(), me.state.loco.impactUntil))
+		me:Pace(speed)
 	end
 	return self:Continue()
 end

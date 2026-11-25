@@ -2,25 +2,33 @@
 -- self.state, puts its root in the engine's Behavior and owns its life; each component's
 -- state and update are its own file's:
 --   net     shared.lua      what the clients are told
---   loco    sv_locomotion   the path followed, scrambles, jumps (sv_jumps)
---   body    sv_body         self.body, its CLuaNextBotBody: hull, posture, animation
---   vision  sv_vision       self.vision, its CLuaNextBotVision: what it sees and hears, its
---                           enemy; and its attention, what its head looks at
+--   loco    sv_locomotion   state.loco: the path followed, scrambles
+--   jumps   sv_jumps        state.jumps: ledges, gaps, vaults, hops (scrambles it asks for)
+--   body    sv_body         self.body: hull, posture, animation, its head
+--   vision  sv_vision       self.vision: what it sees and hears, its enemy; and its
+--                           attention, what its head looks at
 --   root    sv_main         its behaviour, at its Behavior's top (ENT.Behavior), and its
 --                           legs beside it (ENT.Legs)
 --   life    here            alive, lingering, its death sequence
+-- The bot is their mediator: each component is an object behind its interface
+-- (nextsoldier.components.INTERFACES), reached only by this file and its own, and asks the bot
+-- for anything of another (tests/lua/architecture_test.lua holds every file to it). So any
+-- implementation can stand in: the native one, a stand-in for one cut (ENT.Cut), or a class's
+-- own (ENT.Components).
 AddCSLuaFile("cl_init.lua")
 AddCSLuaFile("shared.lua")
 AddCSLuaFile("sh_helpers.lua")
 include("shared.lua")
 local Loco = include("sv_locomotion.lua")
-include("sv_jumps.lua")
+local Jumps = include("sv_jumps.lua")
 local Body = include("sv_body.lua")
-local Attending = include("sv_vision.lua")
+local Vision = include("sv_vision.lua")
 include("sv_main.lua")
 
 local Action = nextsoldier.behavior.action
 local Battery = nextsoldier.behavior.battery
+local Components = nextsoldier.components
+local Standins = nextsoldier.components.standins
 -- The mode hosting the bot gives what NextSoldier does not read for itself.
 local Host = nextsoldier.host
 -- The live bots on the base, which others' noises reach.
@@ -43,6 +51,34 @@ end
 -- engine's events after it), or none.
 ENT.Behavior = "NextBot2"
 ENT.Legs = nil
+
+-- What it is built of (nextsoldier.components): the native implementations by default.
+-- ENT.Cut cuts any of behavior, locomotion, body and vision (ENT.Cut = { vision = true }),
+-- each built as its stand-in (nextsoldier.components.standins):
+--   behavior    no root adopted: GMod's CLuaBehaviour stays, calling BehaveStart and
+--               BehaveUpdate, where the class drives it (or from Think); no legs
+--   locomotion  no path or scramble (asking for one is an error); GMod's own self.loco is set
+--               from its profile and paced as ever, and the engine still moves it
+--   body        its model, blood and hull, but no CLuaNextBotBody: the engine's IBody stays
+--               and calls BodyUpdate, where the class animates it; it never crouches, and its
+--               head looks at nothing
+--   vision      no CLuaNextBotVision, nor the engine's own IVision: it sees and hears no one,
+--               so it has no enemy and its class is told of none
+-- ENT.Components gives a class's own implementation of locomotion, body or vision, each
+-- { make = function(bot) -> an object answering its interface, needs = { names } }
+-- (ENT.Components = { vision = { make = MyVision.New } }); its behaviour it names in
+-- ENT.Behavior. A spawn is refused where a kept implementation needs a cut component (the
+-- native locomotion needs a body), the class needs a cut one (NeededComponents), or one is both
+-- cut and given; and where what an implementation makes does not answer its interface.
+ENT.Cut = nil
+ENT.Components = nil
+
+-- The base's own implementations, by component.
+local NATIVE = {
+	[Components.LOCOMOTION] = Loco.NATIVE,
+	[Components.BODY] = Body.NATIVE,
+	[Components.VISION] = Vision.NATIVE,
+}
 
 -- Whether its looks skip tracing for what its PVS leaves out (sv_vision; nextbot2_vision_pvs
 -- turns it off for every bot).
@@ -79,9 +115,23 @@ function ENT:Initialize()
 			.. (refused and ": " .. refused or ", not loaded") .. ")")
 		return
 	end
+	-- what it is built of: its class's cut and its own, refused where what it keeps needs
+	-- what it cuts
+	local parts, refusal = Components.Parts({
+		cut = self.Cut,
+		given = self.Components,
+		needed = self:NeededComponents(),
+		native = NATIVE,
+		standin = Standins.SPECS,
+	})
+	if not parts then
+		Refuse(self, "its components were refused: " .. refusal)
+		return
+	end
 	-- the engine's components (self.loco is GMod's own; self.body, self.vision and
-	-- self.intention are made over them: the first two are ours below)
-	if engine.Components then engine.Components(self) end
+	-- self.intention are made over them below), its IVision left unmade: made, the engine
+	-- updates it, so only the native vision makes it, as it takes its place
+	if engine.Components then engine.Components(self, false) end
 	self:SetupProfile()
 	self:OnProfile()
 	local nextbot = self.NextBotDefaults
@@ -95,22 +145,32 @@ function ENT:Initialize()
 	self.state = {}
 	self:SetupNWProps()
 	local state = self.state
-	-- its body and its vision, in Rust: refused where the binary has none
+	state.parts = parts
+	-- each component made by its implementation: refused where the binary has no native one,
+	-- or what one makes does not answer its interface
 	local made, why = pcall(function()
-		state.body = Body.Initialize(self)
-		-- after the body, which sets its model
+		-- its form (model, blood, hull), whatever its body; then its body, over its hull
+		Body.Form(self)
+		-- what a class keeps of its own on its body (base_nextsoldier's weapons)
+		state.body = {}
+		self.body = parts:Make(Components.BODY, self)
+		-- after its form, which sets its model
 		self:SetupCache()
 		state.life = Life()
-		state.loco = Loco.Initialize(self)
+		Loco.Configure(self)
+		state.loco = parts:Make(Components.LOCOMOTION, self)
+		state.jumps = Jumps.New()
 		state.battery = NewBattery(self)
-		self:SetupVision()
-		state.attention = Attending.New(self)
+		self.vision = parts:Make(Components.VISION, self)
+		state.attention = Vision.Attending.New(self)
 	end)
 	if not made then
 		Refuse(self, "its components were refused: " .. tostring(why))
 		return
 	end
 	Bots[self] = true
+	-- cut, GMod's CLuaBehaviour stays its root
+	if not parts:Kept(Components.BEHAVIOR) then return end
 	-- its behaviour, in CLuaBehaviour's place: CLuaNextBot::Spawn resets the intention before
 	-- it calls this, so the root holds for the bot's life; then its legs
 	local adopted, why = pcall(engine.Adopt, self, self:RootAction(), self)
@@ -139,17 +199,27 @@ end
 -- before the root; none by default.
 function ENT:InitialAction() end
 
+-- The components its class cannot run without (nextsoldier.components' names), its spawn
+-- refused where its cut cuts one: its behaviour, where it has legs, which run beside it. A
+-- class that needs more answers them all.
+function ENT:NeededComponents()
+	if self.Legs then return { Components.BEHAVIOR } end
+	return {}
+end
+
 -- Begins again (TF2's INextBot::Reset): a new life, its senses, path, scramble and jumps
 -- afresh, and its networked properties at their defaults. What it holds and how it stands are
 -- kept.
 function ENT:Reset()
 	local state = self.state
 	state.life = Life()
-	state.loco = Loco.New(self)
+	-- a life's locomotion and jumps, made again by its implementation
+	state.loco = state.parts:Make(Components.LOCOMOTION, self)
+	state.jumps = Jumps.New()
 	state.battery = NewBattery(self)
 	self.vision:Reset()
 	self.body:Reset()
-	state.attention = Attending.New(self)
+	state.attention = Vision.Attending.New(self)
 	self:SetupNWProps()
 end
 
@@ -196,7 +266,7 @@ function ENT:OnKilled(dmg)
 	if not life.alive then return end
 	life.alive, life.linger = false, 0
 	self.vision:Reset()
-	self.state.loco.scramble = nil
+	self.state.loco:Halt()
 	hook.Run("OnNPCKilled", self, dmg:GetAttacker(), dmg:GetInflictor())
 	self:OnDeath(dmg)
 	if self.NextBotDefaults.RagdollOnDeath then
@@ -237,8 +307,8 @@ end
 -- INextBot::Update does: Think its locomotion and senses, BodyUpdate its body, and its
 -- intention its behaviour (the root, sv_main) and then its legs.
 
--- Only CLuaBehaviour calls these, on a bot whose behaviour was refused and is about to go:
--- nothing.
+-- Only CLuaBehaviour calls these: on a bot whose behaviour was refused and is about to go, and
+-- each update on one whose class cut its behaviour (ENT.Cut), which drives it here: nothing.
 function ENT:BehaveStart() end
 function ENT:BehaveUpdate(interval) end
 
