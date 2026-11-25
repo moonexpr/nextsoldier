@@ -21,13 +21,16 @@
 --   BaseOf(name)                 the name its class derives from, or nil
 --   Pending()                    name -> the base it waits for, of those not registered yet
 --   Responders(name, events[, owner])
---                                the events (On<Event> names) every class deriving from name, and
---                                name itself, must answer: its family's own, beyond those any
---                                action may answer (nextsoldier.behavior.EVENTS), such as the
---                                legs' OnLegsHold. Each file's list adds to the others' and
+--                                the events (On<Event>) and queries (Should<Query>,
+--                                Select<Query>) every class deriving from name, and name itself,
+--                                must answer: its family's own, beyond those any action may answer
+--                                (nextsoldier.behavior.EVENTS and QUERIES), such as the legs'
+--                                OnLegsHold or a scanner's ShouldFollow. Each file's list adds to
+--                                the others' and
 --                                replaces its own (owner: the caller's file, by default); {} takes
 --                                it back
---   Unanswered()                 name -> the events, sorted, a registered class leaves unanswered
+--   Unanswered()                 name -> the responders, sorted, a registered class leaves
+--                                unanswered (a family's abstract base left out: below)
 --   Check([name])                refuses the class (every class, with no name) leaving one of its
 --                                families' responders unanswered, naming each and the events;
 --                                returns the class
@@ -35,10 +38,11 @@
 -- A class answers a responder by a hook of its own or one it reads through to from a class in the
 -- family (the one declaring it, or one deriving from it): a hook above the family, which knows
 -- nothing of its state, is no answer. A family's base with no hook of its own makes each class of
--- it answer for itself. An action that exists answers its families: New (and the root's New,
--- which nextsoldier.behavior.action gives every class) checks a class the first time it is made
--- after any registration or declaration, and NextSoldier's sh_init.lua checks every class once its
--- files are loaded.
+-- it answer for itself, and is abstract until it answers: making one is refused, and Check() and
+-- Unanswered() leave it out, as no soldier runs it. An action that exists answers its families:
+-- New (and the root's New, which nextsoldier.behavior.action gives every class) checks a class
+-- the first time it is made after any registration or declaration, and NextSoldier's sh_init.lua
+-- checks every class once its files are loaded.
 --
 -- Classes need not be registered in any order, as entities and drive methods need not: a
 -- class whose base is not registered yet waits for it, a coroutine resumed as the base is
@@ -155,7 +159,16 @@ function Get (name)
 	return Type [name]
 end
 
-local EVENT = "^On%u"
+-- A responder's name: an event's, or a contextual query's, as NextBot names them.
+local RESPONDER = { "^On%u", "^Should%u", "^Select%u" }
+
+local function IsResponder (name)
+	if type (name) ~= "string" then return false end
+	for _, pattern in ipairs (RESPONDER) do
+		if name:find (pattern) then return true end
+	end
+	return false
+end
 
 function Responders (name, events, owner)
 	if type (name) ~= "string" or name == "" then error ("action_registry.Responders: a name is a string", 2) end
@@ -165,8 +178,9 @@ function Responders (name, events, owner)
 	owner = owner or getinfo (2, "S").short_src
 	local set
 	for _, event in ipairs (events) do
-		if type (event) ~= "string" or not event:find (EVENT) then
-			error ("action_registry.Responders: " .. name .. "'s " .. tostring (event) .. " is not an event (On...)", 2)
+		if not IsResponder (event) then
+			error ("action_registry.Responders: " .. name .. "'s " .. tostring (event)
+				.. " is not an event (On...) or a query (Should..., Select...)", 2)
 		end
 		set = set or {}
 		set [event] = true
@@ -186,12 +200,13 @@ local function AnsweredWithin (name, family, event)
 	end
 end
 
--- The events a registered class leaves unanswered, sorted, each with the family requiring it.
-local function Missing (name)
+-- The responders a registered class leaves unanswered, sorted, each with the family requiring it;
+-- abstract, those of the family it is the base of left out.
+local function Missing (name, abstract)
 	local missing, family = {}, {}
 	local at = name
 	while at do
-		for _, set in next, Declared [at] or {} do
+		for _, set in next, (not (abstract and at == name) and Declared [at]) or {} do
 			for event in next, set do
 				if not family [event] and not AnsweredWithin (name, at, event) then
 					missing [#missing + 1] = event
@@ -224,7 +239,7 @@ end
 function Unanswered ()
 	local unanswered = {}
 	for name in next, Registered do
-		local missing = Missing (name)
+		local missing = Missing (name, true)
 		if #missing > 0 then unanswered [name] = missing end
 	end
 	return unanswered
@@ -234,7 +249,7 @@ function Check (name)
 	if name == nil then
 		local refused = {}
 		for each in next, Registered do
-			local missing, family = Missing (each)
+			local missing, family = Missing (each, true)
 			if #missing > 0 then refused [#refused + 1] = Describe (each, missing, family) end
 		end
 		if #refused > 0 then

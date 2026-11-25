@@ -76,6 +76,8 @@ Load("nextsoldier/behavior/battery.lua")
 Load("nextsoldier/behavior/action.lua")
 Load("nextsoldier/behavior/ctfbot.lua")
 Load("nextsoldier/behavior/pathfollower.lua")
+-- HL2's city scanner, nextbot_cscanner's: a family of actions, each answering its three questions
+Load("nextsoldier/behavior/cscanner.lua")
 -- the squad above the leggings: the seam they look up its kinds of order in first, then its radio,
 -- interactions and behaviours, each registering what it adds
 Load("nextsoldier/squad/orders.lua")
