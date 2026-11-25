@@ -111,3 +111,7 @@ if SERVER then
 		AddHook = hook.Add,
 	})
 end
+
+-- Every action NextSoldier registers answers its families' responders (action_registry.Responders):
+-- one that does not is refused here, at load, naming it, before any soldier runs it
+action_registry.Check()

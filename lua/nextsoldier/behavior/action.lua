@@ -56,7 +56,14 @@ function Extend (name, base)
 end
 
 -- Class:New(fields) makes an instance with fields its own (the chart's New calls Init with
--- what it is given); a class with an Init of its own is made as a chart's state is.
+-- what it is given); a class with an Init of its own is made as a chart's state is. A registered
+-- class leaving one of its families' responders unanswered (action_registry.Responders) is refused
+-- as it is made, not when the event finds it with no answer.
+function Base:New (...)
+	if Registry and self.ThisClass then Registry.Check (self.ThisClass) end
+	return StateChart.Action.New (self, ...)
+end
+
 function Base:Init (fields)
 	if type (fields) == "table" then
 		for key, value in pairs (fields) do self [key] = value end
@@ -98,7 +105,8 @@ function Registered () return REGISTERED end
 -- L4D2's SurvivorLegsWait: a main tree's action that moves or holds the body itself (a taunt,
 -- tending a building, the flag) holds the legs beside it for its duration, so they do not walk
 -- it away (L4D2's DispatchEnemy, whose legs walked off mid-rescue, is why). OnStart calls
--- HoldLegs, OnEnd ReleaseLegs; the legs' every action answers LEGS_HOLD by suspending for a
+-- HoldLegs, OnEnd ReleaseLegs; both are the responders of the legs' family, Legs
+-- (action_registry.Responders), so every legs action answers them: LEGS_HOLD by suspending for a
 -- LegsWait, which counts its holders and is done once the last lets go
 -- (nextsoldier.behavior.gib_behaviors). me is the soldier (its `ent`) or the bot itself.
 LEGS_HOLD, LEGS_RELEASE = "OnLegsHold", "OnLegsRelease"

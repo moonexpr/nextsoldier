@@ -20,6 +20,25 @@
 --   Exists(name), GetAll()       whether one is registered; name -> class, a copy
 --   BaseOf(name)                 the name its class derives from, or nil
 --   Pending()                    name -> the base it waits for, of those not registered yet
+--   Responders(name, events[, owner])
+--                                the events (On<Event> names) every class deriving from name, and
+--                                name itself, must answer: its family's own, beyond those any
+--                                action may answer (nextsoldier.behavior.EVENTS), such as the
+--                                legs' OnLegsHold. Each file's list adds to the others' and
+--                                replaces its own (owner: the caller's file, by default); {} takes
+--                                it back
+--   Unanswered()                 name -> the events, sorted, a registered class leaves unanswered
+--   Check([name])                refuses the class (every class, with no name) leaving one of its
+--                                families' responders unanswered, naming each and the events;
+--                                returns the class
+--
+-- A class answers a responder by a hook of its own or one it reads through to from a class in the
+-- family (the one declaring it, or one deriving from it): a hook above the family, which knows
+-- nothing of its state, is no answer. A family's base with no hook of its own makes each class of
+-- it answer for itself. An action that exists answers its families: New (and the root's New,
+-- which nextsoldier.behavior.action gives every class) checks a class the first time it is made
+-- after any registration or declaration, and NextSoldier's sh_init.lua checks every class once its
+-- files are loaded.
 --
 -- Classes need not be registered in any order, as entities and drive methods need not: a
 -- class whose base is not registered yet waits for it, a coroutine resumed as the base is
@@ -35,6 +54,7 @@ local error, ipairs, next, pairs = error, ipairs, next, pairs
 local getinfo = debug.getinfo
 local rawget, setmetatable, tostring, type = rawget, setmetatable, tostring, type
 local coroutine = coroutine
+local concat, sort = table.concat, table.sort
 module ("action_registry")
 
 -- Every action derives from this one unless it is it.
@@ -45,6 +65,11 @@ ROOT = "Action"
 local Type, Base, Registered, Waiting = {}, {}, {}, {}
 -- By name: the file that registered it.
 local Owner = {}
+-- By a family's name, by the file declaring them: the set of events its classes answer.
+local Declared = {}
+-- By name: true once the class is found to answer its families' responders; emptied by any
+-- registration or declaration, which may change the answer.
+local Answering = {}
 
 -- The metamethods a class takes from its base when it has none of its own: all but its
 -- __index, which is itself.
@@ -100,6 +125,7 @@ function Register (name, class, base, owner)
 	if rawget (target, "name") == nil then target.name = name end
 	target.ThisClass = name
 	Type [name], Base [name] = target, base
+	Answering = {}
 	if base == nil or Registered [base] then
 		Wire (name, target, base)
 	else
@@ -129,8 +155,106 @@ function Get (name)
 	return Type [name]
 end
 
+local EVENT = "^On%u"
+
+function Responders (name, events, owner)
+	if type (name) ~= "string" or name == "" then error ("action_registry.Responders: a name is a string", 2) end
+	if type (events) ~= "table" then
+		error ("action_registry.Responders: " .. name .. "'s responders are a list of events", 2)
+	end
+	owner = owner or getinfo (2, "S").short_src
+	local set
+	for _, event in ipairs (events) do
+		if type (event) ~= "string" or not event:find (EVENT) then
+			error ("action_registry.Responders: " .. name .. "'s " .. tostring (event) .. " is not an event (On...)", 2)
+		end
+		set = set or {}
+		set [event] = true
+	end
+	Declared [name] = Declared [name] or {}
+	Declared [name] [owner] = set
+	Answering = {}
+end
+
+-- Whether name answers event by a hook of its own or of a class between it and family.
+local function AnsweredWithin (name, family, event)
+	local at = name
+	while true do
+		if type (rawget (Type [at], event)) == "function" then return true end
+		if at == family then return false end
+		at = Base [at]
+	end
+end
+
+-- The events a registered class leaves unanswered, sorted, each with the family requiring it.
+local function Missing (name)
+	local missing, family = {}, {}
+	local at = name
+	while at do
+		for _, set in next, Declared [at] or {} do
+			for event in next, set do
+				if not family [event] and not AnsweredWithin (name, at, event) then
+					missing [#missing + 1] = event
+					family [event] = at
+				end
+			end
+		end
+		at = Base [at]
+	end
+	sort (missing)
+	return missing, family
+end
+
+-- "Duck does not answer OnA, OnB (Crouch's)", its events grouped by the family requiring them.
+local function Describe (name, missing, family)
+	local families, byFamily = {}, {}
+	for _, event in ipairs (missing) do
+		local of = family [event]
+		if not byFamily [of] then
+			byFamily [of] = {}
+			families [#families + 1] = of
+		end
+		byFamily [of] [#byFamily [of] + 1] = event
+	end
+	local parts = {}
+	for i, of in ipairs (families) do parts [i] = concat (byFamily [of], ", ") .. " (" .. of .. "'s)" end
+	return name .. " does not answer " .. concat (parts, "; ")
+end
+
+function Unanswered ()
+	local unanswered = {}
+	for name in next, Registered do
+		local missing = Missing (name)
+		if #missing > 0 then unanswered [name] = missing end
+	end
+	return unanswered
+end
+
+function Check (name)
+	if name == nil then
+		local refused = {}
+		for each in next, Registered do
+			local missing, family = Missing (each)
+			if #missing > 0 then refused [#refused + 1] = Describe (each, missing, family) end
+		end
+		if #refused > 0 then
+			sort (refused)
+			error ("action_registry: " .. concat (refused, "\n"), 2)
+		end
+		return
+	end
+	if not Registered [name] then error ("action_registry: no action " .. tostring (name), 2) end
+	if not Answering [name] then
+		local missing, family = Missing (name)
+		if #missing > 0 then error ("action_registry: " .. Describe (name, missing, family), 2) end
+		Answering [name] = true
+	end
+	return Type [name]
+end
+
 function New (name, fields)
 	if not Registered [name] then error ("action_registry: no action " .. tostring (name), 2) end
+	if not Answering [name] then Check (name) end
 	return setmetatable (fields or {}, Type [name])
 end
 

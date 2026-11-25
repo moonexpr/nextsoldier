@@ -41,6 +41,7 @@ local Geometry = math.geometry
 local Select = list.select
 local pi, atan2 = math.pi, math.atan2
 local ipairs, getmetatable, next = ipairs, getmetatable, next
+local Registry = action_registry
 module ("nextsoldier.behavior.gib_behaviors")
 
 local MODE = GroupIdentity.MODE
@@ -81,15 +82,18 @@ HOP_PAUSE = 1.5
 -- How many spots a member draws before it keeps to its place.
 local TRIES = 6
 
--- What every legs action derives from: held by its main tree (Held, below), it waits.
+-- What every legs action derives from: held by its main tree (Held, below), it waits. Being held
+-- and let go are the family's responders, which every legs action answers (action_registry
+-- refuses one that does not as it is made); a file adding to the legs' state adds its own.
 Legs = Action.Extend ("Legs")
+if Registry then Registry.Responders ("Legs", { Action.LEGS_HOLD, Action.LEGS_RELEASE }) end
 
 -- Held by a main tree's action (Action's HoldLegs): stands its ground, issuing nothing, until
 -- every action holding it has let go. Holders are counted, not stacked: an event reaches only
 -- the top of the legs' stack, so a second hold joins this wait rather than burying it. With no
 -- holders (`holders` nil) it is a plain wait, a member with no group, which a hold suspends as
 -- it would any legs action.
-LegsWait = Action.Extend ("LegsWait")
+LegsWait = Action.Extend ("LegsWait", "Legs")
 
 function LegsWait:Update ()
 	if self.holders and next (self.holders) == nil then return self:Done ("Released") end
@@ -112,6 +116,12 @@ end
 -- Every other legs action, held: suspended for a wait, resumed where it was once released.
 function Legs:OnLegsHold (_, holder)
 	return self:TrySuspendFor (LegsWait:New ({ holders = { [holder] = true } }), Action.RESULT_IMPORTANT, "Held")
+end
+
+-- Every other legs action, let go: nothing holds it (a hold suspends it for a wait, which hears
+-- the release on top).
+function Legs:OnLegsRelease ()
+	return self:TryContinue ()
 end
 
 LegsAtEase = Action.Extend ("LegsAtEase", "Legs")
