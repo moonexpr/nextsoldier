@@ -2145,6 +2145,7 @@ const FUNCTIONS: &[(&CStr, CFunction)] = &[
     (c"Unactor", crate::actors_bind::unactor),
     (c"NextBotVision", crate::nextbot_bind::vision),
     (c"NextBotBody", crate::nextbot_bind::body),
+    (c"NextBotLocomotion", crate::nextbot_bind::locomotion),
     (c"TraceLine", crate::nextbot_bind::trace_line),
     (c"InPVS", crate::nextbot_bind::in_pvs),
     (c"Actors", crate::actors_bind::actors),

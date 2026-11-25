@@ -5,6 +5,7 @@
 //! the binding makes those, and a test makes fakes.
 
 pub mod body;
+pub mod flight;
 pub mod known;
 pub mod vision;
 pub mod world;

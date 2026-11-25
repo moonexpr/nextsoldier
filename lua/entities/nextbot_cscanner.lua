@@ -19,10 +19,9 @@
 --              each whiting out a player facing it in clear sight (CNPC_CScanner::BlindFlashTarget)
 --   health     sk_scanner_health, as HL2 reads it
 --
--- Not yet tried on a live server. NextBot's ground locomotion still updates it each tick, and
--- NextSoldier's binary cannot yet take a CLuaNextBot's locomotion over (actors_bind: "a
--- CLuaNextBot's locomotion is its own"), so it is held still (no gravity, no velocity) and the
--- physics object moves the body; whether the locomotion lets it is for the live server to say. Its
+-- Its ground locomotion (NextBotGroundLocomotion), which would move the body each tick, is taken
+-- over by the binary's CLuaNextBotFlight (engine.NextBotLocomotion), which moves nothing and is
+-- never on the ground, so the physics object alone moves it. Not yet tried on a live server; its
 -- centred hull is not one the base's (on its feet) was written for. Dying, HL2's scanner dive-bombs
 -- and breaks into gibs; this one bursts.
 AddCSLuaFile()
@@ -94,8 +93,9 @@ function ENT:Initialize()
 	-- refused by its base (no binary): it is being removed
 	if not (self.state and self.state.debug) then return end
 	Scanner.PORT:Check(self)
-	if not self:SetupFlight() then
-		ErrorNoHalt("nextbot_cscanner: no physics object for its hull; removed\n")
+	local flies, why = self:SetupFlight()
+	if not flies then
+		ErrorNoHalt("nextbot_cscanner: " .. why .. "; removed\n")
 		SafeRemoveEntityDelayed(self, 0)
 	end
 end
@@ -197,19 +197,21 @@ function ENT:Hover()
 	self.holdAt = self.holdAt or self:GetPos()
 end
 
--- Its physics body and controller (CAI_BasePhysicsFlyingBot::CreateVPhysics), and what its flight
--- keeps: the velocity it wants, its bob (CNPC_BaseScanner::Spawn's), its banking and where it
--- faces. The ground locomotion held still. False where no physics object could be made.
+-- Its physics body and controller (CAI_BasePhysicsFlyingBot::CreateVPhysics), its ground
+-- locomotion taken over so it moves the body no more, and what its flight keeps: the velocity it
+-- wants, its bob (CNPC_BaseScanner::Spawn's), its banking and where it faces. False and why where
+-- it cannot fly.
 function ENT:SetupFlight()
+	local taken, why = pcall(nextsoldier.engine.NextBotLocomotion, self)
+	if not taken then return false, "its locomotion was refused: " .. tostring(why) end
 	self:PhysicsInitBox(HULL_MINS, HULL_MAXS)
 	self:SetMoveType(MOVETYPE_VPHYSICS)
 	self:SetSolid(SOLID_BBOX)
 	self:AddSolidFlags(FSOLID_NOT_STANDABLE)
 	local phys = self:GetPhysicsObject()
-	if not IsValid(phys) then return false end
+	if not IsValid(phys) then return false, "no physics object for its hull" end
 	phys:Wake()
 	self:StartMotionController()
-	self.loco:SetGravity(0)
 	self.flyGoal, self.holdAt = nil, self:GetPos()
 	self.course = Airways.Course(MapAirways())
 	self.flight = {
@@ -274,8 +276,6 @@ function ENT:Fly()
 	flight.headYaw = (look - pos):Angle().y
 	local phys = self:GetPhysicsObject()
 	if IsValid(phys) then phys:Wake() end
-	-- the ground locomotion moves it nowhere: the physics object does
-	self.loco:SetVelocity(vector_origin)
 end
 
 -- Each physics step, its controller's push toward the velocity it wants.
