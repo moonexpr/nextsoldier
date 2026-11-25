@@ -1,7 +1,10 @@
--- Vision (IVision) and attention. self.vision is the bot's CLuaNextBotVision, in Rust
--- (engine.NextBotVision: nextsoldier's native/src/nextbot/vision.rs): it looks, remembers,
--- ranks and tells; this file is what that vision asks of a bot and its class, and the class's
--- hooks it tells in turn. Its attention, what its head looks at, is its body's (self.body).
+-- Vision (IVision) and attention. self.vision is whatever implements nextsoldier.components'
+-- vision interface: natively the bot's CLuaNextBotVision, in Rust (engine.NextBotVision:
+-- nextsoldier's native/src/nextbot/vision.rs), which looks, remembers, ranks and tells; a
+-- stand-in; or a class's own. This file is what that vision asks of a bot and its class, the
+-- class's hooks it tells in turn, and the ENT methods through which the rest of the bot asks it
+-- (Sees, Recognizes, EstimateOf, Violence, GetEnemy). Its attention decides what its head looks
+-- at; its body keeps it (HeadAttend, HeadFocus, HeadForget).
 --
 -- What self.vision answers (a handle, never a table of Lua's):
 --   :Look()                  a look now, if it is time (the engine's own updates look too)
@@ -99,37 +102,23 @@ function NativeOpinion.Looked(_, bot, interval, quickness)
 	bot:SpendBattery("ScanCost", quickness ^ curve)
 end
 
--- A bot cut blind (ENT.Cut.vision): its vision's stand-in, in CLuaNextBotVision's place, the
--- engine's own IVision never made. It sees and hears no one, so it has no enemy, knows of no one
--- and tells its class nothing; hurt or heard, it notes nothing; and it is never violent about
--- anything, so every scramble it makes is rewarded as one made unseen. It holds nothing, so
--- every blind bot shares it.
-local NO_EVENTS = setmetatable({}, {
-	__newindex = function() error("a blind vision's events are none, and stay none", 2) end,
-})
-
-local Blind = {}
-function Blind:Look() end
-function Blind:Events() return NO_EVENTS end
-function Blind:Enemy() return nil end
-function Blind:Visible(ent) return false end
-function Blind:Recognized(ent, now) return false end
-function Blind:Estimate(ent, at) return nil end
-function Blind:GetEnemyLastKnownPos(ent) return nil end
-function Blind:Violence(now) return 0 end
-function Blind:Hurt(ent) end
-function Blind:Hear(ent, pos) end
-function Blind:Forget(ent) end
-function Blind:Reset() end
-
 -- Its vision as CLuaNextBotVision, which it needs: an error where the binary has none or
--- refuses it. Not called for a bot cut blind (Blind).
+-- refuses it. The native vision's sight (a class tunes it here: its range, its reaction);
+-- set as self.vision.
 function ENT:SetupVision()
 	self.vision = Sight.Vision(self, NativeOpinion, {
 		cullByPVS = self.CullByPVS,
 		track = Host.current:Marksmanship().track,
 	})
 end
+
+-- The native vision, as nextsoldier.components.Parts takes it: its bot's SetupVision's.
+local NATIVE = {
+	make = function(bot)
+		bot:SetupVision()
+		return bot.vision
+	end,
+}
 
 -------------------------------------------------------------------------------
 -- Attention: what its head looks at, kept by its body (self.body)
@@ -166,11 +155,10 @@ function Attending:Update(now)
 	local bot, strategy = self.bot, self.strategy
 	self.nextFocus = now + strategy.interval
 	strategy:Notice(bot, now)
-	local body = bot.body
-	local key, point = body:Focus()
+	local key, point = bot:HeadFocus()
 	while key and key ~= PLACE and not IsValid(Entity(key)) do
-		body:Forget(key)
-		key, point = body:Focus()
+		bot:HeadForget(key)
+		key, point = bot:HeadFocus()
 	end
 	local net = bot.state.net
 	net.looking = key ~= nil
@@ -182,7 +170,7 @@ end
 -- Asks its head to look at pos, kept under key, at priority, for at least
 -- seconds from now.
 function Attending:Track(key, pos, priority, seconds)
-	self.bot.body:Attend(key, pos, priority, seconds)
+	self.bot:HeadAttend(key, pos, priority, seconds)
 	self.priorities[key] = priority
 end
 
@@ -218,6 +206,14 @@ end
 -- Its focus told again at the next tick, not its next look round: something
 -- pressing just asked.
 function ENT:Refocus() self.state.attention.nextFocus = 0 end
+
+-- What its vision says of ent, as of its last look: in sight; in sight for its reaction time,
+-- or was; where it believes ent is at time at, and how fast it goes ({ x, y, z } x 2), or nil.
+-- And how violent it is about it now, from 0 to 1.
+function ENT:Sees(ent) return self.vision:Visible(ent) end
+function ENT:Recognizes(ent, now) return self.vision:Recognized(ent, now) end
+function ENT:EstimateOf(ent, at) return self.vision:Estimate(ent, at) end
+function ENT:Violence(now) return self.vision:Violence(now) end
 
 -- The enemy it settled on (its vision's contact), while it is there.
 function ENT:GetEnemy()
@@ -307,5 +303,5 @@ end
 
 return {
 	Attending = Attending,
-	Blind = Blind,
+	NATIVE = NATIVE,
 }

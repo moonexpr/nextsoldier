@@ -28,7 +28,8 @@
 -- A class sets ENT.Base = "base_nextbot2", the profile values it changes (the *Defaults
 -- tables below), its first behaviour (InitialAction: an engine action, contained under its
 -- root) and the hooks it wants. base_nextsoldier is the soldier on it. A class that does
--- without a component cuts it (ENT.Cut = { vision = true }: init.lua).
+-- without a component cuts it (ENT.Cut = { vision = true }), and one with its own gives it
+-- (ENT.Components): init.lua.
 
 ENT.Base = "base_entity"
 ENT.Type = "nextbot"

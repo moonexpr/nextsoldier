@@ -1,6 +1,8 @@
 -- Locomotion (ILocomotion): the path followed, priced by the class, and the
 -- scrambles (climbs and jumps carried out over ticks: sv_jumps) that move it
--- while its path waits. Its state is self.state.loco.
+-- while its path waits. Its state is self.state.loco, the native implementation
+-- of nextsoldier.components' locomotion interface (Loco.NATIVE): the bot asks it
+-- through the ENT methods below, and it asks the bot (never its vision or body).
 --
 -- Three tools move it, each a mode of nextsoldier.locomotion.pursuit:
 --   ChasePath(target)    a moving target: led, repathed often, approached
@@ -14,6 +16,7 @@ local Pursuit = nextsoldier.locomotion.pursuit
 local Locomotion = nextsoldier.locomotion
 local NavGaps = nextsoldier.world.nav_gaps
 local Host = nextsoldier.host
+local Components = nextsoldier.components
 
 local CHASE, FOLLOW, PRECISE = Pursuit.Mode("chase"), Pursuit.Mode("follow"), Pursuit.Mode("precise")
 -- A path's segment types (Path:GetAllSegments) climbed or jumped (sv_jumps).
@@ -45,8 +48,8 @@ local Loco = {}
 Loco.__index = Loco
 
 -- Its engine locomotion set from its profile (LocomotionDefaults) and its
--- host, once, whether or not its locomotion is cut: the engine moves it either way.
-local function Configure(bot)
+-- host, once, whatever implements its locomotion: the engine moves it either way.
+function Loco.Configure(bot)
 	local profile, loco = bot.LocomotionDefaults, bot.loco
 	loco:SetStepHeight(STEP_HEIGHT)
 	loco:SetJumpHeight(JUMP_HEIGHT)
@@ -57,12 +60,6 @@ local function Configure(bot)
 	loco:SetAcceleration(ACCELERATION)
 	loco:SetDeceleration(DECELERATION)
 	loco:SetMaxYawRate(MAX_YAW_RATE)
-end
-
--- Its engine locomotion set (Configure); the first life's locomotion state.
-function Loco.Initialize(bot)
-	Configure(bot)
-	return Loco.New(bot)
 end
 
 -- A life's locomotion state (Reset begins it again).
@@ -91,52 +88,37 @@ function Loco.New(bot)
 		impactUntil = 0,
 		-- the scramble under way (Scramble), or nil
 		scramble = nil,
-		-- no ledge jump or vault tried until then, after one found no way (sv_jumps)
-		leapRetry = 0,
-		-- the hop asked for (Hop), run at its next step, and why no vault fitted
-		hop = nil,
-		hopWhy = nil,
 	}, Loco)
 end
 
--- The next life's locomotion state, of its kind.
-function Loco:Renew() return Loco.New(self.bot) end
+-- The native locomotion, as nextsoldier.components.Parts takes it: a life's state for its bot
+-- (made again each life), which needs a body, since its paths are priced for a hull that
+-- crouches where the mesh says (Host's PathClearance) and a ladder into a crouch area crouches it.
+Loco.NATIVE = {
+	make = Loco.New,
+	needs = { Components.BODY },
+}
 
--- A scramble begun: nothing else moves it until it ends.
+-- The scramble under way, or nil; whether one may begin (always, here); one begun, which
+-- nothing else moves until it ends; none any more (its bot died).
+function Loco:Scrambling() return self.scramble end
+function Loco:CanScramble() return true end
 function Loco:Begin(scramble) self.scramble = scramble end
+function Loco:Halt() self.scramble = nil end
 
--- A bot cut still (ENT.Cut.locomotion): its locomotion's stand-in. GMod's own (self.loco) is set
--- as ever (Configure), so it falls, turns and is pushed as the engine moves it; but it follows no
--- path and makes no scramble, climb or leap. Asked to (ChasePath, FollowPath, PrecisePath,
--- PlanPath, Scramble), it refuses with an error: its class's mistake, since it cut them. Its
--- state is a life's, which only the engine's hooks write: it never retries a leap (leapRetry
--- never comes), so the engine's ledge climbs and its vaults are declined.
-local Still = setmetatable({}, { __index = Loco })
-Still.__index = Still
+-- The path it follows, or nil.
+function Loco:Path() return self.path end
 
-local function Refused(what)
-	error("its locomotion is cut (ENT.Cut.locomotion): it cannot " .. what, 3)
+-- Its pace: speed, slowed while it recovers from a hard landing (Land).
+function Loco:Pace(speed, now)
+	self.bot.loco:SetDesiredSpeed(Locomotion.Recovering(speed, now, self.impactUntil))
 end
 
-function Loco.Still(bot)
-	local still = Loco.New(bot)
-	still.leapRetry = math.huge
-	return setmetatable(still, Still)
-end
+-- It hit the ground hard: slowed while it recovers (nextsoldier.locomotion).
+function Loco:Land(now) self.impactUntil = now + Locomotion.IMPACT_RECOVERY end
 
--- Its engine locomotion set (Configure); the first life's still state.
-function Loco.InitializeStill(bot)
-	Configure(bot)
-	return Loco.Still(bot)
-end
-
-function Still:Renew() return Loco.Still(self.bot) end
-function Still:Update(now) end
-function Still:ScrambleUpdate(now) return false end
-function Still:Plan(mode, goal, tolerance, now) Refused("plan a path") end
-function Still:Move(mode, goal, tolerance, now) Refused("follow a path") end
-function Still:Chase(target, now) Refused("chase") end
-function Still:Begin(scramble) Refused("scramble") end
+-- It stands still for seconds from now, its path waiting (a taunt played whole).
+function Loco:Hold(seconds, now) self.stillUntil = math.max(self.stillUntil, now + seconds) end
 
 -- Each tick (TF2's ILocomotion::Update): a scramble under way, else the
 -- target it approaches straight on or the path its intention follows; an
@@ -154,7 +136,7 @@ function Loco:Update(now)
 		path:Update(bot)
 	end
 	local enemy = bot:GetEnemy()
-	if enemy and bot.vision:Visible(enemy) then bot.loco:FaceTowards(enemy:GetPos()) end
+	if enemy and bot:Sees(enemy) then bot.loco:FaceTowards(enemy:GetPos()) end
 end
 
 -- One step of the scramble under way, its momentum stopped; whether one was.
@@ -410,19 +392,25 @@ end
 -- The ENT's locomotion (TF2's ILocomotion, as NextBot's): its three
 -- tools, each answering "unreachable", "reached", "obstacle" or "moving".
 
-function ENT:GetPath() return self.state.loco.path end
-function ENT:PlanPath(goal, tolerance) return self.state.loco:Plan(FOLLOW, goal, tolerance, CurTime()) end
+-- Its intention's three ways to move, and a path planned only (Loco's Move, Chase and Plan
+-- in a pursuit mode, for the interface's verbs).
+function Loco:Follow(goal, tolerance, now) return self:Move(FOLLOW, goal, tolerance, now) end
+function Loco:Precise(goal, now) return self:Move(PRECISE, goal, nil, now) end
+function Loco:PlanFollow(goal, tolerance, now) return self:Plan(FOLLOW, goal, tolerance, now) end
+
+function ENT:GetPath() return self.state.loco:Path() end
+function ENT:PlanPath(goal, tolerance) return self.state.loco:PlanFollow(goal, tolerance, CurTime()) end
 
 -- To a moving target (an entity): led, repathed often, approached straight
 -- on once close.
 function ENT:ChasePath(target) return self.state.loco:Chase(target, CurTime()) end
 
 -- To a goal that stands, or nearly (a point, or an entity where it stands).
-function ENT:FollowPath(goal, tolerance) return self.state.loco:Move(FOLLOW, goal, tolerance, CurTime()) end
+function ENT:FollowPath(goal, tolerance) return self.state.loco:Follow(goal, tolerance, CurTime()) end
 
 -- To a spot to stand on exactly (a point): through a doorway, a small gap,
 -- a window, over complex geometry; within a few units, cutting no corners.
-function ENT:PrecisePath(goal) return self.state.loco:Move(PRECISE, goal, nil, CurTime()) end
+function ENT:PrecisePath(goal) return self.state.loco:Precise(goal, CurTime()) end
 
 -- A scramble (TF2's ClimbUpToLedge, JumpAcrossGap: a locomotion process
 -- carried out over ticks, no coroutine): { duration, at(t) -> position,
@@ -436,7 +424,7 @@ function ENT:Scramble(motion)
 		at = motion.at,
 		-- made with no violence about it (unseen, unhurt, fighting no one): clever, rewarded
 		done = function()
-			if self.vision:Violence(CurTime()) == 0 then self:RewardBattery("ManeuverReward") end
+			if self:Violence(CurTime()) == 0 then self:RewardBattery("ManeuverReward") end
 			if done then done() end
 		end,
 		act = motion.act,
@@ -447,19 +435,24 @@ function ENT:Scramble(motion)
 	self:SpendBattery("ScrambleCost")
 end
 
-function ENT:IsScrambling() return self.state.loco.scramble ~= nil end
+-- The scramble under way ({ act, rate, jumps, began, ... }), or nil; whether it is in one;
+-- whether one may begin (not where its locomotion cannot scramble: a stand-in's).
+function ENT:CurrentScramble() return self.state.loco:Scrambling() end
+function ENT:IsScrambling() return self.state.loco:Scrambling() ~= nil end
+function ENT:CanScramble() return self.state.loco:CanScramble() end
 function ENT:ScrambleUpdate() return self.state.loco:ScrambleUpdate(CurTime()) end
 
--- It hit the ground hard: slowed while it recovers (nextsoldier.locomotion).
-function ENT:HardLanding()
-	self.state.loco.impactUntil = CurTime() + nextsoldier.locomotion.IMPACT_RECOVERY
-end
+-- Its path planned again, from where a scramble has set it or it stuck.
+function ENT:Repath() self.state.loco:Repath() end
+
+-- Its pace this update (its root's: sv_main), as its locomotion has it.
+function ENT:Pace(speed) self.state.loco:Pace(speed, CurTime()) end
+
+-- It hit the ground hard: slowed while it recovers.
+function ENT:HardLanding() self.state.loco:Land(CurTime()) end
 
 -- It stands still for seconds, its path waiting (a taunt played whole).
-function ENT:HoldStill(seconds)
-	local loco = self.state.loco
-	loco.stillUntil = math.max(loco.stillUntil, CurTime() + seconds)
-end
+function ENT:HoldStill(seconds) self.state.loco:Hold(seconds, CurTime()) end
 
 -- The ladder move its path comes to next: the goal it walks to, or the one
 -- after, reached before the engine's follower would take hold of the ladder.
@@ -504,7 +497,7 @@ function ENT:ClimbPathLadder(path)
 		rate = rate,
 		done = function()
 			self:SetCrouching(area:HasAttributes(NAV_MESH_CROUCH))
-			self.state.loco:Repath()
+			self:Repath()
 		end,
 	})
 	return true

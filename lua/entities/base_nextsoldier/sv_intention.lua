@@ -76,7 +76,7 @@ function Intention:Update(now)
 		bot:FaceTowards(enemy)
 	end
 	local weapon = bot:GetActiveWeapon()
-	local visible = bot.vision:Visible(enemy) and bot.vision:Recognized(enemy, now)
+	local visible = bot:Sees(enemy) and bot:Recognizes(enemy, now)
 	local attack = Ranges.Attack(distance, ranges, visible, bot:IsMeleeWeapon(weapon))
 	if attack == Ranges.MELEE then
 		if not bot:OnMeleeAttack(enemy, weapon) then bot:MeleeAttack(enemy, weapon) end
