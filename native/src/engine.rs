@@ -42,6 +42,9 @@ const TRACEBACK: &CStr = c"nextsoldier.engine.traceback";
 /// own, generator.state_chart's), in the registry: a hook that is one of these is no hook of
 /// the class's, so the engine answers it as if undefined rather than calling into Lua.
 const DEFAULTS: &CStr = c"nextsoldier.engine.defaults";
+/// The function engine.Observe was given, in the registry: told each action's start, end,
+/// suspension and resumption, with why.
+const OBSERVER: &CStr = c"nextsoldier.engine.observer";
 
 extern "system" {
     fn GetModuleHandleA(name: *const c_char) -> *mut c_void;
@@ -70,6 +73,8 @@ pub(crate) struct Binding {
     free_ids: RefCell<Vec<u32>>,
     live: RefCell<HashSet<*mut LuaAction>>,
     reasons: RefCell<HashMap<Vec<u8>, &'static CStr>>,
+    /// Whether engine.Observe holds a function: the hooks call nothing into Lua unless so.
+    observing: Cell<bool>,
     pub(crate) player_vtable: usize,
     pub(crate) base_intention_vtable: usize,
     pub(crate) base_intention_destructor: usize,
@@ -462,6 +467,8 @@ unsafe fn new_action(l: L, table: c_int, me: c_int) -> *mut LuaAction {
         id,
         state: 0,
         ended: false,
+        entered: Reason::NONE,
+        leaving: Reason::NONE,
     };
     b.live.borrow_mut().insert(action);
     give_chart_methods(l, table, action);
@@ -525,7 +532,81 @@ unsafe fn decode(l: L, owner: *mut LuaAction) -> (Outcome, i32) {
         push_me(l, owner);
         action = Made::new(new_action(l, -2, -1).cast());
     }
-    (Outcome::decode(kind, action, reason), priority)
+    let outcome = Outcome::decode(kind, action, reason);
+    remember_reasons(owner, outcome);
+    (outcome, priority)
+}
+
+/// The reasons a result gives: the action it starts was entered for it, and the action
+/// answering leaves for it (what engine.Observe's observer is told).
+unsafe fn remember_reasons(owner: *mut LuaAction, outcome: Outcome) {
+    if let Some(reason) = outcome.leaving() {
+        tail(owner).leaving = reason;
+    }
+    if let Some((made, reason)) = outcome.entering() {
+        tail(made.as_ptr().cast()).entered = reason;
+    }
+}
+
+/// An action's name as the engine's stack gives it: ours by its table's, any other the
+/// CLuaBehaviour it is.
+unsafe fn name_of(action: *mut Action) -> String {
+    if ours(action) {
+        CStr::from_ptr(get_name(action.cast()))
+            .to_string_lossy()
+            .into_owned()
+    } else {
+        "CLuaBehaviour".to_owned()
+    }
+}
+
+/// Tells engine.Observe's observer that `this` did `event` ("start", "end", "suspend",
+/// "resume"), why, and the other action of it (what it started from, ended for, was covered
+/// by, or was uncovered by), or nothing when no observer is set. An observer that fails is
+/// reported and the engine goes on.
+unsafe fn observe(this: *mut LuaAction, event: &str, reason: Reason, other: *mut Action) {
+    let b = binding();
+    if !b.observing.get() {
+        return;
+    }
+    let (l, api) = (b.lua, api());
+    let top = (api.gettop)(l);
+    push_traceback(l);
+    let handler = (api.gettop)(l);
+    (api.getfield)(l, REGISTRY, OBSERVER.as_ptr());
+    push_me(l, this);
+    push_str(l, event);
+    push_str(l, &name_of(this.cast()));
+    match reason.text() {
+        Some(text) => push_str(l, &text.to_string_lossy()),
+        None => (api.pushnil)(l),
+    }
+    if other.is_null() {
+        (api.pushnil)(l);
+    } else {
+        push_str(l, &name_of(other));
+    }
+    if (api.pcall)(l, 5, 0, handler) != 0 {
+        (api.getfield)(l, GLOBALSINDEX, c"ErrorNoHalt".as_ptr());
+        (api.pushvalue)(l, -2);
+        push_str(l, "\n");
+        (api.call)(l, 2, 0);
+    }
+    (api.settop)(l, top);
+}
+
+/// engine.Observe(fn) has fn(me, event, name, reason, other) told each action's start, end,
+/// suspension and resumption (see observe); engine.Observe(nil) stops it.
+unsafe extern "C-unwind" fn observe_with(l: L) -> c_int {
+    let api = api();
+    (api.settop)(l, 1);
+    let kind = (api.type_of)(l, 1);
+    if kind != TFUNCTION && kind != foundation::lua::TNIL {
+        foundation::lua::raise_where(l, "engine.Observe takes a function, or nil to stop".into());
+    }
+    (api.setfield)(l, REGISTRY, OBSERVER.as_ptr());
+    binding().observing.set(kind == TFUNCTION);
+    0
 }
 
 /// What a Lua hook answered, the top of the stack put back after; an ended action, a
@@ -623,6 +704,7 @@ unsafe extern "win64" fn on_start(
     let result = guarded(
         "OnStart",
         || {
+            observe(this, "start", tail(this).entered, prior);
             action_result(this, c"OnStart", |l| {
                 push_table(l, prior);
                 1
@@ -661,6 +743,7 @@ unsafe extern "win64" fn on_end(this: *mut LuaAction, _me: *mut c_void, next: *m
     guarded(
         "OnEnd",
         || {
+            observe(this, "end", tail(this).leaving, next);
             let l = binding().lua;
             let top = (api().gettop)(l);
             hook(l, this, c"OnEnd", |l| {
@@ -682,6 +765,7 @@ unsafe extern "win64" fn on_suspend(
     let result = guarded(
         "OnSuspend",
         || {
+            observe(this, "suspend", tail(this).leaving, other);
             action_result(this, c"OnSuspend", |l| {
                 push_table(l, other);
                 1
@@ -702,6 +786,13 @@ unsafe extern "win64" fn on_resume(
     let result = guarded(
         "OnResume",
         || {
+            // why what covered it is done: its reason for leaving
+            let why = if ours(other) {
+                tail(other.cast()).leaving
+            } else {
+                Reason::NONE
+            };
+            observe(this, "resume", why, other);
             action_result(this, c"OnResume", |l| {
                 push_table(l, other);
                 1
@@ -2160,6 +2251,7 @@ const FUNCTIONS: &[(&CStr, CFunction)] = &[
     (c"Live", live),
     (c"Panics", panics),
     (c"Defaults", defaults),
+    (c"Observe", observe_with),
     (c"Actor", crate::actors_bind::actor),
     (c"Unactor", crate::actors_bind::unactor),
     (c"NextBotVision", crate::nextbot_bind::vision),
@@ -2430,6 +2522,7 @@ unsafe fn bind(l: L) -> Result<Binding, String> {
         free_ids: RefCell::new(Vec::new()),
         live: RefCell::new(HashSet::new()),
         reasons: RefCell::new(HashMap::new()),
+        observing: Cell::new(false),
         player_vtable: base as usize + players[0].0,
         base_intention_vtable: base as usize + base_intention[0].0,
         base_intention_destructor,

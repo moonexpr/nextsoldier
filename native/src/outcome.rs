@@ -19,6 +19,12 @@ impl Reason {
     pub const fn of(text: &'static CStr) -> Self {
         Reason(text.as_ptr())
     }
+
+    /// Its text, or None for no reason.
+    pub fn text(self) -> Option<&'static CStr> {
+        // SAFETY: a Reason is made only from a 'static CStr, or is null.
+        (!self.0.is_null()).then(|| unsafe { CStr::from_ptr(self.0) })
+    }
 }
 
 /// An action made for the engine to run: never null.
@@ -55,6 +61,26 @@ impl Outcome {
             (SUSPEND_FOR, Some(made)) => Outcome::SuspendFor(made, reason),
             (DONE, _) => Outcome::Done(reason),
             _ => Outcome::Continue,
+        }
+    }
+
+    /// The action this result has the engine start, and why: a change's or a suspension's.
+    pub fn entering(self) -> Option<(Made, Reason)> {
+        match self {
+            Outcome::ChangeTo(made, reason) | Outcome::SuspendFor(made, reason) => {
+                Some((made, reason))
+            }
+            Outcome::Done(_) | Outcome::Continue => None,
+        }
+    }
+
+    /// Why the action answering this leaves (ends, or is suspended), when it does.
+    pub fn leaving(self) -> Option<Reason> {
+        match self {
+            Outcome::ChangeTo(_, reason)
+            | Outcome::SuspendFor(_, reason)
+            | Outcome::Done(reason) => Some(reason),
+            Outcome::Continue => None,
         }
     }
 
@@ -168,6 +194,30 @@ mod tests {
         let continuing = Outcome::Continue.action_result();
         assert_eq!((continuing.kind, continuing.action), (CONTINUE, null_mut()));
         assert!(continuing.reason.is_null());
+    }
+
+    #[test]
+    fn test_entering_is_the_made_action_and_its_reason() {
+        let (m, r) = (made(), Reason::of(c"hurt"));
+        assert_eq!(Outcome::ChangeTo(m, r).entering(), Some((m, r)));
+        assert_eq!(Outcome::SuspendFor(m, r).entering(), Some((m, r)));
+        assert_eq!(Outcome::Done(r).entering(), None);
+        assert_eq!(Outcome::Continue.entering(), None);
+    }
+
+    #[test]
+    fn test_leaving_is_the_reason_of_any_result_but_continue() {
+        let (m, r) = (made(), Reason::of(c"done here"));
+        assert_eq!(Outcome::ChangeTo(m, r).leaving(), Some(r));
+        assert_eq!(Outcome::SuspendFor(m, r).leaving(), Some(r));
+        assert_eq!(Outcome::Done(r).leaving(), Some(r));
+        assert_eq!(Outcome::Continue.leaving(), None);
+    }
+
+    #[test]
+    fn test_reason_text_is_none_for_no_reason() {
+        assert_eq!(Reason::NONE.text(), None);
+        assert_eq!(Reason::of(c"cover").text(), Some(c"cover"));
     }
 
     #[test]

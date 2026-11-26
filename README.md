@@ -164,6 +164,7 @@ constructors
 | `Look`, `LookWatch`, `LookClock`, `LookLines` | Configure the head once. After that, Rust turns it every tick |
 | `GroupPush`, `GroupSpacing`, `Separation` | The boids separation push |
 | `Stack(bot)`, `Live()`, `ShouldHurry(bot)` | Debugging: the engine's own stack, the live action count, the engine's query walk |
+| `Observe(fn)` / `Observe(nil)` | Debugging: `fn(me, event, name, reason, other)` is told each Lua action's `"start"`, `"end"`, `"suspend"` and `"resume"` as the engine applies it, with the reason its result gave (why it was started; why it ended or was suspended; for a resume, why what covered it is done) and the other action of it. Nothing is called into Lua while none is set. NextSoldier's `nb2_track` sets it (`debug/sv_trace.lua`) |
 | `Actor(ply, kind, table)` / `Unactor(ply, kind)` / `Actors(ply)` | A bot player's `"locomotion"`, `"body"` or `"vision"` answers the engine from `table`: each method it defines (`actors.rs`'s `SLOTS`) takes its slot in a copy of the component's vtable and is called `(table, ply, ...)`; answering nil leaves the call to the component. `actor_refused[kind]` says why a kind has no actor on this binary (locomotion, until its slots are read) |
 | `TacticalMonitor{}`, `ScenarioMonitor{}`, `NextLegs{}` | Configs for the native action kinds |
 

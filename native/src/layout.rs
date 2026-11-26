@@ -271,6 +271,12 @@ pub struct Tail {
     pub state: u64,
     /// engine.End ran its OnEnd already: the engine's destructor must not again.
     pub ended: bool,
+    /// Why it was started: the reason of the change or suspension that made it (none for a
+    /// first contained action), which engine.Observe's observer is told as it starts.
+    pub entered: crate::outcome::Reason,
+    /// Why it last answered to leave (a change, a suspension or done): told as it ends or is
+    /// suspended, and to what it uncovers as that resumes.
+    pub leaving: crate::outcome::Reason,
 }
 
 /// An Action of ours: the engine's, and the slot of its Lua table.
