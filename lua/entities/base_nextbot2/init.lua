@@ -2,26 +2,29 @@
 -- self.state, puts its root in the engine's Behavior and owns its life; each component's
 -- state and update are its own file's:
 --   net     shared.lua      what the clients are told
---   loco    sv_locomotion   the path followed, scrambles, jumps (sv_jumps)
---   body    sv_body         self.body, its CLuaNextBotBody: hull, posture, animation
---   vision  sv_vision       self.vision, its CLuaNextBotVision: what it sees and hears, its
---                           enemy; and its attention, what its head looks at
---   speech  sv_speech       what it says by the response rules (ENT:Speak), and the line played
---   melee   sv_melee        what it measures of a victim for a swing's blow (MeleeInterval)
---   root    sv_main         its behaviour, at its Behavior's top (ENT.Behavior), and its
---                           legs beside it (ENT.Legs)
+--   loco    locomotion/sv_locomotion   the path followed, climbs, jumps (sv_jumps)
+--   body    body/sv_body               self.body, its CLuaNextBotBody: hull, posture, animation
+--   vision  vision/sv_vision           self.vision, its CLuaNextBotVision: what it sees and
+--                                      hears, its enemy; and its attention, what its head
+--                                      looks at
+--   speech  body/sv_speech             what it says by the response rules (ENT:Speak), and
+--                                      the line played
+--   melee   body/sv_melee              what it measures of a victim for a swing's blow
+--                                      (MeleeInterval)
+--   root    behavior/sv_main           its behaviour, at its Behavior's top (ENT.Behavior),
+--                                      and its legs beside it (ENT.Legs)
 --   life    here            alive, lingering, its death sequence
 AddCSLuaFile("cl_init.lua")
 AddCSLuaFile("shared.lua")
 AddCSLuaFile("sh_helpers.lua")
 include("shared.lua")
-local Loco = include("sv_locomotion.lua")
-include("sv_jumps.lua")
-local Body = include("sv_body.lua")
-local Attending = include("sv_vision.lua")
-local Speech = include("sv_speech.lua")
-include("sv_melee.lua")
-include("sv_main.lua")
+local Loco = include("locomotion/sv_locomotion.lua")
+include("locomotion/sv_jumps.lua")
+local Body = include("body/sv_body.lua")
+local Attending = include("vision/sv_vision.lua")
+local Speech = include("body/sv_speech.lua")
+include("body/sv_melee.lua")
+include("behavior/sv_main.lua")
 
 local Action = nextsoldier.behavior.action
 local Battery = nextsoldier.behavior.battery
@@ -146,7 +149,7 @@ end
 -- before the root; none by default.
 function ENT:InitialAction() end
 
--- Begins again (TF2's INextBot::Reset): a new life, its senses, path, scramble and jumps
+-- Begins again (TF2's INextBot::Reset): a new life, its senses, path, climb and jumps
 -- afresh, and its networked properties at their defaults. What it holds and how it stands are
 -- kept.
 function ENT:Reset()
@@ -203,7 +206,7 @@ function ENT:OnKilled(dmg)
 	if not life.alive then return end
 	life.alive, life.linger = false, 0
 	self.vision:Reset()
-	self.state.loco.scramble = nil
+	self.state.loco.climb = nil
 	hook.Run("OnNPCKilled", self, dmg:GetAttacker(), dmg:GetInflictor())
 	self:OnDeath(dmg)
 	if self.NextBotDefaults.RagdollOnDeath then

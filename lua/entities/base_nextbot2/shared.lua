@@ -13,7 +13,7 @@
 --                 CLuaBehaviour did (sv_main)
 --   locomotion    three ways to move (ChasePath, FollowPath, PrecisePath), each a pursuit
 --                 mode with TF2's repath guards; ledges, gaps, vaults and ladders climbed as
---                 scrambles; a path priced by its host's hull clearance (sv_locomotion,
+--                 climbs; a path priced by its host's hull clearance (sv_locomotion,
 --                 sv_jumps)
 --   vision        what it sees and hears, recognized and remembered, ranked by danger, and
 --                 the contact it settles on; its attention, what its head looks at
@@ -62,7 +62,7 @@ ENT.BodyDefaults = {
 -- Its battery (nextsoldier.behavior.battery: its fatigue, and the budget of its costly work):
 -- its capacity, recharge a second, the charge it is spent at and the one it recovers at; what
 -- its actions cost (a sprint a second above its walk, a look at the shortest interval, a path
--- computed, a scramble) and what clever play gives back (a manoeuvre made unseen, an ambush).
+-- computed, a climb) and what clever play gives back (a manoeuvre made unseen, an ambush).
 ENT.BatteryDefaults = {
 	Capacity = 100,
 	Recharge = 8,
@@ -74,7 +74,7 @@ ENT.BatteryDefaults = {
 	-- so a second costs ScanCost x 5 x that; at 1, the 1 s look spends 25 times less a second
 	ScanCurve = 1,
 	RepathCost = 3,
-	ScrambleCost = 8,
+	ClimbCost = 8,
 	SprintJumpCost = 6,
 	ManeuverReward = 12,
 	AmbushReward = 25,

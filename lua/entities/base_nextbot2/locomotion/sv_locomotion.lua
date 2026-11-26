@@ -1,5 +1,5 @@
 -- Locomotion (ILocomotion): the path followed, priced by the class, and the
--- scrambles (climbs and jumps carried out over ticks: sv_jumps) that move it
+-- climbs (moves along a curve carried out over ticks: ledges, gaps, ladders, sv_jumps) that move it
 -- while its path waits. Its state is self.state.loco.
 --
 -- Three tools move it, each a mode of nextsoldier.locomotion.pursuit:
@@ -11,7 +11,7 @@
 
 local Ladder = nextsoldier.locomotion.ladder
 local Pursuit = nextsoldier.locomotion.pursuit
-local Locomotion = nextsoldier.locomotion
+local Model = include("sv_model.lua")
 local NavGaps = nextsoldier.world.nav_gaps
 local Host = nextsoldier.host
 
@@ -84,8 +84,8 @@ function Loco.New(bot)
 		stillUntil = 0,
 		-- slowed until then, recovering from a hard landing (HardLanding)
 		impactUntil = 0,
-		-- the scramble under way (Scramble), or nil
-		scramble = nil,
+		-- the climb under way (StartClimb), or nil
+		climb = nil,
 		-- no ledge jump or vault tried until then, after one found no way (sv_jumps)
 		leapRetry = 0,
 		-- the hop asked for (Hop), run at its next step, and why no vault fitted
@@ -94,12 +94,12 @@ function Loco.New(bot)
 	}, Loco)
 end
 
--- Each tick (TF2's ILocomotion::Update): a scramble under way, else the
+-- Each tick (TF2's ILocomotion::Update): a climb under way, else the
 -- target it approaches straight on or the path its intention follows; an
 -- enemy in sight is faced, the path walked sideways or backing
 -- (BodyMoveXY), as a player fights: the path's own turn comes first.
 function Loco:Update(now)
-	if self:ScrambleUpdate(now) then return end
+	if self:ClimbUpdate(now) then return end
 	local bot, path, approach = self.bot, self.path, self.approach
 	local asked = now - self.followedAt <= FOLLOW_HOLD
 	if asked and approach and IsValid(approach) then
@@ -113,17 +113,17 @@ function Loco:Update(now)
 	if enemy and bot.vision:Visible(enemy) then bot.loco:FaceTowards(enemy:GetPos()) end
 end
 
--- One step of the scramble under way, its momentum stopped; whether one was.
-function Loco:ScrambleUpdate(now)
-	local scramble = self.scramble
-	if not scramble then return false end
+-- One step of the climb under way, its momentum stopped; whether one was.
+function Loco:ClimbUpdate(now)
+	local climb = self.climb
+	if not climb then return false end
 	local bot = self.bot
-	local t = math.min(1, (now - scramble.began) / scramble.duration)
+	local t = math.min(1, (now - climb.began) / climb.duration)
 	bot.loco:SetVelocity(vector_origin)
-	bot:SetPos(scramble.at(t))
+	bot:SetPos(climb.at(t))
 	if t >= 1 then
-		self.scramble = nil
-		if scramble.done then scramble.done() end
+		self.climb = nil
+		if climb.done then climb.done() end
 	end
 	return true
 end
@@ -150,7 +150,7 @@ function Loco:Traits(path)
 	return traits
 end
 
--- Its path planned again, from where a scramble has set it or it stuck.
+-- Its path planned again, from where a climb has set it or it stuck.
 function Loco:Repath()
 	local path = self.path
 	if path and path:IsValid() then path:Invalidate() end
@@ -296,7 +296,7 @@ end
 function Loco:Move(mode, goal, tolerance, now)
 	local bot = self.bot
 	-- what asks may be the engine's action, updated whatever the body is doing
-	if self.scramble then return "moving" end
+	if self.climb then return "moving" end
 	self.approach = nil
 	if isentity(goal) then goal = goal:GetPos() end
 	local path, afresh, planned, waits = self:Plan(mode, goal, tolerance, now)
@@ -346,7 +346,7 @@ end
 -- Move answers, or "reached" once within the chase's tolerance.
 function Loco:Chase(target, now)
 	local bot = self.bot
-	if self.scramble then return "moving" end
+	if self.climb then return "moving" end
 	local from, at = bot:GetPos(), target:GetPos()
 	local distance = from:Distance(at)
 	if distance <= CHASE.tolerance then return "reached" end
@@ -380,15 +380,15 @@ function ENT:FollowPath(goal, tolerance) return self.state.loco:Move(FOLLOW, goa
 -- a window, over complex geometry; within a few units, cutting no corners.
 function ENT:PrecisePath(goal) return self.state.loco:Move(PRECISE, goal, nil, CurTime()) end
 
--- A scramble (TF2's ClimbUpToLedge, JumpAcrossGap: a locomotion process
+-- A climb (TF2's ClimbUpToLedge, JumpAcrossGap: a locomotion process
 -- carried out over ticks, no coroutine): { duration, at(t) -> position,
 -- done(), act and rate (what its body plays, or its usual animation), jumps
 -- (it plays its jump) }, its momentum stopped each step; nothing else moves
 -- it, and its intention waits, until it ends.
-function ENT:Scramble(motion)
-	self:SpendBattery("ScrambleCost")
+function ENT:StartClimb(motion)
+	self:SpendBattery("ClimbCost")
 	local done = motion.done
-	self.state.loco.scramble = {
+	self.state.loco.climb = {
 		duration = motion.duration,
 		at = motion.at,
 		-- made with no violence about it (unseen, unhurt, fighting no one): clever, rewarded
@@ -403,12 +403,16 @@ function ENT:Scramble(motion)
 	}
 end
 
-function ENT:IsScrambling() return self.state.loco.scramble ~= nil end
-function ENT:ScrambleUpdate() return self.state.loco:ScrambleUpdate(CurTime()) end
+function ENT:IsClimbing() return self.state.loco.climb ~= nil end
+function ENT:ClimbUpdate() return self.state.loco:ClimbUpdate(CurTime()) end
 
--- It hit the ground hard: slowed while it recovers (nextsoldier.locomotion).
+-- The pace it moves at now in a gait this fast: held down while it recovers from a hard
+-- landing (sv_model's Recovering).
+function Loco:Recovering(gait, now) return Model.Recovering(gait, now, self.impactUntil) end
+
+-- It hit the ground hard: slowed while it recovers.
 function ENT:HardLanding()
-	self.state.loco.impactUntil = CurTime() + nextsoldier.locomotion.IMPACT_RECOVERY
+	self.state.loco.impactUntil = CurTime() + Model.IMPACT_RECOVERY
 end
 
 -- It stands still for seconds, its path waiting (a taunt played whole).
@@ -450,7 +454,7 @@ function ENT:ClimbPathLadder(path)
 	local act, rate = Ladder.Animation(function(candidate) return self:SelectWeightedSequence(candidate) >= 0 end,
 		LADDER_DOWN_ACT, LADDER_ACTS, q.down)
 	self:SetAngles(Angle(0, (-q.normal):Angle().y, 0))
-	self:Scramble({
+	self:StartClimb({
 		duration = climb.duration,
 		at = function(t)
 			local p = climb:At(t)
@@ -529,7 +533,7 @@ function ENT:GetPathGenerator(cost, bound, links)
 	local spec = self:PathCostSpec(cost, bound, links)
 	local native = nextsoldier.locomotion.path_cost
 	if self.NativePathCost and native and native.Direct then return native.New(spec) end
-	return Locomotion.PricedInLua(spec)
+	return Model.PricedInLua(spec)
 end
 
 return Loco

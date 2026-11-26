@@ -15,7 +15,7 @@
 -- self.state.body is what a class keeps of its own on its body (base_nextsoldier's weapons
 -- and aim).
 
-local JumpActs = nextsoldier.body.jump
+local JumpActs = include("sv_jump.lua")
 
 -- Its eyes where its model has none (TF2's VEC_VIEW and VEC_DUCK_VIEW, near enough).
 local EYE_HEIGHT, CROUCH_EYE_HEIGHT = 64, 28
@@ -53,11 +53,11 @@ function BodyHost.FrameAdvance(_, bot) bot:FrameAdvance() end
 function BodyHost.BodyMoveXY(_, bot) bot:BodyMoveXY() end
 function BodyHost.SetCollisionBounds(_, bot, mins, maxs) bot:SetCollisionBounds(mins, maxs) end
 
--- The scramble under way: what it plays (act, rate), whether it plays its jump, and when it began.
-function BodyHost.Scramble(_, bot)
-	local scramble = bot.state.loco.scramble
-	if not scramble then return nil end
-	return { act = scramble.act, rate = scramble.rate, jumps = scramble.jumps, began = scramble.began }
+-- The climb under way: what it plays (act, rate), whether it plays its jump, and when it began.
+function BodyHost.Climb(_, bot)
+	local climb = bot.state.loco.climb
+	if not climb then return nil end
+	return { act = climb.act, rate = climb.rate, jumps = climb.jumps, began = climb.began }
 end
 
 function BodyHost.Dying(_, bot) return bot.state.life.deathSequence ~= nil end
@@ -149,7 +149,7 @@ function ENT:SightEyes()
 	return self:LocalToWorld(offset)
 end
 
--- The act its model plays for this phase of a jump (nextsoldier.body.jump), holding
+-- The act its model plays for this phase of a jump (sv_jump), holding
 -- what it holds; nil for a model with none. Found once for each hold and
 -- phase: its model does not change.
 function ENT:JumpAct(phase)

@@ -63,7 +63,7 @@ unload).
    `PlayerLocomotion`, about 600 lines of C++, in Rust. Once it exists, GMod's
    own `PathFollower` drives bot players as it drives NPCs, because
    `PathFollower::Update` speaks only to `ILocomotion`. The repath guards,
-   ladders and scrambles of `base_nextbot2`'s `Loco` then work for both.
+   ladders and climbs of `base_nextbot2`'s `Loco` then work for both.
 2. **Body: `IBody` swapped.** `AimHeadTowards`, `IsHeadAimingOnTarget` and
    `IsHeadSteady` answered by `body/look.rs`, which already turns a bot
    player's head in `Upkeep`; posture and hull from the player's own.

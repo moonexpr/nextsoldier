@@ -1,5 +1,5 @@
 -- Locomotion's jumps: onto a ledge, across a gap, over a rail and a plain
--- hop, on its path's asking or on a command (Hop). Each is a scramble
+-- hop, on its path's asking or on a command (Hop). Each is a climb
 -- (sv_locomotion); the retry and the hop asked for are self.state.loco's.
 
 local Leap = nextsoldier.locomotion.leap
@@ -63,7 +63,7 @@ end
 -- A sprint jump its path crosses next (nextsoldier.locomotion.leap's SprintFlight), begun
 -- within TAKEOFF_REACH of its take-off: from where it stands, along a real arc onto the
 -- landing, playing its jump, its path planned again from there; it costs its battery
--- (SprintJumpCost, beside a scramble's), and made unseen it rewards it. Spent, it holds and
+-- (SprintJumpCost, beside a climb's), and made unseen it rewards it. Spent, it holds and
 -- recharges instead. Whether it did either.
 function ENT:SprintPathGoal(path)
 	local goal = path:GetCurrentGoal()
@@ -87,7 +87,7 @@ function ENT:SprintPathGoal(path)
 	end
 	self:SpendBattery("SprintJumpCost")
 	self:FaceTowards(V(jump.to))
-	self:Scramble({
+	self:StartClimb({
 		duration = flight.duration,
 		at = function(t) return V(Leap.SprintArc(from, jump.to, flight, gravity, t)) end,
 		jumps = true,
@@ -107,11 +107,11 @@ local function InsetHull(bot)
 end
 
 -- A motion along at(t) (t from 0 to 1 over duration seconds), facing
--- toward: a scramble that plays its jump, its path planned again from where
+-- toward: a climb that plays its jump, its path planned again from where
 -- it lands.
 local function Move(bot, duration, at, toward)
 	bot:FaceTowards(toward)
-	bot:Scramble({
+	bot:StartClimb({
 		duration = duration,
 		at = at,
 		jumps = true,
@@ -136,7 +136,7 @@ function ENT:ClimbPathGoal(path)
 	local height = onto.z - pos.z
 	if height > locomotion.ClimbLedgesMaxHeight or not self:OnStartClimbing(onto, height, false) then return false end
 	self:CustomClimbing(onto)
-	return self:IsScrambling()
+	return self:IsClimbing()
 end
 
 -- A ledge it jumps: CustomClimbing; not again for LEAP_RETRY after a jump

@@ -99,7 +99,7 @@ binary keeps `CLuaBehaviour`'s handlers on the root. `BehaveStart` and
 `NextSoldier`'s runs the soldier's Lua intention (sight, enemy choice, chase
 or back off, attack) and contains the class's `ENT:InitialAction()`
 ([base_nextbot2 init.lua L57-L107](lua/entities/base_nextbot2/init.lua#L57-L107);
-[sv_main.lua](lua/entities/base_nextbot2/sv_main.lua#L1-L35);
+[sv_main.lua](lua/entities/base_nextbot2/behavior/sv_main.lua#L1-L35);
 [base_nextsoldier init.lua L61-L80](lua/entities/base_nextsoldier/init.lua#L61-L80)).
 `action_registry` keeps the classes' metatables: a class reads through to
 its base, takes its base's metamethods, and is refilled in place when its

@@ -10,7 +10,8 @@
 --   model has no jump.
 local ipairs = ipairs
 local upper = string.upper
-module ("nextsoldier.body.jump")
+local _M = {}
+setfenv (1, _M)
 
 START, FLOAT, LAND = "START", "FLOAT", "LAND"
 
@@ -46,3 +47,5 @@ function Pick (hold, phase, has)
 	end
 	return nil
 end
+
+return _M

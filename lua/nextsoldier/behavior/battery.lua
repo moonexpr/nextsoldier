@@ -1,6 +1,6 @@
 -- A battery: what an actor, a squad or a team has left to spend, at once its fatigue in play and
 -- the budget of its costly work. Three levels keep one each: an actor's (its tactical monitor:
--- sprinting, scanning, repathing, scrambles), a squad's (its effectiveness: casualties, its
+-- sprinting, scanning, repathing, climbs), a squad's (its effectiveness: casualties, its
 -- director's commands met or failed, ambushes sprung) and a team's (its mission's performance,
 -- the mode's). Clever play recharges it: a manoeuvre toward a goal made unseen, an ambush
 -- sprung.

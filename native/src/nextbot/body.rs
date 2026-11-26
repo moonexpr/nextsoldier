@@ -46,7 +46,7 @@ pub type Animation = (i32, Option<f32>);
 
 /// A motion under way that moves it while its path waits (a ledge climbed, a gap jumped).
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Scramble {
+pub struct Climb {
     /// What its body plays, when it plays anything of its own for it.
     pub animation: Option<Animation>,
     /// Whether it plays its jump.
@@ -79,8 +79,8 @@ pub trait Anatomy {
 
 /// What a class has its say over in a body.
 pub trait Style {
-    /// The scramble under way, if one is.
-    fn scramble(&self) -> Option<Scramble>;
+    /// The climb under way, if one is.
+    fn climb(&self) -> Option<Climb>;
     /// Whether it plays out a death sequence and nothing else.
     fn dying(&self) -> bool;
     /// What it reads of its model is read again, if the model has changed.
@@ -229,11 +229,11 @@ impl CLuaNextBotBody {
     }
 
     /// What it plays in the air: its jump's start at first, then the fall, off the ground
-    /// [`AIRBORNE`] or more (a step's bump is no jump), or in a scramble that jumps.
-    fn air_animation(&self, scramble: Option<Scramble>, now: f64) -> Option<i32> {
-        let since = match scramble {
-            Some(scramble) if !scramble.jumps => return None,
-            Some(scramble) => scramble.began,
+    /// [`AIRBORNE`] or more (a step's bump is no jump), or in a climb that jumps.
+    fn air_animation(&self, climb: Option<Climb>, now: f64) -> Option<i32> {
+        let since = match climb {
+            Some(climb) if !climb.jumps => return None,
+            Some(climb) => climb.began,
             None if self.anatomy.on_ground() || !self.style.plays_jump() => {
                 self.air_since.set(None);
                 return None;
@@ -255,13 +255,13 @@ impl CLuaNextBotBody {
         self.style.jump_act(phase)
     }
 
-    /// What it plays now: a scramble's own, its jump in the air, its class's, else its own.
+    /// What it plays now: a climb's own, its jump in the air, its class's, else its own.
     fn animation(&self, now: f64) -> Animation {
-        let scramble = self.style.scramble();
-        if let Some(animation) = scramble.and_then(|s| s.animation) {
+        let climb = self.style.climb();
+        if let Some(animation) = climb.and_then(|s| s.animation) {
             return animation;
         }
-        if let Some(act) = self.air_animation(scramble, now) {
+        if let Some(act) = self.air_animation(climb, now) {
             return (act, Some(1.0));
         }
         self.style
@@ -275,7 +275,7 @@ impl CLuaNextBotBody {
         self.activity.set(activity);
     }
 
-    /// Each tick: a scramble's animation, its jump in the air, its class's, else its own;
+    /// Each tick: a climb's animation, its jump in the air, its class's, else its own;
     /// moving, its feet keep to its speed. A death sequence plays out alone.
     pub fn tick(&self) {
         let now = self.anatomy.now();
@@ -459,7 +459,7 @@ mod tests {
         advanced: Cell<u32>,
         moved: Cell<u32>,
         bounds: RefCell<Vec<(Vector, Vector)>>,
-        scramble: Cell<Option<Scramble>>,
+        climb: Cell<Option<Climb>>,
         dying: Cell<bool>,
         plays_jump: Cell<bool>,
         class: Cell<Option<Animation>>,
@@ -498,8 +498,8 @@ mod tests {
     }
 
     impl Style for Scene {
-        fn scramble(&self) -> Option<Scramble> {
-            self.scramble.get()
+        fn climb(&self) -> Option<Climb> {
+            self.climb.get()
         }
         fn dying(&self) -> bool {
             self.dying.get()
@@ -793,9 +793,9 @@ mod tests {
     }
 
     #[test]
-    fn test_tick_a_scramble_plays_its_own_animation() {
+    fn test_tick_a_climb_plays_its_own_animation() {
         let (scene, body) = body();
-        scene.scramble.set(Some(Scramble {
+        scene.climb.set(Some(Climb {
             animation: Some((CLIMB, Some(0.5))),
             jumps: false,
             began: 0.0,
@@ -806,9 +806,9 @@ mod tests {
     }
 
     #[test]
-    fn test_tick_a_scramble_that_jumps_plays_its_jump_start_then_the_fall() {
+    fn test_tick_a_climb_that_jumps_plays_its_jump_start_then_the_fall() {
         let (scene, body) = body();
-        scene.scramble.set(Some(Scramble {
+        scene.climb.set(Some(Climb {
             animation: None,
             jumps: true,
             began: 1.0,
@@ -822,10 +822,10 @@ mod tests {
     }
 
     #[test]
-    fn test_tick_a_scramble_that_does_not_jump_plays_the_class_or_its_own() {
+    fn test_tick_a_climb_that_does_not_jump_plays_the_class_or_its_own() {
         let (scene, body) = body();
         scene.on_ground.set(false);
-        scene.scramble.set(Some(Scramble {
+        scene.climb.set(Some(Climb {
             animation: None,
             jumps: false,
             began: 0.0,
@@ -835,7 +835,7 @@ mod tests {
         assert_eq!(
             body.activity().expect("an activity"),
             STANDING,
-            "no jump in a scramble that is none"
+            "no jump in a climb that is none"
         );
     }
 

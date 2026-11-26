@@ -59,7 +59,7 @@ function ENT:Team() return self:GetNW2Int("ws_team", TEAM_UNASSIGNED) end
 
 -------------------------------------------------------------------------------
 -- The update: NextSoldier, its behaviour at its Behavior's root (action_registry; derives
--- from base_nextbot2's NextBot2). Each update, alive and not scrambling or switched off, the
+-- from base_nextbot2's NextBot2). Each update, alive and not climbing or switched off, the
 -- class's own (CustomThink), its pace and its intention (which looks, through its senses).
 -- It contains the class's first engine action (base_nextbot2's InitialAction).
 
@@ -69,7 +69,7 @@ local Soldier = action_registry.Register("NextSoldier", {}, "NextBot2")
 function Soldier:Update(me, interval)
 	if not me:IsAlive() then return self:Continue() end
 	me:CustomThink()
-	if me:IsScrambling() or me:IsAIDisabled() then return self:Continue() end
+	if me:IsClimbing() or me:IsAIDisabled() then return self:Continue() end
 	action_registry.Get("NextBot2").Update(self, me, interval)
 	me:IntentionUpdate(interval)
 	return self:Continue()
@@ -80,7 +80,7 @@ ENT.Behavior = "NextSoldier"
 -- Whether an engine action may steer its body: the engine updates one whatever the body
 -- is doing, where its intention waits.
 function ENT:MayAct()
-	return self:IsAlive() and not self:IsScrambling() and not self:IsAIDisabled()
+	return self:IsAlive() and not self:IsClimbing() and not self:IsAIDisabled()
 end
 
 -------------------------------------------------------------------------------

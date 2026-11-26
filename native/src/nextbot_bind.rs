@@ -20,7 +20,7 @@ use crate::engine::{binding, entity_at, index_of_entity, push_entity, push_vecto
 use crate::engine_world::EngineWorld;
 use crate::layout::{GET_BODY, GET_VISION, INEXTBOT_OFFSET};
 use crate::nextbot::body::{
-    Anatomy, Animation, CLuaNextBotBody, Frame, JumpPhase, Scramble, Style, CROUCH_HEIGHT,
+    Anatomy, Animation, CLuaNextBotBody, Frame, JumpPhase, Climb, Style, CROUCH_HEIGHT,
 };
 use crate::nextbot::known::{Event, Track, SCAN_MIN};
 use crate::nextbot::vision::{phase_of, CLuaNextBotVision, FocusChange, Hostility, Overrides, Settings};
@@ -301,12 +301,12 @@ impl Anatomy for LuaBody {
 }
 
 impl Style for LuaBody {
-    fn scramble(&self) -> Option<Scramble> {
+    fn climb(&self) -> Option<Climb> {
         // SAFETY: as `says`
         unsafe {
             ask(
                 self.host.0,
-                "Scramble",
+                "Climb",
                 |_| 0,
                 |l| {
                     if l.type_of(-1) != TTABLE {
@@ -316,7 +316,7 @@ impl Style for LuaBody {
                     l.getfield(top, c"jumps");
                     let jumps = l.toboolean(-1) != 0;
                     l.settop(top);
-                    Some(Scramble {
+                    Some(Climb {
                         animation: field_number(l, top, c"act").map(|act| {
                             (act as i32, field_number(l, top, c"rate").map(|r| r as f32))
                         }),
@@ -566,7 +566,7 @@ pub(crate) unsafe extern "C-unwind" fn sight_leave(l: L) -> c_int {
 /// solidMask = n }` (a crouch as high as a crouching player's, where none is said),
 /// `body`'s methods those of `Anatomy` and `Style` (`OnGround`, `Moving`, `Activity`,
 /// `StartActivity`, `SetPlaybackRate`, `FrameAdvance`, `BodyMoveXY`, `SetCollisionBounds`;
-/// `Scramble`, `Dying`, `Refresh`, `Aim`, `PlaysJump`, `JumpAct`, `ClassAnimation`,
+/// `Climb`, `Dying`, `Refresh`, `Aim`, `PlaysJump`, `JumpAct`, `ClassAnimation`,
 /// `DefaultAnimation`), called with the table and the bot, then the call's own arguments.
 pub(crate) unsafe extern "C-unwind" fn body(l: L) -> c_int {
     l.settop(2);
