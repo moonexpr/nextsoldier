@@ -10,13 +10,15 @@
 -- sweeps a walker across before it links them (ws/sv_nav.lua).
 --
 -- Areas are { id, lo, hi }, their extents, with lo and hi { x, y, z }.
+--
+-- The navmesh extension (extensions/navmesh.lua) reads its sprint jumps for GMod's
+-- navmesh; its rules keep the name nextsoldier.world.nav_gaps, which WetSands' nav
+-- repair (sv_nav.lua, nav_clearance.lua) reads.
 local max, min, abs, ceil, sqrt = math.max, math.min, math.abs, math.ceil, math.sqrt
 local Trajectory = math.trajectory
 local ipairs = ipairs
 local Grid = world.grid
 local PairMap = world.pairmap
--- read as it is used: the locomotion collection loads after the world's
-local nextsoldier = nextsoldier
 module ("nextsoldier.world.nav_gaps")
 
 GAP_MAX = 50 -- two of the generator's 25-unit steps

@@ -94,6 +94,29 @@ function BodyHost.DefaultAnimation(_, bot)
 	return { act = act, rate = rate }
 end
 
+-- What a body plays on a ladder, the first its model has: a player model's
+-- climbing loop, an HL2 NPC's climb; TF2's bodies have no climb (TF2 has no
+-- ladders), and hang as they do in a jump.
+local LADDER_DOWN_ACT = ACT_CLIMB_DOWN
+local LADDER_ACTS = { ACT_ZOMBIE_CLIMB_UP, ACT_CLIMB_UP, ACT_MP_JUMP_FLOAT_PRIMARY }
+
+-- self.state.body: what a class keeps of its own on its body, and what other components ask
+-- of the body.
+local BodyState = {}
+BodyState.__index = BodyState
+
+-- What it plays on a ladder -> act, rate: going down, its own climb down; else the first
+-- climb its model has, played backward going down; nil for a body with none.
+function BodyState:LadderAnimation(down)
+	local bot = self.bot
+	local function Has(act) return bot:SelectWeightedSequence(act) >= 0 end
+	if down and Has(LADDER_DOWN_ACT) then return LADDER_DOWN_ACT, 1 end
+	for _, act in ipairs(LADDER_ACTS) do
+		if Has(act) then return act, down and -1 or 1 end
+	end
+	return nil
+end
+
 local Body = {}
 
 -- Its body made from its profile (BodyDefaults): its model, its blood, and its hull standing
@@ -116,7 +139,7 @@ function Body.Initialize(bot)
 		crouchHeight = bot.CrouchHeight,
 		solidMask = bot:GetSolidMask(),
 	})
-	return {}
+	return setmetatable({ bot = bot }, BodyState)
 end
 
 -------------------------------------------------------------------------------

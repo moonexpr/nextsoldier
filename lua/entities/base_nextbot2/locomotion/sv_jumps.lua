@@ -3,7 +3,6 @@
 -- (sv_locomotion); the retry and the hop asked for are self.state.loco's.
 
 local Leap = include("sv_leap.lua")
-local NavGaps = nextsoldier.world.nav_gaps
 local Host = nextsoldier.host
 
 -- A path segment's type (GMod's PathFollower goals, NextBot's SegmentType).
@@ -42,7 +41,7 @@ end
 -- its run, jump or gravity change or the jumps are laid again.
 function ENT:SprintTold()
 	local run, height, gravity = self:SprintLimits()
-	local key = run .. " " .. height .. " " .. gravity .. " " .. NavGaps.SprintGeneration()
+	local key = run .. " " .. height .. " " .. gravity .. " " .. navmesh.GetSprintGeneration()
 	local loco = self.state.loco
 	if loco.sprintToldKey ~= key then loco.sprintToldKey, loco.sprintTold = key, {} end
 	return loco.sprintTold
@@ -53,7 +52,7 @@ end
 -- path's cost refuses the link where it cannot (GetPathGenerator).
 function ENT:SprintJumpOf(fromId, toId)
 	if not self.LocomotionDefaults.SprintJumps then return nil end
-	local jump = NavGaps.SprintOf(fromId, toId)
+	local jump = navmesh.GetSprintJump(fromId, toId)
 	if not jump then return nil end
 	local run, height, gravity = self:SprintLimits()
 	if not Leap.Sprint(jump.from, jump.to, run, height, gravity) then return nil end

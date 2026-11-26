@@ -9,13 +9,11 @@
 --   PrecisePath(goal)    a spot to stand on exactly: through a doorway, a
 --                        small gap, a window, over complex geometry
 
-local Ladder = nextsoldier.locomotion.ladder
-local Pursuit = nextsoldier.locomotion.pursuit
+local Ladder = include("sv_ladder.lua")
 local Model = include("sv_model.lua")
-local NavGaps = nextsoldier.world.nav_gaps
 local Host = nextsoldier.host
 
-local CHASE, FOLLOW, PRECISE = Pursuit.Mode("chase"), Pursuit.Mode("follow"), Pursuit.Mode("precise")
+local CHASE, FOLLOW, PRECISE = Path.Mode("chase"), Path.Mode("follow"), Path.Mode("precise")
 -- A path's segment types (Path:GetAllSegments) climbed or jumped (sv_jumps).
 local CLIMB_UP, JUMP_OVER_GAP = 2, 3
 -- A chased target's lead point is kept only on the nav mesh this near it;
@@ -28,11 +26,6 @@ local LEAD_ON_MESH = 64
 local FOLLOW_HOLD = 0.5
 -- A point looked at along a path, at eye height.
 local LOOK_HEIGHT = Vector(0, 0, 64)
--- What a body plays on a ladder, the first its model has: a player model's
--- climbing loop, an HL2 NPC's climb; TF2's bodies have no climb (TF2 has no
--- ladders), and hang as they do in a jump.
-local LADDER_DOWN_ACT = ACT_CLIMB_DOWN
-local LADDER_ACTS = { ACT_ZOMBIE_CLIMB_UP, ACT_CLIMB_UP, ACT_MP_JUMP_FLOAT_PRIMARY }
 -- It steps and jumps as its host says: a stair step, and as high as a crouch
 -- jump reaches (it does not tuck its legs).
 local STEP_HEIGHT, JUMP_HEIGHT = Host.current:Movement()
@@ -70,10 +63,10 @@ function Loco.New(bot)
 		goal = nil,
 		mode = nil,
 		-- no path computed again for that goal until then, the last having
-		-- found no way to it (Pursuit.FailWait)
+		-- found no way to it (Path.FailWait)
 		failUntil = 0,
 		-- its own scale on its paths' age limit, so a wave does not repath together
-		ageScale = Pursuit.AgeScale(bot:EntIndex()),
+		ageScale = Path.AgeScale(bot:EntIndex()),
 		-- a chased target approached straight on, off its path (Chase), or nil
 		approach = nil,
 		-- when its intention last asked it to move (Move, Chase)
@@ -135,7 +128,7 @@ function Loco:Traits(path)
 	local traits, born = self.traits, CurTime() - path:GetAge()
 	if traits and traits.path == path and math.abs(traits.born - born) < 0.001 then return traits end
 	traits = { path = path, born = born, ladder = false, climb = false, sprint = false }
-	local sprints, prior = NavGaps.SprintLinks(), nil
+	local sprints, prior = navmesh.GetSprintLinks(), nil
 	for _, segment in ipairs(path:GetAllSegments() or {}) do
 		if IsValid(segment.ladder) then traits.ladder = true end
 		if segment.type == CLIMB_UP or segment.type == JUMP_OVER_GAP then traits.climb = true end
@@ -158,16 +151,16 @@ function Loco:Repath()
 	self.failUntil = 0
 end
 
--- The most links one search prices (Pursuit.SEARCH_LINKS): nextbot2_path_links.
-local PATH_LINKS = CreateConVar("nextbot2_path_links", tostring(Pursuit.SEARCH_LINKS), FCVAR_ARCHIVE,
+-- The most links one search prices (Path.SEARCH_LINKS): nextbot2_path_links.
+local PATH_LINKS = CreateConVar("nextbot2_path_links", tostring(Path.SEARCH_LINKS), FCVAR_ARCHIVE,
 	"The most links one NextBot2 path search prices before it gives up (0: no limit)", 0)
 
 -- The path computed, and when a debugger watches (DebugPathWatch), its
 -- report raised as OnPathComputed: the route, its cost, and how long it took.
 local function ComputePath(bot, path, goal)
-	-- its cost bounded (Pursuit.SearchBound): a route already dearer than the bound is no
+	-- its cost bounded (Path.SearchBound): a route already dearer than the bound is no
 	-- route, so a search for a goal it cannot reach stops there rather than draining the mesh
-	local bound = Pursuit.SearchBound(bot:GetPos():Distance(goal))
+	local bound = Path.SearchBound(bot:GetPos():Distance(goal))
 	-- and its links counted (nextbot2_path_links): past them each is refused, and the path is
 	-- made to the area nearest its goal the search reached, as for a goal it cannot reach
 	local links = PATH_LINKS:GetInt()
@@ -227,21 +220,21 @@ local function ComputePath(bot, path, goal)
 	return found
 end
 
--- The path searches every bot's ticks share (Pursuit's budget): nextbot2_path_budget_ms a tick.
-local PATH_BUDGET = CreateConVar("nextbot2_path_budget_ms", tostring(Pursuit.PATH_BUDGET * 1000), FCVAR_ARCHIVE,
+-- The path searches every bot's ticks share (Path's budget): nextbot2_path_budget_ms a tick.
+local PATH_BUDGET = CreateConVar("nextbot2_path_budget_ms", tostring(Path.PATH_BUDGET * 1000), FCVAR_ARCHIVE,
 	"What NextBot2 bots' path searches may spend together in one tick, in ms; the rest wait a tick (0: no limit)",
 	0, 1000)
-local budget = Pursuit.NewBudget()
+local budget = Path.NewBudget()
 -- What a bot with no path yet is given while its search waits its turn: never computed, so never
 -- valid.
 local waiting
 
 -- Its path to goal in a pursuit mode, planned again as the mode says
--- (Pursuit.Decide): kept while young or failing, retuned for the same goal
+-- (Path.Decide): kept while young or failing, retuned for the same goal
 -- by another mode, else computed. Whether it was made afresh (none, another
 -- mode's, or for a goal moved away), and whether it was planned now: planned
 -- only, not followed. tolerance, when given, overrides the mode's. A path
--- that finds no way holds its goal a while (Pursuit.FailWait): the path
+-- that finds no way holds its goal a while (Path.FailWait): the path
 -- given back stays invalid until then. A search the tick's budget refuses waits a tick: the path
 -- it has is given back (or one never valid), and the fourth result says it waits.
 function Loco:Plan(mode, goal, tolerance, now)
@@ -249,7 +242,7 @@ function Loco:Plan(mode, goal, tolerance, now)
 	local valid = path and path:IsValid() or false
 	local distance = bot:GetPos():Distance(goal)
 	local moved = self.goal and self.goal:Distance(goal) or math.huge
-	local decision = Pursuit.Decide(mode, {
+	local decision = Path.Decide(mode, {
 		valid = valid,
 		mode = self.mode,
 		moved = moved,
@@ -260,8 +253,7 @@ function Loco:Plan(mode, goal, tolerance, now)
 	})
 	if decision == "keep" then return path, false, false end
 	if decision == "retune" then
-		path:SetMinLookAheadDistance(mode.lookahead)
-		path:SetGoalTolerance(tolerance or mode.tolerance)
+		Path.Calibrate(path, mode, tolerance)
 		self.mode = mode
 		return path, false, false
 	end
@@ -274,17 +266,15 @@ function Loco:Plan(mode, goal, tolerance, now)
 		end
 		return path, false, false, true
 	end
-	local afresh = not valid or mode ~= self.mode or Pursuit.Away(mode, moved, distance)
-	path = Path("Follow")
-	path:SetMinLookAheadDistance(mode.lookahead)
-	path:SetGoalTolerance(tolerance or mode.tolerance)
+	local afresh = not valid or mode ~= self.mode or Path.Away(mode, moved, distance)
+	path = Path(mode.name, tolerance)
 	-- a goal off the mesh is not searched: it fails at once, and waits as any failure
 	local began = SysTime()
-	local found = IsValid(navmesh.GetNearestNavArea(goal, false, Pursuit.GOAL_SNAP)) and ComputePath(bot, path, goal)
+	local found = IsValid(navmesh.GetNearestNavArea(goal, false, Path.GOAL_SNAP)) and ComputePath(bot, path, goal)
 	budget:Spend(tick, SysTime() - began)
 	bot:SpendBattery("RepathCost")
 	self.path, self.goal, self.mode = path, goal, mode
-	self.failUntil = found and 0 or now + Pursuit.FailWait(distance)
+	self.failUntil = found and 0 or now + Path.FailWait(distance)
 	return path, afresh, true
 end
 
@@ -342,7 +332,7 @@ end
 
 -- Chases a moving target, as TF2's ChasePath: close on level ground with
 -- nothing between them, straight at it; else along a path to where it is
--- going (Pursuit.Lead, kept only on the nav mesh), made again often. What
+-- going (Path.Lead, kept only on the nav mesh), made again often. What
 -- Move answers, or "reached" once within the chase's tolerance.
 function Loco:Chase(target, now)
 	local bot = self.bot
@@ -350,13 +340,13 @@ function Loco:Chase(target, now)
 	local from, at = bot:GetPos(), target:GetPos()
 	local distance = from:Distance(at)
 	if distance <= CHASE.tolerance then return "reached" end
-	if Pursuit.Direct(CHASE, distance, at.z - from.z) and Clear(bot, from, at, target) then
+	if Path.Direct(CHASE, distance, at.z - from.z) and Clear(bot, from, at, target) then
 		if now >= self.stillUntil then
 			self.approach, self.followedAt = target, now
 		end
 		return "moving"
 	end
-	local lead = Pursuit.Lead(at, target:GetVelocity(), distance, bot.loco:GetDesiredSpeed())
+	local lead = Path.Lead(at, target:GetVelocity(), distance, bot.loco:GetDesiredSpeed())
 	local goal = Vector(lead.x, lead.y, lead.z)
 	if not IsValid(navmesh.GetNearestNavArea(goal, false, LEAD_ON_MESH, false, true)) then goal = at end
 	return self:Move(CHASE, goal, nil, now)
@@ -431,7 +421,8 @@ local function NextLadderMove(path)
 	return after and IsValid(after.ladder) and after or nil
 end
 
--- A climb of the ladder its path has brought it to (nextsoldier.locomotion.ladder), onto
+-- A climb of the ladder its path has brought it to (sv_ladder, and the ladder's own
+-- geometry: the navmesh extension's GetClimbPoints, GetLandingNear), onto
 -- the area the move enters, crouched if that area asks it; its path planned
 -- again from there: whether it began one. Facing the ladder all the way.
 function ENT:ClimbPathLadder(path)
@@ -440,20 +431,11 @@ function ENT:ClimbPathLadder(path)
 	local mins, maxs = self:GetCollisionBounds()
 	if not Ladder.CanMount(self:GetPos(), move.pos, maxs.z - mins.z) then return false end
 	local ladder, area = move.ladder, move.area
-	local q = {
-		from = self:GetPos(),
-		bottom = ladder:GetBottom(),
-		top = ladder:GetTop(),
-		normal = ladder:GetNormal(),
-		halfWidth = math.max(maxs.x, maxs.y),
-		down = move.type == Ladder.DOWN,
-	}
-	local near = q.down and q.bottom or q.top
-	q.landing = Ladder.Landing(area:GetClosestPointOnArea(near), area:GetCenter(), q.halfWidth)
-	local climb = Ladder.Climb(q)
-	local act, rate = Ladder.Animation(function(candidate) return self:SelectWeightedSequence(candidate) >= 0 end,
-		LADDER_DOWN_ACT, LADDER_ACTS, q.down)
-	self:SetAngles(Angle(0, (-q.normal):Angle().y, 0))
+	local down, halfWidth = move.type == Ladder.DOWN, math.max(maxs.x, maxs.y)
+	local landing = area:GetLandingNear(down and ladder:GetBottom() or ladder:GetTop(), halfWidth)
+	local climb = Ladder.Climb(ladder:GetClimbPoints(self:GetPos(), halfWidth, landing, down, Ladder.LIP))
+	local act, rate = self.state.body:LadderAnimation(down)
+	self:SetAngles(Angle(0, (-ladder:GetNormal()):Angle().y, 0))
 	self:StartClimb({
 		duration = climb.duration,
 		at = function(t)
@@ -503,7 +485,7 @@ function ENT:PathCostSpec(cost, bound, links)
 		cost = cost,
 		jumpHeight = self.loco:GetJumpHeight(),
 		deathDropHeight = self.loco:GetDeathDropHeight(),
-		sprints = NavGaps.SprintLinks(),
+		sprints = navmesh.GetSprintLinks(),
 		sprintJump = sprintJumps and function(fromId, toId) return self:SprintJumpOf(fromId, toId) ~= nil end or nil,
 		sprintTold = sprintJumps and self:SprintTold() or nil,
 		extra = self.OnComputePath ~= DEFAULT_ON_COMPUTE_PATH

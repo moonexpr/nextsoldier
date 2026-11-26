@@ -52,7 +52,7 @@ Load("nextsoldier/host.lua")
 Load("nextsoldier/world.lua")
 Load("nextsoldier/world/doors.lua")
 Load("nextsoldier/world/portal.lua")
-Load("nextsoldier/world/nav_gaps.lua")
+Load("nextsoldier/extensions/nav_gaps.lua")
 Load("nextsoldier/world/nav_stairs.lua")
 
 -- What a head attends to: native where the binary put it at its global (it keeps
@@ -68,12 +68,17 @@ LoadServer("nextsoldier/body/melee_interval.lua")
 LoadServer("nextsoldier/body/watching.lua")
 Load("nextsoldier/body/weapons.lua")
 
-Load("nextsoldier/locomotion/ladder.lua")
 Load("nextsoldier/locomotion/probe.lua")
-Load("nextsoldier/locomotion/pursuit.lua")
 Load("nextsoldier/locomotion/reach_memo.lua")
 Load("nextsoldier/locomotion/route_record.lua")
 Load("nextsoldier/locomotion/route_walk.lua")
+
+-- Extensions to GMod's libraries: the nav mesh's sprint jumps and ladders, and Path's
+-- followers calibrated by pursuit mode (each installs itself on the server).
+Load("nextsoldier/extensions/nav_ladder.lua")
+LoadServer("nextsoldier/extensions/navmesh.lua")
+Load("nextsoldier/extensions/pursuit.lua")
+LoadServer("nextsoldier/extensions/path.lua")
 
 Load("nextsoldier/senses.lua")
 LoadServer("nextsoldier/senses/sight.lua")

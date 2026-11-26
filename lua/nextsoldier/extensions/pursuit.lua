@@ -1,5 +1,5 @@
 -- How a soldier's path is kept to its goal, by one of three modes, each a
--- tool for its own job:
+-- tool for its own job (Path makes a follower for each: extensions/path.lua):
 --   chase    a moving target: led to where it is going, the path made again
 --            often, and approached straight on once close on level ground
 --            (as TF2's ChasePath)
@@ -10,8 +10,9 @@
 --            units of its goal, cuts no corners, and is kept until the goal
 --            moves at all
 -- Points are tables of x, y, z; distances in units, times in seconds.
-local error, huge, max, min, setmetatable, tostring = error, math.huge, math.max, math.min, setmetatable, tostring
-module ("nextsoldier.locomotion.pursuit")
+local error, huge, max, min, pairs, setmetatable, tostring = error, math.huge, math.max, math.min, pairs, setmetatable,
+	tostring
+module ("nextsoldier.extensions.pursuit")
 
 -- The most a chased target is led by: where it will be this far ahead.
 LEAD_MAX = 0.5
@@ -84,6 +85,9 @@ MODES =
 		looksAhead = true
 	}
 }
+
+-- Each mode knows its own name (the follower Path makes for it).
+for name, mode in pairs (MODES) do mode.name = name end
 
 -- The mode named, or an error for a name not one of the three.
 function Mode (name)
