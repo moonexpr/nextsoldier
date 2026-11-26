@@ -1,0 +1,59 @@
+-- Speech: what a bot says by the response rules (lua/autorun/server/responserules.lua,
+-- the ResponseRules service), and the line played: a sound (speak), one of a sentence
+-- group's sentences (sentence: nextsoldier.body.sentences, from the game's
+-- scripts/sentences.txt), or text (print, a placeholder). Its state is self.state.speech:
+-- its speaker, whose contexts its rules apply.
+--
+--   ENT:Speak(concept[, criteria]) -> what it said ({ rule, response, delay, soundLevel })
+--     or nil; criteria over its own (SpeechCriteria)
+--   ENT:SpeechCriteria() -> its criteria set: healthfrac, randomnum; a class adds its own
+--     (its affiliation and voice) and calls this through
+local Sentences = nextsoldier.body.sentences
+
+local Speech = {}
+
+function Speech.New()
+	return { speaker = ResponseRules:Speaker() }
+end
+
+-- the game's sentence groups, read once, when a bot first says one
+local groups
+
+local function Groups()
+	if not groups then
+		groups = Sentences.Parse(file.Read("scripts/sentences.txt", "GAME") or "")
+	end
+	return groups
+end
+
+-- What each kind of line does, said by bot at its sound level.
+local PLAY = {
+	speak = function(bot, value, level)
+		bot:EmitSound(value, level, 100, 1, CHAN_VOICE)
+	end,
+	sentence = function(bot, value, level)
+		EmitSentence(Sentences.Draw(Groups(), value, math.random), bot:GetPos(), bot:EntIndex(), CHAN_VOICE, 1, level)
+	end,
+	print = function(bot, value)
+		print(("[%s #%d] %s"):format(bot:GetClass(), bot:EntIndex(), value))
+	end,
+}
+
+function ENT:SpeechCriteria()
+	local most = self:GetMaxHealth()
+	return {
+		healthfrac = most > 0 and self:Health() / most or 0,
+		randomnum = math.random(0, 100),
+	}
+end
+
+function ENT:Speak(concept, criteria)
+	local set = self:SpeechCriteria()
+	for key, value in pairs(criteria or {}) do set[key] = value end
+	local label = ("%s #%d"):format(self:GetClass(), self:EntIndex())
+	local said = ResponseRules:Speak(self.state.speech.speaker, concept, set, CurTime(), label)
+	if said then PLAY[said.response.kind](self, said.response.value, said.soundLevel) end
+	return said
+end
+
+return Speech

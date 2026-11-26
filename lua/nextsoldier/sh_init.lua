@@ -63,6 +63,8 @@ Load("nextsoldier/body/jump.lua")
 Load("nextsoldier/body/noise.lua")
 Load("nextsoldier/body/player_body.lua")
 Load("nextsoldier/body/responserules.lua")
+LoadServer("nextsoldier/body/sentences.lua")
+LoadServer("nextsoldier/body/melee_interval.lua")
 Load("nextsoldier/body/weapons.lua")
 
 Load("nextsoldier/locomotion.lua")

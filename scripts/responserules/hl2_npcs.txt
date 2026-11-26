@@ -1,0 +1,114 @@
+// HL2's NPCs: what a NextBot2 with an HL2 NPC's voice says when it is hurt
+// and when it dies, as the engine's NPCs say it in code (Source SDK 2013:
+// CNPC_Combine::PainSound and DeathSound, CNPC_MetroPolice's), each line a
+// sentence group of scripts/sentences.txt. Included after combine.txt, whose
+// affiliation and voice criteria it shares.
+//
+// A speaker's criteria set for these, as base_nextbot2 gives it
+// (sv_speech.lua): its class's affiliation and voice, and
+//   healthfrac   its health over its most, 0..1, after the hit (hurt, the
+//                bot is told before its health drops, and passes it on)
+// plus the contexts its rules applied.
+//
+// An NPC says a pain line once a second at most (m_flNextPainSoundTime), and
+// its light and heavy lines once in its life (bits_MEMORY_PAIN_LIGHT_SOUND,
+// bits_MEMORY_PAIN_HEAVY_SOUND): contexts it keeps, by these rules.
+
+criterion "ConceptPain" "Concept" "TLK_NS_PAIN" required
+criterion "ConceptDeath" "Concept" "TLK_NS_DEATH" required
+criterion "NotPainRecent" "PainRecent" "!=1" required weight 0
+criterion "NotSaidPainLight" "SaidPainLight" "!=1" required weight 0
+criterion "NotSaidPainHeavy" "SaidPainHeavy" "!=1" required weight 0
+// a filter alone, as the metrocop's healthRatio > 0 is: it outscores no rule
+criterion "HealthAboveZero" "healthfrac" ">0" required weight 0
+criterion "HealthAbove80" "healthfrac" ">0.8" required
+criterion "HealthAbove90" "healthfrac" ">0.9" required
+criterion "HealthBelow25" "healthfrac" "<0.25" required
+
+// The soldier -------------------------------------------------------------------
+
+// barely hurt, the first time: a taunt
+response PainLightCombineSoldier
+{
+	sentence "COMBINE_TAUNT" nodelay
+}
+rule PainLightCombineSoldier
+{
+	criteria ConceptPain IsCombine IsSoldierVoice NotPainRecent NotSaidPainLight HealthAbove90
+	ApplyContext "SaidPainLight:1,PainRecent:1:1"
+	response PainLightCombineSoldier
+}
+// near death, the first time: a call for cover
+response PainHeavyCombineSoldier
+{
+	sentence "COMBINE_COVER" nodelay
+}
+rule PainHeavyCombineSoldier
+{
+	criteria ConceptPain IsCombine IsSoldierVoice NotPainRecent NotSaidPainHeavy HealthBelow25
+	ApplyContext "SaidPainHeavy:1,PainRecent:1:1"
+	response PainHeavyCombineSoldier
+}
+response PainCombineSoldier
+{
+	sentence "COMBINE_PAIN" nodelay
+}
+rule PainCombineSoldier
+{
+	criteria ConceptPain IsCombine IsSoldierVoice NotPainRecent
+	ApplyContext "PainRecent:1:1"
+	response PainCombineSoldier
+}
+response DeathCombineSoldier
+{
+	sentence "COMBINE_DIE" nodelay
+}
+rule DeathCombineSoldier
+{
+	criteria ConceptDeath IsCombine IsSoldierVoice
+	response DeathCombineSoldier
+}
+
+// The metrocop ------------------------------------------------------------------
+
+// near death, the first time: heavily, and never lightly after
+response PainHeavyCombineMetrocop
+{
+	sentence "METROPOLICE_PAIN_HEAVY" nodelay
+}
+rule PainHeavyCombineMetrocop
+{
+	criteria ConceptPain IsCombine IsMetrocopVoice NotPainRecent NotSaidPainHeavy HealthAboveZero HealthBelow25
+	ApplyContext "SaidPainHeavy:1,SaidPainLight:1,PainRecent:1:1"
+	response PainHeavyCombineMetrocop
+}
+// barely hurt, the first time: lightly
+response PainLightCombineMetrocop
+{
+	sentence "METROPOLICE_PAIN_LIGHT" nodelay
+}
+rule PainLightCombineMetrocop
+{
+	criteria ConceptPain IsCombine IsMetrocopVoice NotPainRecent NotSaidPainLight HealthAbove80
+	ApplyContext "SaidPainLight:1,PainRecent:1:1"
+	response PainLightCombineMetrocop
+}
+response PainCombineMetrocop
+{
+	sentence "METROPOLICE_PAIN" nodelay
+}
+rule PainCombineMetrocop
+{
+	criteria ConceptPain IsCombine IsMetrocopVoice NotPainRecent HealthAboveZero
+	ApplyContext "PainRecent:1:1"
+	response PainCombineMetrocop
+}
+response DeathCombineMetrocop
+{
+	sentence "METROPOLICE_DIE" nodelay
+}
+rule DeathCombineMetrocop
+{
+	criteria ConceptDeath IsCombine IsMetrocopVoice
+	response DeathCombineMetrocop
+}

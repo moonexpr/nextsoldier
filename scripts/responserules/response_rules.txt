@@ -5,7 +5,8 @@
 // the rules themselves are by the speaker model's affiliation (HL2's sides),
 // one file each, included below (paths relative to scripts/).
 //
-// Not played here, and refused when loaded: scene and sentence lines,
+// A sentence line names a sentence group (scripts/sentences.txt), one of
+// whose sentences is said. Not played here, and refused when loaded: scene lines,
 // predelay, weapondelay, stop_on_nonidle, displayfirst, displaylast,
 // applyContextToWorld.
 //
@@ -111,6 +112,10 @@ criterion "NotSaidTaunt" "SaidTaunt" "!=1" required weight 0
 
 #include "responserules/combine.txt"
 #include "responserules/rebel.txt"
+
+// HL2's NPCs' pain and death, by voice (after combine.txt, whose criteria it shares)
+
+#include "responserules/hl2_npcs.txt"
 
 // Gestures, whoever plays them ---------------------------------------------------
 

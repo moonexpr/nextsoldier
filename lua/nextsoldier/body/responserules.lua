@@ -51,6 +51,10 @@ CONCEPT_ENEMY_KILLED = "TLK_NS_ENEMY_KILLED"
 CONCEPT_ALLY_DOWN = "TLK_NS_ALLY_DOWN"
 CONCEPT_CONTACT_LOST = "TLK_NS_CONTACT_LOST"
 CONCEPT_IDLE = "TLK_NS_IDLE"
+-- A bot hurt, and killed (base_nextbot2's speech; HL2's NPCs' PainSound and
+-- DeathSound: scripts/responserules/hl2_npcs.txt), heard by all near.
+CONCEPT_PAIN = "TLK_NS_PAIN"
+CONCEPT_DEATH = "TLK_NS_DEATH"
 ALLY_DOWN_RANGE = 1500
 IDLE_INTERVAL = 5
 

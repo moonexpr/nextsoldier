@@ -24,7 +24,7 @@ DEFAULT_DELAY = { 2.8, 3.2 }
 
 local ROOT = { ["#include"] = true, response = true, enumeration = true, criteria = true, criterion = true, rule = true }
 -- response kinds and options known to Source that this engine does not play
-local UNPLAYED_KINDS = { scene = true, sentence = true }
+local UNPLAYED_KINDS = { scene = true }
 local UNPLAYED_OPTIONS = { predelay = true, weapondelay = true, stop_on_nonidle = true, displayfirst = true, displaylast = true }
 
 -- Tokens --------------------------------------------------------------------------

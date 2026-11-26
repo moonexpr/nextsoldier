@@ -6,6 +6,8 @@
 --   body    sv_body         self.body, its CLuaNextBotBody: hull, posture, animation
 --   vision  sv_vision       self.vision, its CLuaNextBotVision: what it sees and hears, its
 --                           enemy; and its attention, what its head looks at
+--   speech  sv_speech       what it says by the response rules (ENT:Speak), and the line played
+--   melee   sv_melee        what it measures of a victim for a swing's blow (MeleeInterval)
 --   root    sv_main         its behaviour, at its Behavior's top (ENT.Behavior), and its
 --                           legs beside it (ENT.Legs)
 --   life    here            alive, lingering, its death sequence
@@ -17,6 +19,8 @@ local Loco = include("sv_locomotion.lua")
 include("sv_jumps.lua")
 local Body = include("sv_body.lua")
 local Attending = include("sv_vision.lua")
+local Speech = include("sv_speech.lua")
+include("sv_melee.lua")
 include("sv_main.lua")
 
 local Action = nextsoldier.behavior.action
@@ -105,6 +109,7 @@ function ENT:Initialize()
 		state.battery = NewBattery(self)
 		self:SetupVision()
 		state.attention = Attending.New(self)
+		state.speech = Speech.New()
 	end)
 	if not made then
 		Refuse(self, "its components were refused: " .. tostring(why))

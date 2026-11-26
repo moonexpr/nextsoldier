@@ -27,9 +27,10 @@ local MIN_SCORE = 0.001
 local MAX_DEPTH = 8
 
 -- The kinds of line a response group holds (response_rules.txt's
--- responsetype): a sound to speak, text to print (a placeholder), another
--- group by name. TF2's scene and sentence are not played here.
-KINDS = { speak = true, print = true, response = true }
+-- responsetype): a sound to speak, a sentence group (scripts/sentences.txt,
+-- nextsoldier.body.sentences) one of whose sentences is said, text to print
+-- (a placeholder), another group by name. TF2's scene is not played here.
+KINDS = { speak = true, sentence = true, print = true, response = true }
 
 -- soundflags.h's soundlevel_t names (SNDLVL_<n>dB is n).
 SOUND_LEVELS =
