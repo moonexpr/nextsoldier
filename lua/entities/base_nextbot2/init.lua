@@ -262,6 +262,11 @@ function ENT:Think()
 		self:DrainVision()
 		self.state.attention:Update(now)
 	end
+	-- its body every tick, as a player's animates, not at the NextBot update's pace
+	-- (nb_update_frequency, a tenth of a second): its animation, its aim's pan (a tick's
+	-- worth each) and its pose. The engine's BodyUpdate still ticks it; a tick at a game
+	-- time it already ticked at does nothing.
+	if self.body then self.body:Tick() end
 	self:NextThink(CurTime())
 	return true
 end
