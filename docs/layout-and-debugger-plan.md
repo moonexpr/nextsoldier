@@ -620,8 +620,8 @@ is called a task here (`PathTask`, `GiveTask`, `UpdateTask`, `behavior/sv_task.l
   are in Club Random's `test_npc_pathfollower.lua`).
 Live checks still owed (instance 2, after fast-forwarding Sandcastle's copies):
 1. No Lua errors at boot, on both realms; the stool is listed under NextSoldier.
-2. Left-click spawns a follower (Chell needs Portal 2 mounted; another model
-   otherwise); right-click sends it; it walks there, the overlay drawing its
+2. Left-click spawns a follower (Chell, the default, ships with GMod; the TF2
+   models need TF2 mounted); right-click sends it; it walks there, the overlay drawing its
    path, heading and goal; it stops on arrival. "Should hurry?" makes it run.
 3. `ns_pathfollower_send` with two points on the map: the follower walks, prints
    its report, writes it under `data/nextsoldier/pathfollower/`, and is removed.
