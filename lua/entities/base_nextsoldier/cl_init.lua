@@ -9,6 +9,7 @@ local Host = nextsoldier.host
 -- where it really is, from its upper body as it aims (aim_yaw, which reads
 -- 0 to 1 on a client), so its eyes lead while its aim pans after them.
 function ENT:Draw()
+	self:SmoothRender()
 	self:RefreshCache()
 	local net = self.state.net
 	local hint = self:LookPoint()

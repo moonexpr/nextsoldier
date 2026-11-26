@@ -17,6 +17,7 @@
 AddCSLuaFile("cl_init.lua")
 AddCSLuaFile("shared.lua")
 AddCSLuaFile("sh_helpers.lua")
+AddCSLuaFile("body/cl_smooth.lua")
 include("shared.lua")
 local Loco = include("locomotion/sv_locomotion.lua")
 include("locomotion/sv_jumps.lua")
