@@ -1,6 +1,8 @@
 # Plan: base_nextbot2 by component, library extensions, and a NextSoldier debugger
 
-Status: proposed, 2026-11-26. Work happens in this repo (nextsoldier), and
+Status: in progress, 2026-11-26. Phases 1 and 2 are done; Phase 3 is written and
+unit-tested but not yet checked live; Phase 4 has begun. See "Progress and
+hand-off" at the end. Work happens in this repo (nextsoldier), and
 Phase 2 in foundation. Each phase ends with a commit in its submodule, then the
 submodule pointer in Club Random (`nextsoldier: ...`, `foundation: ...`). Tests
 run from Club Random's root with its harness
@@ -499,3 +501,73 @@ Done when:
   and `intention` with the library, so those need a common home first.
 - Inspect and trace operations: a bounded dump of any expression, and a
   recording of calls to a named function.
+
+## Progress and hand-off
+
+State on 2026-11-26, for whoever continues (the repos are pushed: NextSoldier
+to `origin clubrandom/popctrl`, foundation to `origin main`, Club Random to
+`origin sandcastle-base`; pushing needs no confirmation, these repos are
+private).
+
+**Phase 1: done.** base_nextbot2 by component; "scramble" is "climb" (the SDK's
+own `ILocomotion::IsScrambling` keeps its name in the native layout). Live:
+`boot_check` ALIVE, `check_trip` PASS, `reload_entity base_nextbot2` works.
+Club Random's `core/sv_reload.lua` was fixed on the way: it finds NextSoldier's
+entities, resolves includes as GMod does and returns their values, and merges
+each table once when it refreshes live entities (an action class's `__index` is
+itself, which overflowed GMod's `table.Merge`).
+
+**Phase 2: done.** `math.curve` and `math.trajectory` in foundation;
+`base_nextbot2/locomotion/sv_leap.lua` holds the walker's tunables, `VaultFits`
+and `Landing`; `leap.lua` is gone. Checked numerically against the old
+`leap.lua` (agreeing to 6e-14), which showed the old `SprintReach` returned NaN
+for a landing exactly at its apex; `Reach` gives the apex. Live: a citizen's
+leap and hop ran with no Lua errors. Not done from the plan: `At (t)` on
+`math.polyline`, which has a native twin and nothing yet needs it.
+
+**Phase 3: written, unit-tested, not yet live-checked.** In
+`lua/nextsoldier/extensions/`: `nav_gaps.lua` (moved, still published as
+`nextsoldier.world.nav_gaps`, because Sandcastle's WetSands `sv_nav.lua` and
+`includes/nav_clearance.lua` read it), `nav_ladder.lua` (pure),
+`navmesh.lua` (`navmesh.GetSprintJump`, `GetSprintJumps`, `GetSprintLinks`,
+`GetSprintGeneration`, `ClearSprintJumps`; `ladder:GetClimbPoints`,
+`area:GetLandingNear`), `pursuit.lua` (moved; each mode knows its `name`) and
+`path.lua` (the global `Path` is a callable table: `Path ("chase"|"follow"|
+"precise", tolerance)` makes a calibrated follower, `Path ("Follow"|"Chase")`
+is the engine's, `Path.Calibrate` retunes, and pursuit's rules are on it).
+base_nextbot2: `locomotion/sv_ladder.lua` (mounting, the timed climb as a
+`math.curve`), `self.state.body:LadderAnimation (down)`. Next:
+1. Fast-forward Sandcastle's copies (`~/Repositories/jaycemod/addons/nextsoldier`
+   and `.../foundation`, which the server mounts) and restart instance 2.
+   `relaunch 2 gm_mobenix_v3_final` boots on gm_construct and may not change
+   map: send `INSTANCE=2 .devtools/bin/server rcon 'changelevel gm_mobenix_v3_final'`.
+2. Check: no Lua errors; `navmesh.GetSprintJumps ()` answers; a ladder climb
+   (find a map with nav ladders); `check_trip` passes.
+Finding: nothing in Club Random lays sprint jumps. Only WetSands' `sv_nav.lua`
+does (with a hull sweep along each arc), so Club Random's bots never take one.
+Porting that sweep as `navmesh.LaySprintJumps (limits)` is a feature for the
+user to decide on, not part of this restructure.
+
+**Phase 4: begun.** Written and tested, not yet wired in:
+- foundation `timer.cooldowns` (named deadlines on one clock: `Start`,
+  `Extend`, `Active`, `Until`, `Clear`), to replace `failUntil`, `stillUntil`,
+  `impactUntil` and `leapRetry` (the last is read by `sv_jumps.lua`);
+- `base_nextbot2/locomotion/sv_motion.lua`: the per-tick state machine
+  (`idle`, `climbing`, `approaching`, `following`) on
+  `generator.state_machine`, reaching the engine through a `core.port`
+  (`Motion.ENGINE`: Stop, Place, Approach, Follow, ClimbsLadder, Valid,
+  VisibleEnemy, Face); a climb carries a `math.curve` (or `at`, wrapped).
+Next: in `sv_locomotion.lua`, `Loco.New` makes `Motion.New (changing)` and a
+cooldowns on a `{ Now = CurTime }` clock; `Loco:Update` builds an engine
+adapter (checked once with `Motion.ENGINE:Check`) and calls `Motion.Tick`;
+`ClimbUpdate` and the four timestamp fields go; `StartClimb` keeps accepting
+`at` and accepts `curve`. Then live: `check_trip`, a ladder climb.
+Left out of Phase 4 on purpose: the stuck-remedy machine (the remedies live in
+WetSands' AI war; here a stuck bot only reports "obstacle"), and rewriting
+`Plan`/`Move`, whose decision is already pure (`Path.Decide`).
+
+**Phases 5 to 7: not started.**
+
+Working alongside: another session (clubrandom-44) works on the Combine and
+popctrl entities in the same trees and runs instance 1; commit only your own
+paths, never `git stash` a shared tree, and use instance 2.
