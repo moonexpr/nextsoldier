@@ -526,7 +526,7 @@ itself, which overflowed GMod's `table.Merge`).
 and `Landing`; `leap.lua` is gone. Checked numerically against the old
 `leap.lua` (agreeing to 6e-14), which showed the old `SprintReach` returned NaN
 for a landing exactly at its apex; `Reach` gives the apex. Live: a citizen's
-leap and hop ran with no Lua errors. Not done from the plan: `At (t)` on
+leap and hop ran with no Lua errors, and `check_trip` passed (6 of 6). Not done from the plan: `At (t)` on
 `math.polyline`, which has a native twin and nothing yet needs it.
 
 **Phase 3: written, unit-tested, not yet live-checked.** In
