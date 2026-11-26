@@ -238,7 +238,8 @@ function Controller:SendVision(ply, sub, now)
 					sightings[#sightings + 1] = Sighting(ent, other, now)
 				end
 			end
-			local item = { index = bot.index, eyes = ent:EyePos(), yaw = ent:GetAngles().y, sightings = sightings }
+			local fov, notice = Debug.Sight(ent.Sight)
+			local item = { index = bot.index, eyes = ent:EyePos(), yaw = ent:GetAngles().y, fov = fov, notice = notice, sightings = sightings }
 			local enemy = ent.vision:Enemy()
 			if IsValid(enemy) then
 				item.enemy = Sighting(ent, enemy, now)

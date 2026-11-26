@@ -248,17 +248,17 @@ end
 
 local function DrawVision(item)
 	local eyes = item.eyes
-	local left, right = Debug.ConeEdges(eyes, item.yaw, Debug.FIELD_OF_VIEW, Debug.CONE_LENGTH)
+	local left, right = Debug.ConeEdges(eyes, item.yaw, item.fov, Debug.CONE_LENGTH)
 	render.DrawLine(eyes, ToVector(left), CONE_COLOR, false)
 	render.DrawLine(eyes, ToVector(right), CONE_COLOR, false)
 	local last
 	for i = 0, ARC_SEGMENTS do
-		local edge = Debug.ConeEdges(eyes, item.yaw - Debug.FIELD_OF_VIEW / 2 + Debug.FIELD_OF_VIEW * i / ARC_SEGMENTS, 0, Debug.CONE_LENGTH)
+		local edge = Debug.ConeEdges(eyes, item.yaw - item.fov / 2 + item.fov * i / ARC_SEGMENTS, 0, Debug.CONE_LENGTH)
 		local point = ToVector(edge)
 		if last then render.DrawLine(last, point, CONE_COLOR, false) end
 		last = point
 	end
-	Ring(eyes, Debug.NOTICE_NEAR, NOTICE_COLOR)
+	if item.notice > 0 then Ring(eyes, item.notice, NOTICE_COLOR) end
 	for _, sighting in ipairs(item.sightings) do
 		render.DrawLine(eyes, sighting.pos, SightingColor(sighting), false)
 	end

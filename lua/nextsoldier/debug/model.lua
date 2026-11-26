@@ -355,7 +355,7 @@ end
 -------------------------------------------------------------------------------
 -- VISION: what a bot's sight is drawn by. Its field of view and what it notices
 -- wherever it stands are the native vision's defaults (native/src/nextbot/
--- vision.rs: FIELD_OF_VIEW, NOTICE_NEAR), which no class changes; its range
+-- vision.rs: FIELD_OF_VIEW, NOTICE_NEAR), unless its class sets its own (Sight); its range
 -- (SIGHT_RANGE, 15000) is too far to draw, so the cone is CONE_LENGTH long and
 -- the bodies drawn are those within SIGHTINGS_RADIUS of it.
 
@@ -363,6 +363,17 @@ FIELD_OF_VIEW = 150
 NOTICE_NEAR = 200
 CONE_LENGTH = 400
 SIGHTINGS_RADIUS = 1500
+
+-- A bot's field of view and notice: its class's (ENT.Sight's fieldOfView and
+-- noticeNear, which base_nextbot2 gives its vision) where set, else the native
+-- vision's.
+function Sight (overrides)
+	overrides = overrides or {}
+	local fov, notice = overrides.fieldOfView, overrides.noticeNear
+	if fov == nil then fov = FIELD_OF_VIEW end
+	if notice == nil then notice = NOTICE_NEAR end
+	return fov, notice
+end
 
 -- The ends of a field of view's two edges from eyes, facing yaw (degrees), fov
 -- (degrees, the whole cone) wide, length long, level with its eyes.

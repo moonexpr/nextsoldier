@@ -99,12 +99,23 @@ function NativeOpinion.Looked(_, bot, interval, quickness)
 	bot:SpendBattery("ScanCost", quickness ^ curve)
 end
 
+-- A class's own sight, each in place of the native vision's where set (nextsoldier.senses.
+-- sight's Vision): reaction and memory (seconds), range and noticeNear (units), fieldOfView
+-- (degrees). A class that notices nothing out of sight sets noticeNear = 0.
+ENT.Sight = nil
+
 -- Its vision as CLuaNextBotVision, which it needs: an error where the binary has none or
 -- refuses it.
 function ENT:SetupVision()
+	local sight = self.Sight or {}
 	self.vision = Sight.Vision(self, NativeOpinion, {
 		cullByPVS = self.CullByPVS,
 		track = Host.current:Marksmanship().track,
+		reaction = sight.reaction,
+		memory = sight.memory,
+		range = sight.range,
+		fieldOfView = sight.fieldOfView,
+		noticeNear = sight.noticeNear,
 	})
 end
 
