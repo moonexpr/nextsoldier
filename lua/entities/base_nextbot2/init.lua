@@ -206,6 +206,12 @@ function ENT:OnKilled(dmg)
 	self:OnDeath(dmg)
 	if self.NextBotDefaults.RagdollOnDeath then
 		self:BecomeRagdoll(dmg)
+		-- its ragdoll has its pose; until the engine removes it, it is drawn no more, nor what
+		-- it holds, so its body does not stand a moment over its ragdoll
+		self:SetNoDraw(true)
+		for _, child in ipairs(self:GetChildren()) do
+			if IsValid(child) then child:SetNoDraw(true) end
+		end
 	else
 		SafeRemoveEntityDelayed(self, life.linger)
 	end
