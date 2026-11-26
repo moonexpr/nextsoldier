@@ -166,6 +166,7 @@ function ENT:CustomClimbing(ledge)
 		self.state.loco.cooldowns:Start(LEAP, LEAP_RETRY)
 		return
 	end
+	self:DebugStep("locomotion", "leap", "onto a ledge")
 	Move(self, Leap.DURATION, function(t) return V(arc:At(t)) end, ledge)
 end
 
@@ -270,6 +271,7 @@ function ENT:Vault()
 	local plan = self:VaultPlan(dir:GetNormalized())
 	if not plan then return false end
 	cooldowns:Clear(LEAP)
+	self:DebugStep("locomotion", "vault", "over what holds up its path")
 	self:VaultRun(plan)
 	return true
 end
@@ -307,8 +309,10 @@ function ENT:TakeHop()
 	loco.hop = nil
 	if plan.dir then
 		self:HopPlain(plan.dir)
+		self:DebugStep("locomotion", "hop")
 		return "hopped"
 	end
 	self:VaultRun(plan)
+	self:DebugStep("locomotion", "vault", "as a hop")
 	return "vaulted"
 end

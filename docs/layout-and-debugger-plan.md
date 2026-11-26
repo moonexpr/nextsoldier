@@ -1,6 +1,6 @@
 # Plan: base_nextbot2 by component, library extensions, and a NextSoldier debugger
 
-Status: in progress, 2026-11-26. Phases 1 and 2 are done; Phases 3, 4 and 5 are
+Status: in progress, 2026-11-26. Phases 1 and 2 are done; Phases 3 to 6 are
 written, unit-tested and wired in, but not yet checked live. See "Progress and
 hand-off" at the end. Work happens in this repo (nextsoldier), and
 Phase 2 in foundation. Each phase ends with a commit in its submodule, then the
@@ -627,7 +627,59 @@ Live checks still owed (instance 2, after fast-forwarding Sandcastle's copies):
    its report, writes it under `data/nextsoldier/pathfollower/`, and is removed.
    Unreachable goal: a "no path to the goal" failure, then "timed out".
 
-**Phases 6 and 7: not started.**
+**Phase 6: written, unit-tested, not yet live-checked; the binary needs a rebuild.**
+- `lua/nextsoldier/debug/trace.lua` (pure, `test_nextsoldier_trace.lua`):
+  selections, components, watches (component, kind or `*`, a glob found in the
+  detail), state paths, sessions (a ring of 5000 steps a bot, the last 20 kept
+  for alerts whether tracking or not, alerts, state compared each look), the
+  behaviour step for each engine event (`ObservedStep`) and, for an older
+  binary, from two stacks (`StackSteps`), and the report (text, folded
+  repeats, alerts in place; or JSON, one step a line).
+- `lua/nextsoldier/debug/sv_trace.lua`: `nb2_select`, `nb2_track`,
+  `nb2_watch`, `nb2_report`; one session a superadmin and one for the server
+  console (rcon); bots any session traces get `DebugTraced`, so no other bot
+  pays more than a field read; reports go to
+  `data/nextsoldier/reports/<map>-<time>.txt`. A separate file from `sv.lua`
+  (the drawing layer), one concern each.
+- `base_nextbot2`: `ENT:DebugStep (component, kind, detail)` (raises
+  `NextBot2DebugStep` while traced). Seams: locomotion (`state` from
+  sv_motion's `changing`, now passed; `path` with its mode, points and ms;
+  `obstacle`, `repath`, `leap`, `vault`, `hop`, `ladder`, `landed hard`),
+  vision (`sees`, `loses sight of`, `enemy`, `enemy lost`, with whom and how
+  far), body (`plays` an act, `crouches`/`stands`, `says`), behaviour
+  (`DebugBehaviorChanged` as `changes`).
+- Behaviour with reasons (native): each Lua action's tail keeps why it was
+  entered and why it last answered to leave (`remember_reasons` in
+  `decode`); `engine.Observe (fn)` has `fn (me, event, name, reason, other)`
+  told each `start`, `end`, `suspend` and `resume` from our vtable's hooks
+  (nothing called while none is set). Steps read
+  `enter Wander -> FightBack: "hit by player 2"`. Native kinds' own actions
+  (the tactical and scenario monitors, NextLegs) are not observed; the Lua
+  actions under them are. Without `engine.Observe` (the binary not yet
+  rebuilt), sv_trace compares each traced bot's stack per tick instead, with
+  no reasons.
+- Not reported yet: the held weapon (Club Random's humanoid holds it; base
+  has no seam). `NextSoldierDebugMark` is still listened to by `sv.lua`, but
+  nothing raises it.
+Before the live checks: rebuild the binary on the Mac
+(`cd native && cargo build --release --target x86_64-pc-windows-msvc`) and
+put `gmsv_nextsoldier_win64.dll` where the server loads it. The cloud session
+checked it with `cargo clippy --target x86_64-pc-windows-msvc -- -D warnings`
+and `cargo test` (the pure `Outcome::entering`/`leaving`/`Reason::text`),
+but could not link it.
+Live checks still owed (instance 2):
+1. No Lua errors; `lua_run print (nextsoldier.engine.Observe)` is a function.
+2. `nb2_select` aimed at a citizen, `nb2_track start`, `nb2_watch add
+   behavior enter FightBack`; hit the citizen: the alert prints once (with
+   the last 20 steps), and `nb2_report` shows its sight, the `FightBack`
+   transition with its reason, and its body's change.
+3. `nb2_report file` writes under `data/nextsoldier/reports/`;
+   `nb2_report 10 json` prints JSON lines.
+4. Over rcon: `nb2_select npc_civilian`, then `nb2_track start` and
+   `nb2_report` answer in the server console.
+5. `nb2_watch state loco.motion.climb` alerts as a citizen climbs a ladder.
+
+**Phase 7: not started.**
 
 Working alongside: another session (clubrandom-44) works on the Combine and
 popctrl entities in the same trees and runs instance 1; commit only your own

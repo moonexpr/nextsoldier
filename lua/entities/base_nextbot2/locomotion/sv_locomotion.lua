@@ -73,7 +73,9 @@ function Loco.New(bot)
 		-- what it does each tick (sv_motion): the climb under way, the target it approaches
 		-- straight on (Chase), when its intention last asked it to move and when its path was
 		-- last followed
-		motion = Motion.New(nil),
+		motion = Motion.New(function(from, to)
+			if bot.DebugTraced then bot:DebugStep("locomotion", "state", from .. " -> " .. to) end
+		end),
 		-- what it waits out (FAIL, STILL, IMPACT, and sv_jumps' leap)
 		cooldowns = Cooldowns.New(CLOCK),
 		-- the hop asked for (Hop), run at its next step, and why no vault fitted
@@ -128,6 +130,7 @@ function Loco:Repath()
 	if path and path:IsValid() then path:Invalidate() end
 	-- from where it now stands, a goal it failed may be reached
 	self.cooldowns:Clear(FAIL)
+	self.bot:DebugStep("locomotion", "repath")
 end
 
 -- The most links one search prices (Path.SEARCH_LINKS): nextbot2_path_links.
@@ -250,7 +253,12 @@ function Loco:Plan(mode, goal, tolerance, now)
 	-- a goal off the mesh is not searched: it fails at once, and waits as any failure
 	local began = SysTime()
 	local found = IsValid(navmesh.GetNearestNavArea(goal, false, Path.GOAL_SNAP)) and ComputePath(bot, path, goal)
-	budget:Spend(tick, SysTime() - began)
+	local spent = SysTime() - began
+	budget:Spend(tick, spent)
+	if bot.DebugTraced then
+		bot:DebugStep("locomotion", "path", string.format("%s in %s, %d points, %.1f ms", found and "found" or "none",
+			mode.name, found and #(path:GetAllSegments() or {}) or 0, spent * 1000))
+	end
 	bot:SpendBattery("RepathCost")
 	self.path, self.goal, self.mode = path, goal, mode
 	if found then
@@ -296,6 +304,7 @@ function Loco:Move(mode, goal, tolerance, now)
 		-- planned again from where it stands: GMod's locomotion stays stuck
 		-- until told otherwise, as TF2's ClearStuckStatus
 		bot.loco:ClearStuck()
+		bot:DebugStep("locomotion", "obstacle")
 		self:Repath()
 		return "obstacle"
 	end
@@ -396,6 +405,7 @@ end
 -- It hit the ground hard: slowed while it recovers.
 function ENT:HardLanding()
 	self.state.loco.cooldowns:Start(IMPACT, Model.IMPACT_RECOVERY)
+	self:DebugStep("locomotion", "landed hard")
 end
 
 -- It stands still for seconds, its path waiting (a taunt played whole).
@@ -427,6 +437,7 @@ function ENT:ClimbPathLadder(path)
 	local landing = area:GetLandingNear(down and ladder:GetBottom() or ladder:GetTop(), halfWidth)
 	local climb = Ladder.Climb(ladder:GetClimbPoints(self:GetPos(), halfWidth, landing, down, Ladder.LIP))
 	local act, rate = self.state.body:LadderAnimation(down)
+	self:DebugStep("locomotion", "ladder", down and "down" or "up")
 	self:SetAngles(Angle(0, (-ladder:GetNormal()):Angle().y, 0))
 	self:StartClimb({
 		duration = climb.duration,

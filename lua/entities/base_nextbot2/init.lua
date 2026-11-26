@@ -328,11 +328,21 @@ function ENT:DebugWatch(log)
 	self.DebugBehaviorLog = log
 end
 
+-- One thing it did, a step for the debug operations (nextsoldier/debug/sv_trace: nb2_track,
+-- nb2_watch): its component ("behavior", "vision", "locomotion" or "body"), the kind of step
+-- and what of it (a string, or nil). Nothing unless a session traces it (DebugTraced, which
+-- sv_trace sets), so a seam that words its detail asks DebugTraced first.
+function ENT:DebugStep(component, kind, detail)
+	if not self.DebugTraced then return end
+	hook.Run("NextBot2DebugStep", self, component, kind, detail)
+end
+
 function ENT:DebugBehaviorChanged(from, to)
 	local log = self.DebugBehaviorLog
 	if log and from ~= to then
 		log:Event((from or "(none)") .. " -> " .. to)
 	end
+	if self.DebugTraced and from ~= to then self:DebugStep("behavior", "changes", (from or "(none)") .. " -> " .. to) end
 end
 
 -- Whether its root is still its behaviour: false once something reset its intention, which

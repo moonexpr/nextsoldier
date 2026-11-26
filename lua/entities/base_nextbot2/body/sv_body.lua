@@ -48,6 +48,7 @@ function BodyHost.StartActivity(_, bot, act)
 	local sequence = bot:SelectWeightedSequence(act)
 	if sequence < 0 then return end
 	bot:ResetSequence(sequence)
+	if bot.DebugTraced then bot:DebugStep("body", "plays", bot:GetSequenceActivityName(sequence)) end
 end
 function BodyHost.SetPlaybackRate(_, bot, rate) bot:SetPlaybackRate(rate) end
 function BodyHost.FrameAdvance(_, bot) bot:FrameAdvance() end
@@ -157,7 +158,13 @@ function ENT:HoldType() return HOLD_DEFAULT end
 
 -- Posture (IBody's): crouched, the hull a crouching player's.
 function ENT:IsCrouching() return self.body:IsCrouching() end
-function ENT:SetCrouching(crouching) self.body:SetCrouching(crouching == true) end
+function ENT:SetCrouching(crouching)
+	crouching = crouching == true
+	if self.DebugTraced and crouching ~= self:IsCrouching() then
+		self:DebugStep("body", crouching and "crouches" or "stands")
+	end
+	self.body:SetCrouching(crouching)
+end
 
 -- Where it looks from: its model's eyes, else a player's eye height (a
 -- NextBot's EyePos is its hips).

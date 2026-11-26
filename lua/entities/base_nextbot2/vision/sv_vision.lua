@@ -288,11 +288,31 @@ end
 -- Its class told of what its vision found since: VisionTell.
 function ENT:DrainVision() self:VisionTell(self.vision:Events()) end
 
+-- Someone as a step's detail words them: a player by number and name, else class and index;
+-- and how far off.
+local function Whom(bot, entity)
+	if not IsValid(entity) then return "something gone" end
+	local who = entity:IsPlayer() and ("player %d (%s)"):format(entity:EntIndex(), entity:Nick())
+		or ("%s #%d"):format(entity:GetClass(), entity:EntIndex())
+	return ("%s, %.0fu"):format(who, bot:GetPos():Distance(entity:GetPos()))
+end
+
+-- Vision's events as the steps a debug session traces (DebugStep).
+local STEP_KINDS = {
+	[SIGHT] = "sees",
+	[LOST_SIGHT] = "loses sight of",
+	[CONTACT] = "enemy",
+	[CONTACT_LOST] = "enemy lost",
+}
+
 -- Vision's events as the class's hooks: sight, and the contact as its enemy.
 function ENT:VisionTell(events)
 	local attention = self.state.attention
 	for _, event in ipairs(events) do
 		local entity = event.entity
+		if self.DebugTraced and STEP_KINDS[event.kind] then
+			self:DebugStep("vision", STEP_KINDS[event.kind], Whom(self, entity))
+		end
 		if event.kind == SIGHT then
 			self:OnSpotted(entity)
 		elseif event.kind == LOST_SIGHT then

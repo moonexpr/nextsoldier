@@ -108,6 +108,9 @@ Load("nextsoldier/squad/behaviors/member.lua")
 Load("nextsoldier/debug/model.lua")
 Load("nextsoldier/debug/wire.lua")
 LoadServer("nextsoldier/debug/sv.lua")
+-- its operations on steps (nb2_select, nb2_track, nb2_watch, nb2_report): rules, then commands
+LoadServer("nextsoldier/debug/trace.lua")
+LoadServer("nextsoldier/debug/sv_trace.lua")
 LoadClient("nextsoldier/debug/cl.lua")
 LoadClient("nextsoldier/debug/cl_menu.lua")
 

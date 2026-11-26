@@ -1,0 +1,287 @@
+-- NextSoldier's debug operations, server side: select, track, watch and report a bot's steps
+-- (base_nextbot2's ENT:DebugStep, and its actions' starts, ends, suspensions and resumptions,
+-- with the reason each result gave, which the binary's engine.Observe tells). The rules are
+-- nextsoldier.debug.trace's; this file keeps one session per superadmin and one for the server
+-- console (rcon's), marks the bots any session traces (DebugTraced) so no other bot pays for
+-- it, and writes reports.
+--
+--   nb2_select [INDEX | CLASS | all]          the bot under your crosshair, else those named
+--   nb2_track start [COMPONENT...] | stop | clear
+--   nb2_watch add COMPONENT KIND [PATTERN] | state PATH | list | clear [ID]
+--   nb2_report [print | file] [SECONDS] [json]
+local Trace = nextsoldier.debug.trace
+local Debug = nextsoldier.debug.model
+
+-- The session rcon and the server console share.
+local CONSOLE = "console"
+-- Reports under the server's data/.
+local REPORTS = "nextsoldier/reports/"
+-- How often which bots are traced is brought up to date (a bot spawned since).
+local MARK_EVERY = 0.5
+
+local sessions = {}
+local nextMark = 0
+-- bot -> its action stack last seen, where the binary has no engine.Observe
+local stacks = setmetatable ({}, { __mode = "k" })
+
+local function Engine () return nextsoldier.engine end
+
+local function KeyOf (ply) return IsValid (ply) and ply or CONSOLE end
+
+local function SessionOf (key)
+	local session = sessions [key]
+	if not session then
+		session = Trace.NewSession ()
+		sessions [key] = session
+	end
+	return session
+end
+
+local function Tell (key, text)
+	if key == CONSOLE then
+		print (text)
+	else
+		key:PrintMessage (HUD_PRINTCONSOLE, text)
+		key:ChatPrint (text)
+	end
+end
+
+-- Many lines to a console: the server's, or a player's.
+local function PrintLines (key, lines)
+	for _, line in ipairs (lines) do
+		if key == CONSOLE then print (line) else key:PrintMessage (HUD_PRINTCONSOLE, line) end
+	end
+end
+
+local function BotOf (ent) return { index = ent:EntIndex (), class = ent:GetClass () } end
+
+local function LiveBots ()
+	local bots = {}
+	for ent in pairs (nextsoldier.bots) do
+		if IsValid (ent) then bots [#bots + 1] = ent end
+	end
+	return bots
+end
+
+-------------------------------------------------------------------------------
+-- Steps in
+
+local function Alert (key, alert)
+	local line = string.format ("[nb2_watch] ALERT %.2f watch #%d %s, [%d]", alert.t, alert.id, alert.text, alert.bot)
+	MsgN (line)
+	for _, step in ipairs (alert.recent) do
+		local detail = step.detail and " " .. step.detail or ""
+		MsgN (string.format ("    %.2f %-10s %s%s", step.t, step.component, step.kind, detail))
+	end
+	if key ~= CONSOLE and IsValid (key) then key:ChatPrint (line) end
+end
+
+local function Raise (key, alerts)
+	for _, alert in ipairs (alerts) do Alert (key, alert) end
+end
+
+local function Record (ent, component, kind, detail)
+	local bot, step = BotOf (ent), { t = CurTime (), component = component, kind = kind, detail = detail }
+	for key, session in pairs (sessions) do Raise (key, session:Record (bot, step)) end
+end
+
+hook.Add ("NextBot2DebugStep", "nextsoldier.trace", function (ent, component, kind, detail)
+	Record (ent, component, kind, detail)
+end)
+
+-- What engine.Observe tells of a traced bot's actions, as its behaviour steps.
+local function Observed (me, event, name, reason, other)
+	local ent = type (me) == "table" and me.ent or me
+	if not (IsValid (ent) and ent.DebugTraced) then return end
+	local step = Trace.ObservedStep (event, name, reason, other)
+	if step then Record (ent, "behavior", step.kind, step.detail) end
+end
+
+-- Without engine.Observe (an older binary): its action stack compared with the last tick's,
+-- which gives what changed but not why.
+local function PollStack (ent)
+	local engine = Engine ()
+	if not (engine and engine.Stack) then return end
+	local ok, frames = pcall (engine.Stack, ent)
+	if not ok then return end
+	for _, step in ipairs (Trace.StackSteps (stacks [ent], frames)) do Record (ent, "behavior", step.kind, step.detail) end
+	stacks [ent] = frames
+end
+
+-------------------------------------------------------------------------------
+-- Which bots are traced
+
+local function Traced (bot)
+	for _, session in pairs (sessions) do
+		if session:Traces (bot) then return true end
+	end
+	return false
+end
+
+-- Each bot marked as some session traces it, the observer set while any is, and sessions of
+-- players gone dropped.
+local function Mark ()
+	for key in pairs (sessions) do
+		if key ~= CONSOLE and not IsValid (key) then sessions [key] = nil end
+	end
+	local any = false
+	for _, ent in ipairs (LiveBots ()) do
+		local traced = Traced (BotOf (ent))
+		if not traced then stacks [ent] = nil end
+		ent.DebugTraced = traced or nil
+		any = any or traced
+	end
+	local engine = Engine ()
+	if engine and engine.Observe then engine.Observe (any and Observed or nil) end
+end
+
+local function WatchesState ()
+	for _, session in pairs (sessions) do
+		for _, watch in ipairs (session.watches) do
+			if watch.state then return true end
+		end
+	end
+	return false
+end
+
+hook.Add ("Think", "nextsoldier.trace", function ()
+	local now = CurTime ()
+	if now >= nextMark then
+		nextMark = now + MARK_EVERY
+		Mark ()
+	end
+	if next (sessions) == nil then return end
+	local observing = Engine () and Engine ().Observe
+	local states = WatchesState ()
+	if observing and not states then return end
+	for _, ent in ipairs (LiveBots ()) do
+		if ent.DebugTraced then
+			if not observing then PollStack (ent) end
+			if states and ent.state then
+				local bot = BotOf (ent)
+				for key, session in pairs (sessions) do Raise (key, session:CheckState (bot, ent.state, now)) end
+			end
+		end
+	end
+end)
+
+-------------------------------------------------------------------------------
+-- Commands
+
+-- The bot under a player's crosshair (the debug model's Pick), or nil.
+local function Aimed (ply)
+	local candidates = {}
+	for _, ent in ipairs (LiveBots ()) do
+		candidates [#candidates + 1] = { ent = ent, center = ent:WorldSpaceCenter (), alive = ent:Health () > 0 }
+	end
+	local pick = Debug.Pick (ply:EyePos (), ply:GetAimVector (), candidates)
+	return pick and pick.ent
+end
+
+local COMMANDS = {}
+
+function COMMANDS.nb2_select (key, args)
+	local selection, why = Trace.ParseSelection (args)
+	if not selection then return Tell (key, "nb2_select: " .. why) end
+	if selection.kind == "aimed" then
+		if key == CONSOLE then return Tell (key, "nb2_select: from the console, name an index, a class or all") end
+		local ent = Aimed (key)
+		if not ent then return Tell (key, "nb2_select: no NextSoldier bot under your crosshair") end
+		selection = Trace.ParseSelection ({ tostring (ent:EntIndex ()) })
+	end
+	SessionOf (key):Select (selection)
+	Tell (key, "nb2_select: " .. Trace.DescribeSelection (selection))
+end
+
+local TRACK_USAGE = "nb2_track start [" .. table.concat (Trace.COMPONENTS, " ") .. "] | stop | clear"
+
+function COMMANDS.nb2_track (key, args)
+	local session, verb = SessionOf (key), args [1]
+	if verb == "start" then
+		if not session.selection then return Tell (key, "nb2_track: select bots first (nb2_select)") end
+		local components, bad = Trace.ParseComponents ({ unpack (args, 2) })
+		if not components then return Tell (key, "nb2_track: no component " .. bad .. "; " .. TRACK_USAGE) end
+		session:Track (components, CurTime ())
+		Tell (key, "nb2_track: tracking " .. Trace.DescribeSelection (session.selection))
+	elseif verb == "stop" then
+		session:Stop ()
+		Tell (key, "nb2_track: stopped (nb2_report still reads what it recorded)")
+	elseif verb == "clear" then
+		session:Clear (CurTime ())
+		Tell (key, "nb2_track: cleared")
+	else
+		Tell (key, TRACK_USAGE)
+	end
+end
+
+local WATCH_USAGE = "nb2_watch add COMPONENT KIND [PATTERN] | state PATH | list | clear [ID]"
+
+function COMMANDS.nb2_watch (key, args)
+	local session, verb = SessionOf (key), args [1]
+	if verb == "add" then
+		local watch, why = Trace.ParseWatch ({ unpack (args, 2) })
+		if not watch then return Tell (key, "nb2_watch: " .. why) end
+		Tell (key, string.format ("nb2_watch: #%d %s", session:AddWatch (watch), watch.text))
+	elseif verb == "state" then
+		local path = args [2] and Trace.ParseStatePath (args [2])
+		if not path then return Tell (key, "nb2_watch: state takes a path of names into self.state, as loco.motion.climb") end
+		Tell (key, string.format ("nb2_watch: #%d state %s", session:AddStateWatch (path), path.text))
+	elseif verb == "list" then
+		local watches = session:Watches ()
+		if #watches == 0 then return Tell (key, "nb2_watch: none") end
+		for _, watch in ipairs (watches) do Tell (key, string.format ("nb2_watch: #%d %s", watch.id, watch.text)) end
+	elseif verb == "clear" then
+		local id = args [2] and tonumber (args [2])
+		if args [2] and not id then return Tell (key, WATCH_USAGE) end
+		Tell (key, session:ClearWatch (id) and "nb2_watch: cleared" or "nb2_watch: no such watch")
+	else
+		return Tell (key, WATCH_USAGE)
+	end
+	if not session.selection then Tell (key, "nb2_watch: it watches the bots you select (nb2_select)") end
+end
+
+-- Names to give bots in a report: a bot's targetname, where it has one.
+local function Names ()
+	local names = {}
+	for _, ent in ipairs (LiveBots ()) do
+		local name = ent:GetName ()
+		if name ~= "" then names [ent:EntIndex ()] = name end
+	end
+	return names
+end
+
+function COMMANDS.nb2_report (key, args)
+	local session = SessionOf (key)
+	local toFile, json, seconds = false, false, nil
+	for _, token in ipairs (args) do
+		if token == "file" then
+			toFile = true
+		elseif token == "json" then
+			json = true
+		elseif tonumber (token) then
+			seconds = tonumber (token)
+		elseif token ~= "print" then
+			return Tell (key, "nb2_report [print | file] [SECONDS] [json]")
+		end
+	end
+	if not session.started then return Tell (key, "nb2_report: nothing tracked (nb2_track start)") end
+	local options = { map = game.GetMap (), now = CurTime (), seconds = seconds, names = Names () }
+	local lines = json and Trace.ReportJson (session, options) or Trace.Report (session, options)
+	if not toFile then return PrintLines (key, lines) end
+	local path = string.format ("%s%s-%s.txt", REPORTS, game.GetMap (), os.date ("%Y%m%d-%H%M%S"))
+	file.CreateDir (REPORTS)
+	file.Write (path, table.concat (lines, "\n") .. "\n")
+	Tell (key, "nb2_report: wrote garrysmod/data/" .. path)
+end
+
+-- The server console (rcon's) or a superadmin.
+local function Allowed (ply) return not IsValid (ply) or ply:IsSuperAdmin () end
+
+for name, run in pairs (COMMANDS) do
+	concommand.Add (name, function (ply, _, args)
+		if not Allowed (ply) then return end
+		local key = KeyOf (ply)
+		run (key, args)
+		Mark ()
+	end)
+end

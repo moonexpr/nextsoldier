@@ -52,7 +52,10 @@ function ENT:Speak(concept, criteria)
 	for key, value in pairs(criteria or {}) do set[key] = value end
 	local label = ("%s #%d"):format(self:GetClass(), self:EntIndex())
 	local said = ResponseRules:Speak(self.state.speech.speaker, concept, set, CurTime(), label)
-	if said then PLAY[said.response.kind](self, said.response.value, said.soundLevel) end
+	if said then
+		PLAY[said.response.kind](self, said.response.value, said.soundLevel)
+		if self.DebugTraced then self:DebugStep("body", "says", ("%s: %s"):format(concept, tostring(said.response.value))) end
+	end
 	return said
 end
 
