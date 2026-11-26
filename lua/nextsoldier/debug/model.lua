@@ -6,7 +6,9 @@
 --
 -- Layers: PATH (the computed path by move type, its cost and timing), COST
 -- (every area the search considered, by cost so far), BEHAVIOR (the action
--- stack and its recent changes), NAV (nav areas near the NPC), AIWAR (the
+-- stack and its recent changes), LOOK_AT (its attention's focus: what its head
+-- turns to, and whether it snaps there), VISION (its field of view, what near it
+-- is in sight, its enemy and where it believes the enemy is), NAV (nav areas near the NPC), AIWAR (the
 -- AI war's soldier overlay: roles, squads, contacts) and MARKS (each time
 -- the system stepped in on the NPC's movement: recovered, hopped, sent
 -- aside..., marked where it happened). An admin's
@@ -15,7 +17,7 @@
 -- WatchesBehavior), so nothing is recorded for NPCs nobody is looking at.
 local error, format, ipairs, pairs, setmetatable, tonumber, tostring, type =
 error, string.format, ipairs, pairs, setmetatable, tonumber, tostring, type
-local floor, huge, sqrt = math.floor, math.huge, math.sqrt
+local cos, floor, huge, pi, sin, sqrt = math.cos, math.floor, math.huge, math.pi, math.sin, math.sqrt
 local concat, sort = table.concat, table.sort
 local find, lower, rep, sub, upper = string.find, string.lower, string.rep, string.sub, string.upper
 local Npc = generator.state_chart
@@ -26,8 +28,8 @@ module ("nextsoldier.debug.model")
 -------------------------------------------------------------------------------
 -- Layers (nb_debug)
 
-PATH, COST, BEHAVIOR, LOOK_AT, NAV, AIWAR, MARKS = "PATH", "COST", "BEHAVIOR", "LOOK_AT", "NAV", "AIWAR", "MARKS"
-LAYERS = { PATH, COST, BEHAVIOR, LOOK_AT, NAV, AIWAR, MARKS }
+PATH, COST, BEHAVIOR, LOOK_AT, VISION, NAV, AIWAR, MARKS = "PATH", "COST", "BEHAVIOR", "LOOK_AT", "VISION", "NAV", "AIWAR", "MARKS"
+LAYERS = { PATH, COST, BEHAVIOR, LOOK_AT, VISION, NAV, AIWAR, MARKS }
 local LAYER = Sets.Named ("nextsoldier_nb_debug layer", LAYERS)
 
 -- Tokens beside the layers' names: nb_debug's "*" means all.
@@ -336,11 +338,40 @@ function WatchesLookAt (subscriptions, bot)
 	return false
 end
 
+function WatchesVision (subscriptions, bot)
+	for _, sub in ipairs (subscriptions) do
+		if sub:Wants (bot, VISION) then return true end
+	end
+	return false
+end
+
 function WatchesBehavior (subscriptions, bot)
 	for _, sub in ipairs (subscriptions) do
 		if sub:Wants (bot, BEHAVIOR) then return true end
 	end
 	return false
+end
+
+-------------------------------------------------------------------------------
+-- VISION: what a bot's sight is drawn by. Its field of view and what it notices
+-- wherever it stands are the native vision's defaults (native/src/nextbot/
+-- vision.rs: FIELD_OF_VIEW, NOTICE_NEAR), which no class changes; its range
+-- (SIGHT_RANGE, 15000) is too far to draw, so the cone is CONE_LENGTH long and
+-- the bodies drawn are those within SIGHTINGS_RADIUS of it.
+
+FIELD_OF_VIEW = 150
+NOTICE_NEAR = 200
+CONE_LENGTH = 400
+SIGHTINGS_RADIUS = 1500
+
+-- The ends of a field of view's two edges from eyes, facing yaw (degrees), fov
+-- (degrees, the whole cone) wide, length long, level with its eyes.
+function ConeEdges (eyes, yaw, fov, length)
+	local function Edge (degrees)
+		local radians = (yaw + degrees) * pi / 180
+		return { x = eyes.x + cos (radians) * length, y = eyes.y + sin (radians) * length, z = eyes.z }
+	end
+	return Edge (fov / 2), Edge (-fov / 2)
 end
 
 -------------------------------------------------------------------------------

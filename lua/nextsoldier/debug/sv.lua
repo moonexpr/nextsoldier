@@ -9,7 +9,7 @@
 -- context menu (C, right-click a bot) is cl_menu.lua.
 --
 --   nextsoldier_nb_select [index]          the bot named, else under the crosshair
---   nextsoldier_nb_debug [LAYER...|ALL|OFF] PATH COST BEHAVIOR NAV MARKS
+--   nextsoldier_nb_debug [LAYER...|ALL|OFF] PATH COST BEHAVIOR LOOK_AT VISION NAV MARKS
 --   nextsoldier_nb_debug_filter [token...]  by class or index
 --   nextsoldier_nb_behavior_print [index]   its action stack to your console
 --   nextsoldier_nb_dump                     the selected bot's last search, as JSON
@@ -28,8 +28,10 @@ local NW, SW = 0, 3 -- CNavArea::GetCorner's NavCornerType, first and last
 -- than wetsands' bit-packed event, so fewer fit one message.
 local COST_AREAS = 300
 
--- The layers this port draws (the model's AIWAR and LOOK_AT are wetsands').
-local LAYERS = { Debug.PATH, Debug.COST, Debug.BEHAVIOR, Debug.NAV, Debug.MARKS }
+-- The layers this port draws (the model's AIWAR is wetsands').
+local LAYERS = { Debug.PATH, Debug.COST, Debug.BEHAVIOR, Debug.LOOK_AT, Debug.VISION, Debug.NAV, Debug.MARKS }
+-- The bodies near a bot its VISION shows, at most.
+local MAX_SIGHTINGS = 24
 
 local Clock = {}
 function Clock:Now() return CurTime() end
@@ -209,6 +211,66 @@ function Controller:SendBehavior(ply, sub, now)
 	Send("behavior", { npcs = items }, ply)
 end
 
+local function Body(ent)
+	return IsValid(ent) and (ent:IsPlayer() or ent:IsNPC() or ent:IsNextBot()) and ent:Health() > 0
+end
+
+-- What a bot's vision says of target: where it is, whether in sight as of its
+-- last look, and whether recognized (in sight its reaction time).
+local function Sighting(bot, target, now)
+	return {
+		index = target:EntIndex(),
+		pos = target:WorldSpaceCenter(),
+		visible = bot.vision:Visible(target) == true,
+		recognized = bot.vision:Recognized(target, now) == true,
+	}
+end
+
+-- Each bot's sight (VISION): its eyes and facing, the bodies near it and
+-- whether each is in sight, and its enemy, with where it believes the enemy is.
+function Controller:SendVision(ply, sub, now)
+	local items = {}
+	for ent, bot in pairs(self.bots) do
+		if sub:Wants(bot, Debug.VISION) and ent.vision and #items < MAX_NPCS then
+			local sightings = {}
+			for _, other in ipairs(ents.FindInSphere(ent:GetPos(), Debug.SIGHTINGS_RADIUS)) do
+				if other ~= ent and Body(other) and #sightings < MAX_SIGHTINGS then
+					sightings[#sightings + 1] = Sighting(ent, other, now)
+				end
+			end
+			local item = { index = bot.index, eyes = ent:EyePos(), yaw = ent:GetAngles().y, sightings = sightings }
+			local enemy = ent.vision:Enemy()
+			if IsValid(enemy) then
+				item.enemy = Sighting(ent, enemy, now)
+				local at = ent.vision:Estimate(enemy, now)
+				if at then item.enemy.estimate = Vector(at.x, at.y, at.z) end
+			end
+			items[#items + 1] = item
+		end
+	end
+	Send("vision", { npcs = items }, ply)
+end
+
+-- Each bot's attention (LOOK_AT): what its head turns to (base_nextbot2's
+-- networked look), and whether it snaps there.
+function Controller:SendLookAt(ply, sub)
+	local items = {}
+	for ent, bot in pairs(self.bots) do
+		local net = ent.state and ent.state.net
+		if sub:Wants(bot, Debug.LOOK_AT) and net and #items < MAX_NPCS then
+			items[#items + 1] = {
+				index = bot.index,
+				eyes = ent:EyePos(),
+				looking = net.looking == true,
+				point = net.lookAt,
+				target = IsValid(net.look) and net.look:EntIndex() or nil,
+				urgent = net.urgent == true,
+			}
+		end
+	end
+	Send("look_at", { npcs = items }, ply)
+end
+
 function Controller:SendNav(ply, sub)
 	local pos = sub.selected:GetPos()
 	local items = {}
@@ -238,6 +300,8 @@ function Controller:Tick(now)
 	if sendNav then self.nextNav = now + NAV_INTERVAL end
 	for ply, sub in pairs(self.subscriptions) do
 		if sub:Shows(Debug.BEHAVIOR) then self:SendBehavior(ply, sub, now) end
+		if sub:Shows(Debug.VISION) then self:SendVision(ply, sub, now) end
+		if sub:Shows(Debug.LOOK_AT) then self:SendLookAt(ply, sub) end
 		if sendNav and sub:Shows(Debug.NAV) and IsValid(sub.selected) then self:SendNav(ply, sub) end
 	end
 end

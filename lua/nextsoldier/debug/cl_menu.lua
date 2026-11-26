@@ -15,10 +15,12 @@ local LAYER_LABELS = {
 	[Debug.PATH] = "Paths: each bot's last path search",
 	[Debug.COST] = "Search cost: this bot's explored areas",
 	[Debug.BEHAVIOR] = "Behavior: each bot's action stack",
+	[Debug.LOOK_AT] = "Look at: where each bot's head turns",
+	[Debug.VISION] = "Vision: each bot's field of view, sightings and enemy",
 	[Debug.NAV] = "Nav areas near this bot",
 	[Debug.MARKS] = "Marks: when something stepped in on this bot",
 }
-local EVERY_BOT_LAYERS = { Debug.PATH, Debug.BEHAVIOR }
+local EVERY_BOT_LAYERS = { Debug.PATH, Debug.BEHAVIOR, Debug.LOOK_AT, Debug.VISION }
 -- The layers drawn for the selected bot alone: turning one on from a bot's
 -- menu selects that bot.
 local SELECTED_LAYERS = { Debug.COST, Debug.NAV, Debug.MARKS }

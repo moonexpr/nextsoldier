@@ -57,6 +57,10 @@ local view = {
 	behaviorReceived = -math.huge,
 	nav = {},
 	navReceived = -math.huge,
+	vision = {}, -- each bot's sight, as last sent
+	visionReceived = -math.huge,
+	lookAt = {}, -- each bot's attention, as last sent
+	lookAtReceived = -math.huge,
 	marks = {},
 }
 
@@ -82,7 +86,7 @@ Listen("state", function(fields)
 	view.layers = layers
 	view.selected = fields.selected
 	-- the server resends what the new view needs
-	view.paths, view.cost, view.behavior, view.nav = {}, nil, {}, {}
+	view.paths, view.cost, view.behavior, view.nav, view.vision, view.lookAt = {}, nil, {}, {}, {}, {}
 	-- the context menu (cl_menu.lua) checks the layers on and the bot selected
 	hook.Run("NextSoldierDebugState", layers, fields.selected)
 end)
@@ -121,6 +125,14 @@ Listen("nav", function(fields)
 		nav[i] = { corners = corners, center = Center(corners), label = Debug.NavLabel(area.id, area.attributes) }
 	end
 	view.nav, view.navReceived = nav, CurTime()
+end)
+
+Listen("vision", function(fields)
+	view.vision, view.visionReceived = fields.npcs, CurTime()
+end)
+
+Listen("look_at", function(fields)
+	view.lookAt, view.lookAtReceived = fields.npcs, CurTime()
 end)
 
 Listen("npc_removed", function(fields)
@@ -205,6 +217,73 @@ local function DrawMarks(now)
 	end
 end
 
+-- VISION: its field of view from its eyes (an arc between its two edges), the
+-- ring within which it notices whatever stands there, a line to each body near
+-- it (bright while in sight, dim while not, brightest once recognized) and to
+-- its enemy, with a sphere where it believes the enemy is.
+local CONE_COLOR = Color(80, 180, 255)
+local NOTICE_COLOR = Color(80, 180, 255, 90)
+local SEEN_COLOR, RECOGNIZED_COLOR, UNSEEN_COLOR = Color(90, 220, 90), Color(160, 255, 160), Color(140, 140, 140, 90)
+local ENEMY_COLOR, ESTIMATE_COLOR = Color(255, 60, 60), Color(255, 170, 40)
+local ARC_SEGMENTS, ESTIMATE_RADIUS = 12, 8
+
+local function ToVector(point)
+	return Vector(point.x, point.y, point.z)
+end
+
+local function Ring(center, radius, color)
+	local last
+	for i = 0, ARC_SEGMENTS * 2 do
+		local angle = i / (ARC_SEGMENTS * 2) * math.pi * 2
+		local point = center + Vector(math.cos(angle) * radius, math.sin(angle) * radius, 0)
+		if last then render.DrawLine(last, point, color, false) end
+		last = point
+	end
+end
+
+local function SightingColor(sighting)
+	if sighting.recognized then return RECOGNIZED_COLOR end
+	return sighting.visible and SEEN_COLOR or UNSEEN_COLOR
+end
+
+local function DrawVision(item)
+	local eyes = item.eyes
+	local left, right = Debug.ConeEdges(eyes, item.yaw, Debug.FIELD_OF_VIEW, Debug.CONE_LENGTH)
+	render.DrawLine(eyes, ToVector(left), CONE_COLOR, false)
+	render.DrawLine(eyes, ToVector(right), CONE_COLOR, false)
+	local last
+	for i = 0, ARC_SEGMENTS do
+		local edge = Debug.ConeEdges(eyes, item.yaw - Debug.FIELD_OF_VIEW / 2 + Debug.FIELD_OF_VIEW * i / ARC_SEGMENTS, 0, Debug.CONE_LENGTH)
+		local point = ToVector(edge)
+		if last then render.DrawLine(last, point, CONE_COLOR, false) end
+		last = point
+	end
+	Ring(eyes, Debug.NOTICE_NEAR, NOTICE_COLOR)
+	for _, sighting in ipairs(item.sightings) do
+		render.DrawLine(eyes, sighting.pos, SightingColor(sighting), false)
+	end
+	local enemy = item.enemy
+	if enemy then
+		render.DrawLine(eyes, enemy.pos, ENEMY_COLOR, false)
+		if enemy.estimate then
+			render.DrawLine(enemy.pos, enemy.estimate, ESTIMATE_COLOR, false)
+			render.DrawWireframeSphere(enemy.estimate, ESTIMATE_RADIUS, 6, 6, ESTIMATE_COLOR, false)
+		end
+	end
+end
+
+-- LOOK_AT: a line from its eyes to its attention's focus, a sphere there, red
+-- while its head snaps to it (urgent).
+local LOOK_COLOR, URGENT_COLOR = Color(255, 230, 60), Color(255, 90, 40)
+local FOCUS_RADIUS = 6
+
+local function DrawLookAt(item)
+	if not item.looking then return end
+	local color = item.urgent and URGENT_COLOR or LOOK_COLOR
+	render.DrawLine(item.eyes, item.point, color, false)
+	render.DrawWireframeSphere(item.point, FOCUS_RADIUS, 6, 6, color, false)
+end
+
 -- nb_select's green circle at the selected bot's feet.
 local function DrawSelection(ent)
 	local center, last = ent:GetPos() + SELECT_RING_LIFT, nil
@@ -223,6 +302,12 @@ hook.Add("PostDrawTranslucentRenderables", "nextsoldier.debug", function(_, skyb
 	if view.layers[Debug.MARKS] then DrawMarks(CurTime()) end
 	if view.layers[Debug.PATH] then
 		for _, path in pairs(view.paths) do DrawPath(path) end
+	end
+	if view.layers[Debug.VISION] and Live(view.visionReceived) then
+		for _, item in ipairs(view.vision) do DrawVision(item) end
+	end
+	if view.layers[Debug.LOOK_AT] and Live(view.lookAtReceived) then
+		for _, item in ipairs(view.lookAt) do DrawLookAt(item) end
 	end
 	local selected = Entity(view.selected)
 	if view.selected ~= NO_SELECTION and IsValid(selected) then DrawSelection(selected) end
