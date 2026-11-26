@@ -33,7 +33,7 @@ end
 
 -- Its upper body aims as a hand does (nextsoldier.body.player_body's Pan, its host's
 -- marksmanship): at the enemy in sight, panned onto where it believes the enemy's centre is
--- (its vision's estimate; a projectile's meeting point, Weapons.Lead), shown apart from its
+-- (its vision's estimate, of the centre; a projectile's meeting point, Weapons.Lead), shown apart from its
 -- legs by the model's aim_yaw and aim_pitch (held to their ranges); with none, straight
 -- ahead, its hand at rest. Its gun fires along it (RangeAttack). The clients turn its head to
 -- the enemy where it really is (the networked enemy).
@@ -46,13 +46,10 @@ function ENT:BodyAim(now)
 	local aim, hand = body.aim, body.hand
 	if fighting then
 		local eye = self:GetEyePosition()
+		-- the vision tracks the enemy's centre (nextsoldier.senses.sight's World): its
+		-- estimate is the point to aim at, whatever the enemy's size
 		local at, moving = vision:Estimate(enemy, now)
-		local center = enemy:WorldSpaceCenter() - enemy:GetPos()
-		local point = {
-			x = at.x + center.x,
-			y = at.y + center.y,
-			z = at.z + center.z,
-		}
+		local point = { x = at.x, y = at.y, z = at.z }
 		local projectile = self:ProjectileOf(self:GetActiveWeapon())
 		if projectile then point = Weapons.Lead(eye, point, moving, projectile.speed) end
 		local own = self.loco:GetVelocity()

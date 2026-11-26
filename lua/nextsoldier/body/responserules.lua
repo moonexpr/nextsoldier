@@ -55,6 +55,9 @@ CONCEPT_IDLE = "TLK_NS_IDLE"
 -- DeathSound: scripts/responserules/hl2_npcs.txt), heard by all near.
 CONCEPT_PAIN = "TLK_NS_PAIN"
 CONCEPT_DEATH = "TLK_NS_DEATH"
+-- A bot warning someone off (HL2's metrocop's AnnounceHarrassment), heard by
+-- all near.
+CONCEPT_WARN = "TLK_NS_WARN"
 ALLY_DOWN_RANGE = 1500
 IDLE_INTERVAL = 5
 

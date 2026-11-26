@@ -16,6 +16,7 @@
 
 criterion "ConceptPain" "Concept" "TLK_NS_PAIN" required
 criterion "ConceptDeath" "Concept" "TLK_NS_DEATH" required
+criterion "ConceptWarn" "Concept" "TLK_NS_WARN" required
 criterion "NotPainRecent" "PainRecent" "!=1" required weight 0
 criterion "NotSaidPainLight" "SaidPainLight" "!=1" required weight 0
 criterion "NotSaidPainHeavy" "SaidPainHeavy" "!=1" required weight 0
@@ -111,4 +112,17 @@ rule DeathCombineMetrocop
 {
 	criteria ConceptDeath IsCombine IsMetrocopVoice
 	response DeathCombineMetrocop
+}
+
+// warning someone off: one of its three back-up lines (AnnounceHarrassment)
+response WarnCombineMetrocop
+{
+	sentence "METROPOLICE_BACK_UP_A" nodelay
+	sentence "METROPOLICE_BACK_UP_B" nodelay
+	sentence "METROPOLICE_BACK_UP_C" nodelay
+}
+rule WarnCombineMetrocop
+{
+	criteria ConceptWarn IsCombine IsMetrocopVoice
+	response WarnCombineMetrocop
 }
