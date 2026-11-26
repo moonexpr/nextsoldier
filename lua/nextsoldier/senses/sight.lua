@@ -10,7 +10,6 @@
 local GetConVar, FL_NOTARGET = GetConVar, FL_NOTARGET
 local ents, ipairs, IsValid, error = ents, ipairs, IsValid, error
 local hook, timer = hook, timer
-local HUGE = math.huge
 local nextsoldier = nextsoldier
 
 module("nextsoldier.senses.sight")
@@ -19,43 +18,43 @@ module("nextsoldier.senses.sight")
 -- nextbot2_vision_pvs (sv_vision.lua), read the first time a look asks.
 local pvsCull = nil
 -- What any of them may look at: the players, NPCs and NextBots, and what
--- else a mode marks as fought (ent.Combatant: a team's sentry), gathered
--- once a COMBATANTS_EVERY seconds for every bot's looks; one created between
--- joins them the tick after (Admit), so a newcomer is not unseen for a second.
-local COMBATANTS_EVERY = 1
-local combatants, members, combatantsAt = {}, {}, -HUGE
+-- else a mode marks as fought (ent.Combatant: a team's sentry). Kept as they
+-- come and go, never gathered again: one created joins the tick after (what it
+-- is, an NPC's class, is set after it is created), one removed leaves at once.
+-- A list for the snapshot's walk, and each one's place in it, to leave it.
+local combatants, places = {}, {}
 
 local function IsCombatant(ent)
 	return ent:IsPlayer() or ent:IsNPC() or ent:IsNextBot() or ent.Combatant
 end
 
-local function Combatants(now)
-	if now - combatantsAt < COMBATANTS_EVERY then return combatants end
-	combatants, members, combatantsAt = {}, {}, now
-	for _, ent in ents.Iterator() do
-		if IsCombatant(ent) then
-			combatants[#combatants + 1] = ent
-			members[ent] = true
-		end
-	end
-	return combatants
-end
-
 local function Admit(ent)
-	if IsValid(ent) and not members[ent] and IsCombatant(ent) then
+	if IsValid(ent) and not places[ent] and IsCombatant(ent) then
 		combatants[#combatants + 1] = ent
-		members[ent] = true
+		places[ent] = #combatants
 	end
 end
 
--- the tick after: what it is (an NPC's class, a sentry's mark) is set after it is created
+-- Its place taken by the last, so the list stays whole.
+local function Leave(ent)
+	local place = places[ent]
+	if not place then return end
+	local last = combatants[#combatants]
+	combatants[place], places[last] = last, place
+	combatants[#combatants], places[ent] = nil, nil
+end
+
 hook.Add("OnEntityCreated", "nextsoldier.senses.sight", function(ent)
 	timer.Simple(0, function() Admit(ent) end)
 end)
+hook.Add("EntityRemoved", "nextsoldier.senses.sight", Leave)
 
--- Another's eyes: a soldier's own, else its EyePos.
+-- Those already here as this loads (a reload mid-map): gathered this once.
+for _, ent in ents.Iterator() do Admit(ent) end
+
+-- Another's eyes: a NextBot2's from its origin (SightEyes: no bone setup), else its EyePos.
 local function EyesOf(other)
-	if other.GetEyePosition then return other:GetEyePosition() end
+	if other.SightEyes then return other:SightEyes() end
 	return other:EyePos()
 end
 
@@ -67,7 +66,7 @@ World = {}
 -- fights for (the host's TeamOf). A dead bot is in none, so it looks at nothing.
 function World.Snapshot(_, bot, now)
 	local host, out, n = nextsoldier.host.current, {}, 0
-	for _, ent in ipairs(Combatants(now)) do
+	for _, ent in ipairs(combatants) do
 		if IsValid(ent) and ent:Health() > 0 and not ent:IsFlagSet(FL_NOTARGET) then
 			local center, eyes, facing = ent:WorldSpaceCenter(), EyesOf(ent), ent:GetForward()
 			out[n + 1], out[n + 2], out[n + 3], out[n + 4] = ent:EntIndex(), center.x, center.y, center.z

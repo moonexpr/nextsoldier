@@ -131,6 +131,24 @@ function ENT:GetEyePosition()
 	return self:GetPos() + Vector(0, 0, self:IsCrouching() and CROUCH_EYE_HEIGHT or EYE_HEIGHT)
 end
 
+-- Where its eyes are for others' looks (nextsoldier.senses.sight's snapshot, every tick for
+-- every bot): its eyes attachment's offset from its origin, found once (EyeOffset), turned
+-- with it, lowered as it crouches; no bone setup, as GetEyePosition's attachment costs.
+function ENT:SightEyes()
+	local cache = self.state.cache
+	local offset = cache.eyeOffset
+	if offset == nil then
+		offset = false
+		if cache.eyes then offset = self:WorldToLocal(self:GetAttachment(cache.eyes).Pos) end
+		cache.eyeOffset = offset
+	end
+	if not offset then return self:GetPos() + Vector(0, 0, self:IsCrouching() and CROUCH_EYE_HEIGHT or EYE_HEIGHT) end
+	if self:IsCrouching() then
+		return self:LocalToWorld(Vector(offset.x, offset.y, offset.z * CROUCH_EYE_HEIGHT / EYE_HEIGHT))
+	end
+	return self:LocalToWorld(offset)
+end
+
 -- The act its model plays for this phase of a jump (nextsoldier.body.jump), holding
 -- what it holds; nil for a model with none. Found once for each hold and
 -- phase: its model does not change.

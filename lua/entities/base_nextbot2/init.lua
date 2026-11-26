@@ -97,6 +97,8 @@ function ENT:Initialize()
 	-- an NPC to the map: a trigger flagged for NPCs (a spawn door's) sees it only so
 	self:AddFlags(FL_NPC)
 	self.state = {}
+	-- whether a player could see it, and when that is asked again (BodyShown)
+	self.state.shown = { seen = false, next = 0 }
 	self:SetupNWProps()
 	local state = self.state
 	-- its body and its vision, in Rust: refused where the binary has none
@@ -217,6 +219,24 @@ function ENT:OnKilled(dmg)
 	end
 end
 
+-- How often whether a player could see it is asked again.
+local SHOWN_EVERY = 0.25
+
+-- Whether a player could see it: it is in a player's PVS, asked again every SHOWN_EVERY.
+function ENT:BodyShown(now)
+	local shown = self.state.shown
+	if now >= shown.next then
+		shown.next, shown.seen = now + SHOWN_EVERY, false
+		for _, ply in player.Iterator() do
+			if ply:TestPVS(self) then
+				shown.seen = true
+				break
+			end
+		end
+	end
+	return shown.seen
+end
+
 function ENT:Linger(seconds)
 	local life = self.state.life
 	life.linger = math.max(life.linger, seconds)
@@ -268,11 +288,11 @@ function ENT:Think()
 		self:DrainVision()
 		self.state.attention:Update(now)
 	end
-	-- its body every tick, as a player's animates, not at the NextBot update's pace
-	-- (nb_update_frequency, a tenth of a second): its animation, its aim's pan (a tick's
-	-- worth each) and its pose. The engine's BodyUpdate still ticks it; a tick at a game
-	-- time it already ticked at does nothing.
-	if self.body then self.body:Tick() end
+	-- its body every tick, as a player's animates, while a player could see it (BodyShown):
+	-- its animation, its aim's pan (a tick's worth each) and its pose. Out of every view,
+	-- the engine's BodyUpdate ticks it at the NextBot update's pace (nb_update_frequency, a
+	-- tenth of a second); a tick at a game time it already ticked at does nothing.
+	if self.body and self:BodyShown(CurTime()) then self.body:Tick() end
 	self:NextThink(CurTime())
 	return true
 end
