@@ -13,9 +13,9 @@
 //! once a game tick, shared by every bot (`Snapshot`).
 
 use crate::component::{Entity, Vector};
-use crate::engine::{binding, entity_by_index};
+use crate::engine::binding;
 use crate::image::Image;
-use crate::nextbot::world::{bodies_of, Body, Pvs, World};
+use crate::nextbot::world::{Body, Pvs, World};
 use crate::nextbot_bind::Host;
 use crate::trace::{Ray, Trace, MASK_SHOT};
 use std::cell::Cell;
@@ -279,9 +279,11 @@ impl World for EngineWorld {
             if b.snapshot.borrow().at == now {
                 return Rc::clone(&b.snapshot.borrow().bodies);
             }
-            let numbers = self.host.snapshot(now);
-            let bodies: Rc<[Body]> =
-                bodies_of(&numbers, |index| Entity::from_raw(entity_by_index(index))).into();
+            let bodies: Rc<[Body]> = b
+                .sight
+                .borrow()
+                .bodies(|who| crate::engine::read_body(who.raw()))
+                .into();
             *b.snapshot.borrow_mut() = Snapshot {
                 at: now,
                 bodies: Rc::clone(&bodies),

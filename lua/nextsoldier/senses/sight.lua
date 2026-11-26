@@ -1,15 +1,16 @@
 -- Sight, on the server: a NextBot's CLuaNextBotVision (engine.NextBotVision, in Rust:
 -- native/src/nextbot/vision.rs), and the world it looks at. The vision looks, remembers, ranks
--- and tells; World is what it asks of Lua, the same for every bot: once a game tick the bodies
--- it may look at, once a look whether the PVS is used. The line traced and the PVS tested are
--- the engine's own (native/src/engine_world.rs).
+-- and tells; World is what it asks of Lua, the same for every bot: once a look whether the PVS
+-- is used. The bodies it may look at are read by Rust every tick, as Lua keeps them
+-- (engine.SightKeep, below); the line traced and the PVS tested are the engine's own
+-- (native/src/engine_world.rs).
 --
 -- A vision is made for a CLuaNextBot (base_nextbot2's) or a NextSoldier bot player
 -- (player.CreateNextSoldier: the AI war's) alike. A bot's vision is its IVision; a bot player's
 -- leaves its IVision to its actor and is read and driven by its mode.
 local GetConVar, FL_NOTARGET = GetConVar, FL_NOTARGET
 local ents, ipairs, IsValid, error = ents, ipairs, IsValid, error
-local hook, timer = hook, timer
+local hook, timer, math, engine = hook, timer, math, engine
 local nextsoldier = nextsoldier
 
 module("nextsoldier.senses.sight")
@@ -21,17 +22,37 @@ local pvsCull = nil
 -- else a mode marks as fought (ent.Combatant: a team's sentry). Kept as they
 -- come and go, never gathered again: one created joins the tick after (what it
 -- is, an NPC's class, is set after it is created), one removed leaves at once.
--- A list for the snapshot's walk, and each one's place in it, to leave it.
-local combatants, places = {}, {}
+-- Rust reads each one's eye position and eye angles every tick (the binary's
+-- engine.SightKeep roster); Lua says only what Rust cannot read: where its true
+-- eyes and its centre are from that eye position (a NextBot's engine eye
+-- position is its hips), and its team (its mode's), refreshed REFRESH_SECONDS
+-- apart, a few each tick.
+local REFRESH_SECONDS = 0.5
+local combatants, places, cursor = {}, {}, 0
 
 local function IsCombatant(ent)
 	return ent:IsPlayer() or ent:IsNPC() or ent:IsNextBot() or ent.Combatant
+end
+
+-- Another's eyes: a NextBot2's from its origin (SightEyes: no bone setup), else its EyePos.
+local function EyesOf(other)
+	if other.SightEyes then return other:SightEyes() end
+	return other:EyePos()
+end
+
+-- What Rust is told of it: its eyes and centre from its engine eye position, and its team.
+local function Keep(ent)
+	local engine = nextsoldier.engine
+	if not (engine and engine.SightKeep) then return end
+	local eye = ent:EyePos()
+	engine.SightKeep(ent, EyesOf(ent) - eye, ent:WorldSpaceCenter() - eye, nextsoldier.host.current:TeamOf(ent))
 end
 
 local function Admit(ent)
 	if IsValid(ent) and not places[ent] and IsCombatant(ent) then
 		combatants[#combatants + 1] = ent
 		places[ent] = #combatants
+		Keep(ent)
 	end
 end
 
@@ -42,6 +63,8 @@ local function Leave(ent)
 	local last = combatants[#combatants]
 	combatants[place], places[last] = last, place
 	combatants[#combatants], places[ent] = nil, nil
+	local engine = nextsoldier.engine
+	if engine and engine.SightLeave then engine.SightLeave(ent) end
 end
 
 hook.Add("OnEntityCreated", "nextsoldier.senses.sight", function(ent)
@@ -49,35 +72,22 @@ hook.Add("OnEntityCreated", "nextsoldier.senses.sight", function(ent)
 end)
 hook.Add("EntityRemoved", "nextsoldier.senses.sight", Leave)
 
+-- Each tick, the next few told again, so each is every REFRESH_SECONDS.
+hook.Add("Think", "nextsoldier.senses.sight", function()
+	local count = #combatants
+	if count == 0 then return end
+	local due = math.ceil(count * engine.TickInterval() / REFRESH_SECONDS)
+	for _ = 1, math.min(due, count) do
+		cursor = cursor % count + 1
+		local ent = combatants[cursor]
+		if IsValid(ent) then Keep(ent) end
+	end
+end)
+
 -- Those already here as this loads (a reload mid-map): gathered this once.
 for _, ent in ents.Iterator() do Admit(ent) end
 
--- Another's eyes: a NextBot2's from its origin (SightEyes: no bone setup), else its EyePos.
-local function EyesOf(other)
-	if other.SightEyes then return other:SightEyes() end
-	return other:EyePos()
-end
-
 World = {}
-
--- The bodies it may look at as of this game time (Rust asks once a tick, for every bot): the
--- players, NPCs and NextBots that are alive and may be targeted, as a flat array of eleven
--- numbers each: the entity's index, its centre, its eyes, the way it faces and the team it
--- fights for (the host's TeamOf). A dead bot is in none, so it looks at nothing.
-function World.Snapshot(_, bot, now)
-	local host, out, n = nextsoldier.host.current, {}, 0
-	for _, ent in ipairs(combatants) do
-		if IsValid(ent) and ent:Health() > 0 and not ent:IsFlagSet(FL_NOTARGET) then
-			local center, eyes, facing = ent:WorldSpaceCenter(), EyesOf(ent), ent:GetForward()
-			out[n + 1], out[n + 2], out[n + 3], out[n + 4] = ent:EntIndex(), center.x, center.y, center.z
-			out[n + 5], out[n + 6], out[n + 7] = eyes.x, eyes.y, eyes.z
-			out[n + 8], out[n + 9], out[n + 10] = facing.x, facing.y, facing.z
-			out[n + 11] = host:TeamOf(ent)
-			n = n + 11
-		end
-	end
-	return out
-end
 
 function World.CullsByPVS()
 	pvsCull = pvsCull or GetConVar("nextbot2_vision_pvs")

@@ -53,10 +53,6 @@ pub struct Body {
     pub team: i32,
 }
 
-/// How many numbers a body is in the flat array Lua hands over: its entity's index, its centre,
-/// its eyes, the way it faces and its team.
-pub const BODY_NUMBERS: usize = 11;
-
 /// Source's teams that play no game: none chosen, and watching (`shareddefs.h`).
 pub const TEAM_UNASSIGNED: i32 = 0;
 /// See [`TEAM_UNASSIGNED`].
@@ -75,25 +71,6 @@ pub fn by_teams(mine: i32, theirs: i32) -> Disposition {
     } else {
         Disposition::Hate
     }
-}
-
-/// The bodies a flat array of numbers says (`BODY_NUMBERS` each), as `entity_of` finds their
-/// entities; one it cannot find, or a last one that does not say all its numbers, is left out.
-pub fn bodies_of(numbers: &[f64], entity_of: impl Fn(usize) -> Option<Entity>) -> Vec<Body> {
-    numbers
-        .chunks_exact(BODY_NUMBERS)
-        .filter_map(|n| {
-            let who = entity_of(usize::try_from(n[0] as i64).ok()?)?;
-            let v = |at: usize| Vector([n[at] as f32, n[at + 1] as f32, n[at + 2] as f32]);
-            Some(Body {
-                who,
-                center: v(1),
-                eyes: v(4),
-                facing: v(7),
-                team: n[10] as i32,
-            })
-        })
-        .collect()
 }
 
 /// The cells of the map a bot's eyes can see into, as the engine lays them out: one bit a
@@ -216,38 +193,7 @@ mod tests {
         assert!(!Disposition::Like.hostile() && !Disposition::Neutral.hostile());
     }
 
-    fn found(index: usize) -> Option<Entity> {
-        (index != 0).then(|| Entity::from_raw(index * 16)).flatten()
-    }
-
-    #[test]
-    fn test_bodies_of_reads_each_bodys_numbers() {
-        let numbers = [
-            5.0, 1.0, 2.0, 3.0, 1.0, 2.0, 67.0, 1.0, 0.0, 0.0, 2.0, //
-            9.0, 4.0, 5.0, 6.0, 4.0, 5.0, 70.0, 0.0, 1.0, 0.0, 3.0,
-        ];
-        let bodies = bodies_of(&numbers, found);
-        assert_eq!(bodies.len(), 2);
-        assert_eq!(bodies[0].who, Entity::from_raw(80).expect("a handle"));
-        assert_eq!(bodies[0].center, Vector([1.0, 2.0, 3.0]));
-        assert_eq!(bodies[0].eyes, Vector([1.0, 2.0, 67.0]));
-        assert_eq!(bodies[1].facing, Vector([0.0, 1.0, 0.0]));
-        assert_eq!(
-            (bodies[0].team, bodies[1].team),
-            (2, 3),
-            "the team each fights for"
-        );
-    }
-
-    #[test]
-    fn test_bodies_of_leaves_out_what_has_no_entity_or_numbers() {
-        let mut numbers = vec![0.0, 1.0, 2.0, 3.0, 1.0, 2.0, 67.0, 1.0, 0.0, 0.0, 2.0];
-        numbers.extend([-4.0, 1.0, 2.0, 3.0, 1.0, 2.0, 67.0, 1.0, 0.0, 0.0, 2.0]);
-        numbers.extend([3.0; 4]);
-        assert!(bodies_of(&numbers, found).is_empty());
-    }
-
-    #[test]
+            #[test]
     fn test_by_teams_two_game_teams_apart_are_enemies_and_one_is_friends() {
         assert_eq!(by_teams(2, 3), Disposition::Hate);
         assert_eq!(
@@ -275,8 +221,4 @@ mod tests {
         }
     }
 
-    #[test]
-    fn test_bodies_of_nothing_is_no_bodies() {
-        assert!(bodies_of(&[], found).is_empty());
     }
-}

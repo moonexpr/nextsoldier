@@ -4,6 +4,7 @@
 //! entities to look at) is `world::World`'s, and what they think of others is `world::Opinion`'s:
 //! the binding makes those, and a test makes fakes.
 
+pub mod bodies;
 pub mod body;
 pub mod known;
 pub mod vision;

@@ -113,6 +113,8 @@ pub(crate) struct Binding {
     pub(crate) world: Result<crate::engine_world::Engine, String>,
     /// The bodies of this game time, shared by every bot that looks in it.
     pub(crate) snapshot: RefCell<crate::engine_world::Snapshot>,
+    /// The bodies any bot may look at, as Lua keeps them (`engine.SightKeep`, `SightLeave`).
+    pub(crate) sight: RefCell<crate::nextbot::bodies::Roster>,
 }
 
 impl Binding {
@@ -1132,6 +1134,23 @@ pub(crate) unsafe fn eye_position(entity: usize) -> Point {
     at
 }
 
+/// m_fFlags' FL_NOTARGET (GMod's, `1 << 16`): nothing may target it.
+const FL_NOTARGET: u32 = 1 << 16;
+
+/// What the engine says of a body this tick, for every bot's sight: its eye position and eye
+/// angles; none while it may not be looked at (dead, or not to be targeted).
+pub(crate) unsafe fn read_body(entity: usize) -> Option<crate::nextbot::bodies::Reading> {
+    if !is_alive(entity) || *((entity + ENTITY_FLAGS) as *const u32) & FL_NOTARGET != 0 {
+        return None;
+    }
+    let angles = eye_angles(entity);
+    Some(crate::nextbot::bodies::Reading {
+        eye: eye_position(entity),
+        pitch: angles.pitch,
+        yaw: angles.yaw,
+    })
+}
+
 /// Whether the entity stands on something: m_fFlags' FL_ONGROUND, as IsOnGround reads it.
 pub(crate) unsafe fn on_ground(entity: usize) -> bool {
     *((entity + ENTITY_FLAGS) as *const u8) & FL_ONGROUND != 0
@@ -2145,6 +2164,8 @@ const FUNCTIONS: &[(&CStr, CFunction)] = &[
     (c"Unactor", crate::actors_bind::unactor),
     (c"NextBotVision", crate::nextbot_bind::vision),
     (c"NextBotBody", crate::nextbot_bind::body),
+    (c"SightKeep", crate::nextbot_bind::sight_keep),
+    (c"SightLeave", crate::nextbot_bind::sight_leave),
     (c"TraceLine", crate::nextbot_bind::trace_line),
     (c"InPVS", crate::nextbot_bind::in_pvs),
     (c"Actors", crate::actors_bind::actors),
@@ -2440,6 +2461,7 @@ unsafe fn bind(l: L) -> Result<Binding, String> {
         npc_parts: RefCell::new(HashMap::new()),
         world: crate::engine_world::open(),
         snapshot: RefCell::new(crate::engine_world::Snapshot::empty()),
+        sight: RefCell::new(crate::nextbot::bodies::Roster::new()),
     })
 }
 

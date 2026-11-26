@@ -20,7 +20,7 @@ use crate::engine::{binding, entity_at, index_of_entity, push_entity, push_vecto
 use crate::engine_world::EngineWorld;
 use crate::layout::{GET_BODY, GET_VISION, INEXTBOT_OFFSET};
 use crate::nextbot::body::{
-    Anatomy, Animation, CLuaNextBotBody, Frame, JumpPhase, Scramble, Style, CROUCH_HEIGHT,
+    Anatomy, Animation, CLuaNextBotBody, Frame, JumpPhase, Climb, Style, CROUCH_HEIGHT,
 };
 use crate::nextbot::known::{Event, Track, SCAN_MIN};
 use crate::nextbot::vision::{phase_of, CLuaNextBotVision, FocusChange, Hostility, Overrides, Settings};
@@ -132,8 +132,8 @@ unsafe fn push_entity_of(l: L, entity: Entity) -> c_int {
 // The world's host --------------------------------------------------------------------
 
 /// The Lua table a bot's world is given by (`host.world`), kept in the registry: what its
-/// sight asks of Lua is once a game tick (`Snapshot`) and once a look (`CullsByPVS`); the rest
-/// of the world is the engine's (`engine_world`).
+/// sight asks of Lua is once a look (`CullsByPVS`); the bodies are kept by Lua
+/// (`engine.SightKeep`) and read by Rust, the rest of the world is the engine's (`engine_world`).
 pub(crate) struct Host(Kept);
 
 impl Host {
@@ -141,37 +141,6 @@ impl Host {
     pub(crate) fn says(&self, name: &str) -> bool {
         // SAFETY: asked on Lua's thread, from a hook or a method, while the binding is open
         unsafe { ask(self.0 .0, name, |_| 0, truthy) }.unwrap_or(false)
-    }
-
-    /// The bodies of game time `now`, as the flat array of numbers its `Snapshot` answers
-    /// (`BODY_NUMBERS` each).
-    pub(crate) fn snapshot(&self, now: f64) -> Vec<f64> {
-        // SAFETY: as `says`
-        unsafe {
-            ask(
-                self.0 .0,
-                "Snapshot",
-                |l| {
-                    l.pushnumber(now);
-                    1
-                },
-                |l| {
-                    if l.type_of(-1) != TTABLE {
-                        return None;
-                    }
-                    let table = l.gettop();
-                    let count = l.objlen(table);
-                    let mut numbers = Vec::with_capacity(count);
-                    for at in 1..=count {
-                        l.rawgeti(table, at as c_int);
-                        numbers.push(l.tonumber(-1));
-                        l.settop(table);
-                    }
-                    Some(numbers)
-                },
-            )
-        }
-        .unwrap_or_default()
     }
 }
 
@@ -332,12 +301,12 @@ impl Anatomy for LuaBody {
 }
 
 impl Style for LuaBody {
-    fn scramble(&self) -> Option<Scramble> {
+    fn climb(&self) -> Option<Climb> {
         // SAFETY: as `says`
         unsafe {
             ask(
                 self.host.0,
-                "Scramble",
+                "Climb",
                 |_| 0,
                 |l| {
                     if l.type_of(-1) != TTABLE {
@@ -347,7 +316,7 @@ impl Style for LuaBody {
                     l.getfield(top, c"jumps");
                     let jumps = l.toboolean(-1) != 0;
                     l.settop(top);
-                    Some(Scramble {
+                    Some(Climb {
                         animation: field_number(l, top, c"act").map(|act| {
                             (act as i32, field_number(l, top, c"rate").map(|r| r as f32))
                         }),
@@ -562,12 +531,42 @@ pub(crate) unsafe extern "C-unwind" fn vision(l: L) -> c_int {
     1
 }
 
+/// engine.SightKeep(entity, eyes, center, team): `entity` is a body every bot's vision may look
+/// at, its true eyes and its centre `eyes` and `center` (Vectors) from its engine eye position,
+/// on `team`; kept, or brought up to date.
+pub(crate) unsafe extern "C-unwind" fn sight_keep(l: L) -> c_int {
+    let (entity, entindex) = crate::engine::entity_at(l, 1);
+    let Some(who) = Entity::from_raw(entity) else {
+        raise_where(l, format!("engine.SightKeep: entity {entindex} is gone"))
+    };
+    l.pushvalue(2);
+    let Some(eyes) = vector_top(l) else {
+        raise_where(l, "engine.SightKeep: argument 2 is not a Vector".into())
+    };
+    l.pushvalue(3);
+    let Some(center) = vector_top(l) else {
+        raise_where(l, "engine.SightKeep: argument 3 is not a Vector".into())
+    };
+    let team = l.checknumber(4) as i32;
+    binding().sight.borrow_mut().keep(who, eyes.0, center.0, team);
+    0
+}
+
+/// engine.SightLeave(entity): `entity` is a body no more.
+pub(crate) unsafe extern "C-unwind" fn sight_leave(l: L) -> c_int {
+    let (entity, _) = crate::engine::entity_at(l, 1);
+    if let Some(who) = Entity::from_raw(entity) {
+        binding().sight.borrow_mut().leave(who);
+    }
+    0
+}
+
 /// engine.NextBotBody(bot, host) -> body: the bot's `IBody` is `CLuaNextBotBody`, and `body`
 /// is its handle. `host` is `{ body = {...}, mins = Vector, maxs = Vector, crouchHeight = n,
 /// solidMask = n }` (a crouch as high as a crouching player's, where none is said),
 /// `body`'s methods those of `Anatomy` and `Style` (`OnGround`, `Moving`, `Activity`,
 /// `StartActivity`, `SetPlaybackRate`, `FrameAdvance`, `BodyMoveXY`, `SetCollisionBounds`;
-/// `Scramble`, `Dying`, `Refresh`, `Aim`, `PlaysJump`, `JumpAct`, `ClassAnimation`,
+/// `Climb`, `Dying`, `Refresh`, `Aim`, `PlaysJump`, `JumpAct`, `ClassAnimation`,
 /// `DefaultAnimation`), called with the table and the bot, then the call's own arguments.
 pub(crate) unsafe extern "C-unwind" fn body(l: L) -> c_int {
     l.settop(2);
