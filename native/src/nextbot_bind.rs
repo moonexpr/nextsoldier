@@ -23,7 +23,7 @@ use crate::nextbot::body::{
     Anatomy, Animation, CLuaNextBotBody, Frame, JumpPhase, Scramble, Style, CROUCH_HEIGHT,
 };
 use crate::nextbot::known::{Event, Track, SCAN_MIN};
-use crate::nextbot::vision::{phase_of, CLuaNextBotVision, Hostility, Overrides, Settings};
+use crate::nextbot::vision::{phase_of, CLuaNextBotVision, FocusChange, Hostility, Overrides, Settings};
 use crate::nextbot::world::{Disposition, Opinion, Urgency};
 use foundation::lua::{
     raise_where, CFunction, GLOBALSINDEX, L, TNIL, TNUMBER, TSTRING, TTABLE, TUSERDATA,
@@ -550,7 +550,14 @@ pub(crate) unsafe extern "C-unwind" fn vision(l: L) -> c_int {
             crate::actors_bind::adopt(b, entity, Kind::Vision, own, Actor::Vision(vision.clone())),
         );
     }
-    b.npc_parts.borrow_mut().entry(entity).or_default().vision = Some(vision.clone());
+    let mut parts = b.npc_parts.borrow_mut();
+    let part = parts.entry(entity).or_default();
+    // its body's attention (made before it) its own, so the head has one
+    if let Some(body) = &part.body {
+        vision.share_attention(body.attention());
+    }
+    part.vision = Some(vision.clone());
+    drop(parts);
     userdata::push(l, NextBotVision(vision));
     1
 }
@@ -679,8 +686,11 @@ unsafe extern "C-unwind" fn vision_look(l: L) -> c_int {
 }
 
 unsafe extern "C-unwind" fn vision_events(l: L) -> c_int {
-    let events = vision_at(l).take_events();
-    l.createtable(events.len() as c_int, 0);
+    let vision = vision_at(l);
+    let events = vision.take_events();
+    let focus = vision.take_focus_change();
+    l.createtable(events.len() as c_int + c_int::from(focus.is_some()), 0);
+    let count = events.len();
     for (at, event) in events.into_iter().enumerate() {
         let (kind, who) = match event {
             Event::Sight(who) => ("OnSight", who),
@@ -695,7 +705,72 @@ unsafe extern "C-unwind" fn vision_events(l: L) -> c_int {
         l.setfield(-2, c"entity");
         l.rawseti(-2, at as c_int + 1);
     }
+    // where its head looks, when that changed: last, after what it saw
+    match focus {
+        Some(FocusChange::On { key, point, priority }) => {
+            l.createtable(0, 4);
+            foundation::lua::push_str(l, "OnFocus");
+            l.setfield(-2, c"kind");
+            l.pushnumber(f64::from(key));
+            l.setfield(-2, c"key");
+            push_vector(l, &[point[0] as f32, point[1] as f32, point[2] as f32]);
+            l.setfield(-2, c"point");
+            l.pushnumber(f64::from(priority));
+            l.setfield(-2, c"priority");
+            l.rawseti(-2, count as c_int + 1);
+        }
+        Some(FocusChange::Lost) => {
+            l.createtable(0, 1);
+            foundation::lua::push_str(l, "OnFocusLost");
+            l.setfield(-2, c"kind");
+            l.rawseti(-2, count as c_int + 1);
+        }
+        None => {}
+    }
     1
+}
+
+/// vision:Attend(key, point, priority, seconds): its head asked to look at `point` (a Vector),
+/// kept under `key` (an entity's index, or 0 a place), at `priority` (a whole number), for
+/// `seconds` more than none.
+unsafe extern "C-unwind" fn vision_attend(l: L) -> c_int {
+    let key = l.checknumber(2);
+    if key.fract() != 0.0 || key < 0.0 || key > f64::from(u32::MAX) {
+        raise_where(l, format!("vision:Attend: a key is a whole number from 0, not {key}"));
+    }
+    l.pushvalue(3);
+    let Some(at) = vector_top(l) else {
+        raise_where(l, "vision:Attend: argument 3 is not a Vector".into())
+    };
+    let priority = l.checknumber(4);
+    if priority.fract() != 0.0 {
+        raise_where(l, format!("vision:Attend: a priority is a whole number, not {priority}"));
+    }
+    let point = [f64::from(at.0[0]), f64::from(at.0[1]), f64::from(at.0[2])];
+    vision_at(l).attend(key as u32, point, priority as i32, l.checknumber(5));
+    0
+}
+
+/// vision:Unattend(key): what is kept under `key` let go.
+unsafe extern "C-unwind" fn vision_unattend(l: L) -> c_int {
+    vision_at(l).unattend(l.checknumber(2) as u32);
+    0
+}
+
+/// vision:Focus() -> key, point, priority: what its head looks at, or nothing.
+unsafe extern "C-unwind" fn vision_focus(l: L) -> c_int {
+    match vision_at(l).focus() {
+        Some((key, point, priority)) => {
+            l.pushnumber(f64::from(key));
+            push_vector(l, &[point[0] as f32, point[1] as f32, point[2] as f32]);
+            l.pushnumber(f64::from(priority));
+            3
+        }
+        None => {
+            l.pushnil();
+            1
+        }
+    }
 }
 
 unsafe extern "C-unwind" fn vision_enemy(l: L) -> c_int {
@@ -806,6 +881,9 @@ impl Native for NextBotVision {
         (c"Hurt", vision_hurt),
         (c"Hear", vision_hear),
         (c"Violence", vision_violence),
+        (c"Attend", vision_attend),
+        (c"Unattend", vision_unattend),
+        (c"Focus", vision_focus),
     ];
 }
 

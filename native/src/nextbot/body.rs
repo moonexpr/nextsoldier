@@ -164,7 +164,8 @@ pub struct CLuaNextBotBody {
     /// answers. On a NextBot that is this body's, so it is never asked of the anatomy, whose
     /// `GetActivity` (GMod's) comes straight back here.
     activity: Cell<i32>,
-    attention: RefCell<Attention>,
+    /// What its head is asked to look at, shared with its vision (`share_attention`).
+    attention: Rc<RefCell<Attention>>,
 }
 
 impl CLuaNextBotBody {
@@ -180,7 +181,7 @@ impl CLuaNextBotBody {
             arousal: Cell::new(0),
             air_since: Cell::new(None),
             ticked: Cell::new(None),
-            attention: RefCell::new(Attention::new()),
+            attention: Rc::new(RefCell::new(Attention::new())),
         }
     }
 
@@ -198,6 +199,11 @@ impl CLuaNextBotBody {
         let mut maxs = self.frame.maxs;
         maxs.0[2] = self.frame.height(crouching);
         self.anatomy.set_collision_bounds(self.frame.mins, maxs);
+    }
+
+    /// Its attention, for its vision to share.
+    pub fn attention(&self) -> Rc<RefCell<Attention>> {
+        Rc::clone(&self.attention)
     }
 
     /// Asks its head to look at `point`, kept under `key`, at `priority`, for `seconds` more

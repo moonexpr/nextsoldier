@@ -15,6 +15,7 @@
 
 use super::known::{scan_interval, Event, Known, Track, Tuning, SCAN_MAX, SCAN_MIN, V3};
 use super::world::{by_teams, Disposition, Opinion, World};
+use crate::body::attention::{Attention, Lifetime, Point};
 use crate::component::{Entity, Vector, Vision};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -166,6 +167,19 @@ struct State {
     field_of_view: f32,
 }
 
+/// How far its focus's point may move before the move is told (units): a head following
+/// someone is told where they went, not every step.
+pub const FOCUS_MOVED: f64 = 4.0;
+
+/// What changed in where its head looks, since it was last told ([`CLuaNextBotVision::take_focus_change`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum FocusChange {
+    /// It looks at `point`, kept under `key`, asked at `priority`.
+    On { key: u32, point: Point, priority: i32 },
+    /// It looks at nothing.
+    Lost,
+}
+
 /// A CLuaNextBot's `IVision`.
 pub struct CLuaNextBotVision {
     me: Entity,
@@ -177,6 +191,17 @@ pub struct CLuaNextBotVision {
     contact: Cell<Option<Entity>>,
     /// How its class regards others, and until when that holds.
     regards: RefCell<HashMap<Entity, (Disposition, f64)>>,
+    /// What its head is asked to look at: its own until its body's is shared with it
+    /// (`share_attention`), so the body's own requests (the engine's `AimHeadTowards`) and
+    /// its class's are one.
+    attention: RefCell<Rc<RefCell<Attention>>>,
+    /// Its focus as last told: its key, its point and its priority.
+    told: Cell<Option<(u32, Point, i32)>>,
+}
+
+fn distance(a: Point, b: Point) -> f64 {
+    let (x, y, z) = (a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+    (x * x + y * y + z * z).sqrt()
 }
 
 fn point(v: Vector) -> V3 {
@@ -224,7 +249,56 @@ impl CLuaNextBotVision {
             }),
             contact: Cell::new(None),
             regards: RefCell::new(HashMap::new()),
+            attention: RefCell::new(Rc::new(RefCell::new(Attention::new()))),
+            told: Cell::new(None),
         }
+    }
+
+    /// Its body's attention, from now on its own.
+    pub fn share_attention(&self, attention: Rc<RefCell<Attention>>) {
+        *self.attention.borrow_mut() = attention;
+    }
+
+    /// Asks its head to look at `point`, kept under `key`, at `priority`, for `seconds` more
+    /// than none; a lifetime that is not more than none is no request.
+    pub fn attend(&self, key: u32, point: Point, priority: i32, seconds: f64) {
+        if let Some(lifetime) = Lifetime::new(seconds) {
+            let now = self.world.now();
+            self.attention.borrow().borrow_mut().track(now, key, point, priority, lifetime);
+        }
+    }
+
+    /// Drops what is kept under `key` (an entity removed, a request taken back).
+    pub fn unattend(&self, key: u32) {
+        self.attention.borrow().borrow_mut().forget(key);
+    }
+
+    /// What its head looks at now: its key, its point and how pressing it was asked to be.
+    pub fn focus(&self) -> Option<(u32, Point, i32)> {
+        let now = self.world.now();
+        self.attention.borrow().borrow_mut().focus_request(now)
+    }
+
+    /// Where its head looks, if that changed since it was last told: another key or
+    /// priority, the point moved more than [`FOCUS_MOVED`], or nothing to look at.
+    pub fn take_focus_change(&self) -> Option<FocusChange> {
+        let now = self.focus();
+        let told = self.told.get();
+        let changed = match (told, now) {
+            (None, None) => false,
+            (Some((key, point, priority)), Some((now_key, now_point, now_priority))) => {
+                key != now_key || priority != now_priority || distance(point, now_point) > FOCUS_MOVED
+            }
+            _ => true,
+        };
+        if !changed {
+            return None;
+        }
+        self.told.set(now);
+        Some(match now {
+            Some((key, point, priority)) => FocusChange::On { key, point, priority },
+            None => FocusChange::Lost,
+        })
     }
 
     /// The enemy it settled on, as of its last look.
@@ -717,6 +791,77 @@ mod tests {
     fn look_at(vision: &CLuaNextBotVision, world: &Table, time: f64) {
         world.now.set(time);
         vision.look();
+    }
+
+    // Attention ---------------------------------------------------------------------------
+
+    #[test]
+    fn test_take_focus_change_a_request_is_told_once() {
+        let (world, opinion) = (Table::new(), Hates::new());
+        let vision = bot(&world, &opinion);
+        vision.attend(7, [10.0, 0.0, 64.0], 2, 3.0);
+        assert_eq!(
+            vision.take_focus_change(),
+            Some(FocusChange::On {
+                key: 7,
+                point: [10.0, 0.0, 64.0],
+                priority: 2
+            })
+        );
+        assert_eq!(vision.take_focus_change(), None, "told already");
+    }
+
+    #[test]
+    fn test_take_focus_change_a_point_that_barely_moves_is_no_change() {
+        let (world, opinion) = (Table::new(), Hates::new());
+        let vision = bot(&world, &opinion);
+        vision.attend(7, [10.0, 0.0, 64.0], 2, 3.0);
+        vision.take_focus_change();
+        vision.attend(7, [10.0 + FOCUS_MOVED / 2.0, 0.0, 64.0], 2, 3.0);
+        assert_eq!(vision.take_focus_change(), None, "within FOCUS_MOVED");
+        vision.attend(7, [10.0 + FOCUS_MOVED * 2.0, 0.0, 64.0], 2, 3.0);
+        assert!(matches!(vision.take_focus_change(), Some(FocusChange::On { key: 7, .. })), "moved");
+    }
+
+    #[test]
+    fn test_take_focus_change_a_request_that_runs_out_is_lost() {
+        let (world, opinion) = (Table::new(), Hates::new());
+        let vision = bot(&world, &opinion);
+        vision.attend(7, [10.0, 0.0, 64.0], 2, 1.0);
+        vision.take_focus_change();
+        world.now.set(2.0);
+        assert_eq!(vision.take_focus_change(), Some(FocusChange::Lost));
+        assert_eq!(vision.take_focus_change(), None, "told already");
+    }
+
+    #[test]
+    fn test_take_focus_change_something_more_pressing_takes_the_focus() {
+        let (world, opinion) = (Table::new(), Hates::new());
+        let vision = bot(&world, &opinion);
+        vision.attend(7, [10.0, 0.0, 64.0], 1, 3.0);
+        vision.take_focus_change();
+        vision.attend(8, [0.0, 10.0, 64.0], 3, 3.0);
+        assert!(matches!(vision.take_focus_change(), Some(FocusChange::On { key: 8, priority: 3, .. })));
+    }
+
+    #[test]
+    fn test_unattend_drops_its_request() {
+        let (world, opinion) = (Table::new(), Hates::new());
+        let vision = bot(&world, &opinion);
+        vision.attend(7, [10.0, 0.0, 64.0], 1, 3.0);
+        vision.unattend(7);
+        assert_eq!(vision.focus(), None);
+    }
+
+    #[test]
+    fn test_share_attention_the_bodys_requests_are_its_own() {
+        let (world, opinion) = (Table::new(), Hates::new());
+        let vision = bot(&world, &opinion);
+        let shared = Rc::new(RefCell::new(Attention::new()));
+        vision.share_attention(Rc::clone(&shared));
+        let lifetime = Lifetime::new(3.0).expect("a positive lifetime");
+        shared.borrow_mut().track(0.0, 9, [1.0, 2.0, 3.0], 1, lifetime);
+        assert_eq!(vision.focus(), Some((9, [1.0, 2.0, 3.0], 1)));
     }
 
     #[test]

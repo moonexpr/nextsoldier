@@ -18,19 +18,26 @@
 -- every bot) and NativeOpinion (who it is hostile to, which threat is the worse, how urgent its
 -- looks are). The line traced and the PVS tested are the engine's own, from Rust.
 --
--- Attention takes requests to look at an entity or a place, each with a priority and a
--- lifetime, and holds its focus for that lifetime unless something more pressing asks; the
--- clients turn the head to that focus. What asks, and how pressing each is, is its attention
--- strategy, which a class swaps for its own (AttentionStrategy):
---   interval          seconds between its looks round
---   urgent            the priority from which its head snaps to its focus
---   requests[kind]    { priority, seconds } of the base's own requests, by
---                     kind: "path" (the way ahead of a new path), "hurt"
---                     (whoever hurt it); a kind it lacks is not looked at
---   :Notice(bot, now) at each look, attends (Attend, AttendTo) to whatever
---                     else wants its eyes
+-- Attention is its vision's (vision:Attend, Unattend, Focus: one with its body's, natively):
+-- requests to look at an entity or a place, each with a priority (a whole number) and a
+-- lifetime, the focus held for its lifetime unless something more pressing asks. Its vision
+-- tells when the focus changes (OnFocus, OnFocusLost, last among its events), and only then are
+-- the clients told, who turn the head. A request to look at an entity is a run
+-- (nextsoldier.body.watching): a coroutine that follows the entity's eyes for its lifetime,
+-- resumed once a look round. What asks, and how pressing each is, is its attention strategy,
+-- which a class swaps for its own (AttentionStrategy):
+--   interval            seconds between its looks round
+--   urgent              the priority from which its head snaps to its focus
+--   requests[kind]      { priority, seconds } of the base's own requests, by
+--                       kind: "path" (the way ahead of a new path), "hurt"
+--                       (whoever hurt it); a kind it lacks is not looked at
+--   :Notice(bot, now)   at each look round, attends (Attend, AttendTo) to whatever
+--                       else wants its eyes
+--   :Watch(bot, now)    or, in its place, a coroutine of its own: it attends, and
+--                       yields how long until it wants another say
 
 local Gaze = nextsoldier.body.gaze
+local Watching = nextsoldier.body.watching
 local Intention = nextsoldier.behavior.intention
 local ANSWER_YES = nextsoldier.behavior.action.ANSWER_YES
 local Host = nextsoldier.host
@@ -38,6 +45,7 @@ local Sight = nextsoldier.senses.sight
 
 -- The events its vision tells, by kind (the binary's names for them).
 local SIGHT, LOST_SIGHT, CONTACT, CONTACT_LOST = "OnSight", "OnLostSight", "OnContact", "OnContactLost"
+local FOCUS, FOCUS_LOST = "OnFocus", "OnFocusLost"
 
 -- The key attention keeps a place under, apart from every entity's: the
 -- world's index.
@@ -120,7 +128,7 @@ function ENT:SetupVision()
 end
 
 -------------------------------------------------------------------------------
--- Attention: what its head looks at, kept by its body (self.body)
+-- Attention: its runs (what follows something, and its strategy's say), and its strategy
 
 local Attending = {}
 Attending.__index = Attending
@@ -131,47 +139,74 @@ local function Phased(bot, interval)
 	return CurTime() + interval * (bot:EntIndex() % PHASES) / PHASES
 end
 
+-- Its strategy's say, as a run: its own Watch, else its Notice every interval.
+local function Say(strategy, bot)
+	if strategy.Watch then
+		return function(now) strategy:Watch(bot, now) end
+	end
+	return function(now)
+		while true do
+			strategy:Notice(bot, now)
+			now = coroutine.yield(strategy.interval)
+		end
+	end
+end
+
+-- The key its strategy's say is kept under, apart from every entity's and the place's.
+local SAY = "say"
+
 function Attending.New(bot)
 	local strategy = bot:AttentionStrategy()
-	return setmetatable({
+	local attending = setmetatable({
 		bot = bot,
 		-- what asks, and how pressing each is
 		strategy = strategy,
-		-- the priority each request was asked at, by key
-		priorities = {},
-		-- the next look round (Update)
-		nextFocus = Phased(bot, strategy.interval),
+		-- its runs: its strategy's say, and each entity it follows
+		runs = Watching.New(),
 		-- the enemy its class was told of last (VisionTell)
 		enemy = nil,
 	}, Attending)
+	-- its first say phased, so bots made together do not all look round on one tick
+	attending.runs:Start(SAY, function(now)
+		coroutine.yield(Phased(bot, strategy.interval) - now)
+		Say(strategy, bot)(CurTime())
+	end, CurTime())
+	return attending
 end
 
--- Each tick, a look round at its strategy's interval: whatever wants its
--- eyes noticed, then its focus told to the clients (the networked look);
--- an entity removed is forgotten at once.
+-- Each tick: the runs that are due.
 function Attending:Update(now)
-	if now < self.nextFocus then return end
-	local bot, strategy = self.bot, self.strategy
-	self.nextFocus = now + strategy.interval
-	strategy:Notice(bot, now)
-	local body = bot.body
-	local key, point = body:Focus()
-	while key and key ~= PLACE and not IsValid(Entity(key)) do
-		body:Forget(key)
-		key, point = body:Focus()
-	end
-	local net = bot.state.net
-	net.looking = key ~= nil
-	net.look = key and key ~= PLACE and Entity(key) or NULL
-	net.urgent = key ~= nil and self.priorities[key] ~= nil and self.priorities[key] >= strategy.urgent
-	if key then net.lookAt = point end
+	self.runs:Resume(now)
 end
 
--- Asks its head to look at pos, kept under key, at priority, for at least
--- seconds from now.
-function Attending:Track(key, pos, priority, seconds)
-	self.bot.body:Attend(key, pos, priority, seconds)
-	self.priorities[key] = priority
+-- Asks its head to follow ent's eyes, at priority, for seconds: a run, once a look round.
+function Attending:Follow(ent, priority, seconds)
+	local key, vision, interval = ent:EntIndex(), self.bot.vision, self.strategy.interval
+	self.runs:Start(key, function(now)
+		local stop = now + seconds
+		while now < stop and IsValid(ent) do
+			vision:Attend(key, ent:EyePos(), priority, stop - now)
+			now = coroutine.yield(interval)
+		end
+	end, CurTime())
+end
+
+-- Its vision's focus told to the clients (the networked look); an entity removed is let go.
+function Attending:Focused(event)
+	local bot, net = self.bot, self.bot.state.net
+	if event.kind == FOCUS_LOST then
+		net.looking, net.look, net.urgent = false, NULL, false
+		return
+	end
+	local key = event.key
+	local look = key ~= PLACE and Entity(key) or NULL
+	if key ~= PLACE and not IsValid(look) then
+		bot.vision:Unattend(key)
+		self.runs:Stop(key)
+		return
+	end
+	net.looking, net.look, net.lookAt = true, look, event.point
+	net.urgent = event.priority >= self.strategy.urgent
 end
 
 -------------------------------------------------------------------------------
@@ -181,14 +216,14 @@ end
 -- class has its own.
 function ENT:AttentionStrategy() return DefaultAttention end
 
--- Asks its head to look at ent's eyes, at priority, for at least seconds.
+-- Asks its head to look at ent's eyes, following them, at priority, for at least seconds.
 function ENT:Attend(ent, priority, seconds)
-	self.state.attention:Track(ent:EntIndex(), ent:EyePos(), priority, seconds)
+	self.state.attention:Follow(ent, priority, seconds)
 end
 
 -- Asks its head to look at a place, at priority, for at least seconds.
 function ENT:AttendTo(pos, priority, seconds)
-	self.state.attention:Track(PLACE, pos, priority, seconds)
+	self.vision:Attend(PLACE, pos, priority, seconds)
 end
 
 -- One of the base's own requests to look at target (an entity or a place),
@@ -203,9 +238,8 @@ function ENT:AttendAs(kind, target)
 	end
 end
 
--- Its focus told again at the next tick, not its next look round: something
--- pressing just asked.
-function ENT:Refocus() self.state.attention.nextFocus = 0 end
+-- Its runs due at the next tick, not their next look round: something pressing just asked.
+function ENT:Refocus() self.state.attention.runs:Wake() end
 
 -- The enemy it settled on (its vision's contact), while it is there.
 function ENT:GetEnemy()
@@ -271,6 +305,8 @@ function ENT:VisionTell(events)
 		elseif event.kind == CONTACT_LOST then
 			attention.enemy = nil
 			self:OnLastEnemy(entity)
+		elseif event.kind == FOCUS or event.kind == FOCUS_LOST then
+			attention:Focused(event)
 		end
 	end
 end

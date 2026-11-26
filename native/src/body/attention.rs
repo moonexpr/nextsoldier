@@ -81,6 +81,11 @@ impl Attention {
     /// and nothing more pressing is asked; else the most pressing request,
     /// the longest waiting first; None with nothing asked.
     pub fn focus(&mut self, now: f64) -> Option<(u32, Point)> {
+        self.focus_request(now).map(|(key, point, _)| (key, point))
+    }
+
+    /// [`Attention::focus`], with how pressing the focus was asked to be.
+    pub fn focus_request(&mut self, now: f64) -> Option<(u32, Point, i32)> {
         self.requests.retain(|request| now < request.until);
         let held = self
             .focus
@@ -103,7 +108,7 @@ impl Attention {
             (_, pressing) => pressing,
         };
         self.focus = chosen.map(|request| request.key);
-        chosen.map(|request| (request.key, request.point))
+        chosen.map(|request| (request.key, request.point, request.priority))
     }
 }
 
