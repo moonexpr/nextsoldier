@@ -95,7 +95,7 @@ end
 -- magazine is ready and its aim is on the enemy, as a player's is, from the
 -- muzzle, its bullets (Shoot) or its projectile (Throw), with the gun's
 -- sound, flash and the hold type's firing gesture. A weapon that is not one
--- of NextSoldier's guns is not fired.
+-- of NextSoldier's guns is not fired. True when a shot left the gun.
 function ENT:RangeAttack(enemy, weapon)
 	if not IsValid(weapon) then return end
 	local body = self.state.body
@@ -121,6 +121,7 @@ function ENT:RangeAttack(enemy, weapon)
 	self:AddGesture(self:HoldAct("ACT_HL2MP_GESTURE_RANGE_ATTACK_"), true)
 	-- the last round: it reloads, the hold type's reload played
 	if magazine:Reloading(now) then self:AddGesture(self:HoldAct("ACT_HL2MP_GESTURE_RELOAD_"), true) end
+	return true
 end
 
 -- Whether a shot from src reaches the enemy before anything else (a small
