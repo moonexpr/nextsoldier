@@ -9,6 +9,7 @@
 -- leaves its IVision to its actor and is read and driven by its mode.
 local GetConVar, FL_NOTARGET = GetConVar, FL_NOTARGET
 local ents, ipairs, IsValid, error = ents, ipairs, IsValid, error
+local hook, timer = hook, timer
 local HUGE = math.huge
 local nextsoldier = nextsoldier
 
@@ -19,18 +20,38 @@ module("nextsoldier.senses.sight")
 local pvsCull = nil
 -- What any of them may look at: the players, NPCs and NextBots, and what
 -- else a mode marks as fought (ent.Combatant: a team's sentry), gathered
--- once a COMBATANTS_EVERY seconds for every bot's looks.
+-- once a COMBATANTS_EVERY seconds for every bot's looks; one created between
+-- joins them the tick after (Admit), so a newcomer is not unseen for a second.
 local COMBATANTS_EVERY = 1
-local combatants, combatantsAt = {}, -HUGE
+local combatants, members, combatantsAt = {}, {}, -HUGE
+
+local function IsCombatant(ent)
+	return ent:IsPlayer() or ent:IsNPC() or ent:IsNextBot() or ent.Combatant
+end
 
 local function Combatants(now)
 	if now - combatantsAt < COMBATANTS_EVERY then return combatants end
-	combatants, combatantsAt = {}, now
+	combatants, members, combatantsAt = {}, {}, now
 	for _, ent in ents.Iterator() do
-		if ent:IsPlayer() or ent:IsNPC() or ent:IsNextBot() or ent.Combatant then combatants[#combatants + 1] = ent end
+		if IsCombatant(ent) then
+			combatants[#combatants + 1] = ent
+			members[ent] = true
+		end
 	end
 	return combatants
 end
+
+local function Admit(ent)
+	if IsValid(ent) and not members[ent] and IsCombatant(ent) then
+		combatants[#combatants + 1] = ent
+		members[ent] = true
+	end
+end
+
+-- the tick after: what it is (an NPC's class, a sentry's mark) is set after it is created
+hook.Add("OnEntityCreated", "nextsoldier.senses.sight", function(ent)
+	timer.Simple(0, function() Admit(ent) end)
+end)
 
 -- Another's eyes: a soldier's own, else its EyePos.
 local function EyesOf(other)
