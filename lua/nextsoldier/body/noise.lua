@@ -47,7 +47,7 @@ FATAL_FALL_SPEED = 922.5
 HARD_LANDING_SPEED = 303
 -- CheckFalling's volumes: a landing, one past half a safe fall, one past it.
 local LANDING_VOLUME, HARDER_VOLUME, UNSAFE_VOLUME = 0.5, 0.85, 1.0
--- A jump onto a ledge (nextsoldier.locomotion.leap) lands as a jump does.
+-- A jump onto a ledge (base_nextbot2's sv_leap) lands as a jump does.
 JUMP_LANDING_VOLUME = LANDING_VOLUME
 
 -- A rappel's sounds, HL2's Combine zipline: the clip catching the rope, the rope

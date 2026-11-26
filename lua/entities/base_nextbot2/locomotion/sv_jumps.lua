@@ -2,7 +2,7 @@
 -- hop, on its path's asking or on a command (Hop). Each is a climb
 -- (sv_locomotion); the retry and the hop asked for are self.state.loco's.
 
-local Leap = nextsoldier.locomotion.leap
+local Leap = include("sv_leap.lua")
 local NavGaps = nextsoldier.world.nav_gaps
 local Host = nextsoldier.host
 
@@ -56,11 +56,11 @@ function ENT:SprintJumpOf(fromId, toId)
 	local jump = NavGaps.SprintOf(fromId, toId)
 	if not jump then return nil end
 	local run, height, gravity = self:SprintLimits()
-	if not Leap.SprintFlight(jump.from, jump.to, run, height, gravity) then return nil end
+	if not Leap.Sprint(jump.from, jump.to, run, height, gravity) then return nil end
 	return jump
 end
 
--- A sprint jump its path crosses next (nextsoldier.locomotion.leap's SprintFlight), begun
+-- A sprint jump its path crosses next (sv_leap's Sprint), begun
 -- within TAKEOFF_REACH of its take-off: from where it stands, along a real arc onto the
 -- landing, playing its jump, its path planned again from there; it costs its battery
 -- (SprintJumpCost, beside a climb's), and made unseen it rewards it. Spent, it holds and
@@ -80,16 +80,17 @@ function ENT:SprintPathGoal(path)
 	end
 	local run, height, gravity = self:SprintLimits()
 	local from = { x = pos.x, y = pos.y, z = pos.z }
-	local flight = Leap.SprintFlight(from, jump.to, run, height, gravity)
+	local flight = Leap.Sprint(from, jump.to, run, height, gravity)
 	if not flight then
 		-- from where it stands it falls short: from the take-off the mesh swept
-		from, flight = jump.from, Leap.SprintFlight(jump.from, jump.to, run, height, gravity)
+		from, flight = jump.from, Leap.Sprint(jump.from, jump.to, run, height, gravity)
 	end
 	self:SpendBattery("SprintJumpCost")
 	self:FaceTowards(V(jump.to))
+	local arc = Leap.SprintPath(from, jump.to, flight, gravity)
 	self:StartClimb({
 		duration = flight.duration,
-		at = function(t) return V(Leap.SprintArc(from, jump.to, flight, gravity, t)) end,
+		at = function(t) return V(arc:At(t)) end,
 		jumps = true,
 		done = function() self.state.loco:Repath() end,
 	})
@@ -145,7 +146,7 @@ function ENT:OnStartClimbing(ledge, height, down)
 	return isvector(ledge) and not down and CurTime() >= self.state.loco.leapRetry
 end
 
--- Jumps onto the ledge along nextsoldier.locomotion.leap's arc (Move): if the way straight up to the arc's top and
+-- Jumps onto the ledge along sv_leap's arc (Move): if the way straight up to the arc's top and
 -- across to its landing is clear (the arc stays inside that, and clears
 -- the lip), and its body fits where it lands (a ledge that is a thin
 -- plate's edge, a stage over open space, would leave it set inside the
@@ -157,17 +158,18 @@ function ENT:CustomClimbing(ledge)
 		hull.start = a
 		return not self:_TraceHull(b - a, hull).Hit
 	end
-	local land = V(Leap.Arc(from, ledge, 1))
+	local arc = Leap.Arc(from, ledge)
+	local land = V(arc:At(1))
 	local top = Vector(from.x, from.y, land.z)
 	if not (Clear(from, top) and Clear(top, land) and Clear(land, land)) then
 		self.state.loco.leapRetry = CurTime() + LEAP_RETRY
 		return
 	end
-	Move(self, Leap.DURATION, function(t) return V(Leap.Arc(from, ledge, t)) end, ledge)
+	Move(self, Leap.DURATION, function(t) return V(arc:At(t)) end, ledge)
 end
 
 -- A vault over what stands toward dir (flat, of unit length) along
--- nextsoldier.locomotion.leap's arc: when the obstacle's top is no higher than it
+-- sv_leap's vault: when the obstacle's top is no higher than it
 -- climbs (ClimbLedgesMaxHeight), the floor beyond is on the nav mesh no
 -- farther down than it falls (the death drop), and its hull clears the
 -- way up, over and down (Leap.VaultFits). The plan, { from, top, land },
@@ -232,7 +234,7 @@ function ENT:VaultPlan(dir)
 	if not Leap.VaultFits({ from = from, top = top, land = land, maxHeight = reach, maxDrop = drop }) then return nil, "too high or too far down" end
 	if not IsValid(navmesh.GetNearestNavArea(land, false, VAULT_SCAN, true, true)) then return nil, "beyond is off the nav mesh" end
 	local apex = Vector(from.x, from.y, top.z + Leap.CLEARANCE)
-	local over = V(Leap.Vault(from, top, land, Leap.VAULT_CROSS))
+	local over = V(Leap.Vault(from, top, land):At(Leap.VAULT_CROSS))
 	local up, across, down = Hits(from, apex), Hits(apex, over), Hits(over, land)
 	if up then return nil, string.format("%s in the way up (%d above)", up, top.z + Leap.CLEARANCE - from.z) end
 	if across then return nil, string.format("%s in the way across", across) end
@@ -247,7 +249,8 @@ end
 -- A vault planned (VaultPlan), moved as CustomClimbing moves it (Move).
 function ENT:VaultRun(plan)
 	local from, top, land = plan.from, plan.top, plan.land
-	Move(self, Leap.VAULT_DURATION, function(t) return V(Leap.Vault(from, top, land, t)) end, land)
+	local vault = Leap.Vault(from, top, land)
+	Move(self, Leap.VAULT_DURATION, function(t) return V(vault:At(t)) end, land)
 end
 
 -- Its path held up by an obstacle it cannot stand on (a railing, where

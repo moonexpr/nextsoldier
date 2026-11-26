@@ -3,7 +3,7 @@
 -- whole, and what it exports is its collections:
 --   world       the map as a walker meets it: doors, portals, nav gaps, clips
 --   body        gaze, gestures, noise, a player's body, weapons, voice
---   locomotion  routes walked, ladders, leaps, pursuit (base_nextbot2 keeps its own walker's
+--   locomotion  routes walked, ladders, pursuit (base_nextbot2 keeps its own walker's
 --               rules, and its jumps' acts, in its components)
 --   senses      sight and hearing
 --   behavior    the contract behaviours keep, relations, intention, monitors
@@ -69,7 +69,6 @@ LoadServer("nextsoldier/body/watching.lua")
 Load("nextsoldier/body/weapons.lua")
 
 Load("nextsoldier/locomotion/ladder.lua")
-Load("nextsoldier/locomotion/leap.lua")
 Load("nextsoldier/locomotion/probe.lua")
 Load("nextsoldier/locomotion/pursuit.lua")
 Load("nextsoldier/locomotion/reach_memo.lua")

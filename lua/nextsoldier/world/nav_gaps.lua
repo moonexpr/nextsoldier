@@ -10,7 +10,8 @@
 -- sweeps a walker across before it links them (ws/sv_nav.lua).
 --
 -- Areas are { id, lo, hi }, their extents, with lo and hi { x, y, z }.
-local max, min, abs, ceil = math.max, math.min, math.abs, math.ceil
+local max, min, abs, ceil, sqrt = math.max, math.min, math.abs, math.ceil, math.sqrt
+local Trajectory = math.trajectory
 local ipairs = ipairs
 local Grid = world.grid
 local PairMap = world.pairmap
@@ -188,7 +189,7 @@ function FallsAway (fromZ, toZ, floorZ)
 	return floorZ == nil or fromZ - floorZ > STEP_HEIGHT
 end
 
--- Gaps a sprint jump crosses (nextsoldier.locomotion.leap's SprintFlight): wider than a seam
+-- Gaps a sprint jump crosses (math.trajectory's Flight): wider than a seam
 -- (GAP_MAX), up to SPRINT_GAP_MAX, between areas side by side as a seam's are, one way at a
 -- time, a jump up not always one back down. limits = { run, height (its jump), gravity, drop
 -- (the fall it survives) }. Each { a, b (ids: from a into b), from, to (the take-off INSIDE
@@ -213,7 +214,8 @@ function SprintCandidates (areas, zAt, linked, limits)
 		if not from then return end
 		from.z, to.z = zAt (a.id, from.x, from.y), zAt (b.id, to.x, to.y)
 		if from.z - to.z > limits.drop then return end
-		local flight = nextsoldier.locomotion.leap.SprintFlight (from, to, limits.run, limits.height, limits.gravity)
+		local launch = sqrt (2 * limits.gravity * limits.height)
+		local flight = Trajectory.Flight (from, to, limits.run, launch, limits.gravity)
 		if flight then found [#found + 1] = { a = a.id, b = b.id, from = from, to = to, flight = flight } end
 	end
 	for _, list in grid:Buckets () do

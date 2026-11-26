@@ -905,7 +905,7 @@ NextSoldier fills these gaps in Lua:
 - **Sprint jumps.** A gap wider than a seam, which a body makes only at a
   run (the last point of cp_steel), is a one-way nav link laid with its
   flight: `nav_gaps.SprintCandidates` finds the pairs a running jump
-  crosses by `leap.SprintFlight` (its run across, the least upward speed
+  crosses by `math.trajectory.Flight` (its run across, the least upward speed
   that lands it, refused above its jump), the mode sweeps the arc with its
   hull and links what is clear (sandcastle's `sv_nav.lua`
   `BridgeSprintJumps`), and `nav_gaps.Lay`/`SprintOf` keep each by its two
