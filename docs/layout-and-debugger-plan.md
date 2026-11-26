@@ -1,6 +1,6 @@
 # Plan: base_nextbot2 by component, library extensions, and a NextSoldier debugger
 
-Status: in progress, 2026-11-26. Phases 1 and 2 are done; Phases 3 and 4 are
+Status: in progress, 2026-11-26. Phases 1 and 2 are done; Phases 3, 4 and 5 are
 written, unit-tested and wired in, but not yet checked live. See "Progress and
 hand-off" at the end. Work happens in this repo (nextsoldier), and
 Phase 2 in foundation. Each phase ends with a commit in its submodule, then the
@@ -594,7 +594,40 @@ Left out of Phase 4 on purpose: the stuck-remedy machine (the remedies live in
 WetSands' AI war; here a stuck bot only reports "obstacle"), and rewriting
 `Plan`/`Move`, whose decision is already pure (`Path.Decide`).
 
-**Phases 5 to 7: not started.**
+**Phase 5: written, unit-tested, not yet live-checked.** The source's "errand"
+is called a task here (`PathTask`, `GiveTask`, `UpdateTask`, `behavior/sv_task.lua`).
+- `lua/entities/npc_pathfollower/` on `base_nextbot2`, category "NextSoldier":
+  `shared.lua` (its profile, its networked fields beside the base's: `overlay`,
+  `behavior`, `goal`, `heading`, `query<Name>`), `init.lua`, `cl_init.lua`,
+  `behavior/sv_behavior.lua` (the actions, moved from
+  `nextsoldier/behavior/pathfollower.lua`, which `sh_init.lua` no longer loads),
+  `behavior/sv_task.lua` (a task's rules, pure: headway, recoveries, nudges,
+  marks, the report) and `vision/cl_vision.lua` (the overlay: the path in cyan,
+  sent on `nextsoldier.pathfollower.path` as each is planned; the heading in
+  magenta; the goal in green; drawn in `PostDrawTranslucentRenderables`).
+- `lua/weapons/gmod_tool/stools/ns_pathfollower.lua`: the stool, its lane team
+  dropped; `ToolManaged`, `ToolModel`, `ToolBounds` set before spawn
+  (`OnProfile` takes the model and hull); `SetGoal`, `Respond`.
+- Replaced: `NSRepath` by `self.state.loco:Repath ()`; `NSSteer` by
+  `FollowPath`; `NSHop` by base_nextbot2's `Hop`, taken next update
+  (`TakeHop`); the arrival check by a new `self.state.loco:Arrived (goal,
+  within)` over `sv_model`'s `Arrived` (now tested). Lane following and the
+  WetSands debug event are dropped, rappel marks too (base_nextbot2 does not
+  rappel). Reports go to `data/nextsoldier/pathfollower/`; the hook stays
+  `NSPathFollowerDone`.
+- Sandcastle's `tests/nextsoldier_pathfollower_test.lua` reads
+  `nextsoldier.behavior.pathfollower`, which is gone: delete it there (its cases
+  are in Club Random's `test_npc_pathfollower.lua`).
+Live checks still owed (instance 2, after fast-forwarding Sandcastle's copies):
+1. No Lua errors at boot, on both realms; the stool is listed under NextSoldier.
+2. Left-click spawns a follower (Chell needs Portal 2 mounted; another model
+   otherwise); right-click sends it; it walks there, the overlay drawing its
+   path, heading and goal; it stops on arrival. "Should hurry?" makes it run.
+3. `ns_pathfollower_send` with two points on the map: the follower walks, prints
+   its report, writes it under `data/nextsoldier/pathfollower/`, and is removed.
+   Unreachable goal: a "no path to the goal" failure, then "timed out".
+
+**Phases 6 and 7: not started.**
 
 Working alongside: another session (clubrandom-44) works on the Combine and
 popctrl entities in the same trees and runs instance 1; commit only your own

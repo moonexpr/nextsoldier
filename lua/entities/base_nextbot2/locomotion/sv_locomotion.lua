@@ -385,6 +385,14 @@ function ENT:IsClimbing() return self.state.loco:Climb() ~= nil end
 -- landing (sv_model's Recovering).
 function Loco:Recovering(gait, now) return Model.Recovering(gait, now, self.cooldowns:Until(IMPACT)) end
 
+-- Whether it has come to goal: within `within` of it across the ground, its hull's height
+-- the most the goal may lie under its feet (sv_model's Arrived).
+function Loco:Arrived(goal, within)
+	local bot = self.bot
+	local mins, maxs = bot:GetCollisionBounds()
+	return Model.Arrived(bot:GetPos(), goal, within, maxs.z - mins.z)
+end
+
 -- It hit the ground hard: slowed while it recovers.
 function ENT:HardLanding()
 	self.state.loco.cooldowns:Start(IMPACT, Model.IMPACT_RECOVERY)

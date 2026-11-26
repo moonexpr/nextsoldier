@@ -88,7 +88,6 @@ Load("nextsoldier/behavior/intention.lua")
 Load("nextsoldier/behavior/battery.lua")
 Load("nextsoldier/behavior/action.lua")
 Load("nextsoldier/behavior/ctfbot.lua")
-Load("nextsoldier/behavior/pathfollower.lua")
 -- the squad above the leggings: the seam they look up its kinds of order in first, then its radio,
 -- interactions and behaviours, each registering what it adds
 Load("nextsoldier/squad/orders.lua")

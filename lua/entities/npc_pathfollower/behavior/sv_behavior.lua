@@ -1,14 +1,16 @@
 -- npc_pathfollower's bench as the engine's own actions: a tool's follower between Idle and
--- Travel as its stool says, and a console's on its Errand. What they ask of the soldier:
+-- Travel as its stool says, and a console's on its Task. What they ask of the follower:
 -- MayAct(), WantedBehavior() -> "Idle" or "Travel", UpdateToolBehavior(),
--- UpdateErrand().
+-- UpdateTask(). init.lua holds this as a local and gives InitialAction its first.
 local Action = nextsoldier.behavior.action
-module ("nextsoldier.behavior.pathfollower")
+
+local _M = {}
+setfenv (1, _M)
 
 -- registered as Path*: the AI war has an Idle and a Travel of its own, and a name is one class
 Idle = Action.Extend ("PathIdle")
 Travel = Action.Extend ("PathTravel")
-Errand = Action.Extend ("PathErrand")
+Task = Action.Extend ("PathTask")
 
 local function Steered (me)
 	if me:MayAct () then me:UpdateToolBehavior () end
@@ -26,13 +28,15 @@ function Travel:Update (me)
 	return self:Continue ()
 end
 
-function Errand:Update (me)
-	if me:MayAct () then me:UpdateErrand () end
+function Task:Update (me)
+	if me:MayAct () then me:UpdateTask () end
 	return self:Continue ()
 end
 
 -- The first of them: a tool's follower waits to be sent.
 function InitialAction (toolManaged)
 	if toolManaged then return Idle:New () end
-	return Errand:New ()
+	return Task:New ()
 end
+
+return _M
