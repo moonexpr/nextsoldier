@@ -52,6 +52,10 @@ reads it.
   LuaJIT on plain `{ x, y, z }` points and tables) and installs them in a
   few lines that call the GMod objects. One test installs them on a stub.
 - Run the formatter (`.devtools/bin/lua_format.py`) on the Lua you change.
+- A console command or convar this plan adds is named `nb2_...`
+  (`nb2_select`, `nb2_track`, `nb2_watch`, `nb2_report`, `nb2_probe`,
+  `nb2_routes`). The debug layer's existing `nextsoldier_nb_*` commands keep
+  their names.
 
 ## Phase 1: base_nextbot2 by component
 
@@ -396,25 +400,25 @@ Every class reports through `base_nextbot2`, so Club Random's classes
 
 ### The four operations
 
-1. **Select** reuses `nextsoldier_nb_select` and the debug model's
+1. **Select**: `nb2_select`, on `nextsoldier_nb_select`'s code and the debug model's
    `Pick`/`BotAt`: the bot under the crosshair, a bot by index, every bot of a
    class, or `all`. A selection made over `rcon` belongs to the server console.
-2. **Track**: `nextsoldier_track start [COMPONENT...] | stop | clear` records
+2. **Track**: `nb2_track start [COMPONENT...] | stop | clear` records
    the selected bots' steps into a capped buffer per bot (5000 steps by
    default; the oldest are dropped past the cap). It records every component
    by default.
 3. **Watch**: an alert when a step matches or a state changes.
-   - `nextsoldier_watch add COMPONENT KIND [PATTERN]`, e.g.
+   - `nb2_watch add COMPONENT KIND [PATTERN]`, e.g.
      `behavior enter FightBack`, `vision enemy *`.
-   - `nextsoldier_watch state PATH`, e.g. `loco.climb`, compares
+   - `nb2_watch state PATH`, e.g. `loco.climb`, compares
      `self.state.<PATH>` each tick and alerts on a change.
-   - `nextsoldier_watch list`, `nextsoldier_watch clear [ID]`.
+   - `nb2_watch list`, `nb2_watch clear [ID]`.
 
    An alert prints to the server console (`console_messages` and the MCP see
    it), tells the selecting admin in chat, and keeps the bot's last 20 steps
    with it. Watches work without tracking. An alert never pauses the server:
    that stays the breakpoints' job.
-4. **Report**: `nextsoldier_report [print | file] [SECONDS] [json]` turns the
+4. **Report**: `nb2_report [print | file] [SECONDS] [json]` turns the
    recorded steps into a play-by-play for a person or an LLM to read.
    - `print` (the default) writes it to the console. `file` writes
      `data/nextsoldier/reports/<map>-<time>.txt` (GMod writes only under `data/`).
@@ -456,14 +460,14 @@ Done when:
 - On the live server, tracking a citizen that a player hits prints a report
   with its sight, its `FightBack` transition and its body's change, and a
   watch on `behavior enter FightBack` alerts once.
-- `nextsoldier_report file` writes a file under `data/nextsoldier/reports/`.
+- `nb2_report file` writes a file under `data/nextsoldier/reports/`.
 
 ## Phase 7: Probe and route-record extensions, and the dead modules
 
 | Module | What happens |
 |---|---|
-| `locomotion/probe.lua` | Becomes the pathfollower's errand rules: `npc_pathfollower/behavior/sv_probe.lua`, local to its `sv_behavior.lua`. `nextsoldier_probe` walks a list of points (or the selected path) and reports where it stuck, crawled, or fell off the mesh, and what fixed it, as steps a report can show. |
-| `locomotion/route_record.lua` | Becomes `lua/nextsoldier/debug/route_record.lua`, a pure part of the library (the offline replayer needs it outside any entity). `nextsoldier_routes record | stop | dump` records the selected bots' searches into `data/nextsoldier/routes/`, and `.devtools/bin/route_replay` replays them under LuaJIT. |
+| `locomotion/probe.lua` | Becomes the pathfollower's errand rules: `npc_pathfollower/behavior/sv_probe.lua`, local to its `sv_behavior.lua`. `nb2_probe` walks a list of points (or the selected path) and reports where it stuck, crawled, or fell off the mesh, and what fixed it, as steps a report can show. |
+| `locomotion/route_record.lua` | Becomes `lua/nextsoldier/debug/route_record.lua`, a pure part of the library (the offline replayer needs it outside any entity). `nb2_routes record | stop | dump` records the selected bots' searches into `data/nextsoldier/routes/`, and `.devtools/bin/route_replay` replays them under LuaJIT. |
 | `locomotion/reach_memo.lua` | Deleted. It is a performance cache, not a debugging tool, and nothing loads it. |
 | `locomotion/route_walk.lua` | Deleted. It was the AI war's waypoint walker, and nothing uses it. |
 
