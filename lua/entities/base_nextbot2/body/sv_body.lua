@@ -16,6 +16,7 @@
 -- and aim).
 
 local JumpActs = include("sv_jump.lua")
+local Stride = include("sv_stride.lua")
 
 -- Its eyes where its model has none (TF2's VEC_VIEW and VEC_DUCK_VIEW, near enough).
 local EYE_HEIGHT, CROUCH_EYE_HEIGHT = 64, 28
@@ -50,7 +51,19 @@ function BodyHost.StartActivity(_, bot, act)
 end
 function BodyHost.SetPlaybackRate(_, bot, rate) bot:SetPlaybackRate(rate) end
 function BodyHost.FrameAdvance(_, bot) bot:FrameAdvance() end
-function BodyHost.BodyMoveXY(_, bot) bot:BodyMoveXY() end
+-- Moving: its legs run the way it moves (an HL2 model's move_yaw, Stride), then GMod's
+-- BodyMoveXY (a player model's move_x and move_y, its rate to its speed, a frame).
+function BodyHost.BodyMoveXY(_, bot)
+	local model = bot:GetModel()
+	if bot.strideModel ~= model then
+		bot.strideModel, bot.strideYaw = model, bot:LookupPoseParameter("move_yaw")
+	end
+	if bot.strideYaw >= 0 then
+		local velocity = bot.loco:GetVelocity()
+		bot:SetPoseParameter("move_yaw", Stride.MoveYaw(velocity.x, velocity.y, bot:GetAngles().y))
+	end
+	bot:BodyMoveXY()
+end
 function BodyHost.SetCollisionBounds(_, bot, mins, maxs) bot:SetCollisionBounds(mins, maxs) end
 
 -- The climb under way: what it plays (act, rate), whether it plays its jump, and when it began.
