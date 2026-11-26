@@ -15,7 +15,7 @@
 -- A run's error comes out of Start or Resume with its own traceback: it is
 -- ours, and a quiet one would leave a head that never looks again.
 local create, resume, status = coroutine.create, coroutine.resume, coroutine.status
-local error, next, pairs, setmetatable, tostring = error, next, pairs, setmetatable, tostring
+local error, pairs, setmetatable, tostring = error, pairs, setmetatable, tostring
 local traceback = debug.traceback
 module ("nextsoldier.body.watching")
 
@@ -23,8 +23,8 @@ local Runs = {}
 Runs.__index = Runs
 
 function New ()
-	-- key -> { co, at }
-	return setmetatable ({ runs = {} }, Runs)
+	-- key -> { co, at }; soonest: no run is due before it, so most ticks cost one compare
+	return setmetatable ({ runs = {}, soonest = 1 / 0 }, Runs)
 end
 
 -- The run resumed with now: kept with its next time, or let go once done.
@@ -39,6 +39,7 @@ local function Step (self, key, run, now)
 		return
 	end
 	run.at = now + (wait or 0)
+	if run.at < self.soonest then self.soonest = run.at end
 end
 
 function Runs:Start (key, fn, now)
@@ -48,11 +49,15 @@ function Runs:Start (key, fn, now)
 end
 
 function Runs:Resume (now)
-	if next (self.runs) == nil then return end
+	if now < self.soonest then return end
 	-- the due ones first, so a run starting another does not upset the walk
 	local due = {}
 	for key, run in pairs (self.runs) do
 		if run.at <= now then due [key] = run end
+	end
+	self.soonest = 1 / 0
+	for _, run in pairs (self.runs) do
+		if run.at > now and run.at < self.soonest then self.soonest = run.at end
 	end
 	for key, run in pairs (due) do
 		if self.runs [key] == run then Step (self, key, run, now) end
@@ -61,6 +66,7 @@ end
 
 function Runs:Wake ()
 	for _, run in pairs (self.runs) do run.at = -1 / 0 end
+	self.soonest = -1 / 0
 end
 
 function Runs:Stop (key)
