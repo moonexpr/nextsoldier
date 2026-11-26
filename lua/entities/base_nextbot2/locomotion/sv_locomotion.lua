@@ -11,7 +11,10 @@
 
 local Ladder = include("sv_ladder.lua")
 local Model = include("sv_model.lua")
+local Motion = include("sv_motion.lua")
+local MotionEngine = include("sv_motion_engine.lua")
 local Host = nextsoldier.host
+local Cooldowns = timer.cooldowns
 
 local CHASE, FOLLOW, PRECISE = Path.Mode("chase"), Path.Mode("follow"), Path.Mode("precise")
 -- A path's segment types (Path:GetAllSegments) climbed or jumped (sv_jumps).
@@ -19,11 +22,14 @@ local CLIMB_UP, JUMP_OVER_GAP = 2, 3
 -- A chased target's lead point is kept only on the nav mesh this near it;
 -- else the target itself is chased.
 local LEAD_ON_MESH = 64
--- A path is followed, or a target approached, every tick while its
--- intention asked for it this recently: its intention runs at the engine's
--- NextBot rate, slower with many bots, its locomotion every tick, as TF2's
--- does.
-local FOLLOW_HOLD = 0.5
+-- What it waits out, each a cooldown on the server's clock (timer.cooldowns):
+--   fail    no path computed again for its goal, the last having found no way
+--           to it (Path.FailWait)
+--   still   it stands still, its path waiting (HoldStill: a taunt played whole)
+--   impact  slowed, recovering from a hard landing (HardLanding)
+--   leap    no ledge jump or vault tried, after one found no way (sv_jumps)
+local FAIL, STILL, IMPACT = "fail", "still", "impact"
+local CLOCK = { Now = function() return CurTime() end }
 -- A point looked at along a path, at eye height.
 local LOOK_HEIGHT = Vector(0, 0, 64)
 -- It steps and jumps as its host says: a stair step, and as high as a crouch
@@ -55,71 +61,44 @@ end
 
 -- A life's locomotion state (Reset begins it again).
 function Loco.New(bot)
-	return setmetatable({
+	local loco = setmetatable({
 		bot = bot,
 		-- the path it follows (a GMod PathFollower), the goal it was made
 		-- for, and its pursuit mode
 		path = nil,
 		goal = nil,
 		mode = nil,
-		-- no path computed again for that goal until then, the last having
-		-- found no way to it (Path.FailWait)
-		failUntil = 0,
 		-- its own scale on its paths' age limit, so a wave does not repath together
 		ageScale = Path.AgeScale(bot:EntIndex()),
-		-- a chased target approached straight on, off its path (Chase), or nil
-		approach = nil,
-		-- when its intention last asked it to move (Move, Chase)
-		followedAt = 0,
-		-- when Move last followed its path (not again that tick), and what its path asks (Traits)
-		followed = 0,
-		-- it stands still until then (HoldStill: a taunt played whole)
-		stillUntil = 0,
-		-- slowed until then, recovering from a hard landing (HardLanding)
-		impactUntil = 0,
-		-- the climb under way (StartClimb), or nil
-		climb = nil,
-		-- no ledge jump or vault tried until then, after one found no way (sv_jumps)
-		leapRetry = 0,
+		-- what it does each tick (sv_motion): the climb under way, the target it approaches
+		-- straight on (Chase), when its intention last asked it to move and when its path was
+		-- last followed
+		motion = Motion.New(nil),
+		-- what it waits out (FAIL, STILL, IMPACT, and sv_jumps' leap)
+		cooldowns = Cooldowns.New(CLOCK),
 		-- the hop asked for (Hop), run at its next step, and why no vault fitted
 		hop = nil,
 		hopWhy = nil,
 	}, Loco)
+	-- the engine its motion moves it through (sv_motion_engine), checked against its port
+	loco.engine = Motion.ENGINE:Check(MotionEngine.New(bot, loco))
+	return loco
 end
 
--- Each tick (TF2's ILocomotion::Update): a climb under way, else the
--- target it approaches straight on or the path its intention follows; an
--- enemy in sight is faced, the path walked sideways or backing
--- (BodyMoveXY), as a player fights: the path's own turn comes first.
+-- Each tick (TF2's ILocomotion::Update), as sv_motion decides: a climb under way, else the
+-- target it approaches straight on or the path its intention follows; an enemy in sight is
+-- faced, the path walked sideways or backing (BodyMoveXY), as a player fights: the path's own
+-- turn comes first.
 function Loco:Update(now)
-	if self:ClimbUpdate(now) then return end
-	local bot, path, approach = self.bot, self.path, self.approach
-	local asked = now - self.followedAt <= FOLLOW_HOLD
-	if asked and approach and IsValid(approach) then
-		bot.loco:Approach(approach:GetPos(), 1)
-	elseif asked and path and self.followed ~= now and path:IsValid()
-		and not (self:Traits(path).ladder and bot:ClimbPathLadder(path)) then
-		-- not twice a tick: Move, its intention's, may have followed it already
-		path:Update(bot)
-	end
-	local enemy = bot:GetEnemy()
-	if enemy and bot.vision:Visible(enemy) then bot.loco:FaceTowards(enemy:GetPos()) end
+	self.motion.path = self.path
+	Motion.Tick(self.motion, self.engine, now)
 end
 
--- One step of the climb under way, its momentum stopped; whether one was.
-function Loco:ClimbUpdate(now)
-	local climb = self.climb
-	if not climb then return false end
-	local bot = self.bot
-	local t = math.min(1, (now - climb.began) / climb.duration)
-	bot.loco:SetVelocity(vector_origin)
-	bot:SetPos(climb.at(t))
-	if t >= 1 then
-		self.climb = nil
-		if climb.done then climb.done() end
-	end
-	return true
-end
+-- The climb under way (StartClimb), or nil: what its body plays for it.
+function Loco:Climb() return self.motion.climb end
+
+-- The climb under way dropped where it is, unfinished (its death).
+function Loco:EndClimb() self.motion.climb = nil end
 
 -- What a path asks of its walker beyond walking it, found once a path (its segments read once,
 -- not each tick): `ladder`, a ladder climbed; `climb`, a ledge climbed or a gap jumped; `sprint`,
@@ -148,7 +127,7 @@ function Loco:Repath()
 	local path = self.path
 	if path and path:IsValid() then path:Invalidate() end
 	-- from where it now stands, a goal it failed may be reached
-	self.failUntil = 0
+	self.cooldowns:Clear(FAIL)
 end
 
 -- The most links one search prices (Path.SEARCH_LINKS): nextbot2_path_links.
@@ -248,7 +227,7 @@ function Loco:Plan(mode, goal, tolerance, now)
 		moved = moved,
 		distance = distance,
 		age = valid and path:GetAge() or math.huge,
-		failing = now < self.failUntil,
+		failing = self.cooldowns:Active(FAIL),
 		ageScale = self.ageScale,
 	})
 	if decision == "keep" then return path, false, false end
@@ -274,7 +253,11 @@ function Loco:Plan(mode, goal, tolerance, now)
 	budget:Spend(tick, SysTime() - began)
 	bot:SpendBattery("RepathCost")
 	self.path, self.goal, self.mode = path, goal, mode
-	self.failUntil = found and 0 or now + Path.FailWait(distance)
+	if found then
+		self.cooldowns:Clear(FAIL)
+	else
+		self.cooldowns:Start(FAIL, Path.FailWait(distance))
+	end
 	return path, afresh, true
 end
 
@@ -285,9 +268,10 @@ end
 -- "path" request).
 function Loco:Move(mode, goal, tolerance, now)
 	local bot = self.bot
+	local motion = self.motion
 	-- what asks may be the engine's action, updated whatever the body is doing
-	if self.climb then return "moving" end
-	self.approach = nil
+	if motion.climb then return "moving" end
+	motion.approach = nil
 	if isentity(goal) then goal = goal:GetPos() end
 	local path, afresh, planned, waits = self:Plan(mode, goal, tolerance, now)
 	-- none found, now or by one held while its goal waits out its failure; none yet while its
@@ -301,11 +285,11 @@ function Loco:Move(mode, goal, tolerance, now)
 		return "moving"
 	end
 	-- a taunt is played standing still (HoldStill)
-	if now < self.stillUntil then return "moving" end
-	self.followedAt = now
+	if self.cooldowns:Active(STILL) then return "moving" end
+	motion.followedAt = now
 	if traits.ladder and bot:ClimbPathLadder(path) then return "moving" end
 	path:Update(bot)
-	self.followed = now
+	motion.followed = now
 	if not path:IsValid() then return "reached" end
 	if bot.loco:IsStuck() then
 		-- reported once (the class may vault or hop), then cleared, its path
@@ -335,14 +319,14 @@ end
 -- going (Path.Lead, kept only on the nav mesh), made again often. What
 -- Move answers, or "reached" once within the chase's tolerance.
 function Loco:Chase(target, now)
-	local bot = self.bot
-	if self.climb then return "moving" end
+	local bot, motion = self.bot, self.motion
+	if motion.climb then return "moving" end
 	local from, at = bot:GetPos(), target:GetPos()
 	local distance = from:Distance(at)
 	if distance <= CHASE.tolerance then return "reached" end
 	if Path.Direct(CHASE, distance, at.z - from.z) and Clear(bot, from, at, target) then
-		if now >= self.stillUntil then
-			self.approach, self.followedAt = target, now
+		if not self.cooldowns:Active(STILL) then
+			motion.approach, motion.followedAt = target, now
 		end
 		return "moving"
 	end
@@ -371,16 +355,18 @@ function ENT:FollowPath(goal, tolerance) return self.state.loco:Move(FOLLOW, goa
 function ENT:PrecisePath(goal) return self.state.loco:Move(PRECISE, goal, nil, CurTime()) end
 
 -- A climb (TF2's ClimbUpToLedge, JumpAcrossGap: a locomotion process
--- carried out over ticks, no coroutine): { duration, at(t) -> position,
--- done(), act and rate (what its body plays, or its usual animation), jumps
--- (it plays its jump) }, its momentum stopped each step; nothing else moves
--- it, and its intention waits, until it ends.
+-- carried out over ticks, no coroutine): { duration, curve (a math.curve) or
+-- at(t) -> position, done(), act and rate (what its body plays, or its usual
+-- animation), jumps (it plays its jump) }, its momentum stopped each step
+-- (sv_motion's climbing); nothing else moves it, and its intention waits,
+-- until it ends.
 function ENT:StartClimb(motion)
 	self:SpendBattery("ClimbCost")
 	local done = motion.done
-	self.state.loco.climb = {
+	self.state.loco.motion.climb = {
 		duration = motion.duration,
-		at = motion.at,
+		-- its curve made once, not each step
+		curve = Motion.ClimbCurve(motion),
 		-- made with no violence about it (unseen, unhurt, fighting no one): clever, rewarded
 		done = function()
 			if self.vision:Violence(CurTime()) == 0 then self:RewardBattery("ManeuverReward") end
@@ -393,22 +379,20 @@ function ENT:StartClimb(motion)
 	}
 end
 
-function ENT:IsClimbing() return self.state.loco.climb ~= nil end
-function ENT:ClimbUpdate() return self.state.loco:ClimbUpdate(CurTime()) end
+function ENT:IsClimbing() return self.state.loco:Climb() ~= nil end
 
 -- The pace it moves at now in a gait this fast: held down while it recovers from a hard
 -- landing (sv_model's Recovering).
-function Loco:Recovering(gait, now) return Model.Recovering(gait, now, self.impactUntil) end
+function Loco:Recovering(gait, now) return Model.Recovering(gait, now, self.cooldowns:Until(IMPACT)) end
 
 -- It hit the ground hard: slowed while it recovers.
 function ENT:HardLanding()
-	self.state.loco.impactUntil = CurTime() + Model.IMPACT_RECOVERY
+	self.state.loco.cooldowns:Start(IMPACT, Model.IMPACT_RECOVERY)
 end
 
 -- It stands still for seconds, its path waiting (a taunt played whole).
 function ENT:HoldStill(seconds)
-	local loco = self.state.loco
-	loco.stillUntil = math.max(loco.stillUntil, CurTime() + seconds)
+	self.state.loco.cooldowns:Extend(STILL, seconds)
 end
 
 -- The ladder move its path comes to next: the goal it walks to, or the one
@@ -438,10 +422,7 @@ function ENT:ClimbPathLadder(path)
 	self:SetAngles(Angle(0, (-ladder:GetNormal()):Angle().y, 0))
 	self:StartClimb({
 		duration = climb.duration,
-		at = function(t)
-			local p = climb:At(t)
-			return Vector(p.x, p.y, p.z)
-		end,
+		curve = climb,
 		act = act,
 		rate = rate,
 		done = function()

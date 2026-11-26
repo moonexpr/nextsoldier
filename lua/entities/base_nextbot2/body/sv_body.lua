@@ -68,7 +68,7 @@ function BodyHost.SetCollisionBounds(_, bot, mins, maxs) bot:SetCollisionBounds(
 
 -- The climb under way: what it plays (act, rate), whether it plays its jump, and when it began.
 function BodyHost.Climb(_, bot)
-	local climb = bot.state.loco.climb
+	local climb = bot.state.loco:Climb()
 	if not climb then return nil end
 	return { act = climb.act, rate = climb.rate, jumps = climb.jumps, began = climb.began }
 end

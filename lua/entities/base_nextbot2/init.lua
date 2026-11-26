@@ -207,7 +207,7 @@ function ENT:OnKilled(dmg)
 	if not life.alive then return end
 	life.alive, life.linger = false, 0
 	self.vision:Reset()
-	self.state.loco.climb = nil
+	self.state.loco:EndClimb()
 	hook.Run("OnNPCKilled", self, dmg:GetAttacker(), dmg:GetInflictor())
 	self:OnDeath(dmg)
 	if self.NextBotDefaults.RagdollOnDeath then

@@ -1,7 +1,7 @@
 # Plan: base_nextbot2 by component, library extensions, and a NextSoldier debugger
 
-Status: in progress, 2026-11-26. Phases 1 and 2 are done; Phase 3 is written and
-unit-tested but not yet checked live; Phase 4 has begun. See "Progress and
+Status: in progress, 2026-11-26. Phases 1 and 2 are done; Phases 3 and 4 are
+written, unit-tested and wired in, but not yet checked live. See "Progress and
 hand-off" at the end. Work happens in this repo (nextsoldier), and
 Phase 2 in foundation. Each phase ends with a commit in its submodule, then the
 submodule pointer in Club Random (`nextsoldier: ...`, `foundation: ...`). Tests
@@ -552,20 +552,44 @@ does (with a hull sweep along each arc), so Club Random's bots never take one.
 Porting that sweep as `navmesh.LaySprintJumps (limits)` is a feature for the
 user to decide on, not part of this restructure.
 
-**Phase 4: begun.** Written and tested, not yet wired in:
+**Phase 4: wired in, unit-tested, not yet live-checked.**
 - foundation `timer.cooldowns` (named deadlines on one clock: `Start`,
-  `Extend`, `Active`, `Until`, `Clear`), to replace `failUntil`, `stillUntil`,
-  `impactUntil` and `leapRetry` (the last is read by `sv_jumps.lua`);
+  `Extend`, `Active`, `Until`, `Clear`) replaces `failUntil`, `stillUntil`,
+  `impactUntil` and `leapRetry`: `self.state.loco.cooldowns`, on a clock that
+  reads `CurTime ()`, holding `fail`, `still`, `impact` and sv_jumps' `leap`.
 - `base_nextbot2/locomotion/sv_motion.lua`: the per-tick state machine
   (`idle`, `climbing`, `approaching`, `following`) on
   `generator.state_machine`, reaching the engine through a `core.port`
   (`Motion.ENGINE`: Stop, Place, Approach, Follow, ClimbsLadder, Valid,
   VisibleEnemy, Face); a climb carries a `math.curve` (or `at`, wrapped).
-Next: in `sv_locomotion.lua`, `Loco.New` makes `Motion.New (changing)` and a
-cooldowns on a `{ Now = CurTime }` clock; `Loco:Update` builds an engine
-adapter (checked once with `Motion.ENGINE:Check`) and calls `Motion.Tick`;
-`ClimbUpdate` and the four timestamp fields go; `StartClimb` keeps accepting
-`at` and accepts `curve`. Then live: `check_trip`, a ladder climb.
+- `base_nextbot2/locomotion/sv_motion_engine.lua` (new): that port over a bot
+  (`MotionEngine.New (bot, loco)`), each method one call on the bot, its
+  engine locomotion, its vision or its path; `Place` turns a curve's
+  `{ x, y, z }` into a Vector. Tested on a stub bot, its GMod globals
+  stubbed while it loads.
+- `sv_locomotion.lua`: `Loco.New` makes `motion = Motion.New (nil)`, the
+  cooldowns, and `engine`, checked once a life with `Motion.ENGINE:Check`;
+  `Loco:Update` copies `self.path` onto the motion and calls `Motion.Tick`.
+  `Move` and `Chase` set the motion's `approach`, `followedAt` and `followed`.
+  `Loco:ClimbUpdate` and `ENT:ClimbUpdate` are gone (nothing in NextSoldier or
+  Club Random called the ENT one); the climb under way is read through
+  `self.state.loco:Climb ()` (body's `BodyHost.Climb`) and dropped with
+  `:EndClimb ()` (`OnKilled`). `StartClimb` accepts `curve` or `at` and makes
+  the curve once; the ladder climb passes its curve straight through.
+- The `changing` hook is passed nil for now: Phase 6's locomotion steps hang
+  there.
+Live checks still owed (instance 2, after fast-forwarding Sandcastle's
+`addons/nextsoldier` and `addons/foundation` to these commits):
+1. No Lua errors at boot or as bots spawn (`lua_errors`); in particular
+   nothing calling `ClimbUpdate` or reading `loco.climb`, `loco.leapRetry`
+   or the other removed fields (WetSands in Sandcastle was not searched from
+   the cloud session).
+2. `check_trip` passes.
+3. A ladder climb: a citizen on a map with nav ladders climbs one, facing it,
+   and walks on from its top (`Loco:Climb ()` set during it, nil after).
+4. A taunt (`HoldStill`) holds a bot still for its length, a hard landing
+   slows it (`impact`), and a ledge jump with no way up waits a second before
+   it is tried again (`leap`).
 Left out of Phase 4 on purpose: the stuck-remedy machine (the remedies live in
 WetSands' AI war; here a stuck bot only reports "obstacle"), and rewriting
 `Plan`/`Move`, whose decision is already pure (`Path.Decide`).

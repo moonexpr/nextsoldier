@@ -13,6 +13,8 @@ local CLIMB_REACH = 48
 -- the way up and the landing, so the wall it stands against is not in the
 -- way; how long after a jump it found no way for it does not try another.
 local LEAP_INSET, LEAP_RETRY = 2, 1
+-- That wait, a cooldown of its locomotion's (sv_locomotion's cooldowns).
+local LEAP = "leap"
 -- A vault (Vault) over what it cannot stand on, a railing: how far ahead
 -- it looks for the obstacle; past its face, how far it looks for the floor
 -- beyond, in steps of how much; and how far onto that floor it lands.
@@ -142,7 +144,7 @@ end
 -- A ledge it jumps: CustomClimbing; not again for LEAP_RETRY after a jump
 -- with no way up.
 function ENT:OnStartClimbing(ledge, height, down)
-	return isvector(ledge) and not down and CurTime() >= self.state.loco.leapRetry
+	return isvector(ledge) and not down and not self.state.loco.cooldowns:Active(LEAP)
 end
 
 -- Jumps onto the ledge along sv_leap's arc (Move): if the way straight up to the arc's top and
@@ -161,7 +163,7 @@ function ENT:CustomClimbing(ledge)
 	local land = V(arc:At(1))
 	local top = Vector(from.x, from.y, land.z)
 	if not (Clear(from, top) and Clear(top, land) and Clear(land, land)) then
-		self.state.loco.leapRetry = CurTime() + LEAP_RETRY
+		self.state.loco.cooldowns:Start(LEAP, LEAP_RETRY)
 		return
 	end
 	Move(self, Leap.DURATION, function(t) return V(arc:At(t)) end, ledge)
@@ -257,9 +259,9 @@ end
 -- it toward its path's next goal (VaultPlan). Not again for LEAP_RETRY
 -- after finding no way over. Whether it vaulted.
 function ENT:Vault()
-	local loco = self.state.loco
-	if CurTime() < loco.leapRetry then return false end
-	loco.leapRetry = CurTime() + LEAP_RETRY
+	local cooldowns = self.state.loco.cooldowns
+	if cooldowns:Active(LEAP) then return false end
+	cooldowns:Start(LEAP, LEAP_RETRY)
 	local path = self:GetPath()
 	if not (path and path:IsValid()) then return false end
 	local dir = path:GetCurrentGoal().pos - self:GetPos()
@@ -267,7 +269,7 @@ function ENT:Vault()
 	if dir:Length2DSqr() < 1 then return false end
 	local plan = self:VaultPlan(dir:GetNormalized())
 	if not plan then return false end
-	loco.leapRetry = 0
+	cooldowns:Clear(LEAP)
 	self:VaultRun(plan)
 	return true
 end
