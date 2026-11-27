@@ -799,7 +799,7 @@ DLL rebuilt; foundation already current):
 - `check_trip`: FAIL, because **the subway train never ran**. Its car
   (`train1_physbox`, a physics body with `train1_physbox2`, constraints and torques)
   sat asleep at about (14800, -10188) from boot, so no one boarded. With the train held
-  at stop 3 (Club Random's `mp_train_hold 3`), one citizen sent to stop 1 walked
+  at stop 3 (Club Random's `mp_mobenix_train_hold 3`), one citizen sent to stop 1 walked
   to the platform, boarded and rode: boarding works. Stop 1's `at` (15799, -10186) puts
   the car over that stop's platform spot (a citizen hull there starts solid in the car);
   the car's rest at the station is near x 14800. Both are Club Random map findings, not
