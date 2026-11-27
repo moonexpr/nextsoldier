@@ -23,6 +23,10 @@ FORCE_LIMIT, WEIGHTLESS = 3000, 800
 -- than its least height lifts it by LIFT over the share of that height left, that share no less
 -- than LIFT_FLOOR.
 BOUNCE, LIFT, LIFT_FLOOR = 0.5, 50, 0.1
+-- How often it works out the velocity it wants: CAI_BaseNPC::NPCThink's next think at normal
+-- efficiency, where MoveExecute_Alive runs. Noise and Avoid add to the velocity each time, so a
+-- flyer working it out more often bobs harder; its push (Thrust) runs every physics step between.
+THINK_INTERVAL = 0.1
 
 local function V (x, y, z) return { x = x, y = y, z = z } end
 local function Length (v) return sqrt (v.x * v.x + v.y * v.y + v.z * v.z) end

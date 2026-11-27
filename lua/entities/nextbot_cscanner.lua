@@ -4,9 +4,11 @@
 -- ShouldEvacuate and ShouldAttack); this file is the body those actions drive, their port
 -- (cscanner.PORT):
 --   flight     HL2's physics flyer (CAI_BasePhysicsFlyingBot, nextsoldier.locomotion.flight): a
---              physics box (VPhysicsInitNormal (SOLID_BBOX, FSOLID_NOT_STANDABLE)) its motion
---              controller pushes each physics step toward the velocity it wants (PhysicsSimulate:
---              Simulate, ClampMotorForces); each think that velocity is steered toward its goal,
+--              physics box (VPhysicsInitNormal (SOLID_BBOX, FSOLID_NOT_STANDABLE)) pushed toward the
+--              velocity it wants by Simulate and ClampMotorForces' push. GMod runs no Lua motion
+--              controller for a nextbot-type entity (PhysicsSimulate is never called: the Wine
+--              smoke run's), so each think applies that push over the tick itself (Push); and each
+--              think that velocity is steered toward its goal,
 --              HOVER_HEIGHT over the ground beneath it (SCANNER_NOSPOTLIGHT_FLY_HEIGHT), off what is
 --              near, with its bob, and held to FLY_SPEED (SCANNER_MAX_SPEED; MoveExecute_Alive)
 --   routes     over the map's air nodes (maps/graphs/<map>.ain, read once a map: the nodegraph
@@ -63,6 +65,10 @@ local INSPECT_RANGE = 1500
 local FLASH_FACING, FLASH_MAX, FLASH_FADE, FLASH_HOLD = 0.5, 240, 3, 0.5
 
 function ENT:_Hull() return HULL_MINS, HULL_MAXS end
+
+-- A flyer never crouches; the native body's frame still takes a crouch inside the hull (more than
+-- nothing, less than its top), which a player's 36 over a hull 4 high is not.
+ENT.CrouchHeight = HULL_MAXS.z / 2
 
 if CLIENT then return end
 
@@ -211,7 +217,6 @@ function ENT:SetupFlight()
 	local phys = self:GetPhysicsObject()
 	if not IsValid(phys) then return false, "no physics object for its hull" end
 	phys:Wake()
-	self:StartMotionController()
 	self.flyGoal, self.holdAt = nil, self:GetPos()
 	self.course = Airways.Course(MapAirways())
 	self.flight = {
@@ -278,10 +283,10 @@ function ENT:Fly()
 	if IsValid(phys) then phys:Wake() end
 end
 
--- Each physics step, its controller's push toward the velocity it wants.
-function ENT:PhysicsSimulate(phys, deltaTime)
+-- Its controller's push toward the velocity it wants (Simulate, ClampMotorForces), applied to its
+-- physics object over dt: the linear push as world velocity, the angular as its own.
+function ENT:Push(phys, dt)
 	local flight = self.flight
-	if not (flight and self:IsAlive()) then return SIM_NOTHING end
 	local angles = phys:GetAngles()
 	local linear, angular = Flight.Thrust({
 		want = flight.velocity,
@@ -290,13 +295,23 @@ function ENT:PhysicsSimulate(phys, deltaTime)
 		angularVelocity = phys:GetAngleVelocity(),
 		banking = flight.banking,
 		headYaw = flight.headYaw,
-	}, deltaTime)
-	return ToVector(angular), ToVector(linear), SIM_GLOBAL_ACCELERATION
+	}, dt)
+	phys:AddVelocity(ToVector(linear) * dt)
+	phys:AddAngleVelocity(ToVector(angular) * dt)
 end
 
 function ENT:Think()
 	local result = BaseClass.Think(self)
-	if self.flight and self:IsAlive() then self:Fly() end
+	if self.flight and self:IsAlive() then
+		-- the velocity it wants at HL2's NPC think; its push toward it every tick
+		local now = CurTime()
+		if now >= (self.flight.thinkAt or 0) then
+			self.flight.thinkAt = now + Flight.THINK_INTERVAL
+			self:Fly()
+		end
+		local phys, dt = self:GetPhysicsObject(), FrameTime()
+		if IsValid(phys) and dt > 0 then self:Push(phys, dt) end
+	end
 	return result
 end
 
