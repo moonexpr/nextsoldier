@@ -704,7 +704,8 @@ unsafe extern "win64" fn on_start(
     let result = guarded(
         "OnStart",
         || {
-            observe(this, "start", tail(this).entered, prior);
+            let from = crate::outcome::started_from(this.cast(), prior);
+            observe(this, "start", tail(this).entered, from);
             action_result(this, c"OnStart", |l| {
                 push_table(l, prior);
                 1

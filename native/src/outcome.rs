@@ -119,6 +119,16 @@ impl Outcome {
     }
 }
 
+/// The action `this` started from, as engine.Observe tells it: the engine's `prior`, or null
+/// for a first start, where the engine hands an action itself as its prior.
+pub fn started_from(this: *mut Action, prior: *mut Action) -> *mut Action {
+    if prior == this {
+        null_mut()
+    } else {
+        prior
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -232,5 +242,20 @@ mod tests {
             Outcome::Continue.event_result(RESULT_TRY).priority,
             RESULT_TRY
         );
+    }
+
+    #[test]
+    fn test_started_from_is_none_for_a_first_start() {
+        let this = NonNull::<Action>::dangling().as_ptr();
+        assert!(started_from(this, this).is_null(), "the engine hands a first action itself");
+        assert!(started_from(this, null_mut()).is_null(), "or nothing");
+    }
+
+    #[test]
+    fn test_started_from_is_the_action_before() {
+        let mut actions = [0u8; 2];
+        let this = actions.as_mut_ptr().cast::<Action>();
+        let before = actions[1..].as_mut_ptr().cast::<Action>();
+        assert_eq!(started_from(this, before), before);
     }
 }
