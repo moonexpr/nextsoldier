@@ -776,6 +776,39 @@ Live checks still owed (instance 2, after fast-forwarding Sandcastle's
 4. A WetSands call (e.g. `ns_lanes_probe` on a WetSands map, if one runs) prints
    the deprecation warning once.
 
+**Live, 2026-11-27, instance 1** (Sandcastle's NextSoldier fast-forwarded to b71b15a, the
+DLL rebuilt; foundation already current):
+- Boot on `gm_mobenix_v3_final`: no Lua errors. `engine.Observe` is a function. The
+  extensions are on GMod's objects, `nextsoldier.extensions.navmesh` is nil, and
+  `Path ("follow")` is a PathFollower.
+- Phase 7 probe: `nb2_probe` over four lobby points reached 4 of 4 in 10.6 s, its
+  `locomotion probe reached: ...` steps in `nb2_report`. The first try failed:
+  console points were plain tables, and the follower's path takes Vectors (fixed
+  in 61b4fc2, `SendProbe` makes Vectors).
+- Phase 7 routes: `nb2_routes` recorded 29 citizen searches, and `route_replay` replayed
+  29 of 29 the engine's way. All were found and none climbed a ladder, so the
+  not-found goal lookup and the ladder neighbours are still unchecked.
+- Phase 6: the play-by-play works, repeats folded. A first start read `enter X -> X`
+  (the engine hands an action itself as its prior); fixed natively in b71b15a
+  (`outcome::started_from`), and after the rebuild steps read `enter Settle -> Await`,
+  with each end's reason (`done Walk: "timeout"`).
+- Deprecation: a call to `nextsoldier.locomotion.probe.New` warned once, with the
+  caller's place.
+- Phase 4: motion steps (`state idle -> following`) are reported; the follower and the
+  citizens walk.
+- `check_trip`: FAIL, because **the subway train never ran**. Its car
+  (`train1_physbox`, a physics body with `train1_physbox2`, constraints and torques)
+  sat asleep at about (14800, -10188) from boot, so no one boarded. With the train held
+  at stop 3 (Club Random's `clubrandom_train_hold 3`), one citizen sent to stop 1 walked
+  to the platform, boarded and rode: boarding works. Stop 1's `at` (15799, -10186) puts
+  the car over that stop's platform spot (a citizen hull there starts solid in the car);
+  the car's rest at the station is near x 14800. Both are Club Random map findings, not
+  NextSoldier's. Why the train didn't start (its autopilot button was there) is still
+  open.
+- Still owed: a ladder climb (Phase 3/4), the taunt, hard landing and leap cooldowns
+  (Phase 4), the stool's left- and right-click (Phase 5), the FightBack alert (Phase 6),
+  and a WetSands call's warning.
+
 Working alongside: another session (clubrandom-44) works on the Combine and
 popctrl entities in the same trees and runs instance 1; commit only your own
 paths, never `git stash` a shared tree, and use instance 2.
