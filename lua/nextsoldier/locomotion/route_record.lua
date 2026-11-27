@@ -1,3 +1,4 @@
+-- Deprecated: leaves NextSoldier by 2026-12-01 (moonexpr/jaycemod#25); see sh_init.lua.
 -- Route searches as the server ran them, recorded so they replay offline
 -- (under plain LuaJIT) with the same solver (foundation.graph.pathfinder)
 -- and cost strategy (foundation.wetsands.path.*): what the npc controller's

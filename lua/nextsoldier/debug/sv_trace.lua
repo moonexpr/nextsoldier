@@ -9,17 +9,28 @@
 --   nb2_track start [COMPONENT...] | stop | clear
 --   nb2_watch add COMPONENT KIND [PATTERN] | state PATH | list | clear [ID]
 --   nb2_report [print | file] [SECONDS] [json]
+--   nb2_probe X Y Z X Y Z [X Y Z...] | path    a follower walks the points, or each selected
+--                                             bot's path, its findings as steps (npc_pathfollower)
+--   nb2_routes record | stop | dump           the selected bots' path searches recorded
+--                                             (nextsoldier.debug.route_record) and written to
+--                                             data/, for .devtools/bin/route_replay
 local Trace = nextsoldier.debug.trace
 local Debug = nextsoldier.debug.model
+local RouteRecord = nextsoldier.debug.route_record
 
 -- The session rcon and the server console share.
 local CONSOLE = "console"
 -- Reports under the server's data/.
 local REPORTS = "nextsoldier/reports/"
+local ROUTES = "nextsoldier/routes/"
+-- The most searches one record keeps; past them it stops recording.
+local ROUTE_CAP = 1000
 -- How often which bots are traced is brought up to date (a bot spawned since).
 local MARK_EVERY = 0.5
 
 local sessions = {}
+-- key -> { record, recording }: what nb2_routes records for each session
+local routes = {}
 local nextMark = 0
 -- bot -> its action stack last seen, where the binary has no engine.Observe
 local stacks = setmetatable ({}, { __mode = "k" })
@@ -111,6 +122,26 @@ end
 -------------------------------------------------------------------------------
 -- Which bots are traced
 
+-- What records a bot's searches (base_nextbot2's RouteRecorder): every recording session that
+-- selects it, or nil for none.
+local function RouteRecorderFor (bot)
+	local into
+	for key, route in pairs (routes) do
+		local session = sessions [key]
+		if route.recording and session and session:Selects (bot) then
+			into = into or {}
+			into [#into + 1] = route
+		end
+	end
+	if not into then return nil end
+	return function (search)
+		for _, route in ipairs (into) do
+			RouteRecord.Add (route.record, search)
+			if #route.record.searches >= ROUTE_CAP then route.recording = false end
+		end
+	end
+end
+
 local function Traced (bot)
 	for _, session in pairs (sessions) do
 		if session:Traces (bot) then return true end
@@ -122,13 +153,15 @@ end
 -- players gone dropped.
 local function Mark ()
 	for key in pairs (sessions) do
-		if key ~= CONSOLE and not IsValid (key) then sessions [key] = nil end
+		if key ~= CONSOLE and not IsValid (key) then sessions [key], routes [key] = nil, nil end
 	end
-	local any = false
+	local any, recording = false, next (routes) ~= nil
 	for _, ent in ipairs (LiveBots ()) do
-		local traced = Traced (BotOf (ent))
+		local bot = BotOf (ent)
+		local traced = Traced (bot)
 		if not traced then stacks [ent] = nil end
 		ent.DebugTraced = traced or nil
+		ent.RouteRecorder = recording and RouteRecorderFor (bot) or nil
 		any = any or traced
 	end
 	local engine = Engine ()
@@ -273,6 +306,96 @@ function COMMANDS.nb2_report (key, args)
 	file.Write (path, table.concat (lines, "\n") .. "\n")
 	Tell (key, "nb2_report: wrote garrysmod/data/" .. path)
 end
+
+local ROUTES_USAGE = "nb2_routes record | stop | dump"
+
+function COMMANDS.nb2_routes (key, args)
+	local verb, route = args [1], routes [key]
+	if verb == "record" then
+		local session = SessionOf (key)
+		if not session.selection then return Tell (key, "nb2_routes: select bots first (nb2_select)") end
+		routes [key] = { record = RouteRecord.New (game.GetMap ()), recording = true }
+		Tell (key, "nb2_routes: recording the searches of " .. Trace.DescribeSelection (session.selection))
+	elseif verb == "stop" then
+		if not route then return Tell (key, "nb2_routes: nothing recorded (nb2_routes record)") end
+		route.recording = false
+		Tell (key, string.format ("nb2_routes: stopped, %d searches kept (nb2_routes dump writes them)",
+			#route.record.searches))
+	elseif verb == "dump" then
+		if not route then return Tell (key, "nb2_routes: nothing recorded (nb2_routes record)") end
+		local path = string.format ("%s%s-%s.dat", ROUTES, game.GetMap (), os.date ("%Y%m%d-%H%M%S"))
+		file.CreateDir (ROUTES)
+		file.Write (path, RouteRecord.Write (route.record))
+		Tell (key, string.format ("nb2_routes: wrote %d searches to garrysmod/data/%s", #route.record.searches, path))
+	else
+		Tell (key, ROUTES_USAGE)
+	end
+end
+
+-- Who sent each probe's follower, told once it is done.
+local probers = setmetatable ({}, { __mode = "k" })
+
+-- A probe's follower (npc_pathfollower) set walking points from the first of them, or nil
+-- where it was refused (it says why).
+local function SendProbe (points)
+	local follower = ents.Create ("npc_pathfollower")
+	if not IsValid (follower) then return nil end
+	follower.ProbeManaged = true
+	local first = points [1]
+	follower:SetPos (Vector (first.x, first.y, first.z))
+	follower:Spawn ()
+	if not (follower.state and follower.state.follower) then return nil end
+	follower:GiveProbe (points)
+	return follower
+end
+
+-- Each selected bot's path, from where it stands: the points a probe walks.
+local function SelectedPaths (session)
+	local walks = {}
+	for _, ent in ipairs (LiveBots ()) do
+		local path = session:Selects (BotOf (ent)) and ent.GetPath and ent:GetPath ()
+		if path and path:IsValid () then
+			local points = { ent:GetPos () }
+			for _, segment in ipairs (path:GetAllSegments () or {}) do points [#points + 1] = segment.pos end
+			walks [#walks + 1] = points
+		end
+	end
+	return walks
+end
+
+function COMMANDS.nb2_probe (key, args)
+	local probe, why = Trace.ParseProbe (args)
+	if not probe then return Tell (key, "nb2_probe: " .. why) end
+	local session, walks = SessionOf (key), { probe.points }
+	if probe.kind == "path" then
+		if not session.selection then return Tell (key, "nb2_probe: select bots first (nb2_select), or give points") end
+		walks = SelectedPaths (session)
+		if #walks == 0 then return Tell (key, "nb2_probe: no selected bot has a path") end
+	end
+	local sent = {}
+	for _, points in ipairs (walks) do
+		local follower = SendProbe (points)
+		if follower then
+			probers [follower] = key
+			sent [#sent + 1] = follower
+		end
+	end
+	if #sent == 0 then return Tell (key, "nb2_probe: no follower could be made (is the binary loaded?)") end
+	-- its steps reach a report only from bots a session traces
+	local selection = #sent == 1 and Trace.ParseSelection ({ tostring (sent [1]:EntIndex ()) })
+		or Trace.ParseSelection ({ "npc_pathfollower" })
+	session:Select (selection)
+	if not session.tracking then session:Track (Trace.ParseComponents ({}), CurTime ()) end
+	Tell (key, string.format ("nb2_probe: %d follower(s) walking; selected and tracked as %s (nb2_report shows "
+		.. "their steps)", #sent, Trace.DescribeSelection (selection)))
+end
+
+hook.Add ("NSPathFollowerProbed", "nextsoldier.trace", function (follower, report)
+	local key = probers [follower]
+	if key == nil or key ~= CONSOLE and not IsValid (key) then return end
+	Tell (key, string.format ("nb2_probe: #%d reached %d of %d points in %.1f s, %d findings", follower:EntIndex (),
+		report.reached, report.points, report.seconds, #report.findings))
+end)
 
 -- The server console (rcon's) or a superadmin.
 local function Allowed (ply) return not IsValid (ply) or ply:IsSuperAdmin () end

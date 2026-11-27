@@ -1,3 +1,4 @@
+-- Deprecated: leaves NextSoldier by 2026-12-01 (moonexpr/jaycemod#25); see sh_init.lua.
 -- A path follower stripped of the war: a probe walks a list of points in
 -- order (a lane's, features/aiwar/sv_probe.lua's ns_lanes_probe), moved as
 -- a soldier is, and says where it stalls. Stalled (no PROGRESS for

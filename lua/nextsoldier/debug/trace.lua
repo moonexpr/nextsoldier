@@ -64,6 +64,28 @@ function DescribeSelection (selection)
 end
 
 -------------------------------------------------------------------------------
+-- Probes (nb2_probe)
+
+PROBE_USAGE = "nb2_probe X Y Z X Y Z [X Y Z...] | path"
+
+-- What a probe walks: { kind = "points", points } (at least two, each three numbers), or
+-- { kind = "path" }, each selected bot's path; else nil and why.
+function ParseProbe (tokens)
+	if tokens [1] == "path" and tokens [2] == nil then return { kind = "path" } end
+	if #tokens < 6 or #tokens % 3 ~= 0 then return nil, "two points or more, three numbers each: " .. PROBE_USAGE end
+	local points = {}
+	for i = 1, #tokens, 3 do
+		local x, y, z = tonumber (tokens [i]), tonumber (tokens [i + 1]), tonumber (tokens [i + 2])
+		if not (x and y and z) then
+			local bad = x == nil and tokens [i] or y == nil and tokens [i + 1] or tokens [i + 2]
+			return nil, "'" .. bad .. "' is no number: " .. PROBE_USAGE
+		end
+		points [#points + 1] = { x = x, y = y, z = z }
+	end
+	return { kind = "points", points = points }
+end
+
+-------------------------------------------------------------------------------
 -- Components and watches
 
 local function ComponentOf (token)

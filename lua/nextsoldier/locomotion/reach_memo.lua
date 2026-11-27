@@ -1,3 +1,4 @@
+-- Deprecated: leaves NextSoldier by 2026-12-01 (moonexpr/jaycemod#25); see sh_init.lua.
 -- What failed route searches learned: a search that runs out of areas
 -- before the goal (failed, not cut off by its cap) has walked every area
 -- its start can reach, so that region is exactly where its start leads. A

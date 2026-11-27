@@ -1,3 +1,4 @@
+-- Deprecated: leaves NextSoldier by 2026-12-01 (moonexpr/jaycemod#25); see sh_init.lua.
 -- A route walked waypoint by waypoint, by a body that plans its own way
 -- (the AI war's bot soldiers: features/aiwar/sv_bot_soldier.lua), as the
 -- orders walk theirs (features.aiwar.ns_behaviors' Travel:Advance): a waypoint

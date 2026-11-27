@@ -68,14 +68,28 @@ LoadServer("nextsoldier/body/melee_interval.lua")
 LoadServer("nextsoldier/body/watching.lua")
 Load("nextsoldier/body/weapons.lua")
 
+-- WetSands' walker modules, deprecated: each warns on its first call, and all leave NextSoldier
+-- by nextsoldier.deprecated.REMOVAL (moonexpr/jaycemod#25)
+Load("nextsoldier/deprecated.lua")
 Load("nextsoldier/locomotion/probe.lua")
 Load("nextsoldier/locomotion/reach_memo.lua")
 Load("nextsoldier/locomotion/route_record.lua")
 Load("nextsoldier/locomotion/route_walk.lua")
+do
+	local Deprecated, Locomotion = nextsoldier.deprecated, nextsoldier.locomotion
+	local SEE = " (moonexpr/jaycemod#25)"
+	Deprecated.Mark(Locomotion.probe, "nextsoldier.locomotion.probe",
+		"npc_pathfollower's probe (nb2_probe) replaces it" .. SEE)
+	Deprecated.Mark(Locomotion.route_record, "nextsoldier.locomotion.route_record",
+		"nextsoldier.debug.route_record (nb2_routes) records base_nextbot2's searches instead" .. SEE)
+	Deprecated.Mark(Locomotion.reach_memo, "nextsoldier.locomotion.reach_memo", "nothing replaces it" .. SEE)
+	Deprecated.Mark(Locomotion.route_walk, "nextsoldier.locomotion.route_walk", "nothing replaces it" .. SEE)
+end
 
 -- Extensions to GMod's libraries: the nav mesh's sprint jumps and ladders, and Path's
 -- followers calibrated by pursuit mode (each installs itself on the server).
-Load("nextsoldier/extensions/nav_ladder.lua")
+LoadServer("nextsoldier/extensions/nav_ladder.lua")
+LoadServer("nextsoldier/extensions/nav_area.lua")
 LoadServer("nextsoldier/extensions/navmesh.lua")
 Load("nextsoldier/extensions/pursuit.lua")
 LoadServer("nextsoldier/extensions/path.lua")
@@ -108,8 +122,10 @@ Load("nextsoldier/squad/behaviors/member.lua")
 Load("nextsoldier/debug/model.lua")
 Load("nextsoldier/debug/wire.lua")
 LoadServer("nextsoldier/debug/sv.lua")
--- its operations on steps (nb2_select, nb2_track, nb2_watch, nb2_report): rules, then commands
+-- its operations on steps (nb2_select, nb2_track, nb2_watch, nb2_report, nb2_probe) and searches
+-- (nb2_routes): rules, then commands
 LoadServer("nextsoldier/debug/trace.lua")
+LoadServer("nextsoldier/debug/route_record.lua")
 LoadServer("nextsoldier/debug/sv_trace.lua")
 LoadClient("nextsoldier/debug/cl.lua")
 LoadClient("nextsoldier/debug/cl_menu.lua")

@@ -14,6 +14,7 @@ local Model = include("sv_model.lua")
 local Motion = include("sv_motion.lua")
 local MotionEngine = include("sv_motion_engine.lua")
 local Host = nextsoldier.host
+local RouteRecord = nextsoldier.debug.route_record
 local Cooldowns = timer.cooldowns
 
 local CHASE, FOLLOW, PRECISE = Path.Mode("chase"), Path.Mode("follow"), Path.Mode("precise")
@@ -137,6 +138,69 @@ end
 local PATH_LINKS = CreateConVar("nextbot2_path_links", tostring(Path.SEARCH_LINKS), FCVAR_ARCHIVE,
 	"The most links one NextBot2 path search prices before it gives up (0: no limit)", 0)
 
+-- How far from its goal the engine looks for the goal's area (Path::Compute's GetNearestNavArea),
+-- for a search that did not reach it.
+local GOAL_AREA_REACH = 200
+
+-- A search recorded for nb2_routes (bot.RouteRecorder, nextsoldier.debug.route_record): each
+-- price its generator answers with the areas it read, then the path's areas, handed to the
+-- recorder. Wrap(cost) -> the generator recording; Finish(path, found).
+local function RouteRecording(bot, goal)
+	local search = RouteRecord.NewSearch({
+		t = CurTime(),
+		bot = { index = bot:EntIndex(), class = bot:GetClass() },
+		strategy = bot:GetClass() .. ":GetPathGenerator()",
+		start = 0,
+		goal = 0,
+		goalPos = { x = goal.x, y = goal.y, z = goal.z },
+	})
+	-- An area as the search read it; priced from, its neighbours in the search's order too.
+	local function Describe(area, priced)
+		local known = search.areas[area:GetID()]
+		if known and (known.neighbors or not priced) then return end
+		local ids
+		if priced then
+			ids = {}
+			for i, neighbor in ipairs(area:GetSearchNeighbors()) do
+				ids[i] = neighbor:GetID()
+				RouteRecord.Area(search, ids[i], neighbor:GetCenter(), neighbor:IsBlocked())
+			end
+		end
+		RouteRecord.Area(search, area:GetID(), area:GetCenter(), area:IsBlocked(), ids)
+	end
+	local recording = {}
+	function recording.Wrap(cost)
+		return function(area, fromArea, ladder, elevator, length)
+			local answer = cost(area, fromArea, ladder, elevator, length)
+			if IsValid(fromArea) then
+				Describe(fromArea, true)
+				Describe(area, false)
+				RouteRecord.Price(search, area:GetID(), fromArea:GetID(), fromArea:GetCostSoFar(), answer)
+			end
+			return answer
+		end
+	end
+	function recording.Finish(path, found)
+		local ids, first = {}, nil
+		for _, segment in ipairs(path:GetAllSegments() or {}) do
+			if IsValid(segment.area) then
+				first = first or segment.area
+				ids[#ids + 1] = segment.area:GetID()
+			end
+		end
+		-- no start area: the engine searched nothing
+		if not first then return end
+		Describe(first, false)
+		RouteRecord.Finish(search, found == true, ids)
+		local route = search.result.route
+		search.start = route[1]
+		local goalArea = not found and navmesh.GetNearestNavArea(goal, true, GOAL_AREA_REACH, true)
+		search.goal = found and route[#route] or IsValid(goalArea) and goalArea:GetID() or 0
+		bot.RouteRecorder(search)
+	end
+	return recording
+end
+
 -- The path computed, and when a debugger watches (DebugPathWatch), its
 -- report raised as OnPathComputed: the route, its cost, and how long it took.
 local function ComputePath(bot, path, goal)
@@ -149,13 +213,18 @@ local function ComputePath(bot, path, goal)
 	links = links > 0 and links or nil
 	local watch = bot.DebugPathWatch
 	-- priced by the engine's own search with no Lua a link (engine.ComputePath), where its cost
-	-- needs none and no debugger records each link's cost
+	-- needs none and no debugger records each link's cost, nor nb2_routes the search
 	local engine = nextsoldier.engine
-	local spec = engine.ComputePath and not (watch and watch.costs) and bot:NativePathSpec(bound, links)
+	local recorded = bot.RouteRecorder ~= nil
+	local spec = engine.ComputePath and not (watch and watch.costs) and not recorded and bot:NativePathSpec(bound, links)
 	local generator = not spec and bot:GetPathGenerator(nil, bound, links) or nil
+	local recording = recorded and generator and RouteRecording(bot, goal) or nil
+	if recording then generator = recording.Wrap(generator) end
 	local function Compute()
 		if spec then return engine.ComputePath(path, bot, goal, spec) end
-		return path:Compute(bot, goal, generator)
+		local found = path:Compute(bot, goal, generator)
+		if recording then recording.Finish(path, found) end
+		return found
 	end
 	if not watch then return Compute() end
 

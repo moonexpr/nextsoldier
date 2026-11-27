@@ -466,10 +466,13 @@ Done when:
 
 | Module | What happens |
 |---|---|
-| `locomotion/probe.lua` | Becomes the pathfollower's errand rules: `npc_pathfollower/behavior/sv_probe.lua`, local to its `sv_behavior.lua`. `nb2_probe` walks a list of points (or the selected path) and reports where it stuck, crawled, or fell off the mesh, and what fixed it, as steps a report can show. |
-| `locomotion/route_record.lua` | Becomes `lua/nextsoldier/debug/route_record.lua`, a pure part of the library (the offline replayer needs it outside any entity). `nb2_routes record | stop | dump` records the selected bots' searches into `data/nextsoldier/routes/`, and `.devtools/bin/route_replay` replays them under LuaJIT. |
-| `locomotion/reach_memo.lua` | Deleted. It is a performance cache, not a debugging tool, and nothing loads it. |
-| `locomotion/route_walk.lua` | Deleted. It was the AI war's waypoint walker, and nothing uses it. |
+| `locomotion/probe.lua` | Its rules become the pathfollower's probe, a task: `npc_pathfollower/behavior/sv_probe.lua`, beside `sv_task.lua`. `nb2_probe` walks a list of points (or the selected bots' paths) and reports where it stuck, crawled, or fell off the mesh, and what fixed it, as steps a report can show. |
+| `locomotion/route_record.lua` | Replaced by `lua/nextsoldier/debug/route_record.lua`, a pure part of the library (the offline replayer needs it outside any entity), recording base_nextbot2's engine searches. `nb2_routes record | stop | dump` records the selected bots' searches into `data/nextsoldier/routes/`, and `.devtools/bin/route_replay` replays them under LuaJIT. |
+| `locomotion/reach_memo.lua` | Deprecated, then deleted by 2026-12-01. It is a performance cache, not a debugging tool. |
+| `locomotion/route_walk.lua` | Deprecated, then deleted by 2026-12-01. It was the AI war's waypoint walker. |
+
+Sandcastle's WetSands still reads all four, so they stay loaded until 2026-12-01
+and warn on their first call (moonexpr/jaycemod#25).
 
 Before moving either file, check what `route_record` and `probe` read from
 foundation (`foundation.graph.pathfinder`, `foundation.wetsands.path.*`). The
@@ -497,7 +500,8 @@ Done when:
 - Alerts report and carry on; they never pause the server.
 - The step cap is 5000 per bot.
 - Reports and route records go under the server's `data/nextsoldier/`.
-- `reach_memo` and `route_walk` are deleted, not kept.
+- `reach_memo` and `route_walk` are deleted, not kept (by 2026-12-01: WetSands reads them
+  until then; moonexpr/jaycemod#25).
 
 ## Later, not in this plan
 
@@ -508,7 +512,7 @@ Done when:
 
 ## Progress and hand-off
 
-State on 2026-11-26, for whoever continues (the repos are pushed: NextSoldier
+State on 2026-11-27, for whoever continues (the repos are pushed: NextSoldier
 to `origin clubrandom/popctrl`, foundation to `origin main`, Club Random to
 `origin sandcastle-base`; pushing needs no confirmation, these repos are
 private).
@@ -532,10 +536,11 @@ leap and hop ran with no Lua errors, and `check_trip` passed (6 of 6). Not done 
 **Phase 3: written, unit-tested, not yet live-checked.** In
 `lua/nextsoldier/extensions/`: `nav_gaps.lua` (moved, still published as
 `nextsoldier.world.nav_gaps`, because Sandcastle's WetSands `sv_nav.lua` and
-`includes/nav_clearance.lua` read it), `nav_ladder.lua` (pure),
-`navmesh.lua` (`navmesh.GetSprintJump`, `GetSprintJumps`, `GetSprintLinks`,
-`GetSprintGeneration`, `ClearSprintJumps`; `ladder:GetClimbPoints`,
-`area:GetLandingNear`), `pursuit.lua` (moved; each mode knows its `name`) and
+`includes/nav_clearance.lua` read it), `nav_ladder.lua`
+(`ladder:GetClimbPoints`), `nav_area.lua` (`area:GetLandingNear`, and Phase 7's
+`GetSearchNeighbors`), `navmesh.lua` (`navmesh.GetSprintJump`, `GetSprintJumps`,
+`GetSprintLinks`, `GetSprintGeneration`, `ClearSprintJumps`), each inserted into GMod's
+object as it loads (see "Extensions are insertions" below), `pursuit.lua` (moved; each mode knows its `name`) and
 `path.lua` (the global `Path` is a callable table: `Path ("chase"|"follow"|
 "precise", tolerance)` makes a calibrated follower, `Path ("Follow"|"Chase")`
 is the engine's, `Path.Calibrate` retunes, and pursuit's rules are on it).
@@ -679,7 +684,97 @@ Live checks still owed (instance 2):
    `nb2_report` answer in the server console.
 5. `nb2_watch state loco.motion.climb` alerts as a citizen climbs a ladder.
 
-**Phase 7: not started.**
+**Extensions are insertions (the user's rule, 2026-11-27).** A file in
+`lua/nextsoldier/extensions/` adds functions to GMod's own object as it loads and
+publishes no module: `nav_ladder.lua` puts `GetClimbPoints` on CNavLadder,
+`nav_area.lua` (new) puts `GetLandingNear` and `GetSearchNeighbors` on CNavArea,
+`navmesh.lua` puts the sprint-jump functions on the navmesh library, and `path.lua`
+puts its callable table in place of `Path`. There is no `Install` and no
+`nextsoldier.extensions.nav_ladder`, `.navmesh` or `.path`. All four load on the
+server only. Tests run each file with its GMod globals stubbed and read back what it
+inserted (`Extend` in `test_nextsoldier_extensions.lua`). Still modules in that
+folder: `pursuit.lua` (rules that `path.lua` copies onto `Path`) and `nav_gaps.lua`
+(published as `nextsoldier.world.nav_gaps`, which WetSands reads).
+
+**Phase 7: written, unit-tested, not yet live-checked.**
+- Sandcastle's WetSands still reads all four old modules: `route_walk`
+  (`sv_next_soldiers.lua`, `aiwar/sv_bot_soldier.lua`), `reach_memo`
+  (`npc/sv_routes.lua`), `probe` (`aiwar/sv_probe.lua`) and `route_record`
+  (`.devtools/bin/record_routes.lua`, `route_replay.lua`). At the user's call they
+  stay loaded and working until **2026-12-01**. `nextsoldier.deprecated`
+  (`lua/nextsoldier/deprecated.lua`) wraps each one's functions so the first call
+  warns once in the console, naming the date, what replaces the module and the
+  caller's file and line. `sh_init.lua` marks them as they load. The issue is
+  moonexpr/jaycemod#25. On 2026-12-01, delete the four files, `deprecated.lua` and
+  their lines in `sh_init.lua`.
+- The probe: `npc_pathfollower/behavior/sv_probe.lua` (pure). The old probe's
+  rules and seven tests carry over unchanged, now in the function style
+  `Step (probe, seen, now)`. New: each point reached and each finding is an event
+  (`Untold`, told once), described for a step (`Describe`), with its time since
+  the probe began, and a `Report`. `sv_behavior.lua`'s `PathProbe` drives
+  `ENT:UpdateProbe`. `InitialAction` takes the follower's purpose (`"tool"`,
+  `"task"`, `"probe"`); `ProbeManaged`, set before spawn, makes it a probe's.
+  `init.lua` tells each event as `DebugStep ("locomotion", "probe", "stuck: point 3
+  of 8 (x y z), at (x y z)")`, carries out each order (MOVE and REPATH follow the
+  path, HOP hops, RECOVER puts it back), and judges "on the mesh" as a nav area
+  within 72 units below. Done, it prints its findings, writes
+  `data/nextsoldier/probes/<map>_<index>_<time>.json`, raises
+  `NSPathFollowerProbed` and is removed.
+- `nb2_probe X Y Z X Y Z [...] | path` (sv_trace; arguments parsed by
+  `trace.ParseProbe`, tested): one follower spawned at the first point walks all
+  of them, or one per selected bot walks that bot's path from where it stands. It
+  selects and tracks the followers in the caller's session (replacing the
+  selection, and starting tracking if it was stopped), so their steps reach
+  `nb2_report`, and it tells the caller each summary when done.
+- The route record: `lua/nextsoldier/debug/route_record.lua` (pure) is a new
+  design, not the old file moved. The old record described WetSands' Lua
+  navsearch and TF2 bot state; base_nextbot2's searches are the engine's
+  NavAreaBuildPath, priced by `sv_model.PricedInLua`, and graph.pathfinder is
+  that search rule for rule. A search record keeps every price the generator
+  answered, in the order the engine asked for them (`to`, `from`, `from`'s cost
+  so far, the answer), and each area it read: centre, blocked, and its neighbours
+  in the search's order if it was priced from. It also keeps the route (the
+  path's areas, each run folded). `Replay` plays the prices back through
+  graph.pathfinder; `Matches` says the replay asked the same questions in the
+  same order and ended on the same route, or names the first stray question,
+  the unasked prices, or the step where the routes part. Written in format
+  `nb2_route_record` version 1 (foundation's `file.buffer`; the engine's values
+  as singles, the time as text).
+- base_nextbot2: `sv_locomotion.lua`'s `ComputePath` records while
+  `bot.RouteRecorder` is set (prices in Lua then, as when the debugger watches
+  costs). Neighbours come from `area:GetSearchNeighbors ()` (nav_area.lua): floor
+  links by side, north to west, then each ladder up's top forward, left and right
+  areas, then each ladder down's bottom (nav_pathfind.h; elevators left out).
+  The start is the path's first area. The goal is its last area when found, else
+  `navmesh.GetNearestNavArea (goal, true, 200, true)` (Path::Compute's lookup, as
+  remembered: the replay shows it if that's wrong).
+- `nb2_routes record | stop | dump` (sv_trace): records the selected bots'
+  searches (at most 1000 a record) and writes
+  `data/nextsoldier/routes/<map>-<time>.dat`.
+- Club Random: `.devtools/bin/route_replay RECORD.dat...` replays each search
+  and prints `ok` or `DIFF` with the reason, exiting 1 on any DIFF. It and the
+  harness share `.devtools/bin/foundation_boot.lua`. Tests:
+  `test_npc_pathfollower_probe.lua`, `test_nextsoldier_route_record.lua`,
+  `test_nextsoldier_deprecated.lua`, and additions to the pathfollower, trace and
+  extension tests.
+Live checks still owed (instance 2, after fast-forwarding Sandcastle's
+`addons/nextsoldier` and `addons/foundation`):
+1. No Lua errors at boot. On a client, nothing reads `nav_ladder` (now
+   server-only). `navmesh.GetSprintJumps ()`, `Path ("follow")` and a ladder
+   climb still work (the extensions as insertions).
+2. On `gm_mobenix_v3_final`: `nb2_probe` with three or four points across the
+   lobby and the platform (as `check_trip` walks). The follower walks them;
+   `nb2_report` shows its `locomotion probe reached: ...` steps and any findings;
+   the summary prints, and the JSON lands under `data/nextsoldier/probes/`.
+   `nb2_watch add locomotion probe stuck*` alerts on a point it can't reach.
+3. `nb2_select npc_civilian`, `nb2_routes record`, wait while citizens path,
+   `nb2_routes stop`, `nb2_routes dump`. Then on the Mac,
+   `.devtools/bin/route_replay <the .dat>` (the server's `garrysmod/data/` path):
+   every search `ok`. A `DIFF` naming a stray link means the neighbour order in
+   `GetSearchNeighbors` is off; a wrong goal area means the not-found goal lookup
+   is off. Either is a finding to fix there.
+4. A WetSands call (e.g. `ns_lanes_probe` on a WetSands map, if one runs) prints
+   the deprecation warning once.
 
 Working alongside: another session (clubrandom-44) works on the Combine and
 popctrl entities in the same trees and runs instance 1; commit only your own

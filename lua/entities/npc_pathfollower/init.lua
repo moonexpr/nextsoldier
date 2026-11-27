@@ -1,7 +1,9 @@
 -- npc_pathfollower, server side (shared.lua says what it is). A tool's follower
 -- (ns_pathfollower: ToolManaged, ToolModel and ToolBounds set before it spawns) is
 -- told SetGoal and Stop and answers as the stool's boxes say (Respond); a console's
--- is given a task (GiveTask) and reports how it went (NSPathFollowerDone).
+-- is given a task (GiveTask) and reports how it went (NSPathFollowerDone); nb2_probe's
+-- (ProbeManaged set before it spawns) is given points to walk (GiveProbe), tells each point
+-- reached and each finding as a debug step, and reports them (NSPathFollowerProbed).
 --
 -- ns_pathfollower_send fromX fromY fromZ toX toY toZ [seconds]
 AddCSLuaFile ("cl_init.lua")
@@ -10,12 +12,16 @@ AddCSLuaFile ("vision/cl_vision.lua")
 include ("shared.lua")
 local PathFollower = include ("behavior/sv_behavior.lua")
 local Task = include ("behavior/sv_task.lua")
+local Probe = include ("behavior/sv_probe.lua")
 
 local BaseClass = baseclass.Get ("base_nextbot2")
 local Behavior = nextsoldier.behavior
 
 -- Its reports, under the server's data/ (one JSON file a task).
 local REPORTS = "nextsoldier/pathfollower/"
+local PROBE_REPORTS = "nextsoldier/probes/"
+-- How far below it a nav area may be for a probe's follower to stand on the mesh.
+local ON_MESH_BELOW = 72
 -- How often the way it heads is told its clients.
 local HEADING_EVERY = 0.1
 -- Models whose run is TF2's multiplayer act, which a player model's acts do not find.
@@ -49,14 +55,18 @@ function ENT:Initialize ()
 		-- its task (a console's), its path as last sent its clients, and when it next tells
 		-- them the way it heads
 		task = nil,
+		probe = nil,
 		shownPath = nil,
 		nextHeading = 0
 	}
 	self.state.net.overlay = self.ToolManaged == true
 end
 
--- Its first action: a tool's waits idle, a console's runs its task.
-function ENT:InitialAction () return PathFollower.InitialAction (self.ToolManaged == true) end
+-- Its first action: a tool's waits idle, a probe's walks its points, a console's runs its task.
+function ENT:InitialAction ()
+	local purpose = self.ToolManaged and "tool" or self.ProbeManaged and "probe" or "task"
+	return PathFollower.InitialAction (purpose)
+end
 
 -- Whether its actions may steer it: alive, and no climb under way.
 function ENT:MayAct () return self:IsAlive () and not self:IsClimbing () end
@@ -207,6 +217,54 @@ function ENT:FinishTask (status)
 	file.Write (string.format ("%s%s_%d_%d.json", REPORTS, report.map, self:EntIndex (), os.time ()), json)
 	follower.report = report
 	hook.Run ("NSPathFollowerDone", self, report)
+	SafeRemoveEntityDelayed (self, 0)
+end
+
+-------------------------------------------------------------------------------
+-- A probe's follower (nb2_probe)
+
+function ENT:GiveProbe (points)
+	self.state.follower.probe = Probe.New (points, CurTime ())
+end
+
+-- Each update of its probe (PathProbe): what it sees shown the probe's rules (sv_probe), the
+-- order they give carried out, and each point reached and finding told as a debug step.
+function ENT:UpdateProbe ()
+	local probe = self.state.follower.probe
+	if not probe or probe.done then return end
+	local pos = self:GetPos ()
+	local onMesh = IsValid (navmesh.GetNavArea (pos, ON_MESH_BELOW))
+	local order = Probe.Step (probe, { pos = pos, onMesh = onMesh }, CurTime ())
+	for _, event in ipairs (Probe.Untold (probe)) do
+		self:DebugStep ("locomotion", "probe", Probe.Describe (event, #probe.points))
+	end
+	local kind = order.kind
+	if kind == Probe.DONE then return self:FinishProbe () end
+	if kind == Probe.RECOVER then
+		self:SetPos (order.to)
+		self.state.loco:Repath ()
+	elseif kind == Probe.HOP then
+		self:Hop (order.to)
+	else
+		if kind == Probe.REPATH then self.state.loco:Repath () end
+		self:FollowPath (order.to)
+	end
+end
+
+-- Done: its report printed, saved and told; then it goes.
+function ENT:FinishProbe ()
+	local follower = self.state.follower
+	local report = Probe.Report (follower.probe, self:GetPos (), CurTime (), game.GetMap ())
+	MsgN (string.format ("[nb2_probe] #%d reached %d of %d points in %.1f s, %d findings", self:EntIndex (),
+		report.reached, report.points, report.seconds, #report.findings))
+	for _, finding in ipairs (report.findings) do
+		MsgN ("    " .. finding.t .. " s  " .. Probe.Describe (finding, report.points))
+	end
+	file.CreateDir (PROBE_REPORTS)
+	file.Write (string.format ("%s%s_%d_%d.json", PROBE_REPORTS, report.map, self:EntIndex (), os.time ()),
+		util.TableToJSON (report, true))
+	follower.report = report
+	hook.Run ("NSPathFollowerProbed", self, report)
 	SafeRemoveEntityDelayed (self, 0)
 end
 
