@@ -809,6 +809,28 @@ DLL rebuilt; foundation already current):
   (Phase 4), the stool's left- and right-click (Phase 5), the FightBack alert (Phase 6),
   and a WetSands call's warning.
 
+**Live, 2026-11-27, instance 1, Phase 7's remaining cases:**
+- Probe: repath, hop and slow (a no-path point, then a 6,800-unit leg); stuck (a point
+  530 units overhead: repath 3.16 s, hop 6.21 s, stuck 9.25 s); off the mesh (the follower
+  moved 1,425 units from any nav area: found at 11.41 s and put back on the mesh). All as
+  the rules say.
+- `nb2_probe path`: walked a citizen's 25-point path, reaching 15. The first try spawned
+  the follower inside the citizen, which wedged them both; `SendProbe` now spawns at the
+  first clear spot by its first point (7524df3). A teleporter on that route carried the
+  follower to the lobby, so its later points came out stuck: a map finding.
+- Route record, not found: a citizen in the lobby planning to stop 4 replayed `ok` (not
+  found, 4 areas, 116 prices), so the goal lookup for a search that fails holds.
+- Route record, a long search: a 6,919-unit route (689 prices) replayed `DIFF` at price
+  232. The replay and the engine expanded different areas, whose totals (cost so far plus
+  estimate) differ by 0.0004, under one single-precision step at that size. NavAreaBuildPath
+  keeps costs, estimates and totals as floats; both foundation twins of graph.pathfinder
+  (Lua and native) use doubles, so near-ties order differently. The record and the
+  neighbour order are right; graph.pathfinder needs the engine's float rounding for long
+  searches to replay. Open: a decision for the user.
+- Not exercised: a ladder in a search (`gm_mobenix_v3_final` has no nav ladders).
+- Found on the way: npc_pathfollower finds no path from stop 3 to stop 4 on mobenix,
+  where a citizen finds 6,919 units of it (its profile or hull prices the route apart).
+
 Working alongside: another session (clubrandom-44) works on the Combine and
 popctrl entities in the same trees and runs instance 1; commit only your own
 paths, never `git stash` a shared tree, and use instance 2.
