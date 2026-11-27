@@ -29,6 +29,8 @@ pub const AIRBORNE: f64 = 0.1;
 pub const JUMP_START_TIME: f64 = 0.2;
 /// The key a head's request to look at a place is kept under, apart from every entity's.
 pub const PLACE: u32 = 0;
+/// The SDK's `ACT_INVALID`: the activity of a body that has started none.
+pub const ACT_INVALID: i32 = -1;
 
 /// A phase of a jump, as its acts are named.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -61,8 +63,6 @@ pub trait Anatomy {
     fn on_ground(&self) -> bool;
     /// Whether it is moving across the ground.
     fn moving(&self) -> bool;
-    /// The activity it plays.
-    fn activity(&self) -> i32;
     /// Plays `activity`.
     fn start_activity(&self, activity: i32);
     /// Plays its animation at `rate` times its own pace.
@@ -160,6 +160,10 @@ pub struct CLuaNextBotBody {
     /// When it last ticked: it ticks once a game time, however many ask (the engine's update
     /// and its entity's `BodyUpdate` may both).
     ticked: Cell<Option<f64>>,
+    /// The activity it last started (`ACT_INVALID`, none): what the engine's `GetActivity`
+    /// answers. On a NextBot that is this body's, so it is never asked of the anatomy, whose
+    /// `GetActivity` (GMod's) comes straight back here.
+    activity: Cell<i32>,
     attention: RefCell<Attention>,
 }
 
@@ -172,6 +176,7 @@ impl CLuaNextBotBody {
             style,
             frame,
             crouching: Cell::new(false),
+            activity: Cell::new(ACT_INVALID),
             arousal: Cell::new(0),
             air_since: Cell::new(None),
             ticked: Cell::new(None),
@@ -258,6 +263,12 @@ impl CLuaNextBotBody {
             .unwrap_or_else(|| self.style.default_animation())
     }
 
+    /// Plays `activity`, and keeps it as the one it plays.
+    fn play(&self, activity: i32) {
+        self.anatomy.start_activity(activity);
+        self.activity.set(activity);
+    }
+
     /// Each tick: a scramble's animation, its jump in the air, its class's, else its own;
     /// moving, its feet keep to its speed. A death sequence plays out alone.
     pub fn tick(&self) {
@@ -272,8 +283,8 @@ impl CLuaNextBotBody {
         }
         self.style.aim(now);
         let (activity, rate) = self.animation(now);
-        if self.anatomy.activity() != activity {
-            self.anatomy.start_activity(activity);
+        if self.activity.get() != activity {
+            self.play(activity);
         }
         if let Some(rate) = rate {
             self.anatomy.set_playback_rate(rate);
@@ -317,6 +328,7 @@ impl Body for CLuaNextBotBody {
         self.arousal.set(0);
         self.air_since.set(None);
         self.ticked.set(None);
+        self.activity.set(ACT_INVALID);
         *self.attention.borrow_mut() = Attention::new();
         Some(())
     }
@@ -356,12 +368,12 @@ impl Body for CLuaNextBotBody {
     }
 
     fn start_activity(&self, activity: i32, _flags: u32) -> Option<bool> {
-        self.anatomy.start_activity(activity);
+        self.play(activity);
         Some(true)
     }
 
     fn activity(&self) -> Option<i32> {
-        Some(self.anatomy.activity())
+        Some(self.activity.get())
     }
 
     /// It stands or crouches, at once; it sits and lies no more than its model does.
@@ -436,7 +448,6 @@ mod tests {
         now: Cell<f64>,
         on_ground: Cell<bool>,
         moving: Cell<bool>,
-        activity: Cell<i32>,
         started: RefCell<Vec<i32>>,
         rates: RefCell<Vec<f32>>,
         advanced: Cell<u32>,
@@ -460,11 +471,7 @@ mod tests {
         fn moving(&self) -> bool {
             self.moving.get()
         }
-        fn activity(&self) -> i32 {
-            self.activity.get()
-        }
         fn start_activity(&self, activity: i32) {
-            self.activity.set(activity);
             self.started.borrow_mut().push(activity);
         }
         fn set_playback_rate(&self, rate: f32) {
@@ -641,6 +648,22 @@ mod tests {
         assert_eq!(scene.started.borrow()[..], [77]);
     }
 
+
+    #[test]
+    fn test_activity_before_any_is_started_is_none_playing() {
+        let (_, body) = body();
+        assert_eq!(body.activity(), Some(ACT_INVALID));
+    }
+
+
+    #[test]
+    fn test_reset_forgets_the_activity_it_started() {
+        let (_, body) = body();
+        body.start_activity(77, 0);
+        body.reset();
+        assert_eq!(body.activity(), Some(ACT_INVALID));
+    }
+
     #[test]
     fn test_aim_head_towards_a_place_is_kept_for_its_lifetime() {
         let (scene, body) = body();
@@ -700,12 +723,12 @@ mod tests {
     fn test_tick_plays_its_own_animation_standing_and_walking() {
         let (scene, body) = body();
         body.tick();
-        assert_eq!(scene.activity.get(), STANDING);
+        assert_eq!(body.activity().expect("an activity"), STANDING);
         assert_eq!(scene.advanced.get(), 1, "standing: its frame advances");
         scene.moving.set(true);
         scene.now.set(0.1);
         body.tick();
-        assert_eq!(scene.activity.get(), WALKING);
+        assert_eq!(body.activity().expect("an activity"), WALKING);
         assert_eq!(scene.moved.get(), 1, "moving: its feet keep to its speed");
         assert_eq!(scene.rates.borrow()[..], [1.0, 1.0]);
     }
@@ -737,7 +760,7 @@ mod tests {
         let (scene, body) = body();
         scene.class.set(Some((CLASSY, None)));
         body.tick();
-        assert_eq!(scene.activity.get(), CLASSY);
+        assert_eq!(body.activity().expect("an activity"), CLASSY);
         assert!(
             scene.rates.borrow().is_empty(),
             "no rate asked: its own pace"
@@ -772,7 +795,7 @@ mod tests {
             began: 0.0,
         }));
         body.tick();
-        assert_eq!(scene.activity.get(), CLIMB);
+        assert_eq!(body.activity().expect("an activity"), CLIMB);
         assert_eq!(scene.rates.borrow()[..], [0.5]);
     }
 
@@ -786,10 +809,10 @@ mod tests {
         }));
         scene.now.set(1.1);
         body.tick();
-        assert_eq!(scene.activity.get(), JUMP_START);
+        assert_eq!(body.activity().expect("an activity"), JUMP_START);
         scene.now.set(1.3);
         body.tick();
-        assert_eq!(scene.activity.get(), JUMP_FLOAT);
+        assert_eq!(body.activity().expect("an activity"), JUMP_FLOAT);
     }
 
     #[test]
@@ -804,7 +827,7 @@ mod tests {
         scene.now.set(5.0);
         body.tick();
         assert_eq!(
-            scene.activity.get(),
+            body.activity().expect("an activity"),
             STANDING,
             "no jump in a scramble that is none"
         );
@@ -816,17 +839,17 @@ mod tests {
         scene.on_ground.set(false);
         scene.now.set(10.0);
         body.tick();
-        assert_eq!(scene.activity.get(), STANDING, "a step's bump is no jump");
+        assert_eq!(body.activity().expect("an activity"), STANDING, "a step's bump is no jump");
         scene.now.set(10.15);
         body.tick();
-        assert_eq!(scene.activity.get(), JUMP_START);
+        assert_eq!(body.activity().expect("an activity"), JUMP_START);
         scene.now.set(10.25);
         body.tick();
-        assert_eq!(scene.activity.get(), JUMP_FLOAT);
+        assert_eq!(body.activity().expect("an activity"), JUMP_FLOAT);
         scene.on_ground.set(true);
         scene.now.set(10.3);
         body.tick();
-        assert_eq!(scene.activity.get(), STANDING);
+        assert_eq!(body.activity().expect("an activity"), STANDING);
     }
 
     #[test]
@@ -838,7 +861,7 @@ mod tests {
         body.tick();
         scene.now.set(11.0);
         body.tick();
-        assert_eq!(scene.activity.get(), STANDING);
+        assert_eq!(body.activity().expect("an activity"), STANDING);
     }
 
     #[test]

@@ -297,11 +297,6 @@ impl Anatomy for LuaBody {
         self.says("Moving", |_| 0).unwrap_or(false)
     }
 
-    fn activity(&self) -> i32 {
-        // SAFETY: as `says`
-        unsafe { ask(self.host.0, "Activity", |_| 0, number) }.map_or(0, |n| n as i32)
-    }
-
     fn start_activity(&self, activity: i32) {
         self.tell("StartActivity", |l| unsafe {
             l.pushnumber(activity as f64);
