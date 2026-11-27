@@ -335,17 +335,19 @@ end
 -- Who sent each probe's follower, told once it is done.
 local probers = setmetatable ({}, { __mode = "k" })
 
--- A probe's follower (npc_pathfollower) set walking points from the first of them, or nil
--- where it was refused (it says why).
+-- A probe's follower (npc_pathfollower) set walking points (anything with x, y, z) from the
+-- first of them, or nil where it was refused (it says why).
 local function SendProbe (points)
 	local follower = ents.Create ("npc_pathfollower")
 	if not IsValid (follower) then return nil end
 	follower.ProbeManaged = true
-	local first = points [1]
-	follower:SetPos (Vector (first.x, first.y, first.z))
+	-- the follower's path and position take Vectors
+	local vectors = {}
+	for i, point in ipairs (points) do vectors [i] = Vector (point.x, point.y, point.z) end
+	follower:SetPos (vectors [1])
 	follower:Spawn ()
 	if not (follower.state and follower.state.follower) then return nil end
-	follower:GiveProbe (points)
+	follower:GiveProbe (vectors)
 	return follower
 end
 
