@@ -335,6 +335,23 @@ end
 -- Who sent each probe's follower, told once it is done.
 local probers = setmetatable ({}, { __mode = "k" })
 
+-- Where a probe's follower spawns: the first point, else the first spot round it clear for a
+-- body (a selected bot's path starts where that bot stands), PROBE_SPREAD off, within the
+-- probe's reach of the point.
+local PROBE_SPREAD, PROBE_TRIES = 40, 8
+local PROBE_HULL_MIN, PROBE_HULL_MAX = Vector (-16, -16, 0), Vector (16, 16, 72)
+
+local function ProbeSpawn (point)
+	for i = 0, PROBE_TRIES do
+		local angle = (i - 1) / PROBE_TRIES * math.pi * 2
+		local spot = i == 0 and point or point + Vector (math.cos (angle), math.sin (angle), 0) * PROBE_SPREAD
+		local hull = util.TraceHull ({ start = spot + Vector (0, 0, 4), endpos = spot + Vector (0, 0, 4),
+			mins = PROBE_HULL_MIN, maxs = PROBE_HULL_MAX, mask = MASK_NPCSOLID })
+		if not hull.StartSolid then return spot end
+	end
+	return point
+end
+
 -- A probe's follower (npc_pathfollower) set walking points (anything with x, y, z) from the
 -- first of them, or nil where it was refused (it says why).
 local function SendProbe (points)
@@ -344,7 +361,7 @@ local function SendProbe (points)
 	-- the follower's path and position take Vectors
 	local vectors = {}
 	for i, point in ipairs (points) do vectors [i] = Vector (point.x, point.y, point.z) end
-	follower:SetPos (vectors [1])
+	follower:SetPos (ProbeSpawn (vectors [1]))
 	follower:Spawn ()
 	if not (follower.state and follower.state.follower) then return nil end
 	follower:GiveProbe (vectors)
