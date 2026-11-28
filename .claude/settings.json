@@ -1,5 +1,10 @@
 {
   "enabledPlugins": {
     "rust-skills@rust-skills": true
+  },
+  "extraKnownMarketplaces": {
+    "rust-skills": {
+      "source": { "source": "github", "repo": "actionbook/rust-skills" }
+    }
   }
 }
