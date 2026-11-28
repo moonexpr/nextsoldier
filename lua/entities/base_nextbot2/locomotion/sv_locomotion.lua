@@ -350,6 +350,9 @@ function Loco:Move(mode, goal, tolerance, now)
 	if motion.climb then return "moving" end
 	motion.approach = nil
 	if isentity(goal) then goal = goal:GetPos() end
+	-- already there: no path is planned to where it stands (a search to its own area may find
+	-- none, and a failed one is held), so it would answer "moving" for good
+	if self:Arrived(goal, tolerance or mode.tolerance) then return "reached" end
 	local path, afresh, planned, waits = self:Plan(mode, goal, tolerance, now)
 	-- none found, now or by one held while its goal waits out its failure; none yet while its
 	-- search waits its turn, so it holds a tick
