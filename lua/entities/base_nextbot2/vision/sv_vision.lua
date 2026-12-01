@@ -1,7 +1,9 @@
--- Vision (IVision) and attention. self.vision is the bot's CLuaNextBotVision, in Rust
--- (engine.NextBotVision: nextsoldier's native/src/nextbot/vision.rs): it looks, remembers,
--- ranks and tells; this file is what that vision asks of a bot and its class, and the class's
--- hooks it tells in turn. Its attention, what its head looks at, is its body's (self.body).
+-- Vision (IVision) and attention. self.vision is whatever implements nextsoldier.components'
+-- vision interface: natively the bot's CLuaNextBotVision, in Rust (engine.NextBotVision:
+-- nextsoldier's native/src/nextbot/vision.rs), which looks, remembers, ranks and tells; a
+-- stand-in; or a class's own. This file is what that vision asks of a bot and its class, the
+-- class's hooks it tells in turn, and the ENT methods through which the rest of the bot asks it
+-- (Sees, Recognizes, EstimateOf, Violence, GetEnemy).
 --
 -- What self.vision answers (a handle, never a table of Lua's):
 --   :Look()                  a look now, if it is time (the engine's own updates look too)
@@ -127,6 +129,14 @@ function ENT:SetupVision()
 	})
 end
 
+-- The native vision, as nextsoldier.components.Parts takes it: its bot's SetupVision's.
+local NATIVE = {
+	make = function(bot)
+		bot:SetupVision()
+		return bot.vision
+	end,
+}
+
 -------------------------------------------------------------------------------
 -- Attention: its runs (what follows something, and its strategy's say), and its strategy
 
@@ -241,6 +251,14 @@ end
 -- Its runs due at the next tick, not their next look round: something pressing just asked.
 function ENT:Refocus() self.state.attention.runs:Wake() end
 
+-- What its vision says of ent, as of its last look: in sight; in sight for its reaction time,
+-- or was; where it believes ent is at time at, and how fast it goes ({ x, y, z } x 2), or nil.
+-- And how violent it is about it now, from 0 to 1.
+function ENT:Sees(ent) return self.vision:Visible(ent) end
+function ENT:Recognizes(ent, now) return self.vision:Recognized(ent, now) end
+function ENT:EstimateOf(ent, at) return self.vision:Estimate(ent, at) end
+function ENT:Violence(now) return self.vision:Violence(now) end
+
 -- The enemy it settled on (its vision's contact), while it is there.
 function ENT:GetEnemy()
 	local enemy = self.vision:Enemy()
@@ -349,4 +367,7 @@ function ENT:OnSound(ent, sound)
 	self.vision:Hear(ent, sound.Pos)
 end
 
-return Attending
+return {
+	Attending = Attending,
+	NATIVE = NATIVE,
+}

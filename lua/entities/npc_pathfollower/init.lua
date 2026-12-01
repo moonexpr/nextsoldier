@@ -108,7 +108,7 @@ function ENT:SetGoal (goal)
 	self.state.follower.goal = goal
 	local nw = self.state.net
 	nw.goal, nw.heading = goal, vector_origin
-	self.state.loco:Repath ()
+	self:Repath ()
 end
 
 -- It stops where it is and waits, its momentum across the ground stopped.
@@ -117,7 +117,7 @@ function ENT:Stop ()
 	self.state.follower.goal = nil
 	local nw = self.state.net
 	nw.goal, nw.heading = vector_origin, vector_origin
-	self.state.loco:Repath ()
+	self:Repath ()
 	local velocity = self.loco:GetVelocity ()
 	self.loco:SetVelocity (Vector (0, 0, velocity.z))
 end
@@ -172,7 +172,7 @@ function ENT:UpdateToolBehavior ()
 	end
 	self:FollowPath (follower.goal)
 	self:ShowPath (CurTime ())
-	if self.state.loco:Arrived (follower.goal, Task.ARRIVE) then self:Stop () end
+	if self:ArrivedAt (follower.goal, Task.ARRIVE) then self:Stop () end
 end
 
 -------------------------------------------------------------------------------
@@ -195,7 +195,7 @@ function ENT:UpdateTask ()
 	local status, asks = Task.Step (task,
 		{
 			pos = self:GetPos (),
-			arrived = self.state.loco:Arrived (task.goal, Task.ARRIVE),
+			arrived = self:ArrivedAt (task.goal, Task.ARRIVE),
 			path = valid and path or nil,
 			segments = function () return path:GetAllSegments () or {} end,
 			result = result,
@@ -203,7 +203,7 @@ function ENT:UpdateTask ()
 			waypoint = waypoint and waypoint.pos or nil
 		}, CurTime ())
 	if status then return self:FinishTask (status) end
-	if asks.repath then self.state.loco:Repath () end
+	if asks.repath then self:Repath () end
 	if asks.hop then self:Hop (asks.hop) end
 end
 
@@ -242,11 +242,11 @@ function ENT:UpdateProbe ()
 	if kind == Probe.DONE then return self:FinishProbe () end
 	if kind == Probe.RECOVER then
 		self:SetPos (order.to)
-		self.state.loco:Repath ()
+		self:Repath ()
 	elseif kind == Probe.HOP then
 		self:Hop (order.to)
 	else
-		if kind == Probe.REPATH then self.state.loco:Repath () end
+		if kind == Probe.REPATH then self:Repath () end
 		self:FollowPath (order.to)
 	end
 end

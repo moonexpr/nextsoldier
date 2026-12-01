@@ -1,9 +1,12 @@
 -- Locomotion's jumps: onto a ledge, across a gap, over a rail and a plain
 -- hop, on its path's asking or on a command (Hop). Each is a climb
--- (sv_locomotion); the retry and the hop asked for are self.state.loco's.
+-- (sv_locomotion, asked through the bot: StartClimb, Repath, CanClimb); the
+-- retry, the hop asked for and the sprint verdicts are self.state.jumps
+-- (Jumps.New, a life's).
 
 local Leap = include("sv_leap.lua")
 local Host = nextsoldier.host
+local Cooldowns = timer.cooldowns
 
 -- A path segment's type (GMod's PathFollower goals, NextBot's SegmentType).
 local CLIMB_UP, JUMP_OVER_GAP = 2, 3
@@ -13,8 +16,9 @@ local CLIMB_REACH = 48
 -- the way up and the landing, so the wall it stands against is not in the
 -- way; how long after a jump it found no way for it does not try another.
 local LEAP_INSET, LEAP_RETRY = 2, 1
--- That wait, a cooldown of its locomotion's (sv_locomotion's cooldowns).
+-- That wait, a cooldown of its jumps' own, on the server's clock.
 local LEAP = "leap"
+local CLOCK = { Now = function() return CurTime() end }
 -- A vault (Vault) over what it cannot stand on, a railing: how far ahead
 -- it looks for the obstacle; past its face, how far it looks for the floor
 -- beyond, in steps of how much; and how far onto that floor it lands.
@@ -28,6 +32,22 @@ local HOP_SPEED = 200
 
 -- A model's point (x, y, z) as an engine Vector.
 local function V(p) return Vector(p.x, p.y, p.z) end
+
+local Jumps = {}
+
+-- A life's jump state (Reset begins it again).
+function Jumps.New()
+	return {
+		-- what it waits out (LEAP: no ledge jump or vault tried, after one found no way)
+		cooldowns = Cooldowns.New(CLOCK),
+		-- the hop asked for (Hop), run at its next step, and why no vault fitted
+		hop = nil,
+		hopWhy = nil,
+		-- its sprint verdicts (SprintTold), and what they were told for
+		sprintToldKey = nil,
+		sprintTold = nil,
+	}
+end
 
 -- A sprint jump begins this near its take-off; spent at it, the bot holds this long a time,
 -- recharging, rather than leap short.
@@ -44,9 +64,9 @@ end
 function ENT:SprintTold()
 	local run, height, gravity = self:SprintLimits()
 	local key = run .. " " .. height .. " " .. gravity .. " " .. navmesh.GetSprintGeneration()
-	local loco = self.state.loco
-	if loco.sprintToldKey ~= key then loco.sprintToldKey, loco.sprintTold = key, {} end
-	return loco.sprintTold
+	local jumps = self.state.jumps
+	if jumps.sprintToldKey ~= key then jumps.sprintToldKey, jumps.sprintTold = key, {} end
+	return jumps.sprintTold
 end
 
 -- The sprint jump the mesh lays from area fromId into toId (nextsoldier.world.nav_gaps), when it
@@ -93,7 +113,7 @@ function ENT:SprintPathGoal(path)
 		duration = flight.duration,
 		at = function(t) return V(arc:At(t)) end,
 		jumps = true,
-		done = function() self.state.loco:Repath() end,
+		done = function() self:Repath() end,
 	})
 	return true
 end
@@ -117,7 +137,7 @@ local function Move(bot, duration, at, toward)
 		duration = duration,
 		at = at,
 		jumps = true,
-		done = function() bot.state.loco:Repath() end,
+		done = function() bot:Repath() end,
 	})
 end
 
@@ -144,7 +164,7 @@ end
 -- A ledge it jumps: CustomClimbing; not again for LEAP_RETRY after a jump
 -- with no way up.
 function ENT:OnStartClimbing(ledge, height, down)
-	return isvector(ledge) and not down and not self.state.loco.cooldowns:Active(LEAP)
+	return isvector(ledge) and not down and self:CanClimb() and not self.state.jumps.cooldowns:Active(LEAP)
 end
 
 -- Jumps onto the ledge along sv_leap's arc (Move): if the way straight up to the arc's top and
@@ -163,7 +183,7 @@ function ENT:CustomClimbing(ledge)
 	local land = V(arc:At(1))
 	local top = Vector(from.x, from.y, land.z)
 	if not (Clear(from, top) and Clear(top, land) and Clear(land, land)) then
-		self.state.loco.cooldowns:Start(LEAP, LEAP_RETRY)
+		self.state.jumps.cooldowns:Start(LEAP, LEAP_RETRY)
 		return
 	end
 	self:DebugStep("locomotion", "leap", "onto a ledge")
@@ -260,7 +280,7 @@ end
 -- it toward its path's next goal (VaultPlan). Not again for LEAP_RETRY
 -- after finding no way over. Whether it vaulted.
 function ENT:Vault()
-	local cooldowns = self.state.loco.cooldowns
+	local cooldowns = self.state.jumps.cooldowns
 	if cooldowns:Active(LEAP) then return false end
 	cooldowns:Start(LEAP, LEAP_RETRY)
 	local path = self:GetPath()
@@ -279,7 +299,7 @@ end
 -- The orders' hop when stuck (features.aiwar.ns_behaviors' Unstick, through
 -- the soldier port's Hop): toward p, a vault if one fits, else a plain hop
 -- (a soldier hopping beats one ramming a wall), run at its next step
--- (TakeHop). The loco's hopWhy says why no vault fitted, for the AI war's
+-- (TakeHop). Its jumps' hopWhy says why no vault fitted, for the AI war's
 -- report. Whether it hops: always, but at p itself.
 function ENT:Hop(p)
 	local dir = p - self:GetPos()
@@ -287,9 +307,9 @@ function ENT:Hop(p)
 	if dir:Length2DSqr() < 1 then return false end
 	dir:Normalize()
 	local vault, why = self:VaultPlan(dir)
-	local loco = self.state.loco
-	loco.hop = vault or { dir = dir }
-	loco.hopWhy = why
+	local jumps = self.state.jumps
+	jumps.hop = vault or { dir = dir }
+	jumps.hopWhy = why
 	return true
 end
 
@@ -303,10 +323,10 @@ end
 -- The hop asked for (Hop), run at its next step: what became of it, or nil for
 -- none asked.
 function ENT:TakeHop()
-	local loco = self.state.loco
-	local plan = loco.hop
+	local jumps = self.state.jumps
+	local plan = jumps.hop
 	if not plan then return nil end
-	loco.hop = nil
+	jumps.hop = nil
 	if plan.dir then
 		self:HopPlain(plan.dir)
 		self:DebugStep("locomotion", "hop")
@@ -316,3 +336,5 @@ function ENT:TakeHop()
 	self:DebugStep("locomotion", "vault", "as a hop")
 	return "vaulted"
 end
+
+return Jumps

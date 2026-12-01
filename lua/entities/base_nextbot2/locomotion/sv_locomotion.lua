@@ -1,6 +1,8 @@
 -- Locomotion (ILocomotion): the path followed, priced by the class, and the
 -- climbs (moves along a curve carried out over ticks: ledges, gaps, ladders, sv_jumps) that move it
--- while its path waits. Its state is self.state.loco.
+-- while its path waits. Its state is self.state.loco, the native implementation
+-- of nextsoldier.components' locomotion interface (Loco.NATIVE): the bot asks it
+-- through the ENT methods below, and it asks the bot (never its vision or body).
 --
 -- Three tools move it, each a mode of nextsoldier.locomotion.pursuit:
 --   ChasePath(target)    a moving target: led, repathed often, approached
@@ -16,6 +18,7 @@ local MotionEngine = include("sv_motion_engine.lua")
 local Host = nextsoldier.host
 local RouteRecord = nextsoldier.debug.route_record
 local Cooldowns = timer.cooldowns
+local Components = nextsoldier.components
 
 local CHASE, FOLLOW, PRECISE = Path.Mode("chase"), Path.Mode("follow"), Path.Mode("precise")
 -- A path's segment types (Path:GetAllSegments) climbed or jumped (sv_jumps).
@@ -28,7 +31,6 @@ local LEAD_ON_MESH = 64
 --           to it (Path.FailWait)
 --   still   it stands still, its path waiting (HoldStill: a taunt played whole)
 --   impact  slowed, recovering from a hard landing (HardLanding)
---   leap    no ledge jump or vault tried, after one found no way (sv_jumps)
 local FAIL, STILL, IMPACT = "fail", "still", "impact"
 local CLOCK = { Now = function() return CurTime() end }
 -- A point looked at along a path, at eye height.
@@ -45,8 +47,8 @@ local Loco = {}
 Loco.__index = Loco
 
 -- Its engine locomotion set from its profile (LocomotionDefaults) and its
--- host, once; the first life's locomotion state.
-function Loco.Initialize(bot)
+-- host, once, whatever implements its locomotion: the engine moves it either way.
+function Loco.Configure(bot)
 	local profile, loco = bot.LocomotionDefaults, bot.loco
 	loco:SetStepHeight(STEP_HEIGHT)
 	loco:SetJumpHeight(JUMP_HEIGHT)
@@ -57,7 +59,6 @@ function Loco.Initialize(bot)
 	loco:SetAcceleration(ACCELERATION)
 	loco:SetDeceleration(DECELERATION)
 	loco:SetMaxYawRate(MAX_YAW_RATE)
-	return Loco.New(bot)
 end
 
 -- A life's locomotion state (Reset begins it again).
@@ -77,11 +78,8 @@ function Loco.New(bot)
 		motion = Motion.New(function(from, to)
 			if bot.DebugTraced then bot:DebugStep("locomotion", "state", from .. " -> " .. to) end
 		end),
-		-- what it waits out (FAIL, STILL, IMPACT, and sv_jumps' leap)
+		-- what it waits out (FAIL, STILL, IMPACT)
 		cooldowns = Cooldowns.New(CLOCK),
-		-- the hop asked for (Hop), run at its next step, and why no vault fitted
-		hop = nil,
-		hopWhy = nil,
 	}, Loco)
 	-- the engine its motion moves it through (sv_motion_engine), checked against its port
 	loco.engine = Motion.ENGINE:Check(MotionEngine.New(bot, loco))
@@ -97,11 +95,40 @@ function Loco:Update(now)
 	Motion.Tick(self.motion, self.engine, now)
 end
 
--- The climb under way (StartClimb), or nil: what its body plays for it.
-function Loco:Climb() return self.motion.climb end
+-- The native locomotion, as nextsoldier.components.Parts takes it: a life's state for its bot
+-- (made again each life), which needs a body, since its paths are priced for a hull that
+-- crouches where the mesh says (Host's PathClearance) and a ladder into a crouch area crouches it.
+Loco.NATIVE = {
+	make = Loco.New,
+	needs = { Components.BODY },
+}
 
--- The climb under way dropped where it is, unfinished (its death).
+-- The climb under way (Begin), or nil: what its body plays for it; whether one may begin
+-- (always, here); one begun, which nothing else moves until it ends; the climb under way
+-- dropped where it is, unfinished (its death).
+function Loco:Climb() return self.motion.climb end
+function Loco:CanClimb() return true end
+function Loco:Begin(climb) self.motion.climb = climb end
 function Loco:EndClimb() self.motion.climb = nil end
+
+-- The path it follows, or nil.
+function Loco:Path() return self.path end
+
+-- Its intention's three ways to move, and a path planned only (Move and Plan in a pursuit
+-- mode, for the interface's verbs).
+function Loco:Follow(goal, tolerance, now) return self:Move(FOLLOW, goal, tolerance, now) end
+function Loco:Precise(goal, now) return self:Move(PRECISE, goal, nil, now) end
+function Loco:PlanFollow(goal, tolerance, now) return self:Plan(FOLLOW, goal, tolerance, now) end
+
+-- Its pace: its engine locomotion's speed, a gait this fast held down while it recovers from
+-- a hard landing (Recovering).
+function Loco:Pace(gait, now) self.bot.loco:SetDesiredSpeed(self:Recovering(gait, now)) end
+
+-- It hit the ground hard: slowed while it recovers.
+function Loco:Land(now) self.cooldowns:Start(IMPACT, Model.IMPACT_RECOVERY) end
+
+-- It stands still for seconds, its path waiting (a taunt played whole).
+function Loco:Hold(seconds, now) self.cooldowns:Extend(STILL, seconds) end
 
 -- What a path asks of its walker beyond walking it, found once a path (its segments read once,
 -- not each tick): `ladder`, a ladder climbed; `climb`, a ledge climbed or a gap jumped; `sprint`,
@@ -421,46 +448,59 @@ end
 -- The ENT's locomotion (TF2's ILocomotion, as NextBot's): its three
 -- tools, each answering "unreachable", "reached", "obstacle" or "moving".
 
-function ENT:GetPath() return self.state.loco.path end
-function ENT:PlanPath(goal, tolerance) return self.state.loco:Plan(FOLLOW, goal, tolerance, CurTime()) end
+function ENT:GetPath() return self.state.loco:Path() end
+function ENT:PlanPath(goal, tolerance) return self.state.loco:PlanFollow(goal, tolerance, CurTime()) end
 
 -- To a moving target (an entity): led, repathed often, approached straight
 -- on once close.
 function ENT:ChasePath(target) return self.state.loco:Chase(target, CurTime()) end
 
 -- To a goal that stands, or nearly (a point, or an entity where it stands).
-function ENT:FollowPath(goal, tolerance) return self.state.loco:Move(FOLLOW, goal, tolerance, CurTime()) end
+function ENT:FollowPath(goal, tolerance) return self.state.loco:Follow(goal, tolerance, CurTime()) end
 
 -- To a spot to stand on exactly (a point): through a doorway, a small gap,
 -- a window, over complex geometry; within a few units, cutting no corners.
-function ENT:PrecisePath(goal) return self.state.loco:Move(PRECISE, goal, nil, CurTime()) end
+function ENT:PrecisePath(goal) return self.state.loco:Precise(goal, CurTime()) end
 
 -- A climb (TF2's ClimbUpToLedge, JumpAcrossGap: a locomotion process
 -- carried out over ticks, no coroutine): { duration, curve (a math.curve) or
 -- at(t) -> position, done(), act and rate (what its body plays, or its usual
 -- animation), jumps (it plays its jump) }, its momentum stopped each step
 -- (sv_motion's climbing); nothing else moves it, and its intention waits,
--- until it ends.
+-- until it ends. Refused where its locomotion cannot climb (CanClimb: a stand-in's).
 function ENT:StartClimb(motion)
-	self:SpendBattery("ClimbCost")
 	local done = motion.done
-	self.state.loco.motion.climb = {
+	self.state.loco:Begin({
 		duration = motion.duration,
 		-- its curve made once, not each step
 		curve = Motion.ClimbCurve(motion),
 		-- made with no violence about it (unseen, unhurt, fighting no one): clever, rewarded
 		done = function()
-			if self.vision:Violence(CurTime()) == 0 then self:RewardBattery("ManeuverReward") end
+			if self:Violence(CurTime()) == 0 then self:RewardBattery("ManeuverReward") end
 			if done then done() end
 		end,
 		act = motion.act,
 		rate = motion.rate,
 		jumps = motion.jumps,
 		began = CurTime(),
-	}
+	})
+	self:SpendBattery("ClimbCost")
 end
 
+-- The climb under way ({ act, rate, jumps, began, ... }), or nil; whether it is in one;
+-- whether one may begin (not where its locomotion cannot climb: a stand-in's).
+function ENT:CurrentClimb() return self.state.loco:Climb() end
 function ENT:IsClimbing() return self.state.loco:Climb() ~= nil end
+function ENT:CanClimb() return self.state.loco:CanClimb() end
+
+-- Its path planned again, from where a climb has set it or it stuck.
+function ENT:Repath() self.state.loco:Repath() end
+
+-- Its pace this update (its root's: sv_main), as its locomotion has it.
+function ENT:Pace(gait) self.state.loco:Pace(gait, CurTime()) end
+
+-- Whether it has come to goal, within `within` of it (its locomotion's Arrived).
+function ENT:ArrivedAt(goal, within) return self.state.loco:Arrived(goal, within) end
 
 -- The pace it moves at now in a gait this fast: held down while it recovers from a hard
 -- landing (sv_model's Recovering).
@@ -476,14 +516,12 @@ end
 
 -- It hit the ground hard: slowed while it recovers.
 function ENT:HardLanding()
-	self.state.loco.cooldowns:Start(IMPACT, Model.IMPACT_RECOVERY)
+	self.state.loco:Land(CurTime())
 	self:DebugStep("locomotion", "landed hard")
 end
 
 -- It stands still for seconds, its path waiting (a taunt played whole).
-function ENT:HoldStill(seconds)
-	self.state.loco.cooldowns:Extend(STILL, seconds)
-end
+function ENT:HoldStill(seconds) self.state.loco:Hold(seconds, CurTime()) end
 
 -- The ladder move its path comes to next: the goal it walks to, or the one
 -- after, reached before the engine's follower would take hold of the ladder.
@@ -518,7 +556,7 @@ function ENT:ClimbPathLadder(path)
 		rate = rate,
 		done = function()
 			self:SetCrouching(area:HasAttributes(NAV_MESH_CROUCH))
-			self.state.loco:Repath()
+			self:Repath()
 		end,
 	})
 	return true

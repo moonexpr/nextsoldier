@@ -211,9 +211,54 @@ removes the bot. It then adopts its root (`engine.Adopt`, from `RootAction`, whi
 `ENT.Behavior` in `action_registry`) and its legs (`engine.InsertGroup`, from
 `LegsAction`, `ENT.Legs`, or none). A refusal of either removes the bot too
 ([init.lua L73-L117](../lua/entities/base_nextbot2/init.lua#L73-L117)).
-`Reset` begins another life: `life`, `loco`, `battery`, its vision and body
-(`Reset`), its attention and the networked fields again, and what it holds and how it stands kept
-([L136-L143](../lua/entities/base_nextbot2/init.lua#L136-L143)).
+
+**Its components, and what implements them.** The bot is its components'
+mediator. Locomotion (`state.loco`), body (`self.body`) and vision (`self.vision`)
+are each an object behind an interface declared once
+([components.lua](../lua/nextsoldier/components.lua), `INTERFACES`): the methods
+the bot asks of it, and nothing else. No component touches another: locomotion
+asks the bot whether it `Sees` its enemy, the body asks it for the
+`CurrentClimb`, and attention, which is the vision's own (`Attend`, `Unattend`, its
+focus told among its events), lives beside it. Only `init.lua` and a component's own
+folder (`locomotion/`, `body/`, `vision/`) may touch its object, and only through its
+interface. The jumps keep their own state
+(`state.jumps`) and reach locomotion through the bot. Behaviour is not an object:
+it is the root the bot adopts, or not.
+
+Each component has three kinds of implementation, each a spec
+`{ make = function(bot) -> object, needs = { names } }`:
+
+| Kind | Where | What |
+|---|---|---|
+| native | `Loco.NATIVE`, `Body.NATIVE`, `Vision.NATIVE` | The base's own. The native locomotion needs a body: its paths are priced for a hull that crouches |
+| stand-in | [standins.lua](../lua/nextsoldier/components/standins.lua) | What `ENT.Cut = { vision = true }` builds. It answers every method and does nothing |
+| given | `ENT.Components = { vision = { make = ..., needs = {...} } }` | A class's own |
+
+`nextsoldier.components.Parts` parses `ENT.Cut`, `ENT.Components` and the class's
+`NeededComponents()` before anything is built. It refuses the spawn for:
+- an unknown name or a malformed spec;
+- a component that is both cut and given;
+- a kept implementation that needs a cut component;
+- a class that needs a cut one (`base_nextsoldier` needs all four; the base needs
+  behaviour when it has `Legs`).
+
+`parts:Make` checks what each implementation makes against its interface as it is
+made, so a missing method fails at the spawn, not at its first call.
+
+| Cut | Its stand-in | What the engine keeps |
+|---|---|---|
+| `behavior` | no root adopted, no legs | GMod's `CLuaBehaviour`, which calls `BehaveStart` and `BehaveUpdate`: the class drives the bot there, or from `Think` |
+| `locomotion` | `Still`: no update. `Chase`, `Follow`, `Precise`, `PlanFollow` and `Begin` raise an error, and `CanClimb` is false, so ledge climbs are declined | `self.loco`, configured from the profile and paced as before: the bot still falls and turns |
+| `body` | `HEADLESS`: plays nothing and never crouches (`SetCrouching` raises an error). The model, blood and hull are still set (`Body.Form`) | GMod's own `IBody`, which calls `BodyUpdate`, where the class animates its model |
+| `vision` | `BLIND`: no events and no enemy, sees and recognizes no one, violence 0, and its head turns to nothing | nothing: `engine.Components(self, false)` leaves the stock `IVision` unmade. Only the native vision makes it, as it takes its place |
+
+Two tests hold this, under plain LuaJIT:
+- [components_test.lua](../tests/lua/components_test.lua) covers the parse, the
+  stand-ins and the conformance check.
+- [architecture_test.lua](../tests/lua/architecture_test.lua) checks that the native
+  implementations cover their interfaces (read from `nextbot_bind.rs` and
+  `locomotion/sv_locomotion.lua`), and that no file of the bot classes reaches another component's object or
+  asks it for anything outside its interface.
 
 **Its root and legs.** `NextBot2` is what the intention runs each update:
 alive and not climbing, it sets the pace (the class's `CalcDesiredSpeed`,

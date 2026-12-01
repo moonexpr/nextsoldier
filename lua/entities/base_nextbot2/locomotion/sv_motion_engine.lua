@@ -1,6 +1,6 @@
 -- Motion's port (sv_motion's ENGINE) over a bot: what its locomotion's tick asks
 -- of the engine, each a call on the bot, its engine locomotion (bot.loco), its
--- vision or its path. sv_locomotion makes one a life and checks it against the
+-- path, or the bot itself (what it sees is its vision's, asked through the bot). sv_locomotion makes one a life and checks it against the
 -- port.
 --   New(bot, loco) -> an engine; loco is its locomotion state (sv_locomotion),
 --   whose Traits says whether a path has a ladder on it
@@ -35,7 +35,7 @@ function Engine:Valid (thing) return IsValid (thing) end
 function Engine:VisibleEnemy ()
 	local bot = self.bot
 	local enemy = bot:GetEnemy ()
-	if enemy and bot.vision:Visible (enemy) then return enemy:GetPos () end
+	if enemy and bot:Sees (enemy) then return enemy:GetPos () end
 	return nil
 end
 

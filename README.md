@@ -194,7 +194,9 @@ server from `DIR` under Wine in Docker on gm_construct, and prints what
 `.devtools/bin/srcds_smoke/ns_smoke.lua` saw: the native acts' stacks, each hook the probe heard,
 and `engine.Panics()`.
 The Lua is tested by the host monorepo's LuaJIT harness (jaycemod:
-`.devtools/bin/check_lua.sh nextsoldier`).
+`.devtools/bin/check_lua.sh nextsoldier`). The pure Lua models with tests of their own here run
+under plain LuaJIT from the repository root: `luajit tests/lua/components_test.lua` and
+`luajit tests/lua/architecture_test.lua`.
 
 ## Status
 

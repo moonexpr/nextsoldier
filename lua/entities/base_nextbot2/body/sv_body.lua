@@ -13,7 +13,9 @@
 --   :Forget(key)  :Reset()
 --
 -- self.state.body is what a class keeps of its own on its body (base_nextsoldier's weapons
--- and aim).
+-- and aim). self.body is whatever implements nextsoldier.components' body interface: this
+-- native one (Body.NATIVE), a stand-in, or a class's own; the rest of the bot reaches it only
+-- through the ENT methods below.
 
 local JumpActs = include("sv_jump.lua")
 local Stride = include("sv_stride.lua")
@@ -69,7 +71,7 @@ function BodyHost.SetCollisionBounds(_, bot, mins, maxs) bot:SetCollisionBounds(
 
 -- The climb under way: what it plays (act, rate), whether it plays its jump, and when it began.
 function BodyHost.Climb(_, bot)
-	local climb = bot.state.loco:Climb()
+	local climb = bot:CurrentClimb()
 	if not climb then return nil end
 	return { act = climb.act, rate = climb.rate, jumps = climb.jumps, began = climb.began }
 end
@@ -120,28 +122,36 @@ end
 
 local Body = {}
 
--- Its body made from its profile (BodyDefaults): its model, its blood, and its hull standing
--- (sh_helpers' _Hull), and self.body, CLuaNextBotBody, which it needs: an error where the
--- binary has none or refuses it. What it returns is the state a class adds its own fields to.
-function Body.Initialize(bot)
+-- Its form from its profile (BodyDefaults): its model, its blood, and its hull standing
+-- (sh_helpers' _Hull), whatever implements its body. What it returns is the state a class
+-- adds its own fields to (self.state.body).
+function Body.Form(bot)
 	local profile = bot.BodyDefaults
 	bot:SetModel(profile.Model)
 	if profile.BloodColor then bot:SetBloodColor(profile.BloodColor) end
 	local hullMins, hullMaxs = bot:_Hull()
 	bot:SetCollisionBounds(hullMins, hullMaxs)
-	local engine = nextsoldier.engine
-	if not (engine and engine.NextBotBody) then
-		error("nextsoldier.engine has no NextBotBody" .. (engine and engine.refused and ": " .. engine.refused or ""), 0)
-	end
-	bot.body = engine.NextBotBody(bot, {
-		body = BodyHost,
-		mins = hullMins,
-		maxs = hullMaxs,
-		crouchHeight = bot.CrouchHeight,
-		solidMask = bot:GetSolidMask(),
-	})
 	return setmetatable({ bot = bot }, BodyState)
 end
+
+-- The native body, as nextsoldier.components.Parts takes it: CLuaNextBotBody over its form's
+-- hull (Body.Form first), which it needs: an error where the binary has none or refuses it.
+Body.NATIVE = {
+	make = function(bot)
+		local engine = nextsoldier.engine
+		if not (engine and engine.NextBotBody) then
+			error("nextsoldier.engine has no NextBotBody" .. (engine and engine.refused and ": " .. engine.refused or ""), 0)
+		end
+		local hullMins, hullMaxs = bot:_Hull()
+		return engine.NextBotBody(bot, {
+			body = BodyHost,
+			mins = hullMins,
+			maxs = hullMaxs,
+			crouchHeight = bot.CrouchHeight,
+			solidMask = bot:GetSolidMask(),
+		})
+	end,
+}
 
 -------------------------------------------------------------------------------
 -- The ENT's body (TF2's IBody and its posture, as NextBot's)

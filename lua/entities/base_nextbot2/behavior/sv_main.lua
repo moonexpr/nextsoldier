@@ -31,7 +31,7 @@ function Root:Update(me, interval)
 		local speed = me:CalcDesiredSpeed()
 		if me:IsExhausted() then speed = math.min(speed, walk) end
 		if speed > walk then me:SpendBattery("SprintCost", interval) end
-		me.loco:SetDesiredSpeed(me.state.loco:Recovering(speed, CurTime()))
+		me:Pace(speed)
 	end
 	return self:Continue()
 end
