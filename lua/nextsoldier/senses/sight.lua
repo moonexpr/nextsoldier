@@ -30,8 +30,13 @@ local pvsCull = nil
 local REFRESH_SECONDS = 0.5
 local combatants, places, cursor = {}, {}, 0
 
+-- A player always (whether to see one marked notarget is the vision's); any other body only
+-- while the engine counts it someone's target (FL_NOTARGET unset: a bot player's hidden
+-- navigator, a NextBot planning its routes, is none).
 local function IsCombatant(ent)
-	return ent:IsPlayer() or ent:IsNPC() or ent:IsNextBot() or ent.Combatant
+	if ent:IsPlayer() then return true end
+	if ent:IsFlagSet(FL_NOTARGET) then return false end
+	return ent:IsNPC() or ent:IsNextBot() or ent.Combatant
 end
 
 -- Another's eyes: a NextBot2's from its origin (SightEyes: no bone setup), else its EyePos.
