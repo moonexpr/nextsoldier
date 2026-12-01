@@ -12,6 +12,8 @@
 
 use crate::image::Image;
 use crate::layout::PLAYER_CLASS;
+use crate::x86;
+use std::ffi::CString;
 
 /// Where `INextBotPlayerInput` sits in a NextBot player.
 pub const OFFSET: usize = 0x3348;
@@ -42,25 +44,33 @@ pub struct Button {
     pub bit: u32,
 }
 
-/// Every button the binary's input presses itself, read from GMod's server.dll (2026.04.29):
-/// AltFire's slots (2, 3) jump to Melee's, which press `IN_ATTACK2`, and Walk presses
-/// `IN_SPEED`.
+// The input's buttons, read from GMod's server.dll (2026.04.29), each press slot followed by
+// its release. Walk presses `IN_SPEED`.
+const FIRE: Button = button("Fire", 0, 0x1);
+/// AltFire's press and release, each a jump through the vtable to Melee's (`IN_ATTACK2`).
+pub const ALT_FIRE: Button = button("AltFire", 2, 0x800);
+const MELEE: Button = button("Melee", 4, 0x800);
+const USE: Button = button("Use", 6, 0x20);
+const RELOAD: Button = button("Reload", 8, 0x2000);
+const FORWARD: Button = button("Forward", 10, 0x8);
+const BACKWARD: Button = button("Backward", 12, 0x10);
+const LEFT: Button = button("Left", 14, 0x200);
+const RIGHT: Button = button("Right", 16, 0x400);
+const JUMP: Button = button("Jump", 18, 0x2);
+const CROUCH: Button = button("Crouch", 20, 0x4);
+const WALK: Button = button("Walk", 22, 0x20000);
+
+/// Every button the binary's input presses itself: all but AltFire, which passes on to Melee.
 pub const BUTTONS_PRESSED: [Button; 11] = [
-    button("Fire", 0, 0x1),
-    button("Melee", 4, 0x800),
-    button("Use", 6, 0x20),
-    button("Reload", 8, 0x2000),
-    button("Forward", 10, 0x8),
-    button("Backward", 12, 0x10),
-    button("Left", 14, 0x200),
-    button("Right", 16, 0x400),
-    button("Jump", 18, 0x2),
-    button("Crouch", 20, 0x4),
-    button("Walk", 22, 0x20000),
+    FIRE, MELEE, USE, RELOAD, FORWARD, BACKWARD, LEFT, RIGHT, JUMP, CROUCH, WALK,
 ];
 
-/// AltFire's press and release, each a jump through the vtable to Melee's.
-pub const ALT_FIRE: (usize, usize) = (2, 3);
+/// Every button the binding publishes as `engine.Press<name>Button` and
+/// `engine.Release<name>Button`, in slot order: the one list the engine's functions are made
+/// from (`engine::BUTTON_FUNCTIONS`, sized by it).
+pub const BOUND_BUTTONS: [Button; 12] = [
+    FIRE, ALT_FIRE, MELEE, USE, RELOAD, FORWARD, BACKWARD, LEFT, RIGHT, JUMP, CROUCH, WALK,
+];
 
 const fn button(name: &'static str, press: usize, bit: u32) -> Button {
     Button {
@@ -71,6 +81,24 @@ const fn button(name: &'static str, press: usize, bit: u32) -> Button {
     }
 }
 
+impl Button {
+    /// The Lua name of its press, `Press<name>Button`.
+    pub fn press_name(&self) -> CString {
+        lua_name("Press", self.name)
+    }
+
+    /// The Lua name of its release, `Release<name>Button`.
+    pub fn release_name(&self) -> CString {
+        lua_name("Release", self.name)
+    }
+}
+
+/// `<verb><name>Button`. The names are this file's constants, none with a zero byte, as
+/// `test_bound_buttons_name_each_lua_function_by_its_slots` holds.
+fn lua_name(verb: &str, name: &str) -> CString {
+    CString::new(format!("{verb}{name}Button")).unwrap_or_default()
+}
+
 /// The button of this name.
 pub fn button_named(name: &str) -> Option<Button> {
     BUTTONS_PRESSED.iter().find(|b| b.name == name).copied()
@@ -79,34 +107,26 @@ pub fn button_named(name: &str) -> Option<Button> {
 /// Where a press sets its bit: after `push rbx; sub rsp, 0x30`.
 const PRESS_AT: usize = 6;
 
-/// `or dword ptr [rcx+8], bit`, as MSVC encodes it.
+/// `or dword ptr [rcx+BUTTONS], bit`: a press setting its button's bit.
 fn or_bits(bit: u32) -> Vec<u8> {
-    if bit < 0x80 {
-        vec![0x83, 0x49, 0x08, bit as u8]
-    } else {
-        [&[0x81u8, 0x49, 0x08][..], &bit.to_le_bytes()].concat()
-    }
+    x86::or_dword(BUTTONS, bit)
 }
 
-/// `and dword ptr [rcx+8], !bit`, as MSVC encodes it: a byte where the mask sign-extends.
+/// `and dword ptr [rcx+BUTTONS], !bit`: a release clearing its button's bit.
 fn and_not_bits(bit: u32) -> Vec<u8> {
-    let mask = !bit;
-    if mask >= 0xFFFF_FF80 {
-        vec![0x83, 0x61, 0x08, mask as u8]
-    } else {
-        [&[0x81u8, 0x61, 0x08][..], &mask.to_le_bytes()].concat()
-    }
+    x86::and_dword(BUTTONS, !bit)
 }
 
-/// `mov rax, [rcx]; rex.W jmp [rax+slot*8]`: a call passed on through the object's own vtable.
-fn jump_to(slot: usize) -> Vec<u8> {
-    vec![0x48, 0x8B, 0x01, 0x48, 0xFF, 0x60, (slot * 8) as u8]
-}
+/// Where SetButtonScale keeps its forward scale.
+const FORWARD_SCALE: usize = 0x74;
+/// Where SetButtonScale keeps its right scale.
+const RIGHT_SCALE: usize = 0x78;
 
-/// `movss [rcx+0x74], xmm1` and `movss [rcx+0x78], xmm2`: SetButtonScale keeping its scales.
+/// SetButtonScale keeping its `(this, forward, right)` arguments: `movss [rcx+0x74], xmm1` and
+/// `movss [rcx+0x78], xmm2`.
 const SCALE_STORES: [[u8; 5]; 2] = [
-    [0xF3, 0x0F, 0x11, 0x49, 0x74],
-    [0xF3, 0x0F, 0x11, 0x51, 0x78],
+    x86::store_float(FORWARD_SCALE, x86::XMM1),
+    x86::store_float(RIGHT_SCALE, x86::XMM2),
 ];
 
 /// How far into SetButtonScale its stores are looked for.
@@ -155,8 +175,13 @@ pub fn check(
             ));
         }
     }
-    let melee = button_named("Melee").map_or(0, |b| b.press);
-    if !holds(ALT_FIRE.0, 0, &jump_to(melee)) || !holds(ALT_FIRE.1, 0, &jump_to(melee + 1)) {
+    if !holds(ALT_FIRE.press, 0, &x86::jump_through_vtable(MELEE.press))
+        || !holds(
+            ALT_FIRE.release,
+            0,
+            &x86::jump_through_vtable(MELEE.release),
+        )
+    {
         return Err("AltFire's slots no longer pass on to Melee's".into());
     }
     let scale = code(found[SET_BUTTON_SCALE], SCALE_SPAN).unwrap_or_default();
@@ -209,8 +234,8 @@ mod tests {
             return [and_not_bits(b.bit), vec![0xC7, 0x41]].concat();
         }
         match slot {
-            2 => jump_to(4),
-            3 => jump_to(5),
+            2 => x86::jump_through_vtable(4).to_vec(),
+            3 => x86::jump_through_vtable(5).to_vec(),
             SET_BUTTON_SCALE => [
                 &[0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8D, 0x59, 0x68][..],
                 &SCALE_STORES[0],
@@ -308,7 +333,7 @@ mod tests {
     #[test]
     fn test_check_refuses_alt_fire_not_passing_on_and_a_scale_not_kept() {
         let alt = |rva: usize, len: usize| {
-            if rva == at(ALT_FIRE.0) {
+            if rva == at(ALT_FIRE.press) {
                 Some(vec![0xCC; len])
             } else {
                 code(rva, len)
@@ -327,6 +352,45 @@ mod tests {
         assert!(check(&tables(), slots, unscaled)
             .unwrap_err()
             .contains("SetButtonScale"));
+    }
+
+    #[test]
+    fn test_bound_buttons_name_each_lua_function_by_its_slots() {
+        let text = |name: CString| name.into_string().unwrap_or_default();
+        let named: Vec<(String, usize, String, usize)> = BOUND_BUTTONS
+            .iter()
+            .map(|b| {
+                (
+                    text(b.press_name()),
+                    b.press,
+                    text(b.release_name()),
+                    b.release,
+                )
+            })
+            .collect();
+        assert_eq!(named.len(), 12);
+        assert_eq!(
+            named[0],
+            ("PressFireButton".into(), 0, "ReleaseFireButton".into(), 1)
+        );
+        assert_eq!(
+            named[1],
+            (
+                "PressAltFireButton".into(),
+                2,
+                "ReleaseAltFireButton".into(),
+                3
+            )
+        );
+        assert_eq!(
+            named[11],
+            ("PressWalkButton".into(), 22, "ReleaseWalkButton".into(), 23)
+        );
+        let pressed: Vec<usize> = BOUND_BUTTONS.iter().map(|b| b.press).collect();
+        assert_eq!(
+            pressed,
+            (0..SET_BUTTON_SCALE).step_by(2).collect::<Vec<_>>()
+        );
     }
 
     #[test]

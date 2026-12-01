@@ -129,8 +129,10 @@ pub const VISION_CLEAR_TO: usize = 70;
 pub const VISION_LOOKING_AT: usize = 71;
 pub const VISION_LOOKING_AT_POINT: usize = 72;
 pub const VISION_FOR_EACH_KNOWN: usize = 46;
-/// CLuaNextBotVision's own: its range at +0x260, which slot 58 reads.
+/// CLuaNextBotVision's own: its range at VISION_RANGE, which slot 58 reads.
 pub const VISION_SET_MAX_RANGE: usize = 73;
+/// CLuaNextBotVision's range, a float.
+pub const VISION_RANGE: usize = 0x260;
 /// IVision::FieldOfViewCheckType
 pub const USE_FOV: i32 = 0;
 pub const DISREGARD_FOV: i32 = 1;
@@ -141,6 +143,8 @@ pub const TEAM_ANY: i32 = -2;
 // above (CKnownEntity::GetEntity decodes it so).
 pub const KNOWN_ENTITY: usize = 3;
 pub const KNOWN_POSITION: usize = 4;
+/// CKnownEntity's last known position, a Vector, which slot KNOWN_POSITION returns.
+pub const KNOWN_LAST_POSITION: usize = 0x0C;
 pub const KNOWN_POSITION_SEEN: usize = 5;
 pub const KNOWN_SINCE_KNOWN: usize = 8;
 pub const KNOWN_SINCE_BECAME_KNOWN: usize = 9;
@@ -175,7 +179,7 @@ pub const BODY_COLLISION_GROUP: usize = 81;
 pub const FIRST_CONTAINED: usize = 1;
 pub const NEXT_CONTAINED: usize = 2;
 pub const INTENTION_BEHAVIOR: usize = 0x28;
-pub const RETURNS_BEHAVIOR: [u8; 5] = [0x48, 0x8B, 0x41, 0x28, 0xC3];
+pub const RETURNS_BEHAVIOR: [u8; 5] = crate::x86::returns_qword_at(INTENTION_BEHAVIOR);
 
 // CLuaNextBotIntention's Reset (INextBotComponent's, slot 42 of 46): it deletes its Behavior
 // and builds a new one over a fresh CLuaBehaviour, with the engine's own allocator. Unloading
@@ -205,7 +209,7 @@ pub const COMPONENT_INTERVAL: usize = 0x0C;
 pub const COMPONENT_BOT: usize = 0x10;
 pub const INTENTION_QUERY: usize = 0x20;
 pub const SHADOW_WORDS: usize = 6;
-pub const RETURNS_BOT: [u8; 5] = [0x48, 0x8B, 0x41, 0x10, 0xC3];
+pub const RETURNS_BOT: [u8; 5] = crate::x86::returns_qword_at(COMPONENT_BOT);
 
 // CBaseEntityList: its vtable, then CEntInfo { entity, serial, prev, next } by entindex.
 pub const ENTITY_LIST_ENTRIES: usize = 8;

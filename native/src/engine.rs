@@ -1856,31 +1856,26 @@ unsafe fn release_button(l: L, slot: usize) -> c_int {
 /// holds after: the bot player's own INextBotPlayerInput slots (`player_input::BUTTONS_PRESSED`,
 /// and AltFire's), held `seconds` (-1, the SDK's default: until its next command). Its
 /// PhysicsSimulate presses the button's bit into the command it runs while held.
-macro_rules! buttons {
-    ($($press:ident, $release:ident, $slot:expr;)*) => {$(
-        pub(crate) unsafe extern "C-unwind" fn $press(l: L) -> c_int {
-            press_button(l, $slot)
-        }
-        pub(crate) unsafe extern "C-unwind" fn $release(l: L) -> c_int {
-            release_button(l, $slot + 1)
-        }
-    )*};
+unsafe extern "C-unwind" fn press_bound<const I: usize>(l: L) -> c_int {
+    press_button(l, crate::player_input::BOUND_BUTTONS[I].press)
 }
 
-buttons! {
-    press_fire_button, release_fire_button, 0;
-    press_alt_fire_button, release_alt_fire_button, 2;
-    press_melee_button, release_melee_button, 4;
-    press_use_button, release_use_button, 6;
-    press_reload_button, release_reload_button, 8;
-    press_forward_button, release_forward_button, 10;
-    press_backward_button, release_backward_button, 12;
-    press_left_button, release_left_button, 14;
-    press_right_button, release_right_button, 16;
-    press_jump_button, release_jump_button, 18;
-    press_crouch_button, release_crouch_button, 20;
-    press_walk_button, release_walk_button, 22;
+unsafe extern "C-unwind" fn release_bound<const I: usize>(l: L) -> c_int {
+    release_button(l, crate::player_input::BOUND_BUTTONS[I].release)
 }
+
+/// `[(press, release), ...]` for each index into `BOUND_BUTTONS`: a Lua function can carry no
+/// slot of its own, so each is its own instance of `press_bound`/`release_bound`.
+macro_rules! button_functions {
+    ($($i:literal),* $(,)?) => {
+        [$((press_bound::<$i> as CFunction, release_bound::<$i> as CFunction)),*]
+    };
+}
+
+/// Each bound button's press and release, by its place in `BOUND_BUTTONS`. The array's length is
+/// the list's, so a button added there does not compile until its index is added here.
+const BUTTON_FUNCTIONS: [(CFunction, CFunction); crate::player_input::BOUND_BUTTONS.len()] =
+    button_functions![0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
 
 /// engine.SetButtonScale(ply, forward, right): how far its move buttons push it, each -1 to 1,
 /// for the next 0.01 s (slot 24): a mover sets it every tick.
@@ -2264,30 +2259,6 @@ const FUNCTIONS: &[(&CStr, CFunction)] = &[
     (c"Actors", crate::actors_bind::actors),
     (c"Drive", crate::drive_bind::drive),
     (c"Undrive", crate::drive_bind::undrive),
-    (c"PressFireButton", press_fire_button),
-    (c"ReleaseFireButton", release_fire_button),
-    (c"PressAltFireButton", press_alt_fire_button),
-    (c"ReleaseAltFireButton", release_alt_fire_button),
-    (c"PressMeleeButton", press_melee_button),
-    (c"ReleaseMeleeButton", release_melee_button),
-    (c"PressUseButton", press_use_button),
-    (c"ReleaseUseButton", release_use_button),
-    (c"PressReloadButton", press_reload_button),
-    (c"ReleaseReloadButton", release_reload_button),
-    (c"PressForwardButton", press_forward_button),
-    (c"ReleaseForwardButton", release_forward_button),
-    (c"PressBackwardButton", press_backward_button),
-    (c"ReleaseBackwardButton", release_backward_button),
-    (c"PressLeftButton", press_left_button),
-    (c"ReleaseLeftButton", release_left_button),
-    (c"PressRightButton", press_right_button),
-    (c"ReleaseRightButton", release_right_button),
-    (c"PressJumpButton", press_jump_button),
-    (c"ReleaseJumpButton", release_jump_button),
-    (c"PressCrouchButton", press_crouch_button),
-    (c"ReleaseCrouchButton", release_crouch_button),
-    (c"PressWalkButton", press_walk_button),
-    (c"ReleaseWalkButton", release_walk_button),
     (c"SetButtonScale", set_button_scale),
     #[cfg(feature = "probe")]
     (c"ProbeResponder", probe_responder),
@@ -2568,7 +2539,11 @@ pub unsafe extern "C-unwind" fn gmod13_open(l: L) -> c_int {
     }
     let api = api();
     let bound = bind(l);
-    (api.createtable)(l, 0, FUNCTIONS.len() as c_int);
+    (api.createtable)(
+        l,
+        0,
+        (FUNCTIONS.len() + 2 * BUTTON_FUNCTIONS.len()) as c_int,
+    );
     match bound {
         Ok(binding) => {
             BINDING = Some(binding);
@@ -2582,6 +2557,13 @@ pub unsafe extern "C-unwind" fn gmod13_open(l: L) -> c_int {
             crate::actors_bind::publish_refusal(l, &crate::engine::binding().actors.borrow());
             for (name, function) in FUNCTIONS {
                 set_function(l, name, *function);
+            }
+            let bound = crate::player_input::BOUND_BUTTONS
+                .iter()
+                .zip(BUTTON_FUNCTIONS);
+            for (button, (press, release)) in bound {
+                set_function(l, &button.press_name(), press);
+                set_function(l, &button.release_name(), release);
             }
             for kind in KINDS {
                 set_function(l, kind.name, kind.constructor);

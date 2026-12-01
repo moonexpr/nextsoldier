@@ -34,6 +34,7 @@ pub mod roster;
 pub mod trace;
 pub mod types;
 pub mod vision;
+pub mod x86;
 
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub(crate) mod engine;

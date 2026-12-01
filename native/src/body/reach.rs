@@ -8,6 +8,7 @@ use crate::layout::{
     ENTITY_ABS_VELOCITY, ENTITY_EFLAGS, ENTITY_FLAGS, ENTITY_LIFE_STATE, ENTITY_TEAM, EYE_ANGLES,
     EYE_POSITION, GMOD_PLAYER_CLASS, IS_ALIVE, IS_PLAYER, PLAYER_CLASS,
 };
+use crate::x86;
 
 #[derive(Debug, PartialEq)]
 pub struct Reach {
@@ -69,11 +70,7 @@ fn calc_abs_velocity_call(code: &[u8], from: usize) -> Option<usize> {
 
 /// IsAlive as the field: `cmp byte ptr [rcx + ENTITY_LIFE_STATE], 0; sete al; ret`.
 fn alive_reads_field(code: &[u8]) -> bool {
-    let field = (ENTITY_LIFE_STATE as u32).to_le_bytes();
-    code.len() >= 11
-        && code[..2] == [0x80, 0xB9]
-        && code[2..6] == field
-        && code[6..11] == [0x00, 0x0F, 0x94, 0xC0, 0xC3]
+    code.starts_with(&x86::returns_byte_is_zero(ENTITY_LIFE_STATE))
 }
 
 /// IsPlayer's `mov al, 1; ret`.
@@ -126,7 +123,7 @@ fn nth_call(code: &[u8], from: usize, nth: usize) -> Option<usize> {
 
 const GLUE_BYTES: usize = 200;
 /// What the field's getter is: `mov eax, dword ptr [rcx + field]; ret`.
-const GET_TEAM: [u8; 7] = [0x8B, 0x81, 0xA4, 0x02, 0x00, 0x00, 0xC3];
+const GET_TEAM: [u8; 7] = x86::returns_dword_at(ENTITY_TEAM);
 
 pub fn read(image: &Image) -> Result<Reach, String> {
     let eye_pos = method(image, "EyePos", GLUE_BYTES)?;
