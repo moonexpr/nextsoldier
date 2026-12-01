@@ -5,7 +5,7 @@
 # DIR), runs gm_construct for SECONDS (default 60), and prints the "[smoke]" lines the smoke file
 # keeps in garrysmod/data/ns_smoke.txt.
 #
-#   .devtools/bin/run_srcds_smoke.sh SERVER [SECONDS]
+#   .workbench/bin/run_srcds_smoke.sh SERVER [SECONDS]
 #
 # Needs Docker running, cargo-xwin, and foundation's crate checked out beside the repository.
 set -euo pipefail

@@ -1,5 +1,5 @@
 -- base_nextbot2's path searches as the server ran them, recorded (nb2_routes) so they replay
--- offline under plain LuaJIT (.devtools/bin/route_replay in Club Random). The engine's search
+-- offline under plain LuaJIT (.workbench/bin/route_replay in Club Random). The engine's search
 -- is NavAreaBuildPath, priced by the bot's generator (sv_model.PricedInLua); graph.pathfinder
 -- is that search rule for rule. A record keeps every price the generator answered, in the
 -- order the engine asked, and what the search read of each area it met, so a replay plays

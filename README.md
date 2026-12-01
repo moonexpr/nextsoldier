@@ -185,16 +185,16 @@ The crate needs foundation's crate checked out next to this repository
 real `server.dll`: the one `NEXTSOLDIER_SERVER_DLL` names (steamcmd's app
 4020, `+@sSteamCmdForcePlatformType windows`), else one in a CrossOver bottle
 under `$HOME`; they pass silently when there is none, so run them with one:
-`NEXTSOLDIER_SERVER_DLL="$(.devtools/bin/fetch_server_dll.sh DIR)" cargo test` fetches it with
+`NEXTSOLDIER_SERVER_DLL="$(.workbench/bin/fetch_server_dll.sh DIR)" cargo test` fetches it with
 SteamCMD in Docker
 ([image.rs](native/src/image.rs#L257-L274), [reach.rs](native/src/body/reach.rs#L93-L104), [root.rs](native/src/root.rs#L158-L179)).
-A live run: `.devtools/bin/run_srcds_smoke.sh DIR` builds the DLL with the `probe` feature
+A live run: `.workbench/bin/run_srcds_smoke.sh DIR` builds the DLL with the `probe` feature
 (EventProbe, an act that notes every hook it hears; never in a shipped build), runs GMod's win64
 server from `DIR` under Wine in Docker on gm_construct, and prints what
-`.devtools/bin/srcds_smoke/ns_smoke.lua` saw: the native acts' stacks, each hook the probe heard,
+`.workbench/bin/srcds_smoke/ns_smoke.lua` saw: the native acts' stacks, each hook the probe heard,
 and `engine.Panics()`.
 The Lua is tested by the host monorepo's LuaJIT harness (jaycemod:
-`.devtools/bin/check_lua.sh nextsoldier`). The pure Lua models with tests of their own here run
+`.workbench/bin/check/check_lua.sh nextsoldier`). The pure Lua models with tests of their own here run
 under plain LuaJIT from the repository root: `luajit tests/lua/components_test.lua` and
 `luajit tests/lua/architecture_test.lua`.
 

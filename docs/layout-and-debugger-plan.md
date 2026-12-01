@@ -6,7 +6,7 @@ hand-off" at the end. Work happens in this repo (nextsoldier), and
 Phase 2 in foundation. Each phase ends with a commit in its submodule, then the
 submodule pointer in Club Random (`nextsoldier: ...`, `foundation: ...`). Tests
 run from Club Random's root with its harness
-(`luajit .devtools/tests/lua/harness.lua ...`).
+(`luajit .workbench/tests/lua/harness.lua ...`).
 
 Seven phases, in this order:
 
@@ -51,7 +51,7 @@ reads it.
 - An extension to a GMod library keeps its rules in a pure file (tested under
   LuaJIT on plain `{ x, y, z }` points and tables) and installs them in a
   few lines that call the GMod objects. One test installs them on a stub.
-- Run the formatter (`.devtools/bin/lua_format.py`) on the Lua you change.
+- Run the formatter (`.workbench/bin/check/lua_format.py`) on the Lua you change.
 - A console command or convar this plan adds is named `nb2_...`
   (`nb2_select`, `nb2_track`, `nb2_watch`, `nb2_report`, `nb2_probe`,
   `nb2_routes`). The debug layer's existing `nextsoldier_nb_*` commands keep
@@ -467,7 +467,7 @@ Done when:
 | Module | What happens |
 |---|---|
 | `locomotion/probe.lua` | Its rules become the pathfollower's probe, a task: `npc_pathfollower/behavior/sv_probe.lua`, beside `sv_task.lua`. `nb2_probe` walks a list of points (or the selected bots' paths) and reports where it stuck, crawled, or fell off the mesh, and what fixed it, as steps a report can show. |
-| `locomotion/route_record.lua` | Replaced by `lua/nextsoldier/debug/route_record.lua`, a pure part of the library (the offline replayer needs it outside any entity), recording base_nextbot2's engine searches. `nb2_routes record | stop | dump` records the selected bots' searches into `data/nextsoldier/routes/`, and `.devtools/bin/route_replay` replays them under LuaJIT. |
+| `locomotion/route_record.lua` | Replaced by `lua/nextsoldier/debug/route_record.lua`, a pure part of the library (the offline replayer needs it outside any entity), recording base_nextbot2's engine searches. `nb2_routes record | stop | dump` records the selected bots' searches into `data/nextsoldier/routes/`, and `.workbench/bin/route_replay` replays them under LuaJIT. |
 | `locomotion/reach_memo.lua` | Deprecated, then deleted by 2026-12-01. It is a performance cache, not a debugging tool. |
 | `locomotion/route_walk.lua` | Deprecated, then deleted by 2026-12-01. It was the AI war's waypoint walker. |
 
@@ -549,7 +549,7 @@ base_nextbot2: `locomotion/sv_ladder.lua` (mounting, the timed climb as a
 1. Fast-forward Sandcastle's copies (`~/Repositories/jaycemod/addons/nextsoldier`
    and `.../foundation`, which the server mounts) and restart instance 2.
    `relaunch 2 gm_mobenix_v3_final` boots on gm_construct and may not change
-   map: send `INSTANCE=2 .devtools/bin/server rcon 'changelevel gm_mobenix_v3_final'`.
+   map: send `INSTANCE=2 .workbench/bin/server rcon 'changelevel gm_mobenix_v3_final'`.
 2. Check: no Lua errors; `navmesh.GetSprintJumps ()` answers; a ladder climb
    (find a map with nav ladders); `check_trip` passes.
 Finding: nothing in Club Random lays sprint jumps. Only WetSands' `sv_nav.lua`
@@ -700,7 +700,7 @@ folder: `pursuit.lua` (rules that `path.lua` copies onto `Path`) and `nav_gaps.l
 - Sandcastle's WetSands still reads all four old modules: `route_walk`
   (`sv_next_soldiers.lua`, `aiwar/sv_bot_soldier.lua`), `reach_memo`
   (`npc/sv_routes.lua`), `probe` (`aiwar/sv_probe.lua`) and `route_record`
-  (`.devtools/bin/record_routes.lua`, `route_replay.lua`). At the user's call they
+  (`.workbench/experiments/routes/record_routes.lua`, `route_replay.lua`). At the user's call they
   stay loaded and working until **2026-12-01**. `nextsoldier.deprecated`
   (`lua/nextsoldier/deprecated.lua`) wraps each one's functions so the first call
   warns once in the console, naming the date, what replaces the module and the
@@ -751,9 +751,9 @@ folder: `pursuit.lua` (rules that `path.lua` copies onto `Path`) and `nav_gaps.l
 - `nb2_routes record | stop | dump` (sv_trace): records the selected bots'
   searches (at most 1000 a record) and writes
   `data/nextsoldier/routes/<map>-<time>.dat`.
-- Club Random: `.devtools/bin/route_replay RECORD.dat...` replays each search
+- Club Random: `.workbench/bin/route_replay RECORD.dat...` replays each search
   and prints `ok` or `DIFF` with the reason, exiting 1 on any DIFF. It and the
-  harness share `.devtools/bin/foundation_boot.lua`. Tests:
+  harness share `.workbench/bin/foundation_boot.lua`. Tests:
   `test_npc_pathfollower_probe.lua`, `test_nextsoldier_route_record.lua`,
   `test_nextsoldier_deprecated.lua`, and additions to the pathfollower, trace and
   extension tests.
@@ -769,7 +769,7 @@ Live checks still owed (instance 2, after fast-forwarding Sandcastle's
    `nb2_watch add locomotion probe stuck*` alerts on a point it can't reach.
 3. `nb2_select npc_civilian`, `nb2_routes record`, wait while citizens path,
    `nb2_routes stop`, `nb2_routes dump`. Then on the Mac,
-   `.devtools/bin/route_replay <the .dat>` (the server's `garrysmod/data/` path):
+   `.workbench/bin/route_replay <the .dat>` (the server's `garrysmod/data/` path):
    every search `ok`. A `DIFF` naming a stray link means the neighbour order in
    `GetSearchNeighbors` is off; a wrong goal area means the not-found goal lookup
    is off. Either is a finding to fix there.

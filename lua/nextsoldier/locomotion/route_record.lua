@@ -4,8 +4,8 @@
 -- and cost strategy (foundation.wetsands.path.*): what the npc controller's
 -- NavGraph (features/npc/sv_routes.lua) answered is written down, so a
 -- replay asks the same questions of the record instead of the engine.
--- .devtools/bin/record_routes.lua records on the server;
--- .devtools/bin/route_replay.lua replays.
+-- .workbench/experiments/routes/record_routes.lua records on the server;
+-- .workbench/experiments/routes/route_replay.lua replays.
 --
 -- A record is { map, areas, requests }:
 --   areas[id] = { x, y, z (its centre), attributes (NAV_MESH_*), links }

@@ -1,5 +1,5 @@
 //! EventProbe: an act that answers every hook and only notes which it heard, for a live run
-//! that checks each hook's slot is the event it is named for (`.devtools/bin/run_srcds_smoke.sh`).
+//! that checks each hook's slot is the event it is named for (`.workbench/bin/run_srcds_smoke.sh`).
 //! Built only with the `probe` feature: no shipped binary has it.
 
 use super::act::{Act, Answer, Decision, Hook, MoveFailure, Response};

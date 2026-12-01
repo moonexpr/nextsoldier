@@ -1,6 +1,6 @@
 //! An actor's components as the engine has them: what `actor.body`, `actor.vision` and
 //! `actor.intention` reach (`actor_bind`). Each slot they call was read from the code of
-//! GMod's win64 server.dll (`.devtools/bin/vtable_dis.py`), not from the SDK's headers,
+//! GMod's win64 server.dll (`dt source/vtable-dis`), not from the SDK's headers,
 //! whose overloads MSVC reorders; `read` checks the running binary still has them, and a
 //! binary that does not is refused at bind with the reason.
 

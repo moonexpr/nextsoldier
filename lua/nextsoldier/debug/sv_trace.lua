@@ -13,7 +13,7 @@
 --                                             bot's path, its findings as steps (npc_pathfollower)
 --   nb2_routes record | stop | dump           the selected bots' path searches recorded
 --                                             (nextsoldier.debug.route_record) and written to
---                                             data/, for .devtools/bin/route_replay
+--                                             data/, for .workbench/bin/route_replay
 local Trace = nextsoldier.debug.trace
 local Debug = nextsoldier.debug.model
 local RouteRecord = nextsoldier.debug.route_record

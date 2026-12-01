@@ -137,7 +137,7 @@ CLuaNextBotPlayer has run on a live server. The Lua is tested over fakes
 |---|---|---|
 | The AI war's bots ([sandcastle `features/aiwar/sv_bots.lua` L155-L176, L520-L578](https://github.com/moonexpr/sandcastle/blob/dbd4664ac111ada864fc1dc7500f1e200c6e34dc/gamemodes/wetsands/gamemode/features/aiwar/sv_bots.lua#L155-L176); its soldier port, `sv_bot_soldier.lua`) | `player.CreateNextSoldier or player.CreateNextBot`, `group_identity.Give`, a paced engine tree (`EngineBehaviorFor(..., true)`), keys pressed by `Controller:Drive` from its own `StartCommand` | A class whose `InitialAction` (or `Behavior`) is the war's tree, whose `Legs` are `group_identity`'s, whose `OnUserCmd` or `ComposeUserCmd` is `Drive`, and whose `OnSpawn`/`OnKilled`/`OnInjured` take over its `PlayerSpawn`/`PlayerDeath`/`PlayerHurt` hooks. `bot_mimic` has to keep bypassing it |
 | The ctfbot soldiers ([sandcastle `sv_next_soldiers.lua` L261-L287, L304-L319](https://github.com/moonexpr/sandcastle/blob/dbd4664ac111ada864fc1dc7500f1e200c6e34dc/gamemodes/wetsands/gamemode/sv_next_soldiers.lua#L261-L287)) | `player.CreateNextSoldier`, `engine.Insert` of `CTFBot.InitialAction`, `engine.Look` for the head, keys from `Soldier:Drive`, the wrench given on `PlayerSpawn` | A class whose `InitialAction` is the ctfbot tree, whose user command is `Drive`'s, and whose `OnSpawn` gives the wrench |
-| Dev tools (jaycemod's `.devtools/bin/nextsoldier_engine_check.lua`, `nextsoldier_components_check.lua`; `sandcastle_dev`'s easylua) | Call `player.CreateNextSoldier` directly to probe the engine | Can stay as they are: they check the engine below the class |
+| Dev tools (jaycemod's probes `nextsoldier_engine_check` and `nextsoldier_components_check` (`dev.probe`); `sandcastle_dev`'s easylua) | Call `player.CreateNextSoldier` directly to probe the engine | Can stay as they are: they check the engine below the class |
 
 Three constraints apply to every consumer that adopts it:
 - **Its tree goes in under the class's root.** The root is the main tree's
@@ -481,7 +481,7 @@ asserted in tests ([L155-L185](../native/src/layout.rs#L155-L185)), and our
 ![LuaAction in memory: the engine's Action<CLuaNextBot> is 0x68 bytes, its two vtables our clones, its links, pending event result and flags the engine's; LuaAction appends id (the slot of its Lua table), state (a native kind's own) and ended, 0x80 bytes in all](img/action-layout.svg)
 
 `docs/img/action-layout.svg` is drawn from the offsets by
-`.devtools/bin/draw_action_layout.py`; run it again when `layout.rs` changes.
+`.workbench/bin/draw_action_layout.py`; run it again when `layout.rs` changes.
 
 The engine treats a `LuaAction*` as an `Action*` and never reads past
 `0x68`. The hooks cast back to `LuaAction` only after checking, through
@@ -527,16 +527,16 @@ binding. Each slot's first 400 bytes are searched (`CODE_BYTES`).
 per platform, with the binary it was read from (size and SHA-256), in
 [`native/layout/linux64.json`](../native/layout/linux64.json) and
 [`native/layout/win64.json`](../native/layout/win64.json). jaycemod's
-`.devtools/bin/nextbot_layout.py` writes them and checks a new build against
+`.workbench/bin/nextbot_layout.py` writes them and checks a new build against
 them without running it:
 
-    uv run --with capstone .devtools/bin/nextbot_layout.py read  SERVER_SO TF2_SERVER_SO SERVER_DLL --write DIR
-    uv run --with capstone .devtools/bin/nextbot_layout.py check DIR SERVER_SO TF2_SERVER_SO SERVER_DLL
+    uv run --with capstone .workbench/bin/nextbot_layout.py read  SERVER_SO TF2_SERVER_SO SERVER_DLL --write DIR
+    uv run --with capstone .workbench/bin/nextbot_layout.py check DIR SERVER_SO TF2_SERVER_SO SERVER_DLL
 
 GMod's linux64 `server.so` has no C++ symbols, but it keeps its Itanium
 RTTI, so each class's vtables are found the way `image.rs` finds them in
 `server.dll`: name string, then typeinfo, then the tables that point at it
-(`.devtools/bin/elf_vtables.py`). Its slots are named from TF2's linux64
+(`dt source/elf-vtables`). Its slots are named from TF2's linux64
 `server_srv.so`, which keeps its symbols and is built on the same NextBot
 SDK. Each GMod table is lined up with TF2's once TF2's VScript slots
 (`GetScriptDesc`) are dropped, and only when the two counts then agree.
@@ -565,7 +565,7 @@ the virtual getters' code (`+0x28`, `+0x10`, `+0x20`, `+0x8`, `+0xC`,
 | `Action` and `IVision` slots | win64's + 1 past the destructor | as `layout.rs` |
 
 **Compiled from the SDK.** The binaries are one witness; the compiler is
-another. jaycemod's `.devtools/bin/sdk_layout.py` compiles a probe of the
+another. jaycemod's `.workbench/bin/sdk_layout.py` compiles a probe of the
 SDK's NextBot headers (`~/Repositories/source-sdk-2013`) with clang, twice,
 never linking: as MSVC (`x86_64-pc-windows-msvc`) and as Itanium
 (`x86_64-apple-darwin` with the SDK's own macOS configuration: LP64 Itanium,
@@ -577,7 +577,7 @@ and `INextBotComponent`'s `HSCRIPT` field), which GMod's build lacks.
 Without it, `INextBotComponent` is `0x28` bytes, not GMod's `0x20`. The
 result is saved in [`native/layout/sdk2013.json`](../native/layout/sdk2013.json).
 
-    uv run .devtools/bin/sdk_layout.py [--write addons/nextsoldier/native/layout]
+    uv run .workbench/bin/sdk_layout.py [--write addons/nextsoldier/native/layout]
 
 On both ABIs, the compiler agrees with all 69 slot constants it can name and
 with every field and size `layout.rs` holds for the SDK's classes: `Action`

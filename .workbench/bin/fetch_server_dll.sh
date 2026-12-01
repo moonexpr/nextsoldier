@@ -2,7 +2,7 @@
 # Fetches GMod's Windows dedicated server (app 4020, about 7 GB) with SteamCMD in Docker, and
 # prints the win64 server.dll the crate's binary tests read:
 #
-#   NEXTSOLDIER_SERVER_DLL="$(.devtools/bin/fetch_server_dll.sh DIR)" cargo test
+#   NEXTSOLDIER_SERVER_DLL="$(.workbench/bin/fetch_server_dll.sh DIR)" cargo test
 #
 # DIR is where the server is installed (made if missing); run again to update it. Docker must be
 # running. Host networking passes an HTTPS proxy in the environment through to SteamCMD.
