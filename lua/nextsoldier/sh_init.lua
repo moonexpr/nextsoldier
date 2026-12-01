@@ -68,23 +68,9 @@ LoadServer("nextsoldier/body/melee_interval.lua")
 LoadServer("nextsoldier/body/watching.lua")
 Load("nextsoldier/body/weapons.lua")
 
--- WetSands' walker modules, deprecated: each warns on its first call, and all leave NextSoldier
--- by nextsoldier.deprecated.REMOVAL (moonexpr/jaycemod#25)
-Load("nextsoldier/deprecated.lua")
-Load("nextsoldier/locomotion/probe.lua")
-Load("nextsoldier/locomotion/reach_memo.lua")
-Load("nextsoldier/locomotion/route_record.lua")
-Load("nextsoldier/locomotion/route_walk.lua")
-do
-	local Deprecated, Locomotion = nextsoldier.deprecated, nextsoldier.locomotion
-	local SEE = " (moonexpr/jaycemod#25)"
-	Deprecated.Mark(Locomotion.probe, "nextsoldier.locomotion.probe",
-		"npc_pathfollower's probe (nb2_probe) replaces it" .. SEE)
-	Deprecated.Mark(Locomotion.route_record, "nextsoldier.locomotion.route_record",
-		"nextsoldier.debug.route_record (nb2_routes) records base_nextbot2's searches instead" .. SEE)
-	Deprecated.Mark(Locomotion.reach_memo, "nextsoldier.locomotion.reach_memo", "nothing replaces it" .. SEE)
-	Deprecated.Mark(Locomotion.route_walk, "nextsoldier.locomotion.route_walk", "nothing replaces it" .. SEE)
-end
+-- A walker's path delegate: TF2's PathFollower for a body that is not a NextBot (a bot player),
+-- following a route and handing each tick's point to its walker's locomotion
+LoadServer("nextsoldier/locomotion/path_delegate.lua")
 
 -- Extensions to GMod's libraries: the nav mesh's sprint jumps and ladders, and Path's
 -- followers calibrated by pursuit mode (each installs itself on the server).

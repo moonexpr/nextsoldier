@@ -707,6 +707,11 @@ folder: `pursuit.lua` (rules that `path.lua` copies onto `Path`) and `nav_gaps.l
   caller's file and line. `sh_init.lua` marks them as they load. The issue is
   moonexpr/jaycemod#25. On 2026-12-01, delete the four files, `deprecated.lua` and
   their lines in `sh_init.lua`.
+  Done 2026-12-01: the four and `deprecated.lua` are gone. WetSands' bot players
+  follow their routes through `nextsoldier.locomotion.path_delegate` (TF2's
+  PathFollower as a walker's delegate) and steer by base_nextbot2's locomotion
+  model, which a bot player's locomotion shares (`nextsoldier.player.actors`'
+  `Steer`, `StandOnRoute`, `RoundCorners`).
 - The probe: `npc_pathfollower/behavior/sv_probe.lua` (pure). The old probe's
   rules and seven tests carry over unchanged, now in the function style
   `Step (probe, seen, now)`. New: each point reached and each finding is an event

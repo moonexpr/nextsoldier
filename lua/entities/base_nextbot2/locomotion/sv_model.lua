@@ -5,7 +5,7 @@ local Geometry = math.geometry
 local Noise = nextsoldier.body.noise
 local Select = list.select
 local Walkable = wetsands.path.Walkable
-local ipairs, sqrt, huge = ipairs, math.sqrt, math.huge
+local abs, ipairs, setmetatable, sqrt, huge = math.abs, ipairs, setmetatable, math.sqrt, math.huge
 local _M = {}
 setfenv (1, _M)
 
@@ -236,6 +236,8 @@ function StepOff (pos, landing, clear, falls)
 	return nearest and nearest.walk
 end
 
+-- TODO(Claude): avoiding a jamb belongs in a bot's path cost (its cost calculator prices a
+-- link that grazes one), not in steering after the path is made; move it there.
 -- PathFollower::Avoid's feelers: from either shoulder a body feels AVOID_RANGE ahead,
 -- and with one side blocked and the other not it veers off the blocked side, so a line
 -- grazing a door's jamb passes it instead of pressing into it. AVOID_LEAD is how far
@@ -321,6 +323,129 @@ function PricedInLua (spec)
 			or length and length > 0 and length or area:GetCenter ():Distance (fromArea:GetCenter ())
 		return soFar + link + (more or 0)
 	end
+end
+
+-------------------------------------------------------------------------------
+-- Steering: how a body steers along a route by these rules, the traces behind them its own
+-- hull's. A path delegate's walker steers by it (nextsoldier.locomotion.path_delegate), and so
+-- does a bot player's locomotion (nextsoldier.player.actors), so every body walking a route
+-- has the same rules.
+
+-- A route's point this far below it and this near, across the ground, is a drop stepped off.
+STEP_OFF_DEPTH, STEP_OFF_NEAR = 40, 48
+-- Its feelers and its steps off are swept this high: a stair's riser is no wall.
+local SWEEP_HEIGHT = 36
+-- Off a drop, it falls where no floor lies within FOOTHOLD under its sole, and lands within
+-- LANDING_SLACK of the landing.
+local SOLE, FOOTHOLD, LANDING_SLACK = 2, 18, 24
+
+local Steerer = {}
+Steerer.__index = Steerer
+
+-- world: { util, Vector, mask } as the realm has them; ent: the body; hull(ent) -> its mins,
+-- maxs, standing.
+function Steering (world, ent, hull)
+	local Vector = world.Vector
+	return setmetatable (
+		{
+			world = world,
+			ent = ent,
+			hull = hull,
+			lift = Vector (0, 0, 20),
+			footingAbove = Vector (0, 0, 18),
+			footingBelow = Vector (0, 0, 36),
+			-- the landing its way off a drop was found for, and that way (StepOff)
+			stepOffOf = nil,
+			stepOffTo = nil
+		}, Steerer)
+end
+
+local function Point (v) return { x = v.x, y = v.y, z = v.z } end
+
+function Steerer:Vector (p) return self.world.Vector (p.x, p.y, p.z) end
+
+-- Whether its whole body fits at q, over a floor.
+function Steerer:Stands (q)
+	local util, Vector = self.world.util, self.world.Vector
+	local mins, maxs = self.hull (self.ent)
+	local at = self:Vector (q)
+	local start = at + self.lift
+	if util.TraceHull (
+		{
+			start = start,
+			endpos = start,
+			mins = Vector (mins.x, mins.y, 0),
+			maxs = Vector (maxs.x, maxs.y, SWEEP_HEIGHT),
+			mask = self.world.mask,
+			filter = self.ent
+		}).Hit then
+		return false
+	end
+	return util.TraceLine ({ start = at + self.footingAbove, endpos = at - self.footingBelow, mask = self.world.mask, filter = self.ent }).Hit
+end
+
+-- Whether no wall stands between two places on a route.
+function Steerer:Reaches (p, q)
+	return not self.world.util.TraceLine (
+		{
+			start = self:Vector (p) + self.lift,
+			endpos = self:Vector (q) + self.lift,
+			mask = self.world.mask,
+			filter = self.ent
+		}).Hit
+end
+
+-- The route with each point its body cannot stand on moved to where it can (StandPoints).
+-- going(), when given, is asked before each trace (a plan made over several ticks gives way
+-- there): once it says no, nothing more is traced and the route is not to be used.
+function Steerer:StandOnRoute (points, going)
+	going = going or function () return true end
+	return StandPoints (points, function (q) return going () and self:Stands (q) end,
+		function (p, q) return going () and self:Reaches (p, q) end)
+end
+
+-- Where to walk from pos to fall to a drop's landing, kept for that landing: nil with no way off.
+function Steerer:StepOff (pos, landing)
+	if self.stepOffOf == landing then return self.stepOffTo end
+	local util, Vector, mask, ent = self.world.util, self.world.Vector, self.world.mask, self.ent
+	local mins, maxs = self.hull (ent)
+	mins, maxs = Vector (mins.x, mins.y, 0), Vector (maxs.x, maxs.y, SWEEP_HEIGHT)
+	local function Trace (from, to)
+		return util.TraceHull ({ start = from, endpos = to, mins = mins, maxs = maxs, mask = mask, filter = ent })
+	end
+	local from = self:Vector (pos) + self.lift
+	local function Clear (q) return not Trace (from, self:Vector (q) + self.lift).Hit end
+	local function Falls (q)
+		local at = self:Vector (q)
+		local above = at + Vector (0, 0, SOLE)
+		if Trace (above, at - Vector (0, 0, FOOTHOLD)).Hit then return false end
+		local under = Trace (above, Vector (at.x, at.y, landing.z - LANDING_SLACK))
+		return under.Hit and abs (under.HitPos.z - landing.z) <= LANDING_SLACK
+	end
+	self.stepOffOf, self.stepOffTo = landing, StepOff (Point (pos), landing, Clear, Falls)
+	return self.stepOffTo
+end
+
+-- The point it makes for from pos, its route's next being point, and whether it is stepping
+-- off a drop: past the drop's ledge (StepOff), else off a jamb (Avoid, its feelers half its
+-- width).
+function Steerer:Steer (pos, point)
+	if DropBelow (pos, point, STEP_OFF_DEPTH, STEP_OFF_NEAR) then return self:StepOff (pos, point) or point, true end
+	local util, Vector, mask, ent = self.world.util, self.world.Vector, self.world.mask, self.ent
+	local _, maxs = self.hull (ent)
+	local half = maxs.x
+	local mins, feelerMaxs = Vector (-half / 2, -half / 2, 0), Vector (half / 2, half / 2, SWEEP_HEIGHT)
+	return Avoid (Point (pos), point, half, function (from, to)
+		return util.TraceHull (
+			{
+				start = self:Vector (from) + self.lift,
+				endpos = self:Vector (to) + self.lift,
+				mins = mins,
+				maxs = feelerMaxs,
+				mask = mask,
+				filter = ent
+			}).Hit
+	end), false
 end
 
 return _M
