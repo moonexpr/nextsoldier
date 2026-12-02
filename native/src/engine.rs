@@ -113,6 +113,9 @@ pub(crate) struct Binding {
     /// A CLuaNextBot's vision and body in Rust (`engine.NextBotVision`, `engine.NextBotBody`),
     /// by its address, until it is removed.
     pub(crate) npc_parts: RefCell<HashMap<usize, crate::nextbot_bind::Parts>>,
+    /// The factions each entity is in, every vision's one book (`engine.SetFactions`, a
+    /// vision's `Join` and `Leave`), each forgotten as it is removed.
+    pub(crate) factions: std::rc::Rc<RefCell<crate::nextbot::relations::Factions>>,
     /// The engine's own trace and PVS for a bot's sight (`engine_world`); or why not, which
     /// refuses engine.NextBotVision.
     pub(crate) world: Result<crate::engine_world::Engine, String>,
@@ -1340,6 +1343,7 @@ unsafe extern "C-unwind" fn entity_removed(l: L) -> c_int {
         && b.adopted.borrow().is_empty()
         && b.actors.borrow().is_empty()
         && b.npc_parts.borrow().is_empty()
+        && b.factions.borrow().is_empty()
     {
         return 0;
     }
@@ -2252,6 +2256,7 @@ const FUNCTIONS: &[(&CStr, CFunction)] = &[
     (c"Unactor", crate::actors_bind::unactor),
     (c"NextBotVision", crate::nextbot_bind::vision),
     (c"NextBotBody", crate::nextbot_bind::body),
+    (c"SetFactions", crate::nextbot_bind::set_factions),
     (c"SightKeep", crate::nextbot_bind::sight_keep),
     (c"SightLeave", crate::nextbot_bind::sight_leave),
     (c"TraceLine", crate::nextbot_bind::trace_line),
@@ -2524,6 +2529,7 @@ unsafe fn bind(l: L) -> Result<Binding, String> {
         action: fields,
         actors: RefCell::new(actors),
         npc_parts: RefCell::new(HashMap::new()),
+        factions: std::rc::Rc::new(RefCell::new(crate::nextbot::relations::Factions::default())),
         world: crate::engine_world::open(),
         snapshot: RefCell::new(crate::engine_world::Snapshot::empty()),
         sight: RefCell::new(crate::nextbot::bodies::Roster::new()),

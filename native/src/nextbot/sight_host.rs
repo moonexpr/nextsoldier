@@ -7,10 +7,11 @@
 //! Lua's table, a test a map.
 
 use super::vision::{Distance, FieldOfView, Hostility, Overrides, Seconds};
+use super::world::Disposition;
 use std::fmt;
 
 /// Every key a host may have: what the binding reads itself, then what [`parse`] does.
-pub const KEYS: [&str; 10] = [
+pub const KEYS: [&str; 12] = [
     "world",
     "opinion",
     "track",
@@ -21,6 +22,8 @@ pub const KEYS: [&str; 10] = [
     "fieldOfView",
     "noticeNear",
     "hostility",
+    "defaultDisposition",
+    "allyDisposition",
 ];
 
 /// A host's value, as much of it as the parse reads.
@@ -96,14 +99,26 @@ fn number<T>(
     }
 }
 
+/// What a disposition must be.
+const DISPOSITION: &str = "a disposition (D_HT, D_FR, D_LI or D_NU)";
+
+/// The disposition Source's whole number `n` names.
+pub fn disposition(n: f64) -> Option<Disposition> {
+    if n.fract() != 0.0 {
+        return None;
+    }
+    Disposition::from_engine(n as i32)
+}
+
 fn hostility(host: &dyn HostTable) -> Result<Option<Hostility>, HostError> {
     match host.value("hostility") {
         HostValue::Nil => Ok(None),
         HostValue::Text(word) if word == "opinion" => Ok(Some(Hostility::Opinion)),
         HostValue::Text(word) if word == "teams" => Ok(Some(Hostility::Teams)),
+        HostValue::Text(word) if word == "relations" => Ok(Some(Hostility::Relations)),
         got => Err(HostError::Wrong {
             key: "hostility",
-            wanted: "\"opinion\" or \"teams\"",
+            wanted: "\"opinion\", \"teams\" or \"relations\"",
             got,
         }),
     }
@@ -131,6 +146,8 @@ pub fn parse(host: &dyn HostTable) -> Result<Overrides, HostError> {
             Distance::new(d as f32)
         })?,
         hostility: hostility(host)?,
+        default_disposition: number(host, "defaultDisposition", DISPOSITION, disposition)?,
+        ally_disposition: number(host, "allyDisposition", DISPOSITION, disposition)?,
     })
 }
 
@@ -199,6 +216,34 @@ mod tests {
             "none: nothing out of sight"
         );
         assert_eq!(overrides.hostility, Some(Hostility::Teams));
+    }
+
+    #[test]
+    fn test_parse_takes_relations_hostility_and_its_dispositions() {
+        let mut fields = plumbing();
+        fields.extend([
+            ("hostility", HostValue::Text("relations".into())),
+            ("defaultDisposition", number(1.0)),
+            ("allyDisposition", number(3.0)),
+        ]);
+        let overrides = parse(&host(&fields)).expect("D_HT and D_LI");
+        assert_eq!(overrides.hostility, Some(Hostility::Relations));
+        assert_eq!(overrides.default_disposition, Some(Disposition::Hate));
+        assert_eq!(overrides.ally_disposition, Some(Disposition::Like));
+        for refused in [0.0, 5.0, 1.5] {
+            let mut fields = plumbing();
+            fields.push(("defaultDisposition", number(refused)));
+            assert!(
+                matches!(
+                    parse(&host(&fields)),
+                    Err(HostError::Wrong {
+                        key: "defaultDisposition",
+                        ..
+                    })
+                ),
+                "{refused}: D_ER, none, or not whole"
+            );
+        }
     }
 
     #[test]

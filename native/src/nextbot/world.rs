@@ -36,6 +36,16 @@ impl Disposition {
             _ => None,
         }
     }
+
+    /// Its `Disposition_t` number, as [`Disposition::from_engine`] reads it.
+    pub fn to_engine(self) -> i32 {
+        match self {
+            Disposition::Hate => 1,
+            Disposition::Fear => 2,
+            Disposition::Like => 3,
+            Disposition::Neutral => 4,
+        }
+    }
 }
 
 /// What a bot sees of another body, as of one game time.
@@ -188,6 +198,14 @@ mod tests {
         assert_eq!(Disposition::from_engine(3), Some(Disposition::Like));
         assert_eq!(Disposition::from_engine(4), Some(Disposition::Neutral));
         assert_eq!(Disposition::from_engine(0), None, "D_ER is an error");
+        for d in [
+            Disposition::Hate,
+            Disposition::Fear,
+            Disposition::Like,
+            Disposition::Neutral,
+        ] {
+            assert_eq!(Disposition::from_engine(d.to_engine()), Some(d));
+        }
         assert_eq!(Disposition::from_engine(9), None);
         assert!(Disposition::Hate.hostile() && Disposition::Fear.hostile());
         assert!(!Disposition::Like.hostile() && !Disposition::Neutral.hostile());

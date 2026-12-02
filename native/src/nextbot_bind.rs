@@ -23,6 +23,7 @@ use crate::nextbot::body::{
     Anatomy, Animation, CLuaNextBotBody, Climb, Frame, JumpPhase, Style, CROUCH_HEIGHT,
 };
 use crate::nextbot::known::{Estimate, Event, Track, SCAN_MIN};
+use crate::nextbot::relations::{Faction, Factions, Relation};
 use crate::nextbot::sight_host::{self, HostTable, HostValue};
 use crate::nextbot::vision::{phase_of, CLuaNextBotVision, FocusChange, Settings};
 use crate::nextbot::world::{Disposition, Opinion, Urgency};
@@ -530,6 +531,7 @@ pub(crate) unsafe extern "C-unwind" fn vision(l: L) -> c_int {
         me,
         Rc::new(world),
         Rc::new(opinion),
+        Rc::clone(&b.factions),
         Settings::new(phase_of(entindex), culls, track).with(overrides),
     ));
     if let Some(own) = own {
@@ -892,6 +894,121 @@ unsafe extern "C-unwind" fn vision_hear(l: L) -> c_int {
     0
 }
 
+/// The faction named at `index`: a string that is not empty, else a Lua error.
+unsafe fn faction_arg(l: L, index: c_int) -> Faction {
+    let name = (l.type_of(index) == TSTRING).then(|| {
+        CStr::from_ptr(l.tolstring(index, null_mut()))
+            .to_string_lossy()
+            .into_owned()
+    });
+    match name.as_deref().and_then(Faction::new) {
+        Some(faction) => faction,
+        None => raise_where(l, format!("argument {index} is not a faction's name")),
+    }
+}
+
+/// The relation at `index` (a disposition, D_HT, D_FR, D_LI or D_NU) and after it (a whole
+/// priority, 0 when none): none for a nil disposition, which clears it; else a Lua error.
+unsafe fn relation_args(l: L, index: c_int) -> Option<Relation> {
+    if l.type_of(index) == TNIL {
+        return None;
+    }
+    let disposition = (l.type_of(index) == TNUMBER)
+        .then(|| l.tonumber(index))
+        .and_then(sight_host::disposition);
+    let Some(disposition) = disposition else {
+        raise_where(
+            l,
+            format!("argument {index} is not a disposition (D_HT, D_FR, D_LI or D_NU)"),
+        )
+    };
+    let priority = match l.type_of(index + 1) {
+        TNIL => 0,
+        TNUMBER if l.tonumber(index + 1).fract() == 0.0 => l.tonumber(index + 1) as i32,
+        _ => raise_where(l, format!("argument {} is not a whole priority", index + 1)),
+    };
+    Some(Relation {
+        disposition,
+        priority,
+    })
+}
+
+/// vision:SetRelation(ent, disposition | nil[, priority]): its relation toward `ent`, or none.
+unsafe extern "C-unwind" fn vision_set_relation(l: L) -> c_int {
+    let who = entity_arg(l, 2);
+    let relation = relation_args(l, 3);
+    vision_at(l).relate(who, relation);
+    0
+}
+
+/// vision:SetFactionRelation(faction, disposition | nil[, priority]): toward everyone in it.
+unsafe extern "C-unwind" fn vision_set_faction_relation(l: L) -> c_int {
+    let faction = faction_arg(l, 2);
+    let relation = relation_args(l, 3);
+    vision_at(l).relate_faction(faction, relation);
+    0
+}
+
+/// vision:Join(faction): it is in `faction` too, as every vision reads.
+unsafe extern "C-unwind" fn vision_join(l: L) -> c_int {
+    let faction = faction_arg(l, 2);
+    vision_at(l).join(faction);
+    0
+}
+
+/// vision:Leave(faction).
+unsafe extern "C-unwind" fn vision_leave(l: L) -> c_int {
+    let faction = faction_arg(l, 2);
+    vision_at(l).leave(&faction);
+    0
+}
+
+/// Pushes `factions`' names as a Lua array.
+unsafe fn push_factions(l: L, factions: &[Faction]) {
+    l.createtable(factions.len() as c_int, 0);
+    for (i, faction) in factions.iter().enumerate() {
+        foundation::lua::push_str(l, faction.name());
+        l.rawseti(-2, i as c_int + 1);
+    }
+}
+
+/// vision:Factions() -> the factions it is in, by name.
+unsafe extern "C-unwind" fn vision_factions(l: L) -> c_int {
+    push_factions(l, &vision_at(l).factions());
+    1
+}
+
+/// vision:Disposition(ent) -> disposition, priority: how its relations regard `ent`.
+unsafe extern "C-unwind" fn vision_disposition(l: L) -> c_int {
+    let who = entity_arg(l, 2);
+    let relation = vision_at(l).disposition(who);
+    l.pushnumber(relation.disposition.to_engine() as f64);
+    l.pushnumber(relation.priority as f64);
+    2
+}
+
+/// engine.SetFactions(ent, { faction, ... } | nil): the factions `ent` is in, and no other, as
+/// every vision reads them; nil: none. Its mode says so for anyone that is not a soldier (a
+/// soldier's are its own `Join` and `Leave`); forgotten when it is removed.
+pub(crate) unsafe extern "C-unwind" fn set_factions(l: L) -> c_int {
+    let who = entity_arg(l, 1);
+    let mut factions = std::collections::BTreeSet::new();
+    match l.type_of(2) {
+        TNIL => {}
+        TTABLE => {
+            for i in 1..=l.objlen(2) as c_int {
+                l.rawgeti(2, i);
+                let top = l.gettop();
+                factions.insert(faction_arg(l, top));
+                l.settop(-2);
+            }
+        }
+        _ => raise_where(l, "argument 2 is not a list of factions' names".into()),
+    }
+    binding().factions.borrow_mut().set(who, factions);
+    0
+}
+
 unsafe extern "C-unwind" fn vision_violence(l: L) -> c_int {
     l.pushnumber(vision_at(l).violence(l.checknumber(2)));
     1
@@ -915,6 +1032,12 @@ impl Native for NextBotVision {
         (c"Attend", vision_attend),
         (c"Unattend", vision_unattend),
         (c"Focus", vision_focus),
+        (c"SetRelation", vision_set_relation),
+        (c"SetFactionRelation", vision_set_faction_relation),
+        (c"Join", vision_join),
+        (c"Leave", vision_leave),
+        (c"Factions", vision_factions),
+        (c"Disposition", vision_disposition),
     ];
 }
 
@@ -999,6 +1122,7 @@ pub(crate) unsafe fn entity_removed(b: &Binding, entity: usize) {
     let Some(gone) = Entity::from_raw(entity) else {
         return;
     };
+    b.factions.borrow_mut().remove(gone);
     let visions: Vec<Rc<CLuaNextBotVision>> = {
         let mut parts = b.npc_parts.borrow_mut();
         parts.remove(&entity);
@@ -1012,4 +1136,5 @@ pub(crate) unsafe fn entity_removed(b: &Binding, entity: usize) {
 /// The code the components point at is about to unload: they are let go.
 pub(crate) unsafe fn close(b: &Binding) {
     b.npc_parts.borrow_mut().clear();
+    *b.factions.borrow_mut() = Factions::default();
 }
