@@ -6,14 +6,13 @@
 //! The host is read through [`HostTable`], so the parse is plain Rust: the binding reads
 //! Lua's table, a test a map.
 
-use super::vision::{Distance, FieldOfView, Hostility, Overrides, Pacing, Seconds, Threats};
+use super::vision::{Distance, FieldOfView, Hostility, Overrides, Seconds};
 use super::world::Disposition;
 use std::fmt;
 
 /// Every key a host may have: what the binding reads itself, then what [`parse`] does.
-pub const KEYS: [&str; 14] = [
+pub const KEYS: [&str; 11] = [
     "world",
-    "opinion",
     "track",
     "cullByPVS",
     "reaction",
@@ -22,8 +21,6 @@ pub const KEYS: [&str; 14] = [
     "fieldOfView",
     "noticeNear",
     "hostility",
-    "threats",
-    "pacing",
     "defaultDisposition",
     "allyDisposition",
 ];
@@ -112,32 +109,6 @@ pub fn disposition(n: f64) -> Option<Disposition> {
     Disposition::from_engine(n as i32)
 }
 
-fn threats(host: &dyn HostTable) -> Result<Option<Threats>, HostError> {
-    match host.value("threats") {
-        HostValue::Nil => Ok(None),
-        HostValue::Text(word) if word == "opinion" => Ok(Some(Threats::Opinion)),
-        HostValue::Text(word) if word == "ranked" => Ok(Some(Threats::Ranked)),
-        got => Err(HostError::Wrong {
-            key: "threats",
-            wanted: "\"opinion\" or \"ranked\"",
-            got,
-        }),
-    }
-}
-
-fn pacing(host: &dyn HostTable) -> Result<Option<Pacing>, HostError> {
-    match host.value("pacing") {
-        HostValue::Nil => Ok(None),
-        HostValue::Text(word) if word == "opinion" => Ok(Some(Pacing::Opinion)),
-        HostValue::Text(word) if word == "set" => Ok(Some(Pacing::Set)),
-        got => Err(HostError::Wrong {
-            key: "pacing",
-            wanted: "\"opinion\" or \"set\"",
-            got,
-        }),
-    }
-}
-
 fn hostility(host: &dyn HostTable) -> Result<Option<Hostility>, HostError> {
     match host.value("hostility") {
         HostValue::Nil => Ok(None),
@@ -173,8 +144,6 @@ pub fn parse(host: &dyn HostTable) -> Result<Overrides, HostError> {
             Distance::new(d as f32)
         })?,
         hostility: hostility(host)?,
-        threats: threats(host)?,
-        pacing: pacing(host)?,
         default_disposition: number(host, "defaultDisposition", DISPOSITION, disposition)?,
         ally_disposition: number(host, "allyDisposition", DISPOSITION, disposition)?,
     })
@@ -209,7 +178,6 @@ mod tests {
     fn plumbing() -> Vec<(&'static str, HostValue)> {
         vec![
             ("world", HostValue::Table),
-            ("opinion", HostValue::Table),
             ("track", HostValue::Table),
             ("cullByPVS", HostValue::Bool(true)),
         ]
@@ -257,20 +225,6 @@ mod tests {
         ]);
         let overrides = parse(&host(&fields)).expect("D_HT and D_LI");
         assert_eq!(overrides.hostility, Some(Hostility::Relations));
-        let mut ranked = plumbing();
-        ranked.push(("threats", HostValue::Text("ranked".into())));
-        assert_eq!(
-            parse(&host(&ranked)).map(|o| o.threats),
-            Ok(Some(Threats::Ranked))
-        );
-        let mut set = plumbing();
-        set.push(("pacing", HostValue::Text("set".into())));
-        assert_eq!(parse(&host(&set)).map(|o| o.pacing), Ok(Some(Pacing::Set)));
-        ranked.push(("threats", HostValue::Text("loudest".into())));
-        assert!(matches!(
-            parse(&host(&ranked)),
-            Err(HostError::Wrong { key: "threats", .. })
-        ));
         assert_eq!(overrides.default_disposition, Some(Disposition::Hate));
         assert_eq!(overrides.ally_disposition, Some(Disposition::Like));
         for refused in [0.0, 5.0, 1.5] {
@@ -287,6 +241,24 @@ mod tests {
                 "{refused}: D_ER, none, or not whole"
             );
         }
+    }
+
+    #[test]
+    fn test_parse_refuses_the_opinion_port_and_its_modes_as_keys_it_does_not_know() {
+        for key in ["opinion", "threats", "pacing"] {
+            let mut fields = plumbing();
+            fields.push((key, HostValue::Text("set".into())));
+            assert_eq!(parse(&host(&fields)), Err(HostError::Unknown(key.into())));
+        }
+        let mut fields = plumbing();
+        fields.push(("hostility", HostValue::Text("opinion".into())));
+        assert!(matches!(
+            parse(&host(&fields)),
+            Err(HostError::Wrong {
+                key: "hostility",
+                ..
+            })
+        ));
     }
 
     #[test]

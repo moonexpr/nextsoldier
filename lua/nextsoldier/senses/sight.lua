@@ -115,18 +115,18 @@ function World.CullsByPVS()
 end
 
 -- The vision of bot (a CLuaNextBot, or a bot player player.CreateNextSoldier made), looking at
--- World and asking opinion (engine.NextBotVision's) as sight says: every key of sight is the
--- host's (engine.NextBotVision parses them once, and refuses a key it does not know or a value
--- out of range, naming it): track, cullByPVS, reaction and memory (seconds), range and
--- noticeNear (units), fieldOfView (degrees), hostility ("opinion", "teams" or "relations", the
--- vision's own, with defaultDisposition and allyDisposition) and threats. An error where the
--- binary has no vision or refuses it.
-function Vision(bot, opinion, sight)
+-- World as sight says: every key of sight is the host's (engine.NextBotVision parses them once,
+-- and refuses a key it does not know or a value out of range, naming it): track, cullByPVS,
+-- reaction and memory (seconds), range and noticeNear (units), fieldOfView (degrees), hostility
+-- ("relations", the vision's own, with defaultDisposition and allyDisposition; or "teams").
+-- The vision never calls into Lua: its class sets it (relations, Pin, SetUrgency) and hears
+-- what changed from its Events. An error where the binary has no vision or refuses it.
+function Vision(bot, sight)
 	local engine = nextsoldier.engine
 	if not (engine and engine.NextBotVision) then
 		error("nextsoldier.engine has no NextBotVision" .. (engine and engine.refused and ": " .. engine.refused or ""), 2)
 	end
-	local host = { world = World, opinion = opinion }
+	local host = { world = World }
 	for key, value in pairs(sight) do
 		host[key] = value
 	end

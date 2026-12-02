@@ -1,23 +1,20 @@
 //! A CLuaNextBot's `IVision`, in Rust: `CLuaNextBotVision` looks for the hostile among what it
 //! may look at, remembers them as a bot should (`known`), and answers the engine's questions
 //! of it. It is `base_nextbot2`'s `sv_vision.lua` and the Lua of `nextsoldier.senses.vision`,
-//! moved here, with what reaches the engine asked through [`World`] and what a class thinks
-//! asked through [`Opinion`].
+//! moved here, with what reaches the engine asked through [`World`]. Its class (Lua) configures
+//! it (relations, a pinned threat, its urgency) and hears what changed after each look
+//! (`take_events`, `take_looks`); it never calls into Lua.
 //!
 //! A look is every [`scan_interval`] of the bot's urgency, from 1 s at ease to 0.2 s: the
 //! hostile within its range, in its cone or near it or noticed (its enemy, whoever hurt it, a
 //! noise it heard), by a line from its eyes to their centre or their eyes. What its PVS leaves
 //! out is not traced, except what it knows of and on every fifth look.
-//!
-//! Re-entrancy: a class answering [`Opinion`] may ask this vision again while it looks. Its
-//! enemy is then the one it had when the look began; anything else unknown to it is read as
-//! unknown.
 
 use super::known::{
     scan_interval, Estimate, Event, Known, Track, Tuning, Unsettled, SCAN_MAX, SCAN_MIN, V3,
 };
 use super::relations::{Faction, Factions, Relation, Relations};
-use super::world::{by_teams, Disposition, Opinion, Urgency, World};
+use super::world::{by_teams, Disposition, Urgency, World};
 use crate::body::attention::{Attention, Lifetime, Point};
 use crate::component::{Entity, Vector, Vision};
 use std::cell::{Cell, RefCell};
@@ -123,8 +120,6 @@ pub struct Settings {
     cull_by_pvs: bool,
     tuning: Tuning,
     hostility: Hostility,
-    threats: Threats,
-    pacing: Pacing,
     /// Toward anyone its relations do not name, and one sharing a faction with it.
     default_disposition: Disposition,
     ally_disposition: Disposition,
@@ -148,8 +143,6 @@ impl Settings {
                 track,
             },
             hostility: Hostility::Relations,
-            threats: Threats::Opinion,
-            pacing: Pacing::Opinion,
             default_disposition: Disposition::Neutral,
             ally_disposition: Disposition::Like,
         }
@@ -175,12 +168,6 @@ impl Settings {
         }
         if let Some(hostility) = overrides.hostility {
             self.hostility = hostility;
-        }
-        if let Some(threats) = overrides.threats {
-            self.threats = threats;
-        }
-        if let Some(pacing) = overrides.pacing {
-            self.pacing = pacing;
         }
         if let Some(disposition) = overrides.default_disposition {
             self.default_disposition = disposition;
@@ -209,10 +196,6 @@ pub struct Overrides {
     pub notice_near: Option<Distance>,
     /// Who it is hostile to ([`Hostility::Relations`]).
     pub hostility: Option<Hostility>,
-    /// Which of two threats is the more dangerous ([`Threats::Opinion`]).
-    pub threats: Option<Threats>,
-    /// How its looks are paced ([`Pacing::Opinion`]).
-    pub pacing: Option<Pacing>,
     /// Its relations' disposition toward anyone they do not name ([`Disposition::Neutral`]).
     pub default_disposition: Option<Disposition>,
     /// Its relations' disposition toward one sharing a faction with it ([`Disposition::Like`]).
@@ -229,29 +212,6 @@ pub enum Hostility {
     Relations,
     /// The teams' (`by_teams`).
     Teams,
-}
-
-/// Which of two threats is the more dangerous.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Threats {
-    /// Its class's say ([`Opinion::more_dangerous`], a call into its class each comparison).
-    #[default]
-    Opinion,
-    /// Its own ranking, no call: the one it pinned ([`CLuaNextBotVision::pin`]), then the higher
-    /// priority of its relations, then the nearer.
-    Ranked,
-}
-
-/// How its looks are paced.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Pacing {
-    /// Its class is asked its urgency each look ([`Opinion::urgency`]) and told each look's cost
-    /// ([`Opinion::looked`]).
-    #[default]
-    Opinion,
-    /// Its class sets its urgency when it changes ([`CLuaNextBotVision::set_urgency`]); each
-    /// look's cost is queued for it ([`CLuaNextBotVision::take_looks`]). No call.
-    Set,
 }
 
 /// A look it took, as its battery pays for it.
@@ -307,7 +267,6 @@ pub enum FocusChange {
 pub struct CLuaNextBotVision {
     me: Entity,
     world: Rc<dyn World>,
-    opinion: Rc<dyn Opinion>,
     settings: Settings,
     state: RefCell<State>,
     /// Its contact as of the last look, readable while it looks.
@@ -318,9 +277,9 @@ pub struct CLuaNextBotVision {
     factions: Rc<RefCell<Factions>>,
     /// The threat its orders keep to, first of any when it ranks them.
     pin: Cell<Option<Entity>>,
-    /// Its urgency as its class last set it ([`Pacing::Set`]); at ease until then.
+    /// Its urgency as its class last set it; at ease until then.
     urgency: Cell<Urgency>,
-    /// The looks it took since they were last taken ([`Pacing::Set`]).
+    /// The looks it took since they were last taken, for its class's battery to pay for.
     looks: RefCell<Vec<Look>>,
     /// What its head is asked to look at: its own until its body's is shared with it
     /// (`share_attention`), so the body's own requests (the engine's `AimHeadTowards`) and
@@ -352,13 +311,12 @@ fn length(a: Vector) -> f32 {
 }
 
 impl CLuaNextBotVision {
-    /// The vision of `me`, looking through `world` and asking `opinion`, reading who is in which
+    /// The vision of `me`, looking through `world`, reading who is in which
     /// faction from `factions` (every vision's one book); its first look comes in a phase of
     /// the shortest interval, so bots made together do not look on one tick.
     pub fn new(
         me: Entity,
         world: Rc<dyn World>,
-        opinion: Rc<dyn Opinion>,
         factions: Rc<RefCell<Factions>>,
         settings: Settings,
     ) -> CLuaNextBotVision {
@@ -366,7 +324,6 @@ impl CLuaNextBotVision {
         CLuaNextBotVision {
             me,
             world,
-            opinion,
             settings,
             state: RefCell::new(State {
                 known: Known::new(settings.tuning),
@@ -478,15 +435,10 @@ impl CLuaNextBotVision {
         Some(sighting.position)
     }
 
-    /// Its contact picked again for what its knowledge changed, then taken, with the events.
-    /// Its class is asked which threat is the more dangerous with its state not borrowed: its
-    /// class is Lua, which may ask this vision back (`opinion`'s one way in, so every borrow of
-    /// `state` is held only over plain Rust and the engine's world, and never fails).
+    /// Its contact picked again for what its knowledge changed ([`Self::ranks_above`]), then
+    /// taken, with the events.
     fn settle(&self, unsettled: Unsettled) {
-        let settled = match self.settings.threats {
-            Threats::Opinion => unsettled.pick(&|a, b| self.opinion.more_dangerous(a, b)),
-            Threats::Ranked => unsettled.pick(&|a, b| self.ranks_above(a, b)),
-        };
+        let settled = unsettled.pick(&|a, b| self.ranks_above(a, b));
         let mut state = self.state.borrow_mut();
         let events = state.known.settle(settled);
         self.contact.set(state.known.contact());
@@ -547,7 +499,7 @@ impl CLuaNextBotVision {
         self.pin.get()
     }
 
-    /// Its urgency from now on, as its class says when it changes ([`Pacing::Set`]).
+    /// Its urgency from now on, as its class says when it changes.
     pub fn set_urgency(&self, urgency: Urgency) {
         self.urgency.set(urgency);
     }
@@ -557,7 +509,7 @@ impl CLuaNextBotVision {
         std::mem::take(&mut self.looks.borrow_mut())
     }
 
-    /// Whether `a` ranks above `b` ([`Threats::Ranked`]): the pinned, then the higher priority
+    /// Whether `a` ranks above `b`: the pinned, then the higher priority
     /// of its relations, then the nearer to it (one with no body is the farthest).
     fn ranks_above(&self, a: Entity, b: Entity) -> bool {
         match self.pin.get() {
@@ -649,10 +601,7 @@ impl CLuaNextBotVision {
                 state.field_of_view,
             )
         };
-        let urgency = match self.settings.pacing {
-            Pacing::Opinion => self.opinion.urgency(now),
-            Pacing::Set => self.urgency.get(),
-        };
+        let urgency = self.urgency.get();
         let interval = if urgency.exhausted {
             SCAN_MAX
         } else {
@@ -662,13 +611,10 @@ impl CLuaNextBotVision {
                 urgency.adherence,
             )
         };
-        match self.settings.pacing {
-            Pacing::Opinion => self.opinion.looked(interval),
-            Pacing::Set => self.looks.borrow_mut().push(Look {
-                interval,
-                quickness: SCAN_MIN / interval,
-            }),
-        }
+        self.looks.borrow_mut().push(Look {
+            interval,
+            quickness: SCAN_MIN / interval,
+        });
         let seen = self.sight(now, looks, &noticed, attacker, enemy, range, fov);
         let pruned = {
             let mut state = self.state.borrow_mut();
@@ -965,37 +911,6 @@ mod tests {
         }
     }
 
-    /// The lower handle is the more dangerous; its urgency as set, its looks as told.
-    struct Hates {
-        urgency: Cell<Urgency>,
-        looked: RefCell<Vec<f64>>,
-        /// How often it was asked which threat is the more dangerous.
-        compared: Cell<u32>,
-    }
-
-    impl Hates {
-        fn new() -> Rc<Hates> {
-            Rc::new(Hates {
-                urgency: Cell::new(Urgency::AT_EASE),
-                looked: RefCell::default(),
-                compared: Cell::new(0),
-            })
-        }
-    }
-
-    impl Opinion for Hates {
-        fn more_dangerous(&self, a: Entity, b: Entity) -> bool {
-            self.compared.set(self.compared.get() + 1);
-            a.raw() < b.raw()
-        }
-        fn urgency(&self, _: f64) -> Urgency {
-            self.urgency.get()
-        }
-        fn looked(&self, interval: f64) {
-            self.looked.borrow_mut().push(interval);
-        }
-    }
-
     const ME: usize = 1;
 
     /// The base's sight, hating anyone its relations do not name.
@@ -1006,12 +921,11 @@ mod tests {
         })
     }
 
-    fn bot(world: &Rc<Table>, opinion: &Rc<Hates>) -> CLuaNextBotVision {
+    fn bot(world: &Rc<Table>) -> CLuaNextBotVision {
         world.put(who(ME), at(0.0, 0.0));
         CLuaNextBotVision::new(
             who(ME),
             world.clone(),
-            opinion.clone(),
             Rc::new(RefCell::new(Factions::default())),
             hating(),
         )
@@ -1021,29 +935,6 @@ mod tests {
     fn look_at(vision: &CLuaNextBotVision, world: &Table, time: f64) {
         world.now.set(time);
         vision.look();
-    }
-
-    /// Hates as `Hates` does, but asks the bot's vision, while it is asked which threat is the
-    /// more dangerous, what it knows of them: as a Lua `MoreDangerous` may.
-    struct AsksBack {
-        vision: RefCell<std::rc::Weak<CLuaNextBotVision>>,
-        answers: RefCell<Vec<(bool, bool)>>,
-    }
-
-    impl Opinion for AsksBack {
-        fn more_dangerous(&self, a: Entity, b: Entity) -> bool {
-            if let Some(vision) = self.vision.borrow().upgrade() {
-                let now = vision.world.now();
-                self.answers
-                    .borrow_mut()
-                    .push((vision.visible(a), vision.estimate(a, now).is_some()));
-            }
-            a.raw() < b.raw()
-        }
-        fn urgency(&self, _: f64) -> Urgency {
-            Urgency::AT_EASE
-        }
-        fn looked(&self, _: f64) {}
     }
 
     #[test]
@@ -1060,48 +951,9 @@ mod tests {
     }
 
     #[test]
-    fn test_opinion_asking_the_vision_back_while_it_picks_a_contact_is_answered() {
-        let world = Table::new();
-        let opinion = Rc::new(AsksBack {
-            vision: RefCell::new(std::rc::Weak::new()),
-            answers: RefCell::default(),
-        });
-        world.put(who(ME), at(0.0, 0.0));
-        let vision = Rc::new(CLuaNextBotVision::new(
-            who(ME),
-            world.clone(),
-            opinion.clone(),
-            Rc::new(RefCell::new(Factions::default())),
-            hating(),
-        ));
-        *opinion.vision.borrow_mut() = Rc::downgrade(&vision);
-        world.put(who(2), at(500.0, 0.0));
-        world.put(who(3), at(600.0, 0.0));
-        look_at(&vision, &world, 0.0);
-        look_at(&vision, &world, 1.0);
-        vision.hear(who(4), at(700.0, 0.0));
-        vision.forget(who(2));
-        let answers = opinion.answers.borrow();
-        assert!(!answers.is_empty(), "it was asked to compare");
-        assert!(
-            answers
-                .iter()
-                .all(|&(visible, estimated)| visible && estimated),
-            "{answers:?}: each threat compared is in sight and estimated"
-        );
-        assert_eq!(
-            vision.enemy(),
-            Some(who(3)),
-            "the contact picked after 2 left"
-        );
-    }
-
-    // Attention ---------------------------------------------------------------------------
-
-    #[test]
     fn test_take_focus_change_a_request_is_told_once() {
-        let (world, opinion) = (Table::new(), Hates::new());
-        let vision = bot(&world, &opinion);
+        let world = Table::new();
+        let vision = bot(&world);
         vision.attend(7, [10.0, 0.0, 64.0], 2, 3.0);
         assert_eq!(
             vision.take_focus_change(),
@@ -1116,8 +968,8 @@ mod tests {
 
     #[test]
     fn test_take_focus_change_a_point_that_barely_moves_is_no_change() {
-        let (world, opinion) = (Table::new(), Hates::new());
-        let vision = bot(&world, &opinion);
+        let world = Table::new();
+        let vision = bot(&world);
         vision.attend(7, [10.0, 0.0, 64.0], 2, 3.0);
         vision.take_focus_change();
         vision.attend(7, [10.0 + FOCUS_MOVED / 2.0, 0.0, 64.0], 2, 3.0);
@@ -1134,8 +986,8 @@ mod tests {
 
     #[test]
     fn test_take_focus_change_a_request_that_runs_out_is_lost() {
-        let (world, opinion) = (Table::new(), Hates::new());
-        let vision = bot(&world, &opinion);
+        let world = Table::new();
+        let vision = bot(&world);
         vision.attend(7, [10.0, 0.0, 64.0], 2, 1.0);
         vision.take_focus_change();
         world.now.set(2.0);
@@ -1145,8 +997,8 @@ mod tests {
 
     #[test]
     fn test_take_focus_change_something_more_pressing_takes_the_focus() {
-        let (world, opinion) = (Table::new(), Hates::new());
-        let vision = bot(&world, &opinion);
+        let world = Table::new();
+        let vision = bot(&world);
         vision.attend(7, [10.0, 0.0, 64.0], 1, 3.0);
         vision.take_focus_change();
         vision.attend(8, [0.0, 10.0, 64.0], 3, 3.0);
@@ -1162,8 +1014,8 @@ mod tests {
 
     #[test]
     fn test_unattend_drops_its_request() {
-        let (world, opinion) = (Table::new(), Hates::new());
-        let vision = bot(&world, &opinion);
+        let world = Table::new();
+        let vision = bot(&world);
         vision.attend(7, [10.0, 0.0, 64.0], 1, 3.0);
         vision.unattend(7);
         assert_eq!(vision.focus(), None);
@@ -1171,8 +1023,8 @@ mod tests {
 
     #[test]
     fn test_share_attention_the_bodys_requests_are_its_own() {
-        let (world, opinion) = (Table::new(), Hates::new());
-        let vision = bot(&world, &opinion);
+        let world = Table::new();
+        let vision = bot(&world);
         let shared = Rc::new(RefCell::new(Attention::new()));
         vision.share_attention(Rc::clone(&shared));
         let lifetime = Lifetime::new(3.0).expect("a positive lifetime");
@@ -1184,8 +1036,8 @@ mod tests {
 
     #[test]
     fn test_look_sees_the_hostile_ahead_and_not_behind() {
-        let (world, opinion) = (Table::new(), Hates::new());
-        let vision = bot(&world, &opinion);
+        let world = Table::new();
+        let vision = bot(&world);
         world.put(who(2), at(1000.0, 0.0));
         world.put(who(3), at(-1000.0, 0.0));
         look_at(&vision, &world, 0.0);
@@ -1195,8 +1047,8 @@ mod tests {
 
     #[test]
     fn test_look_what_is_near_is_seen_wherever_it_stands() {
-        let (world, opinion) = (Table::new(), Hates::new());
-        let vision = bot(&world, &opinion);
+        let world = Table::new();
+        let vision = bot(&world);
         world.put(who(2), at(-150.0, 0.0));
         look_at(&vision, &world, 0.0);
         assert!(vision.visible(who(2)));
@@ -1204,8 +1056,8 @@ mod tests {
 
     #[test]
     fn test_look_beyond_its_range_is_not_seen() {
-        let (world, opinion) = (Table::new(), Hates::new());
-        let vision = bot(&world, &opinion);
+        let world = Table::new();
+        let vision = bot(&world);
         world.put(who(2), at(SIGHT_RANGE + 1.0, 0.0));
         look_at(&vision, &world, 0.0);
         assert!(!vision.visible(who(2)));
@@ -1213,8 +1065,8 @@ mod tests {
 
     #[test]
     fn test_look_a_friend_and_the_untargetable_are_not_looked_for() {
-        let (world, opinion) = (Table::new(), Hates::new());
-        let vision = bot(&world, &opinion);
+        let world = Table::new();
+        let vision = bot(&world);
         world.put(who(2), at(100.0, 0.0));
         world.put(who(3), at(100.0, 10.0));
         vision.relate(
@@ -1231,8 +1083,8 @@ mod tests {
 
     #[test]
     fn test_look_a_wall_between_hides_it_unless_its_eyes_see_past() {
-        let (world, opinion) = (Table::new(), Hates::new());
-        let vision = bot(&world, &opinion);
+        let world = Table::new();
+        let vision = bot(&world);
         world.put(who(2), at(500.0, 0.0));
         world.walled.borrow_mut().insert(who(2));
         look_at(&vision, &world, 0.0);
@@ -1242,8 +1094,8 @@ mod tests {
 
     #[test]
     fn test_look_the_pvs_cull_skips_the_trace_for_what_it_leaves_out() {
-        let (world, opinion) = (Table::new(), Hates::new());
-        let vision = bot(&world, &opinion);
+        let world = Table::new();
+        let vision = bot(&world);
         world.put(who(2), at(500.0, 0.0));
         world.outside_pvs.borrow_mut().insert(who(2));
         look_at(&vision, &world, 0.0);
@@ -1261,8 +1113,8 @@ mod tests {
 
     #[test]
     fn test_look_every_fifth_look_traces_for_all() {
-        let (world, opinion) = (Table::new(), Hates::new());
-        let vision = bot(&world, &opinion);
+        let world = Table::new();
+        let vision = bot(&world);
         world.put(who(2), at(500.0, 0.0));
         world.outside_pvs.borrow_mut().insert(who(2));
         let mut full = Vec::new();
@@ -1279,8 +1131,8 @@ mod tests {
 
     #[test]
     fn test_look_the_cull_is_off_when_the_world_says_so() {
-        let (world, opinion) = (Table::new(), Hates::new());
-        let vision = bot(&world, &opinion);
+        let world = Table::new();
+        let vision = bot(&world);
         world.culls.set(false);
         world.put(who(2), at(500.0, 0.0));
         world.outside_pvs.borrow_mut().insert(who(2));
@@ -1292,12 +1144,11 @@ mod tests {
 
     #[test]
     fn test_look_a_class_that_never_culls_traces_for_all() {
-        let (world, opinion) = (Table::new(), Hates::new());
+        let world = Table::new();
         world.put(who(ME), at(0.0, 0.0));
         let vision = CLuaNextBotVision::new(
             who(ME),
             world.clone(),
-            opinion.clone(),
             Rc::new(RefCell::new(Factions::default())),
             Settings::new(0.0, false, TRACK).with(Overrides {
                 default_disposition: Some(Disposition::Hate),
@@ -1313,8 +1164,8 @@ mod tests {
 
     #[test]
     fn test_look_one_pvs_a_look_however_many_it_looks_at() {
-        let (world, opinion) = (Table::new(), Hates::new());
-        let vision = bot(&world, &opinion);
+        let world = Table::new();
+        let vision = bot(&world);
         for n in 2..8 {
             world.put(who(n), at(500.0, n as f32 * 10.0));
         }
@@ -1333,8 +1184,8 @@ mod tests {
 
     #[test]
     fn test_look_no_pvs_is_made_when_looks_do_not_cull() {
-        let (world, opinion) = (Table::new(), Hates::new());
-        let vision = bot(&world, &opinion);
+        let world = Table::new();
+        let vision = bot(&world);
         world.culls.set(false);
         world.put(who(2), at(500.0, 0.0));
         look_at(&vision, &world, 0.0);
@@ -1344,10 +1195,10 @@ mod tests {
 
     #[test]
     fn test_look_a_body_that_left_the_list_is_forgotten_not_looked_for() {
-        let (world, opinion) = (Table::new(), Hates::new());
-        let vision = bot(&world, &opinion);
+        let world = Table::new();
+        let vision = bot(&world);
         world.put(who(2), at(500.0, 0.0));
-        opinion.urgency.set(Urgency {
+        vision.set_urgency(Urgency {
             hurry: 1.0,
             ..Urgency::AT_EASE
         });
@@ -1361,8 +1212,8 @@ mod tests {
 
     #[test]
     fn test_look_not_before_its_time() {
-        let (world, opinion) = (Table::new(), Hates::new());
-        let vision = bot(&world, &opinion);
+        let world = Table::new();
+        let vision = bot(&world);
         world.put(who(2), at(500.0, 0.0));
         look_at(&vision, &world, 0.0);
         world.put(who(3), at(500.0, 20.0));
@@ -1373,36 +1224,9 @@ mod tests {
     }
 
     #[test]
-    fn test_look_costs_what_its_interval_says_and_is_told_to_its_class() {
-        let (world, opinion) = (Table::new(), Hates::new());
-        let vision = bot(&world, &opinion);
-        look_at(&vision, &world, 0.0);
-        opinion.urgency.set(Urgency {
-            hurry: 1.0,
-            ..Urgency::AT_EASE
-        });
-        look_at(&vision, &world, 1.0);
-        let told = opinion.looked.borrow().clone();
-        assert_eq!(told.len(), 2);
-        assert_eq!(told[0], SCAN_MAX);
-        assert!((told[1] - SCAN_MIN).abs() < 1e-12);
-    }
-
-    #[test]
-    fn test_set_urgency_paces_its_looks_and_each_looks_cost_is_queued_not_told() {
-        let (world, opinion) = (Table::new(), Hates::new());
-        let vision = bot_with(
-            &world,
-            &opinion,
-            Overrides {
-                pacing: Some(Pacing::Set),
-                ..Overrides::default()
-            },
-        );
-        opinion.urgency.set(Urgency {
-            hurry: 1.0,
-            ..Urgency::AT_EASE
-        });
+    fn test_set_urgency_paces_its_looks_and_each_looks_cost_is_queued() {
+        let world = Table::new();
+        let vision = bot(&world);
         look_at(&vision, &world, 0.0);
         vision.set_urgency(Urgency {
             hurry: 1.0,
@@ -1414,13 +1238,9 @@ mod tests {
             ..Urgency::AT_EASE
         });
         look_at(&vision, &world, 1.2);
-        assert!(opinion.looked.borrow().is_empty(), "its class is not told");
         let looks = vision.take_looks();
         assert_eq!(looks.len(), 3);
-        assert_eq!(
-            looks[0].interval, SCAN_MAX,
-            "at ease until set: its class's hurry unread"
-        );
+        assert_eq!(looks[0].interval, SCAN_MAX, "at ease until set");
         assert!((looks[1].interval - SCAN_MIN).abs() < 1e-12);
         assert!((looks[1].quickness - 1.0).abs() < 1e-12, "its quickest");
         assert_eq!(looks[2].interval, SCAN_MAX, "exhausted: its slowest");
@@ -1440,35 +1260,31 @@ mod tests {
 
     #[test]
     fn test_look_exhausted_it_looks_at_its_slowest() {
-        let (world, opinion) = (Table::new(), Hates::new());
-        let vision = bot(&world, &opinion);
-        opinion.urgency.set(Urgency {
+        let world = Table::new();
+        let vision = bot(&world);
+        vision.set_urgency(Urgency {
             hurry: 1.0,
             exhausted: true,
             ..Urgency::AT_EASE
         });
         look_at(&vision, &world, 0.0);
-        assert_eq!(opinion.looked.borrow()[0], SCAN_MAX);
+        assert_eq!(vision.take_looks()[0].interval, SCAN_MAX);
     }
 
     #[test]
     fn test_look_the_first_look_is_phased_within_the_shortest_interval() {
-        let (world, opinion) = (Table::new(), Hates::new());
+        let world = Table::new();
         world.put(who(ME), at(0.0, 0.0));
         let vision = CLuaNextBotVision::new(
             who(ME),
             world.clone(),
-            opinion.clone(),
             Rc::new(RefCell::new(Factions::default())),
             Settings::new(0.5, true, TRACK),
         );
         look_at(&vision, &world, 0.05);
-        assert!(
-            opinion.looked.borrow().is_empty(),
-            "not yet: phased by half"
-        );
+        assert!(vision.take_looks().is_empty(), "not yet: phased by half");
         look_at(&vision, &world, SCAN_MIN * 0.5);
-        assert_eq!(opinion.looked.borrow().len(), 1);
+        assert_eq!(vision.take_looks().len(), 1);
     }
 
     #[test]
@@ -1481,10 +1297,10 @@ mod tests {
 
     #[test]
     fn test_look_an_enemy_seen_long_enough_is_the_contact_and_events_are_taken_once() {
-        let (world, opinion) = (Table::new(), Hates::new());
-        let vision = bot(&world, &opinion);
+        let world = Table::new();
+        let vision = bot(&world);
         world.put(who(2), at(500.0, 0.0));
-        opinion.urgency.set(Urgency {
+        vision.set_urgency(Urgency {
             hurry: 1.0,
             ..Urgency::AT_EASE
         });
@@ -1500,10 +1316,10 @@ mod tests {
 
     #[test]
     fn test_look_the_dead_are_forgotten_before_they_are_ranked() {
-        let (world, opinion) = (Table::new(), Hates::new());
-        let vision = bot(&world, &opinion);
+        let world = Table::new();
+        let vision = bot(&world);
         world.put(who(2), at(500.0, 0.0));
-        opinion.urgency.set(Urgency {
+        vision.set_urgency(Urgency {
             hurry: 1.0,
             ..Urgency::AT_EASE
         });
@@ -1518,8 +1334,8 @@ mod tests {
 
     #[test]
     fn test_hurt_the_attacker_is_noticed_behind_it() {
-        let (world, opinion) = (Table::new(), Hates::new());
-        let vision = bot(&world, &opinion);
+        let world = Table::new();
+        let vision = bot(&world);
         world.put(who(2), at(-1000.0, 0.0));
         look_at(&vision, &world, 0.0);
         assert!(!vision.visible(who(2)));
@@ -1530,8 +1346,8 @@ mod tests {
 
     #[test]
     fn test_hear_a_noise_is_noticed_for_two_seconds_and_known_where_it_was() {
-        let (world, opinion) = (Table::new(), Hates::new());
-        let vision = bot(&world, &opinion);
+        let world = Table::new();
+        let vision = bot(&world);
         // two heard: the one more dangerous is its enemy, which it looks for wherever it walks
         world.put(who(2), at(-1000.0, 0.0));
         world.put(who(3), at(-1000.0, 50.0));
@@ -1547,11 +1363,11 @@ mod tests {
 
     #[test]
     fn test_forget_an_entity_removed_is_known_no_more_and_the_contact_is_picked_again() {
-        let (world, opinion) = (Table::new(), Hates::new());
-        let vision = bot(&world, &opinion);
+        let world = Table::new();
+        let vision = bot(&world);
         world.put(who(2), at(500.0, 0.0));
         world.put(who(3), at(500.0, 30.0));
-        opinion.urgency.set(Urgency {
+        vision.set_urgency(Urgency {
             hurry: 1.0,
             ..Urgency::AT_EASE
         });
@@ -1568,8 +1384,8 @@ mod tests {
 
     #[test]
     fn test_forget_whoever_hurt_it_is_noticed_no_more() {
-        let (world, opinion) = (Table::new(), Hates::new());
-        let vision = bot(&world, &opinion);
+        let world = Table::new();
+        let vision = bot(&world);
         world.put(who(2), at(-1000.0, 0.0));
         vision.hurt(who(2));
         look_at(&vision, &world, 0.0);
@@ -1581,8 +1397,8 @@ mod tests {
 
     #[test]
     fn test_recognized_after_the_reaction_time_in_sight() {
-        let (world, opinion) = (Table::new(), Hates::new());
-        let vision = bot(&world, &opinion);
+        let world = Table::new();
+        let vision = bot(&world);
         world.put(who(2), at(500.0, 0.0));
         look_at(&vision, &world, 0.0);
         assert!(!vision.recognized(who(2), 0.05));
@@ -1592,8 +1408,8 @@ mod tests {
 
     #[test]
     fn test_forget_someone_unknown_changes_nothing() {
-        let (world, opinion) = (Table::new(), Hates::new());
-        let vision = bot(&world, &opinion);
+        let world = Table::new();
+        let vision = bot(&world);
         vision.forget(who(9));
         assert!(vision.take_events().is_empty());
         assert_eq!(vision.enemy(), None);
@@ -1601,8 +1417,8 @@ mod tests {
 
     #[test]
     fn test_violence_rises_when_hurt_and_falls_off() {
-        let (world, opinion) = (Table::new(), Hates::new());
-        let vision = bot(&world, &opinion);
+        let world = Table::new();
+        let vision = bot(&world);
         assert_eq!(vision.violence(0.0), 0.0);
         vision.hurt(who(2));
         assert_eq!(vision.violence(0.0), 1.0);
@@ -1612,16 +1428,16 @@ mod tests {
 
     #[test]
     fn test_violence_a_noise_heard_counts_for_half() {
-        let (world, opinion) = (Table::new(), Hates::new());
-        let vision = bot(&world, &opinion);
+        let world = Table::new();
+        let vision = bot(&world);
         vision.hear(who(2), at(1.0, 0.0));
         assert_eq!(vision.violence(0.0), HEARD_VIOLENCE);
     }
 
     #[test]
     fn test_time_since_visible_is_never_until_something_was_seen() {
-        let (world, opinion) = (Table::new(), Hates::new());
-        let vision = bot(&world, &opinion);
+        let world = Table::new();
+        let vision = bot(&world);
         assert_eq!(vision.time_since_visible(-2), Some(NEVER));
         world.put(who(2), at(500.0, 0.0));
         look_at(&vision, &world, 0.0);
@@ -1638,8 +1454,8 @@ mod tests {
 
     #[test]
     fn test_field_of_view_is_held_to_what_sight_can_be() {
-        let (world, opinion) = (Table::new(), Hates::new());
-        let vision = bot(&world, &opinion);
+        let world = Table::new();
+        let vision = bot(&world);
         assert_eq!(vision.field_of_view(), Some(FIELD_OF_VIEW));
         assert_eq!(vision.set_field_of_view(60.0), Some(()));
         assert_eq!(vision.field_of_view(), Some(60.0));
@@ -1652,8 +1468,8 @@ mod tests {
 
     #[test]
     fn test_look_a_narrower_field_of_view_misses_what_a_wider_sees() {
-        let (world, opinion) = (Table::new(), Hates::new());
-        let vision = bot(&world, &opinion);
+        let world = Table::new();
+        let vision = bot(&world);
         world.put(who(2), at(1000.0, 800.0));
         vision.set_field_of_view(60.0);
         look_at(&vision, &world, 0.0);
@@ -1665,8 +1481,8 @@ mod tests {
 
     #[test]
     fn test_is_ignored_the_untargetable_and_the_unknown() {
-        let (world, opinion) = (Table::new(), Hates::new());
-        let vision = bot(&world, &opinion);
+        let world = Table::new();
+        let vision = bot(&world);
         world.put(who(2), at(1.0, 0.0));
         assert_eq!(vision.is_ignored(Some(who(2))), Some(false));
         world.untargetable.borrow_mut().insert(who(2));
@@ -1676,10 +1492,10 @@ mod tests {
 
     #[test]
     fn test_is_visible_entity_noticed_needs_sight_and_recognition() {
-        let (world, opinion) = (Table::new(), Hates::new());
-        let vision = bot(&world, &opinion);
+        let world = Table::new();
+        let vision = bot(&world);
         world.put(who(2), at(500.0, 0.0));
-        opinion.urgency.set(Urgency {
+        vision.set_urgency(Urgency {
             hurry: 1.0,
             ..Urgency::AT_EASE
         });
@@ -1693,8 +1509,8 @@ mod tests {
 
     #[test]
     fn test_line_of_sight_to_a_point_and_to_an_entity() {
-        let (world, opinion) = (Table::new(), Hates::new());
-        let vision = bot(&world, &opinion);
+        let world = Table::new();
+        let vision = bot(&world);
         world.put(who(2), at(500.0, 0.0));
         assert_eq!(vision.is_line_of_sight_clear(at(9.0, 9.0)), Some(true));
         assert_eq!(
@@ -1711,8 +1527,8 @@ mod tests {
 
     #[test]
     fn test_reset_begins_again() {
-        let (world, opinion) = (Table::new(), Hates::new());
-        let vision = bot(&world, &opinion);
+        let world = Table::new();
+        let vision = bot(&world);
         world.put(who(2), at(500.0, 0.0));
         vision.hurt(who(2));
         look_at(&vision, &world, 0.0);
@@ -1726,8 +1542,8 @@ mod tests {
 
     #[test]
     fn test_update_is_a_look() {
-        let (world, opinion) = (Table::new(), Hates::new());
-        let vision = bot(&world, &opinion);
+        let world = Table::new();
+        let vision = bot(&world);
         world.put(who(2), at(500.0, 0.0));
         assert_eq!(vision.update(0.1), Some(()));
         assert!(vision.visible(who(2)));
@@ -1735,26 +1551,25 @@ mod tests {
 
     #[test]
     fn test_answers_only_what_it_has() {
-        let (world, opinion) = (Table::new(), Hates::new());
-        let vision = bot(&world, &opinion);
+        let world = Table::new();
+        let vision = bot(&world);
         assert!(Vision::answers(&vision, "GetFieldOfView"));
         assert!(!Vision::answers(&vision, "AddKnownEntity"));
     }
 
     #[test]
     fn test_max_vision_range_and_reaction_time() {
-        let (world, opinion) = (Table::new(), Hates::new());
-        let vision = bot(&world, &opinion);
+        let world = Table::new();
+        let vision = bot(&world);
         assert_eq!(vision.max_vision_range(), Some(SIGHT_RANGE));
         assert_eq!(vision.min_recognize_time(), Some(REACTION as f32));
     }
 
-    fn bot_with(world: &Rc<Table>, opinion: &Rc<Hates>, overrides: Overrides) -> CLuaNextBotVision {
+    fn bot_with(world: &Rc<Table>, overrides: Overrides) -> CLuaNextBotVision {
         world.put(who(ME), at(0.0, 0.0));
         CLuaNextBotVision::new(
             who(ME),
             world.clone(),
-            opinion.clone(),
             Rc::new(RefCell::new(Factions::default())),
             hating().with(overrides),
         )
@@ -1766,13 +1581,12 @@ mod tests {
 
     #[test]
     fn test_relations_hostility_sees_whom_its_relations_hate() {
-        let (world, opinion) = (Table::new(), Hates::new());
+        let world = Table::new();
         let book = Rc::new(RefCell::new(Factions::default()));
         world.put(who(ME), at(0.0, 0.0));
         let vision = CLuaNextBotVision::new(
             who(ME),
             world.clone(),
-            opinion.clone(),
             Rc::clone(&book),
             Settings::new(0.0, true, TRACK).with(Overrides {
                 hostility: Some(Hostility::Relations),
@@ -1811,36 +1625,28 @@ mod tests {
         );
     }
 
-    /// A bot ranking threats itself, with `world`'s enemies 2 (far) and 3 (near) in sight from
+    /// A bot, with `world`'s enemies 2 (far) and 3 (near) in sight from
     /// its first look, recognized at its second.
-    fn ranking(world: &Rc<Table>, opinion: &Rc<Hates>) -> CLuaNextBotVision {
-        let vision = bot_with(
-            world,
-            opinion,
-            Overrides {
-                threats: Some(Threats::Ranked),
-                ..Overrides::default()
-            },
-        );
+    fn ranking(world: &Rc<Table>) -> CLuaNextBotVision {
+        let vision = bot(world);
         world.put(who(2), at(900.0, 0.0));
         world.put(who(3), at(300.0, 0.0));
         vision
     }
 
     #[test]
-    fn test_ranked_threats_the_nearer_is_the_contact_and_its_class_is_not_asked() {
-        let (world, opinion) = (Table::new(), Hates::new());
-        let vision = ranking(&world, &opinion);
+    fn test_ranked_threats_the_nearer_is_the_contact() {
+        let world = Table::new();
+        let vision = ranking(&world);
         look_at(&vision, &world, 0.0);
         look_at(&vision, &world, 1.0);
         assert_eq!(vision.enemy(), Some(who(3)));
-        assert_eq!(opinion.compared.get(), 0, "no call into its class");
     }
 
     #[test]
     fn test_ranked_threats_a_higher_priority_outranks_the_nearer() {
-        let (world, opinion) = (Table::new(), Hates::new());
-        let vision = ranking(&world, &opinion);
+        let world = Table::new();
+        let vision = ranking(&world);
         vision.relate(
             who(2),
             Some(Relation {
@@ -1855,8 +1661,8 @@ mod tests {
 
     #[test]
     fn test_ranked_threats_the_pinned_outranks_all_until_unpinned_or_gone() {
-        let (world, opinion) = (Table::new(), Hates::new());
-        let vision = ranking(&world, &opinion);
+        let world = Table::new();
+        let vision = ranking(&world);
         vision.pin(Some(who(2)));
         look_at(&vision, &world, 0.0);
         look_at(&vision, &world, 1.0);
@@ -1871,8 +1677,8 @@ mod tests {
 
     #[test]
     fn test_forget_drops_its_relation_toward_the_gone() {
-        let (world, opinion) = (Table::new(), Hates::new());
-        let vision = bot(&world, &opinion);
+        let world = Table::new();
+        let vision = bot(&world);
         let liked = Relation {
             disposition: Disposition::Like,
             priority: 3,
@@ -1893,11 +1699,10 @@ mod tests {
 
     #[test]
     fn test_with_a_slower_reaction_recognizes_later() {
-        let (world, opinion) = (Table::new(), Hates::new());
+        let world = Table::new();
         let reaction = REACTION * 10.0;
         let vision = bot_with(
             &world,
-            &opinion,
             Overrides {
                 reaction: Seconds::new(reaction),
                 ..Overrides::default()
@@ -1915,11 +1720,10 @@ mod tests {
 
     #[test]
     fn test_with_a_shorter_memory_forgets_sooner() {
-        let (world, opinion) = (Table::new(), Hates::new());
+        let world = Table::new();
         let memory = MEMORY / 10.0;
         let vision = bot_with(
             &world,
-            &opinion,
             Overrides {
                 memory: Seconds::new(memory),
                 ..Overrides::default()
@@ -1943,10 +1747,9 @@ mod tests {
 
     #[test]
     fn test_with_a_shorter_range_and_a_narrower_view_sees_less() {
-        let (world, opinion) = (Table::new(), Hates::new());
+        let world = Table::new();
         let vision = bot_with(
             &world,
-            &opinion,
             Overrides {
                 range: Distance::positive(1000.0),
                 field_of_view: FieldOfView::new(90.0),
@@ -1969,10 +1772,9 @@ mod tests {
 
     #[test]
     fn test_with_a_wider_notice_sees_what_is_near_behind() {
-        let (world, opinion) = (Table::new(), Hates::new());
+        let world = Table::new();
         let vision = bot_with(
             &world,
-            &opinion,
             Overrides {
                 notice_near: Distance::new(NOTICE_NEAR * 2.0),
                 ..Overrides::default()
@@ -1985,10 +1787,9 @@ mod tests {
 
     #[test]
     fn test_with_hostility_by_teams_sees_the_other_game_teams() {
-        let (world, opinion) = (Table::new(), Hates::new());
+        let world = Table::new();
         let vision = bot_with(
             &world,
-            &opinion,
             Overrides {
                 hostility: Some(Hostility::Teams),
                 ..Overrides::default()
@@ -2010,8 +1811,8 @@ mod tests {
 
     #[test]
     fn test_enemy_last_known_pos_is_where_it_was_last_seen_and_none_once_forgotten() {
-        let (world, opinion) = (Table::new(), Hates::new());
-        let vision = bot(&world, &opinion);
+        let world = Table::new();
+        let vision = bot(&world);
         world.put(who(2), at(500.0, 0.0));
         look_at(&vision, &world, 0.0);
         look_at(&vision, &world, 1.0);

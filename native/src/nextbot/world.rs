@@ -166,20 +166,6 @@ impl Urgency {
     };
 }
 
-/// What a bot's class makes of others and of itself: the parts of looking that a class has
-/// its say over.
-pub trait Opinion {
-    /// Whether `a` is the more dangerous of two threats: its class's say, else the higher
-    /// priority of how it regards them, else the nearer.
-    fn more_dangerous(&self, a: Entity, b: Entity) -> bool;
-
-    /// How urgent its looks are now.
-    fn urgency(&self, now: f64) -> Urgency;
-
-    /// It looked, at this interval: what that costs it.
-    fn looked(&self, interval: f64);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

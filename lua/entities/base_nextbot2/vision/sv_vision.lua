@@ -15,10 +15,10 @@
 --   :Violence(now)           how violent it is about it, from 0 to 1
 --   :Hurt(ent)  :Hear(ent, pos)  :Forget(ent)  :Reset()
 --
--- What it asks of the world and the class, called with its table and the bot, then its own
--- arguments: nextsoldier.senses.sight's World (the bodies it may look at, once a game tick for
--- every bot) and NativeOpinion (who it is hostile to, which threat is the worse, how urgent its
--- looks are). The line traced and the PVS tested are the engine's own, from Rust.
+-- What it asks of the world, called with its table and the bot: nextsoldier.senses.sight's
+-- World (the bodies it may look at, once a game tick for every bot). The line traced and the
+-- PVS tested are the engine's own, from Rust. It never asks the class: the class sets its
+-- relations, the threat it keeps to and its urgency, and hears its Events.
 --
 -- Attention is its vision's (vision:Attend, Unattend, Focus: one with its body's, natively):
 -- requests to look at an entity or a place, each with a priority (a whole number) and a
@@ -86,12 +86,8 @@ local PHASES = 8
 local function Hostile(disposition) return disposition == D_HT or disposition == D_FR end
 
 -------------------------------------------------------------------------------
--- What its vision asks of the class (engine.NextBotVision's opinion): who it is hostile to,
--- which threat is the worse, how urgent its looks are. The world it looks at is every bot's
--- (nextsoldier.senses.sight.World).
-
-local NativeOpinion = {}
-
+-- What it sets on its vision and hears from it: the vision never calls into Lua. The world it
+-- looks at is every bot's (nextsoldier.senses.sight.World).
 
 -- Its looks' urgency (ScanFactors: its hurry, its mode's violence and its adherence), and
 -- whether its battery leaves it the means to look often.
@@ -100,16 +96,12 @@ local function Urgency(bot, now)
 	return { hurry = hurry, violence = violence, adherence = adherence, exhausted = bot:IsExhausted() }
 end
 
-function NativeOpinion.Urgency(_, bot, now) return Urgency(bot, now) end
-
 -- A look costs its battery by how fast it looks: a whole ScanCost at the shortest interval
 -- (`quickness` 1), less the longer it waits, by ScanCurve.
 local function Looked(bot, quickness)
 	local curve = bot.BatteryDefaults.ScanCurve or 1
 	bot:SpendBattery("ScanCost", quickness ^ curve)
 end
-
-function NativeOpinion.Looked(_, bot, interval, quickness) Looked(bot, quickness) end
 
 -- A class's own sight, each in place of the native vision's where set (nextsoldier.senses.
 -- sight's Vision): reaction and memory (seconds), range and noticeNear (units), fieldOfView
@@ -124,19 +116,17 @@ function ENT:SetupVision()
 	local host = {
 		cullByPVS = self.CullByPVS,
 		track = Host.current:Marksmanship().track,
+		-- how often it looks is as it is set each think (VisionPace), each look's cost an event;
+		-- the worse of two threats is the one its orders keep to (VisionPin), then its
+		-- relations' priority, then the nearer
 		hostility = "relations",
-		-- how often it looks: as it is set each think (VisionPace), each look's cost an event
-		pacing = "set",
-		-- the worse of two threats: the one its orders keep to (VisionPin), then its relations'
-		-- priority, then the nearer
-		threats = "ranked",
 		defaultDisposition = self.NextBotDefaults.DefaultRelationship or D_NU,
 		allyDisposition = D_LI,
 	}
 	for key, value in pairs(self.Sight or {}) do
 		host[key] = value
 	end
-	self.vision = Sight.Vision(self, NativeOpinion, host)
+	self.vision = Sight.Vision(self, host)
 end
 
 -- The native vision, as nextsoldier.components.Parts takes it: its bot's SetupVision's.

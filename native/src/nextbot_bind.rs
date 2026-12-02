@@ -2,9 +2,8 @@
 //! answering from `CLuaNextBotVision` and `CLuaNextBotBody` (`nextbot`), taken in the engine's
 //! own components' place through a copy of their vtables (`actors_bind::adopt`).
 //!
-//! The components are plain Rust over `World`, `Opinion`, `Anatomy` and `Style`. What each
-//! asks of the engine is answered here by a Lua table the class gives (`LuaWorld`,
-//! `LuaOpinion`, `LuaBody`): a line traced, a PVS tested and an entity's centre are asked of
+//! The components are plain Rust over `World`, `Anatomy` and `Style`. What each asks of the
+//! engine is answered here by a Lua table the class gives (`LuaWorld`, `LuaBody`): a line traced, a PVS tested and an entity's centre are asked of
 //! GMod's own Lua functions, since the addresses of the engine's trace and PVS code are not
 //! read from `server.dll` as its vtables are. What the engine already hands the binding (an
 //! entity's index, its eyes) is not asked of Lua.
@@ -22,11 +21,11 @@ use crate::layout::{GET_BODY, GET_VISION, INEXTBOT_OFFSET};
 use crate::nextbot::body::{
     Anatomy, Animation, CLuaNextBotBody, Climb, Frame, JumpPhase, Style, CROUCH_HEIGHT,
 };
-use crate::nextbot::known::{Estimate, Event, Track, SCAN_MIN};
+use crate::nextbot::known::{Estimate, Event, Track};
 use crate::nextbot::relations::{Faction, Factions, Relation};
 use crate::nextbot::sight_host::{self, HostTable, HostValue};
 use crate::nextbot::vision::{phase_of, CLuaNextBotVision, FocusChange, Settings};
-use crate::nextbot::world::{Opinion, Urgency};
+use crate::nextbot::world::Urgency;
 use foundation::lua::{
     raise_where, CFunction, GLOBALSINDEX, L, TBOOLEAN, TNIL, TNUMBER, TSTRING, TTABLE, TUSERDATA,
 };
@@ -126,11 +125,6 @@ pub(crate) unsafe fn cur_time() -> f64 {
     now
 }
 
-unsafe fn push_entity_of(l: L, entity: Entity) -> c_int {
-    push_entity(l, entity.raw());
-    1
-}
-
 // The world's host --------------------------------------------------------------------
 
 /// The Lua table a bot's world is given by (`host.world`), kept in the registry: what its
@@ -147,72 +141,6 @@ impl Host {
 }
 
 // What a class makes of others --------------------------------------------------------
-
-struct LuaOpinion {
-    host: Kept,
-}
-
-impl Opinion for LuaOpinion {
-    fn more_dangerous(&self, a: Entity, b: Entity) -> bool {
-        // SAFETY: asked on Lua's thread, while the binding is open
-        unsafe {
-            ask(
-                self.host.0,
-                "MoreDangerous",
-                |l| push_entity_of(l, a) + push_entity_of(l, b),
-                truthy,
-            )
-        }
-        .unwrap_or(false)
-    }
-
-    fn urgency(&self, now: f64) -> Urgency {
-        // SAFETY: as `more_dangerous`
-        unsafe {
-            ask(
-                self.host.0,
-                "Urgency",
-                |l| {
-                    l.pushnumber(now);
-                    1
-                },
-                |l| {
-                    if l.type_of(-1) != TTABLE {
-                        return None;
-                    }
-                    let top = l.gettop();
-                    l.getfield(top, c"exhausted");
-                    let exhausted = l.toboolean(-1) != 0;
-                    l.settop(top);
-                    Some(Urgency {
-                        hurry: field_number(l, top, c"hurry").unwrap_or(0.0),
-                        violence: field_number(l, top, c"violence").unwrap_or(0.0),
-                        adherence: field_number(l, top, c"adherence").unwrap_or(1.0),
-                        exhausted,
-                    })
-                },
-            )
-        }
-        .unwrap_or(Urgency::AT_EASE)
-    }
-
-    fn looked(&self, interval: f64) {
-        // SAFETY: as `more_dangerous`
-        unsafe {
-            ask(
-                self.host.0,
-                "Looked",
-                |l| {
-                    l.pushnumber(interval);
-                    // how much quicker than its slowest it looked, as its battery pays for it
-                    l.pushnumber(SCAN_MIN / interval);
-                    2
-                },
-                |_| Some(()),
-            );
-        }
-    }
-}
 
 // A body, as a Lua table answers for it ----------------------------------------------
 
@@ -475,14 +403,14 @@ impl HostTable for LuaHost {
 /// engine.NextBotVision(bot, host) -> vision: a CLuaNextBot's `IVision` is `CLuaNextBotVision`,
 /// and `vision` is its handle; a NextSoldier bot player (`player.CreateNextSoldier`) is given
 /// the same sight, which its mode reads and drives, its `IVision` left to its actor. `host` is
-/// `{ world = {...}, opinion = {...}, cullByPVS = bool, track = { alpha, beta, gamma } }`, and
+/// `{ world = {...}, cullByPVS = bool, track = { alpha, beta, gamma } }`, and
 /// what it says of its sight in place of the base's (`sight_host::parse`: an unknown key or
 /// a value sight cannot have is an error naming it): `world`'s methods are
 /// `Snapshot` (a flat array of numbers, ten to a body that may be looked at: its entity's index,
 /// its centre, its eyes and the way it faces; built once a game tick for every bot) and
-/// `CullsByPVS`, `opinion`'s `Disposition`, `MoreDangerous`, `Urgency` and `Looked` (told the
-/// interval and how much quicker than its slowest it looked); each called with the table and
-/// the bot, then the call's own arguments.
+/// `CullsByPVS`, each called with the table and the bot. The class says the rest through the
+/// handle (relations, `Pin`, `SetUrgency`) and hears what changed through `Events`; the vision
+/// never calls into Lua.
 pub(crate) unsafe extern "C-unwind" fn vision(l: L) -> c_int {
     l.settop(2);
     l.checktype(2, TTABLE);
@@ -509,13 +437,9 @@ pub(crate) unsafe extern "C-unwind" fn vision(l: L) -> c_int {
         );
     }
     let world = EngineWorld::new(Host(kept_field(l, 2, c"world")));
-    let opinion = LuaOpinion {
-        host: kept_field(l, 2, c"opinion"),
-    };
     let vision = Rc::new(CLuaNextBotVision::new(
         me,
         Rc::new(world),
-        Rc::new(opinion),
         Rc::clone(&b.factions),
         Settings::new(phase_of(entindex), culls, track).with(overrides),
     ));
