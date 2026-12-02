@@ -3,8 +3,8 @@
 -- active and magazines.
 
 local Weapons = nextsoldier.body.weapons
-local PlayerBody = nextsoldier.body.player_body
-local Bots = nextsoldier.bots
+local PlayerBody = nextbot2.body.player_body
+local Bots = nextbot2.bots
 
 -- An enemy's half width its gun must be within to fire (a player's hull).
 local AIM_RADIUS = 16

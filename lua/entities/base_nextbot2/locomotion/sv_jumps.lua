@@ -5,7 +5,7 @@
 -- (Jumps.New, a life's).
 
 local Leap = include("sv_leap.lua")
-local Host = nextsoldier.host
+local Host = nextbot2.host
 local Cooldowns = timer.cooldowns
 
 -- A path segment's type (GMod's PathFollower goals, NextBot's SegmentType).
@@ -69,7 +69,7 @@ function ENT:SprintTold()
 	return jumps.sprintTold
 end
 
--- The sprint jump the mesh lays from area fromId into toId (nextsoldier.world.nav_gaps), when it
+-- The sprint jump the mesh lays from area fromId into toId (nextbot2.world.nav_gaps), when it
 -- can make it itself (SprintJumps, and its own run, jump and gravity carry it); else nil. Its
 -- path's cost refuses the link where it cannot (GetPathGenerator).
 function ENT:SprintJumpOf(fromId, toId)

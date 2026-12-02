@@ -135,7 +135,7 @@ Done when:
 - `reload_entity base_nextbot2` raises no Lua errors.
 - `check_trip` passes.
 - No file under `base_nextbot2/` reads `nextsoldier.body.jump` or
-  `nextsoldier.locomotion`, and none puts library code on `ENT`.
+  `nextbot2.locomotion`, and none puts library code on `ENT`.
 - No identifier in nextsoldier or Club Random contains "scramble", except
   the SDK's own `ILocomotion::IsScrambling` (vtable slot 54, named in the
   native `component.rs` and `layout.rs` and in ARCHITECTURE.md's table of
@@ -204,7 +204,7 @@ on the live server still jumps onto a ledge, vaults and makes a sprint jump.
 ## Phase 3: GMod library extensions
 
 These two extensions sit in the nextsoldier library, in
-`lua/nextsoldier/extensions/`, loaded by `sh_init.lua` before the
+`lua/nextbot2/extensions/`, loaded by `sh_init.lua` before the
 entities: `navmesh.lua` (with its pure `nav_gaps.lua` and `nav_ladder.lua`)
 and `path.lua` (with its pure `pursuit.lua`).
 
@@ -221,7 +221,7 @@ between areas, and the sprint jumps that cross wider gaps. It has two halves:
 Nothing in nextsoldier or Club Random calls `Candidates`, `SprintCandidates`
 or `Lay` any more, so the registry may always be empty and bots may never take
 a sprint jump. Check this on the live server first
-(`#nextsoldier.world.nav_gaps.SprintLinks ()`).
+(`#nextbot2.world.nav_gaps.SprintLinks ()`).
 
 As an extension:
 
@@ -364,7 +364,7 @@ lua/entities/npc_pathfollower/
 lua/weapons/gmod_tool/stools/ns_pathfollower.lua
 ```
 
-The stool keeps its one library dependency (`nextsoldier.behavior.YES_NO_QUERIES`)
+The stool keeps its one library dependency (`nextbot2.behavior.YES_NO_QUERIES`)
 and gets a `language.Add` for `#tool.ns_pathfollower.name` and its
 information lines.
 
@@ -393,14 +393,14 @@ calls it at seams that already exist:
 | body | a change of act or pose, crouching, the held weapon, a spoken line | what it plays, holds and says |
 
 The `MARK_*` kinds already exist, but nothing in nextsoldier raises
-`NextSoldierDebugMark` any more. `DebugStep` replaces that hook.
+`NextBot2DebugMark` any more. `DebugStep` replaces that hook.
 
 Every class reports through `base_nextbot2`, so Club Random's classes
 (`FightBack`, the lurker, the enforcers) need no code of their own.
 
 ### The four operations
 
-1. **Select**: `nb2_select`, on `nextsoldier_nb_select`'s code and the debug model's
+1. **Select**: `nb2_select`, on `nb2_debug_select`'s code and the debug model's
    `Pick`/`BotAt`: the bot under the crosshair, a bot by index, every bot of a
    class, or `all`. A selection made over `rcon` belongs to the server console.
 2. **Track**: `nb2_track start [COMPONENT...] | stop | clear` records
@@ -421,7 +421,7 @@ Every class reports through `base_nextbot2`, so Club Random's classes
 4. **Report**: `nb2_report [print | file] [SECONDS] [json]` turns the
    recorded steps into a play-by-play for a person or an LLM to read.
    - `print` (the default) writes it to the console. `file` writes
-     `data/nextsoldier/reports/<map>-<time>.txt` (GMod writes only under `data/`).
+     `data/nextbot2/reports/<map>-<time>.txt` (GMod writes only under `data/`).
    - `SECONDS` keeps only the last that many seconds.
    - `json` writes one step per line instead, for scripts.
 
@@ -443,11 +443,11 @@ map gm_mobenix_v3_final · 12.0 s · bots: [41] npc_civilian "Ada", [57] npc_enf
 
 ### Where it goes
 
-- `lua/nextsoldier/debug/trace.lua`, pure: the step buffer and its cap,
+- `lua/nextbot2/debug/trace.lua`, pure: the step buffer and its cap,
   parsing selections and watches, matching steps and comparing state, and
   rendering and folding reports. Tested under LuaJIT before any of it is
   written.
-- `lua/nextsoldier/debug/sv.lua`: the console commands, one tracking session
+- `lua/nextbot2/debug/sv.lua`: the console commands, one tracking session
   per admin plus one for the console, and writing report files.
 - `base_nextbot2`: `DebugStep` and the calls at each seam (in the Phase 1
   layout).
@@ -460,14 +460,14 @@ Done when:
 - On the live server, tracking a citizen that a player hits prints a report
   with its sight, its `FightBack` transition and its body's change, and a
   watch on `behavior enter FightBack` alerts once.
-- `nb2_report file` writes a file under `data/nextsoldier/reports/`.
+- `nb2_report file` writes a file under `data/nextbot2/reports/`.
 
 ## Phase 7: Probe and route-record extensions, and the dead modules
 
 | Module | What happens |
 |---|---|
 | `locomotion/probe.lua` | Its rules become the pathfollower's probe, a task: `npc_pathfollower/behavior/sv_probe.lua`, beside `sv_task.lua`. `nb2_probe` walks a list of points (or the selected bots' paths) and reports where it stuck, crawled, or fell off the mesh, and what fixed it, as steps a report can show. |
-| `locomotion/route_record.lua` | Replaced by `lua/nextsoldier/debug/route_record.lua`, a pure part of the library (the offline replayer needs it outside any entity), recording base_nextbot2's engine searches. `nb2_routes record | stop | dump` records the selected bots' searches into `data/nextsoldier/routes/`, and `.workbench/bin/route_replay` replays them under LuaJIT. |
+| `locomotion/route_record.lua` | Replaced by `lua/nextbot2/debug/route_record.lua`, a pure part of the library (the offline replayer needs it outside any entity), recording base_nextbot2's engine searches. `nb2_routes record | stop | dump` records the selected bots' searches into `data/nextbot2/routes/`, and `.workbench/bin/route_replay` replays them under LuaJIT. |
 | `locomotion/reach_memo.lua` | Deprecated, then deleted by 2026-12-01. It is a performance cache, not a debugging tool. |
 | `locomotion/route_walk.lua` | Deprecated, then deleted by 2026-12-01. It was the AI war's waypoint walker. |
 
@@ -534,8 +534,8 @@ leap and hop ran with no Lua errors, and `check_trip` passed (6 of 6). Not done 
 `math.polyline`, which has a native twin and nothing yet needs it.
 
 **Phase 3: written, unit-tested, not yet live-checked.** In
-`lua/nextsoldier/extensions/`: `nav_gaps.lua` (moved, still published as
-`nextsoldier.world.nav_gaps`, because Sandcastle's WetSands `sv_nav.lua` and
+`lua/nextbot2/extensions/`: `nav_gaps.lua` (moved, still published as
+`nextbot2.world.nav_gaps`, because Sandcastle's WetSands `sv_nav.lua` and
 `includes/nav_clearance.lua` read it), `nav_ladder.lua`
 (`ladder:GetClimbPoints`), `nav_area.lua` (`area:GetLandingNear`, and Phase 7's
 `GetSearchNeighbors`), `navmesh.lua` (`navmesh.GetSprintJump`, `GetSprintJumps`,
@@ -633,18 +633,18 @@ Live checks still owed (instance 2, after fast-forwarding Sandcastle's copies):
    Unreachable goal: a "no path to the goal" failure, then "timed out".
 
 **Phase 6: written, unit-tested, not yet live-checked; the binary needs a rebuild.**
-- `lua/nextsoldier/debug/trace.lua` (pure, `test_nextsoldier_trace.lua`):
+- `lua/nextbot2/debug/trace.lua` (pure, `test_nextsoldier_trace.lua`):
   selections, components, watches (component, kind or `*`, a glob found in the
   detail), state paths, sessions (a ring of 5000 steps a bot, the last 20 kept
   for alerts whether tracking or not, alerts, state compared each look), the
   behaviour step for each engine event (`ObservedStep`) and, for an older
   binary, from two stacks (`StackSteps`), and the report (text, folded
   repeats, alerts in place; or JSON, one step a line).
-- `lua/nextsoldier/debug/sv_trace.lua`: `nb2_select`, `nb2_track`,
+- `lua/nextbot2/debug/sv_trace.lua`: `nb2_select`, `nb2_track`,
   `nb2_watch`, `nb2_report`; one session a superadmin and one for the server
   console (rcon); bots any session traces get `DebugTraced`, so no other bot
   pays more than a field read; reports go to
-  `data/nextsoldier/reports/<map>-<time>.txt`. A separate file from `sv.lua`
+  `data/nextbot2/reports/<map>-<time>.txt`. A separate file from `sv.lua`
   (the drawing layer), one concern each.
 - `base_nextbot2`: `ENT:DebugStep (component, kind, detail)` (raises
   `NextBot2DebugStep` while traced). Seams: locomotion (`state` from
@@ -664,7 +664,7 @@ Live checks still owed (instance 2, after fast-forwarding Sandcastle's copies):
   rebuilt), sv_trace compares each traced bot's stack per tick instead, with
   no reasons.
 - Not reported yet: the held weapon (Club Random's humanoid holds it; base
-  has no seam). `NextSoldierDebugMark` is still listened to by `sv.lua`, but
+  has no seam). `NextBot2DebugMark` is still listened to by `sv.lua`, but
   nothing raises it.
 Before the live checks: rebuild the binary on the Mac
 (`cd native && cargo build --release --target x86_64-pc-windows-msvc`) and
@@ -673,28 +673,28 @@ checked it with `cargo clippy --target x86_64-pc-windows-msvc -- -D warnings`
 and `cargo test` (the pure `Outcome::entering`/`leaving`/`Reason::text`),
 but could not link it.
 Live checks still owed (instance 2):
-1. No Lua errors; `lua_run print (nextsoldier.engine.Observe)` is a function.
+1. No Lua errors; `lua_run print (nextbot2.engine.Observe)` is a function.
 2. `nb2_select` aimed at a citizen, `nb2_track start`, `nb2_watch add
    behavior enter FightBack`; hit the citizen: the alert prints once (with
    the last 20 steps), and `nb2_report` shows its sight, the `FightBack`
    transition with its reason, and its body's change.
-3. `nb2_report file` writes under `data/nextsoldier/reports/`;
+3. `nb2_report file` writes under `data/nextbot2/reports/`;
    `nb2_report 10 json` prints JSON lines.
 4. Over rcon: `nb2_select npc_civilian`, then `nb2_track start` and
    `nb2_report` answer in the server console.
 5. `nb2_watch state loco.motion.climb` alerts as a citizen climbs a ladder.
 
 **Extensions are insertions (the user's rule, 2026-11-27).** A file in
-`lua/nextsoldier/extensions/` adds functions to GMod's own object as it loads and
+`lua/nextbot2/extensions/` adds functions to GMod's own object as it loads and
 publishes no module: `nav_ladder.lua` puts `GetClimbPoints` on CNavLadder,
 `nav_area.lua` (new) puts `GetLandingNear` and `GetSearchNeighbors` on CNavArea,
 `navmesh.lua` puts the sprint-jump functions on the navmesh library, and `path.lua`
 puts its callable table in place of `Path`. There is no `Install` and no
-`nextsoldier.extensions.nav_ladder`, `.navmesh` or `.path`. All four load on the
+`nextbot2.extensions.nav_ladder`, `.navmesh` or `.path`. All four load on the
 server only. Tests run each file with its GMod globals stubbed and read back what it
 inserted (`Extend` in `test_nextsoldier_extensions.lua`). Still modules in that
 folder: `pursuit.lua` (rules that `path.lua` copies onto `Path`) and `nav_gaps.lua`
-(published as `nextsoldier.world.nav_gaps`, which WetSands reads).
+(published as `nextbot2.world.nav_gaps`, which WetSands reads).
 
 **Phase 7: written, unit-tested, not yet live-checked.**
 - Sandcastle's WetSands still reads all four old modules: `route_walk`
@@ -708,9 +708,9 @@ folder: `pursuit.lua` (rules that `path.lua` copies onto `Path`) and `nav_gaps.l
   moonexpr/jaycemod#25. On 2026-12-01, delete the four files, `deprecated.lua` and
   their lines in `sh_init.lua`.
   Done 2026-12-01: the four and `deprecated.lua` are gone. WetSands' bot players
-  follow their routes through `nextsoldier.locomotion.path_delegate` (TF2's
+  follow their routes through `nextbot2.locomotion.path_delegate` (TF2's
   PathFollower as a walker's delegate) and steer by base_nextbot2's locomotion
-  model, which a bot player's locomotion shares (`nextsoldier.player.actors`'
+  model, which a bot player's locomotion shares (`nextbot2.player.actors`'
   `Steer`, `StandOnRoute`, `RoundCorners`).
 - The probe: `npc_pathfollower/behavior/sv_probe.lua` (pure). The old probe's
   rules and seven tests carry over unchanged, now in the function style
@@ -731,7 +731,7 @@ folder: `pursuit.lua` (rules that `path.lua` copies onto `Path`) and `nav_gaps.l
   selects and tracks the followers in the caller's session (replacing the
   selection, and starting tracking if it was stopped), so their steps reach
   `nb2_report`, and it tells the caller each summary when done.
-- The route record: `lua/nextsoldier/debug/route_record.lua` (pure) is a new
+- The route record: `lua/nextbot2/debug/route_record.lua` (pure) is a new
   design, not the old file moved. The old record described WetSands' Lua
   navsearch and TF2 bot state; base_nextbot2's searches are the engine's
   NavAreaBuildPath, priced by `sv_model.PricedInLua`, and graph.pathfinder is
@@ -755,7 +755,7 @@ folder: `pursuit.lua` (rules that `path.lua` copies onto `Path`) and `nav_gaps.l
   remembered: the replay shows it if that's wrong).
 - `nb2_routes record | stop | dump` (sv_trace): records the selected bots'
   searches (at most 1000 a record) and writes
-  `data/nextsoldier/routes/<map>-<time>.dat`.
+  `data/nextbot2/routes/<map>-<time>.dat`.
 - Club Random: `.workbench/bin/route_replay RECORD.dat...` replays each search
   and prints `ok` or `DIFF` with the reason, exiting 1 on any DIFF. It and the
   harness share `.workbench/bin/foundation_boot.lua`. Tests:
@@ -784,7 +784,7 @@ Live checks still owed (instance 2, after fast-forwarding Sandcastle's
 **Live, 2026-11-27, instance 1** (Sandcastle's NextSoldier fast-forwarded to b71b15a, the
 DLL rebuilt; foundation already current):
 - Boot on `gm_mobenix_v3_final`: no Lua errors. `engine.Observe` is a function. The
-  extensions are on GMod's objects, `nextsoldier.extensions.navmesh` is nil, and
+  extensions are on GMod's objects, `nextbot2.extensions.navmesh` is nil, and
   `Path ("follow")` is a PathFollower.
 - Phase 7 probe: `nb2_probe` over four lobby points reached 4 of 4 in 10.6 s, its
   `locomotion probe reached: ...` steps in `nb2_report`. The first try failed:
@@ -797,7 +797,7 @@ DLL rebuilt; foundation already current):
   (the engine hands an action itself as its prior); fixed natively in b71b15a
   (`outcome::started_from`), and after the rebuild steps read `enter Settle -> Await`,
   with each end's reason (`done Walk: "timeout"`).
-- Deprecation: a call to `nextsoldier.locomotion.probe.New` warned once, with the
+- Deprecation: a call to `nextbot2.locomotion.probe.New` warned once, with the
   caller's place.
 - Phase 4: motion steps (`state idle -> following`) are reported; the follower and the
   citizens walk.

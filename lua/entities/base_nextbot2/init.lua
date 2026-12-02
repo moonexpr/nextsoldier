@@ -16,7 +16,7 @@
 --                                      and its legs beside it (ENT.Legs)
 --   life    here            alive, lingering, its death sequence
 -- The bot is their mediator: each component is an object behind its interface
--- (nextsoldier.components.INTERFACES), reached only by this file and its own folder's, and asks
+-- (nextbot2.components.INTERFACES), reached only by this file and its own folder's, and asks
 -- the bot for anything of another (tests/lua/architecture_test.lua holds every file to it). So
 -- any implementation can stand in: the native one, a stand-in for one cut (ENT.Cut), or a
 -- class's own (ENT.Components).
@@ -33,14 +33,14 @@ local Speech = include("body/sv_speech.lua")
 include("body/sv_melee.lua")
 include("behavior/sv_main.lua")
 
-local Action = nextsoldier.behavior.action
-local Battery = nextsoldier.behavior.battery
-local Components = nextsoldier.components
-local Standins = nextsoldier.components.standins
+local Action = nextbot2.behavior.action
+local Battery = nextbot2.behavior.battery
+local Components = nextbot2.components
+local Standins = nextbot2.components.standins
 -- The mode hosting the bot gives what NextSoldier does not read for itself.
-local Host = nextsoldier.host
+local Host = nextbot2.host
 -- The live bots on the base, which others' noises reach.
-local Bots = nextsoldier.bots
+local Bots = nextbot2.bots
 
 -- What lasts one life (Reset begins another).
 local function Life()
@@ -60,9 +60,9 @@ end
 ENT.Behavior = "NextBot2"
 ENT.Legs = nil
 
--- What it is built of (nextsoldier.components): the native implementations by default.
+-- What it is built of (nextbot2.components): the native implementations by default.
 -- ENT.Cut cuts any of behavior, locomotion, body and vision (ENT.Cut = { vision = true }),
--- each built as its stand-in (nextsoldier.components.standins):
+-- each built as its stand-in (nextbot2.components.standins):
 --   behavior    no root adopted: GMod's CLuaBehaviour stays, calling BehaveStart and
 --               BehaveUpdate, where the class drives it (or from Think); no legs
 --   locomotion  no path or climb (asking for one is an error); GMod's own self.loco is set
@@ -115,10 +115,10 @@ end
 -- component made from its part of the profile, and last its root in the engine's Behavior. A
 -- class with more calls this through, then builds its own.
 function ENT:Initialize()
-	local engine = nextsoldier.engine
+	local engine = nextbot2.engine
 	if not (engine and engine.Adopt) then
 		local refused = engine and engine.refused
-		Refuse(self, "base_nextbot2 needs NextSoldier's binary (nextsoldier.engine"
+		Refuse(self, "base_nextbot2 needs NextSoldier's binary (nextbot2.engine"
 			.. (refused and ": " .. refused or ", not loaded") .. ")")
 		return
 	end
@@ -208,7 +208,7 @@ end
 -- before the root; none by default.
 function ENT:InitialAction() end
 
--- The components its class cannot run without (nextsoldier.components' names), its spawn
+-- The components its class cannot run without (nextbot2.components' names), its spawn
 -- refused where its cut cuts one: its behaviour, where it has legs, which run beside it. A
 -- class that needs more answers them all.
 function ENT:NeededComponents()
@@ -232,7 +232,7 @@ function ENT:Reset()
 	self:SetupNWProps()
 end
 
--- Its battery (nextsoldier.behavior.battery), and whether it is spent and not yet recovered:
+-- Its battery (nextbot2.behavior.battery), and whether it is spent and not yet recovered:
 -- then it walks, looks at its slowest, would rather retreat (its root's ShouldRetreat), and a
 -- class backs off (base_nextsoldier's intention).
 function ENT:Battery() return self.state.battery end
@@ -330,8 +330,8 @@ end
 function ENT:OnRemove()
 	Bots[self] = nil
 	if self.state and self.state.debug then
-		nextsoldier.engine.End(self)
-		nextsoldier.engine.EndGroup(self)
+		nextbot2.engine.End(self)
+		nextbot2.engine.EndGroup(self)
 	end
 end
 
@@ -381,7 +381,7 @@ end
 
 function ENT:DebugStack()
 	local debug = self.state.debug
-	if debug and #nextsoldier.engine.Stack(self) > 1 then return debug:Stack() end
+	if debug and #nextbot2.engine.Stack(self) > 1 then return debug:Stack() end
 	local name = self.DebugBehavior or self:GetClass()
 	return self:GetClass(), {
 		{
@@ -398,7 +398,7 @@ function ENT:DebugWatch(log)
 	self.DebugBehaviorLog = log
 end
 
--- One thing it did, a step for the debug operations (nextsoldier/debug/sv_trace: nb2_track,
+-- One thing it did, a step for the debug operations (nextbot2/debug/sv_trace: nb2_track,
 -- nb2_watch): its component ("behavior", "vision", "locomotion" or "body"), the kind of step
 -- and what of it (a string, or nil). Nothing unless a session traces it (DebugTraced, which
 -- sv_trace sets), so a seam that words its detail asks DebugTraced first.
@@ -417,7 +417,7 @@ end
 
 -- Whether its root is still its behaviour: false once something reset its intention, which
 -- put a CLuaBehaviour back.
-function ENT:IsAdopted() return nextsoldier.engine.Adopted(self) end
+function ENT:IsAdopted() return nextbot2.engine.Adopted(self) end
 
 -------------------------------------------------------------------------------
 -- The hooks' defaults, for a class that does not define one or calls this one through. The

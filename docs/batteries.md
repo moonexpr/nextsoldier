@@ -3,11 +3,11 @@
 A battery is at once fatigue in play and the budget of costly work: an agent
 that has spent itself slows down, and a crowd of tired agents costs the
 server less. There are three, one a level. They share one structure,
-`nextsoldier.behavior.battery`. It recharges by time, so nothing ticks it. It
+`nextbot2.behavior.battery`. It recharges by time, so nothing ticks it. It
 is exhausted at `empty` and stays so until it recovers past `recovered`, so
 what it forces ends once rather than flapping at the line.
 
-**Off by default.** `nextsoldier.behavior.battery.Enable(true)` turns every
+**Off by default.** `nextbot2.behavior.battery.Enable(true)` turns every
 battery on at once; until then each spends and recharges nothing and is never
 exhausted, so nothing in the last column below happens, at any level. The
 costs and rewards stay in the code as calls that do nothing. Batteries are a

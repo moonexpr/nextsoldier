@@ -9,7 +9,7 @@
 -- FlagCaptureZone() -> where it is or nil, FollowPath(goal), Now(), RoundMode();
 -- and, for its team's buildings (TF2's engineer keeping its nest up), BuildingToTend() -> where
 -- the one needing it most stands or nil, WithinWrenchReach(spot), SwingAt(spot).
-local Action = nextsoldier.behavior.action
+local Action = nextbot2.behavior.action
 module ("nextsoldier.behavior.ctfbot")
 
 -- CTFBotFetchFlag gives a robot the bomb only just as it spawns.

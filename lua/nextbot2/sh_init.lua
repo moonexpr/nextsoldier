@@ -1,0 +1,152 @@
+-- NextBot2: the NextBot base NextSoldier stands on (base_nextbot2 and its library), on
+-- foundation and reading nothing of NextSoldier, so a plain NextBot2 runs without it
+-- (docs/nextbot2-split-plan.md). It loads itself whole, and what it exports is its collections:
+--   world       the map as a walker meets it: doors, portals, nav gaps, stairs, clips
+--   body        attention, gaze, noise, a player's body, voice, melee pacing
+--   locomotion  a walker's path delegate, the native path cost (base_nextbot2 keeps its own
+--               walker's rules, and its jumps' acts, in its components)
+--   senses      sight
+--   behavior    what behaviours hear and are asked; actions, battery, intention
+--   components  a bot's components and their stand-ins
+--   player      the CLuaNextBotPlayer
+--   debug       the nb2_* debug layer
+-- The mode hosting it gives what it needs through nextbot2.host. One line a file, never a
+-- loop; a collection comes after the ones its files read.
+nextbot2 = nextbot2 or {}
+
+-- The engine's own statechart, where the server has the binary (addons/nextsoldier/native):
+-- nextbot2.engine, and player.CreateNextSoldier. Until the crate is split (the plan's phase 4)
+-- the binary is gmsv_nextsoldier, which publishes its tables at the global its name gives: they
+-- are taken over here, and that global is left as it was before.
+local BINARY = "nextsoldier"
+if SERVER and util.IsBinaryModuleInstalled(BINARY) then
+	local before = rawget(_G, BINARY)
+	require(BINARY)
+	local native = rawget(_G, BINARY)
+	nextbot2.engine = native.engine
+	if native.body and native.body.attention then
+		nextbot2.body = nextbot2.body or {}
+		nextbot2.body.attention = native.body.attention
+	end
+	if native.locomotion and native.locomotion.path_cost then
+		nextbot2.locomotion = nextbot2.locomotion or {}
+		nextbot2.locomotion.path_cost = native.locomotion.path_cost
+	end
+	if before == nil then
+		_G[BINARY] = nil
+	else
+		native.engine = nil
+		if native.body then native.body.attention = nil end
+		if native.locomotion then native.locomotion.path_cost = nil end
+	end
+end
+
+-- The actions a NextBot's engine runs, registered by name as player classes are
+-- (base_nextbot2's ENT.Behavior and ENT.Legs): a global, before the action contract
+-- registers its root.
+if SERVER then AddCSLuaFile("includes/modules/action_registry.lua") end
+require("action_registry")
+
+-- The live bots on this base, which others' noises reach; and, read through its metatable so
+-- it is no key among them, ACTIVE_TARGET: how many agents active at once NextBot2 is built and
+-- measured for, the reference its per-agent budgets are set against (docs/PERFORMANCE.md §3.2).
+-- Nothing is refused past it.
+nextbot2.bots = nextbot2.bots or setmetatable({}, { __mode = "k", __index = { ACTIVE_TARGET = 32 } })
+
+local function Load(path)
+	-- TODO(Claude): Only send what the client absolutely needs to know about. Clients do not need the entire library available as this may result in system tampering.
+	if SERVER then AddCSLuaFile(path) end
+	include(path)
+end
+
+-- A file only the server runs: not sent to clients, nor run on one (a harness outside GMod,
+-- neither realm, runs it as the server does).
+local function LoadServer(path)
+	if not CLIENT then include(path) end
+end
+
+-- A file only clients run: sent to them, run on none but them.
+local function LoadClient(path)
+	if SERVER then AddCSLuaFile(path) end
+	if CLIENT then include(path) end
+end
+
+if SERVER then AddCSLuaFile("nextbot2/sh_init.lua") end
+
+Load("nextbot2/host.lua")
+
+Load("nextbot2/world.lua")
+Load("nextbot2/world/doors.lua")
+Load("nextbot2/world/portal.lua")
+Load("nextbot2/extensions/nav_gaps.lua")
+Load("nextbot2/world/nav_stairs.lua")
+
+-- What a head attends to: native where the binary put it at its global (it keeps
+-- the twin's contract), else its Lua twin, on the server alone: no client reads it.
+if not (nextbot2.body and nextbot2.body.attention) then LoadServer("nextbot2/body/attention.lua") end
+Load("nextbot2/body/gaze.lua")
+Load("nextbot2/body/noise.lua")
+Load("nextbot2/body/player_body.lua")
+LoadServer("nextbot2/body/sentences.lua")
+LoadServer("nextbot2/body/melee_interval.lua")
+LoadServer("nextbot2/body/watching.lua")
+
+-- A walker's path delegate: TF2's PathFollower for a body that is not a NextBot (a bot player),
+-- following a route and handing each tick's point to its walker's locomotion
+LoadServer("nextbot2/locomotion/path_delegate.lua")
+
+-- Extensions to GMod's libraries: the nav mesh's sprint jumps and ladders, and Path's
+-- followers calibrated by pursuit mode (each installs itself on the server).
+LoadServer("nextbot2/extensions/nav_ladder.lua")
+LoadServer("nextbot2/extensions/nav_area.lua")
+LoadServer("nextbot2/extensions/navmesh.lua")
+Load("nextbot2/extensions/pursuit.lua")
+LoadServer("nextbot2/extensions/path.lua")
+
+Load("nextbot2/senses.lua")
+LoadServer("nextbot2/senses/sight.lua")
+
+Load("nextbot2/behavior.lua")
+Load("nextbot2/behavior/intention.lua")
+Load("nextbot2/behavior/battery.lua")
+Load("nextbot2/behavior/action.lua")
+
+-- The debug layer (nb2_*, and a context menu on every bot): its rules and wire on both realms,
+-- its controller on the server, its view and menu on clients
+Load("nextbot2/debug/model.lua")
+Load("nextbot2/debug/wire.lua")
+LoadServer("nextbot2/debug/sv.lua")
+-- its operations on steps (nb2_select, nb2_track, nb2_watch, nb2_report, nb2_probe) and searches
+-- (nb2_routes): rules, then commands
+LoadServer("nextbot2/debug/trace.lua")
+LoadServer("nextbot2/debug/route_record.lua")
+LoadServer("nextbot2/debug/sv_trace.lua")
+LoadClient("nextbot2/debug/cl.lua")
+LoadClient("nextbot2/debug/cl_menu.lua")
+
+-- A base_nextbot2 bot's components: their interfaces, which implementation of each a class
+-- builds (ENT.Cut, ENT.Components), and the stand-ins for those cut; on the server alone: no
+-- client builds a bot
+LoadServer("nextbot2/components.lua")
+LoadServer("nextbot2/components/standins.lua")
+
+-- The CLuaNextBotPlayer: a bot player run by a Lua class, as a CLuaNextBot is by its ENT; its
+-- components answer the engine from Lua (nextbot2.engine.Actor)
+Load("nextbot2/player.lua")
+Load("nextbot2/player/usercmd.lua")
+Load("nextbot2/player/commands.lua")
+Load("nextbot2/player/actors.lua")
+Load("nextbot2/player/base_nextbot_player.lua")
+
+-- What its bots reach the game through, on the server: the engine's bot players where the binary
+-- is bound, else plain ones run from Lua alone
+if SERVER then
+	nextbot2.player.Install({
+		CreateBot = function(name) return (player.CreateNextSoldier or player.CreateNextBot)(name) end,
+		Engine = nextbot2.engine or { refused = "gmsv_" .. BINARY .. " is not installed" },
+		Now = CurTime,
+		Angle = Angle,
+		RunConCommand = concommand.Run,
+		AddHook = hook.Add,
+	})
+end

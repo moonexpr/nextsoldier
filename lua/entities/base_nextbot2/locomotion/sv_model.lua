@@ -2,7 +2,7 @@
 -- way round a blocker, a drop rappelled, a hard landing recovered from, a route's corners
 -- rounded, a goal arrived at, and a path's cost priced in Lua.
 local Geometry = math.geometry
-local Noise = nextsoldier.body.noise
+local Noise = nextbot2.body.noise
 local Select = list.select
 local Walkable = wetsands.path.Walkable
 local abs, ipairs, setmetatable, sqrt, huge = math.abs, ipairs, setmetatable, math.sqrt, math.huge
@@ -34,7 +34,7 @@ end
 
 -- Rappelling: a soldier falls as a player falls, but goes down a drop that
 -- would kill a player (one it would land from faster than
--- nextsoldier.body.noise's FATAL_FALL_SPEED, HL2's) no faster than
+-- nextbot2.body.noise's FATAL_FALL_SPEED, HL2's) no faster than
 -- RAPPEL_SPEED, landing softly. Its
 -- paths may take drops as deep as foundation.wetsands.path.hl2's
 -- SOLDIER_DROP_HEIGHT: mvm_decoy's ledge below BLU's spawn, cp_steel's.
@@ -273,7 +273,7 @@ local function Valid (object)
 end
 
 -- A NextBot's path cost, a spec priced in Lua (base_nextbot2's PathCostSpec): the twin of
--- nextsoldier.locomotion.path_cost.New, which the binary publishes, and its oracle in the
+-- nextbot2.locomotion.path_cost.New, which the binary publishes, and its oracle in the
 -- tests. Path:Compute's generator: (area, fromArea, ladder, elevator, length) -> the cost of the
 -- move, or -1.
 function PricedInLua (spec)
@@ -327,8 +327,8 @@ end
 
 -------------------------------------------------------------------------------
 -- Steering: how a body steers along a route by these rules, the traces behind them its own
--- hull's. A path delegate's walker steers by it (nextsoldier.locomotion.path_delegate), and so
--- does a bot player's locomotion (nextsoldier.player.actors), so every body walking a route
+-- hull's. A path delegate's walker steers by it (nextbot2.locomotion.path_delegate), and so
+-- does a bot player's locomotion (nextbot2.player.actors), so every body walking a route
 -- has the same rules.
 
 -- A route's point this far below it and this near, across the ground, is a drop stepped off.

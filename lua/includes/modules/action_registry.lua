@@ -8,7 +8,7 @@
 -- metatable (its __index itself), reads through to its base, takes its base's metamethods it
 -- does not define (__tostring, __eq, ...), and knows its name (name, ThisClass). What the
 -- results and answers are (Continue, ChangeTo, ...) is the root class's, Action, which
--- nextsoldier.behavior.action registers.
+-- nextbot2.behavior.action registers.
 --
 --   Register(name, class, base[, owner])
 --                                class derives from base (by name: Action, unless it is
@@ -60,7 +60,7 @@ end
 -- waiting for it resumed.
 local function Wire (name, class, base)
 	local parent = base ~= nil and Type [base] or nil
-	-- the root keeps the metatable it was given (nextsoldier.behavior.action's: the chart's Action)
+	-- the root keeps the metatable it was given (nextbot2.behavior.action's: the chart's Action)
 	-- its base is its metatable, as core.class's Extend makes one (its __index is itself), so
 	-- core.class.IsA sees a class's lineage
 	if parent then

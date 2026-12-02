@@ -36,18 +36,18 @@ batteries, [docs/batteries.md](docs/batteries.md).
 | `lua/nextsoldier/` | The soldier's collections: `world`, `body`, `locomotion`, `senses`, `behavior`, `squad`, `player`, plus `host` (the port a mode implements) and `base` (the DrGBase interface the base entity reimplements) |
 | `lua/entities/base_nextbot2/` | The NextBot base: GMod's `base_nextbot` remade on NextSoldier, TF2-shaped (no coroutine, no `MoveToPos`). `init.lua` builds `self.state.{body, life, loco, senses, net, cache}` and adopts its behaviour (`ENT.Behavior`, an engine `Action` registered by name) at its root in place of `CLuaBehaviour`, its legs (`ENT.Legs`) beside it (`sv_main.lua`); each component's update lives in its own `sv_*.lua` ([init.lua L1-L10](lua/entities/base_nextbot2/init.lua#L1-L10)). Needs the binary |
 | `lua/entities/base_nextsoldier/` | The soldier on it: relations and factions, its intention, weapons and aim (`sv_intention`, `sv_weapons`, `sv_aim`) ([init.lua L1-L5](lua/entities/base_nextsoldier/init.lua#L1-L5)) |
-| `lua/nextsoldier/player.lua`, `lua/nextsoldier/player/` | The CLuaNextBotPlayer: a bot player run by a Lua class, as a CLuaNextBot is by its ENT. `nextsoldier.player` registers classes (`Register`, `Get`) and makes bots of them (`Create`, `Attach`); `base_nextbot_player` is `base_nextbot2`'s interface on a player, plus console commands (`RunCommand`, `commands`) and a user command it is given (`SetUserCmd`, `usercmd`); `actors` are what its locomotion, body and vision answer the engine |
+| `lua/nextbot2/player.lua`, `lua/nextbot2/player/` | The CLuaNextBotPlayer: a bot player run by a Lua class, as a CLuaNextBot is by its ENT. `nextbot2.player` registers classes (`Register`, `Get`) and makes bots of them (`Create`, `Attach`); `base_nextbot_player` is `base_nextbot2`'s interface on a player, plus console commands (`RunCommand`, `commands`) and a user command it is given (`SetUserCmd`, `usercmd`); `actors` are what its locomotion, body and vision answer the engine |
 | `lua/includes/modules/responserules*.lua`, `scripts/responserules/` | Response rules: what a soldier says, and when |
 | `native/` | The Rust crate (`cdylib` + `rlib`). It depends on foundation's crate by path at `../../foundation/native` ([Cargo.toml](native/Cargo.toml#L12)) |
 | `native/src/layout.rs` | GMod's win64 NextBot object layout: slots, offsets and `#[repr(C)]` structs |
 | `native/src/image.rs` | Reads PE32+ and MSVC RTTI to find classes and vtables in the running `server.dll` |
-| `native/src/engine.rs` | The binding: cloned vtables, hooks that call Lua, and the `nextsoldier.engine` library |
+| `native/src/engine.rs` | The binding: cloned vtables, hooks that call Lua, and the `nextbot2.engine` library |
 | `lua/includes/modules/action_registry.lua` | The actions a NextBot runs, registered by name as player classes are (`Register`, `Get`, `New`): a global, loaded with `require("action_registry")` |
 | `native/src/root.rs` | The root a NextBot adopts in `CLuaBehaviour`'s place: which of `CLuaBehaviour`'s slots it keeps (the `NEXTBOT` hooks' handlers) and which are ours, checked slot by slot against the running binary |
 | `native/src/behavior/` | `main_nextsoldier` (a bot player's intention), `main_nextbot` (a NextBot's intention with legs), `main_nextlegs` (the tree that runs beside them), and the native `TacticalMonitor` and `ScenarioMonitor`. These three are pure `Act`s (`act.rs`): decisions only, no vtable, pointer or Lua stack. An `Act` may answer any of Action's own hooks (InitialContainedAction, OnStart, Update, OnEnd, OnSuspend, OnResume), all nineteen `INextBotEventResponder` events, and the `ShouldHurry`/`ShouldRetreat` queries; `native/src/act_bind.rs` binds every `Act` to the engine, at the slots `native/src/act_layout.rs` holds |
 | `native/src/body/` | `look` (IBody head aim, run every tick), `attention` (the focus model, which also has a Lua twin), `reach` (engine functions read from the Lua glue) |
 | `native/src/{locomotion,vision,outcome,scenarios}.rs` | Plain-Rust models that the tests cover: group separation, closest known entity, action results, the scenario registry |
-| `native/src/unbound.rs` | The entry point on any build other than win64. It publishes `nextsoldier.engine` as refused and gives the reason |
+| `native/src/unbound.rs` | The entry point on any build other than win64. It publishes `nextbot2.engine` as refused and gives the reason |
 | `native/src/component.rs`, `native/src/actors.rs`, `native/src/actors_bind.rs` | A bot player's `ILocomotion`, `IBody` and `IVision` answering from an actor (`engine.Actor`). `component.rs` is the pure interface: the `Locomotion`, `Body` and `Vision` traits, a typed method per slot, made from the one table of the slots an actor may take (as MSVC lays out the SDK's interfaces). `actors_bind.rs` is the lifting: a hook per slot that dispatches to the actor (a Lua table is one, `LuaActor`) and otherwise falls back to the component's own slot |
 
 ## How it loads
@@ -61,12 +61,12 @@ batteries, [docs/batteries.md](docs/batteries.md).
    installed, it calls `require("nextsoldier")` first
    ([L15](lua/nextsoldier/sh_init.lua#L15)). `gmod13_open` then reads
    `server.dll` and checks the classes, slot counts, offsets and function
-   bytes. If everything matches, it publishes `nextsoldier.engine` and
+   bytes. If everything matches, it publishes `nextbot2.engine` and
    `player.CreateNextSoldier`. Otherwise it publishes
-   `nextsoldier.engine.refused` with the reason and leaves the engine
+   `nextbot2.engine.refused` with the reason and leaves the engine
    untouched ([engine.rs L1779-L1823](native/src/engine.rs#L1779-L1823)).
    Either way it also publishes `wartactics.scenarios` and
-   `nextsoldier.body.attention`.
+   `nextbot2.body.attention`.
 3. The loader then includes the Lua collections. The native `attention`, if
    present, is used in place of its Lua twin
    ([sh_init.lua L42-L51](lua/nextsoldier/sh_init.lua#L42-L51)).
@@ -119,7 +119,7 @@ same goal asked by another tool keeps its path, retuned
 (`Pursuit.Decide`).
 
 The thresholds are in
-[`locomotion/pursuit.lua`](lua/nextsoldier/locomotion/pursuit.lua#L24-L53).
+[`locomotion/pursuit.lua`](lua/nextbot2/locomotion/pursuit.lua#L24-L53).
 
 **A bot player.** `player.CreateNextSoldier(name)` creates a
 `NextBotPlayer` and swaps its plain `IIntention` vtable for one that owns an
@@ -128,7 +128,7 @@ engine `Behavior`
 Then:
 
 ```lua
-local engine = nextsoldier.engine
+local engine = nextbot2.engine
 local bot = player.CreateNextSoldier("Soldier")
 -- the main tree: each config is checked by its constructor (engine.rs, behavior/*.rs)
 engine.Insert(bot, engine.TacticalMonitor({
@@ -149,7 +149,7 @@ constructors
 [NextLegs](native/src/act_bind.rs#L435-L436),
 [Look](native/src/engine.rs#L1476-L1506)).
 
-### `nextsoldier.engine` (bound servers only)
+### `nextbot2.engine` (bound servers only)
 
 | Function | What |
 |---|---|

@@ -23,6 +23,7 @@ local huge = math.huge
 local ipairs, pairs, setmetatable, error, tostring = ipairs, pairs, setmetatable, error, tostring
 local remove, sort = table.remove, table.sort
 local nextsoldier = nextsoldier
+local nextbot2 = nextbot2
 module ("nextsoldier.behavior.group_identity")
 
 MODE = Enum.New ("LegsMode", 0, { "STATIONARY", "ALERT", "CAUTIOUS", "PANIC", "CLOSE" })
@@ -110,7 +111,7 @@ local function Anywhere (slot) return slot end
 local Order = {}
 Order.__index = Order
 
--- A squad's battery (nextsoldier.behavior.battery), its effectiveness: what a casualty costs it.
+-- A squad's battery (nextbot2.behavior.battery), its effectiveness: what a casualty costs it.
 -- Spent, it musters (Recharge): its mode CLOSE until it has recovered, and Mustering() says so,
 -- for the mode hosting it to give it a Muster to recharge at.
 SQUAD_BATTERY = { capacity = 100, recharge = 2, empty = 10, recovered = 60 }
@@ -118,7 +119,7 @@ CASUALTY_COST = 25
 
 local function NewOrder (class, fields)
 	fields.mode, fields.size, fields.lost, fields.seats = MODE.STATIONARY, 0, 0, {}
-	fields.battery = nextsoldier.behavior.battery.New (SQUAD_BATTERY)
+	fields.battery = nextbot2.behavior.battery.New (SQUAD_BATTERY)
 	return setmetatable (fields, class)
 end
 

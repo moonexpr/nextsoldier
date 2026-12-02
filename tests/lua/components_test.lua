@@ -1,4 +1,4 @@
--- nextsoldier.components and its stand-ins under plain LuaJIT: which implementation of each of
+-- nextbot2.components and its stand-ins under plain LuaJIT: which implementation of each of
 -- a bot's components its base builds, from what its class cuts (ENT.Cut), gives (ENT.Components)
 -- and needs. Run from the repository root:
 --   luajit tests/lua/components_test.lua
@@ -7,8 +7,8 @@ local function Load(path, name)
 	return package.loaded[name]
 end
 
-local Components = Load("lua/nextsoldier/components.lua", "nextsoldier.components")
-local Standins = Load("lua/nextsoldier/components/standins.lua", "nextsoldier.components.standins")
+local Components = Load("lua/nextbot2/components.lua", "nextbot2.components")
+local Standins = Load("lua/nextbot2/components/standins.lua", "nextbot2.components.standins")
 local BEHAVIOR, LOCOMOTION, BODY, VISION =
 	Components.BEHAVIOR, Components.LOCOMOTION, Components.BODY, Components.VISION
 

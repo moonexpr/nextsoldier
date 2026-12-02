@@ -14,7 +14,7 @@ TOOL.ClientConVar =
 }
 
 -- The yes-or-no queries a follower answers, a checkbox each, unchecked by default.
-local QUERIES = nextsoldier.behavior.YES_NO_QUERIES
+local QUERIES = nextbot2.behavior.YES_NO_QUERIES
 local QUERY_LABELS =
 {
 	ShouldAttack = "Should attack?",

@@ -18,7 +18,7 @@
 -- Asked(member), Answered(member, at), Silent(now, timeout), Miss(member), LastHeard(member); the
 -- alarm: Alarm(at, spacing, admit) (true the once), StackAt(member), StandDown(), Appoint(member),
 -- AppointedTo(member).
-local Action = nextsoldier.behavior.action
+local Action = nextbot2.behavior.action
 local Orders = nextsoldier.squad.orders
 local Radio = nextsoldier.squad.comms.radio
 local Director = nextsoldier.squad.interactions.director

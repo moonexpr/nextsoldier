@@ -1,6 +1,6 @@
 -- NextBot2: the action at the root of a bot's Behavior (ENT.Behavior names it, in
 -- action_registry), which the bot adopts in place of GMod's CLuaBehaviour
--- (nextsoldier.engine.Adopt). The root is the entity's own behaviour, not a way into Lua
+-- (nextbot2.engine.Adopt). The root is the entity's own behaviour, not a way into Lua
 -- hooks: each update it does what a NextBot does every update (its pace), and it contains
 -- the class's first behaviour (ENT:InitialAction), which the engine starts before it. The
 -- NEXTBOT hooks (ENT:OnInjured, OnKilled, OnContact, ...) still fire: the binary keeps
@@ -18,7 +18,7 @@
 --   end
 --   ENT.Behavior = "Mine"
 
-local Action = nextsoldier.behavior.action
+local Action = nextbot2.behavior.action
 
 local Root = action_registry.Register("NextBot2", {})
 

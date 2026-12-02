@@ -16,7 +16,7 @@
 --   Untold(probe)          the events since last asked, reaches (REACHED) among them
 --   Describe(event, total) an event as a line of a debug step
 --   Report(probe, pos, now, map) -> the report once it is done
--- Carried over from nextsoldier.locomotion.probe (WetSands' lanes' probe), which it replaces.
+-- Carried over from nextbot2.locomotion.probe (WetSands' lanes' probe), which it replaces.
 local abs, floor, format, ipairs, sqrt = math.abs, math.floor, string.format, ipairs, math.sqrt
 
 local _M = {}

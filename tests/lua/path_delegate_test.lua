@@ -1,15 +1,15 @@
--- nextsoldier.locomotion.path_delegate under plain LuaJIT: TF2's PathFollower as a walker's
+-- nextbot2.locomotion.path_delegate under plain LuaJIT: TF2's PathFollower as a walker's
 -- delegate. It follows a route (reached waypoints passed, the farthest of the next few in a
 -- clear line made for, led back onto the route's line, the last held until reached, a walk no
 -- nearer its waypoint stalled) and hands each tick's point to its walker, which steers and
 -- approaches it, as PathFollower::Update hands its goal to ILocomotion::Approach. Run from the
 -- repository root:
 --   luajit tests/lua/path_delegate_test.lua
--- What a bot player's body arrives within (nextsoldier.body.player_body's ARRIVE), as the game
+-- What a bot player's body arrives within (nextbot2.body.player_body's ARRIVE), as the game
 -- has it when the module loads.
-nextsoldier = { body = { player_body = { ARRIVE = 16 } } }
-assert(loadfile("lua/nextsoldier/locomotion/path_delegate.lua"))("nextsoldier.locomotion.path_delegate")
-local Delegate = package.loaded["nextsoldier.locomotion.path_delegate"]
+nextbot2 = { body = { player_body = { ARRIVE = 16 } } }
+assert(loadfile("lua/nextbot2/locomotion/path_delegate.lua"))("nextbot2.locomotion.path_delegate")
+local Delegate = package.loaded["nextbot2.locomotion.path_delegate"]
 
 local T = { passed = 0, failed = 0 }
 
@@ -79,7 +79,7 @@ T.test("a waypoint below or above it is stood on across the ground", function()
 end)
 
 T.test("a waypoint is stood on as near as the body arrives", function()
-	T.eq(Delegate.ON, nextsoldier.body.player_body.ARRIVE, "ON is the body's ARRIVE")
+	T.eq(Delegate.ON, nextbot2.body.player_body.ARRIVE, "ON is the body's ARRIVE")
 end)
 
 T.test("a waypoint round a corner is passed only once it stands on it", function()

@@ -1,4 +1,4 @@
--- Vision (IVision) and attention. self.vision is whatever implements nextsoldier.components'
+-- Vision (IVision) and attention. self.vision is whatever implements nextbot2.components'
 -- vision interface: natively the bot's CLuaNextBotVision, in Rust (engine.NextBotVision:
 -- nextsoldier's native/src/nextbot/vision.rs), which looks, remembers, ranks and tells; a
 -- stand-in; or a class's own. This file is what that vision asks of a bot and its class, the
@@ -15,7 +15,7 @@
 --   :Violence(now)           how violent it is about it, from 0 to 1
 --   :Hurt(ent)  :Hear(ent, pos)  :Forget(ent)  :Reset()
 --
--- The bodies it may look at are the engine's roster, kept by nextsoldier.senses.sight once a
+-- The bodies it may look at are the engine's roster, kept by nextbot2.senses.sight once a
 -- game tick for every bot; the line traced and the PVS tested are the engine's own, from Rust.
 -- It never asks Lua: its class sets its relations, the threat it keeps to and its urgency, and
 -- hears its Events.
@@ -25,7 +25,7 @@
 -- lifetime, the focus held for its lifetime unless something more pressing asks. Its vision
 -- tells when the focus changes (OnFocus, OnFocusLost, last among its events), and only then are
 -- the clients told, who turn the head. A request to look at an entity is a run
--- (nextsoldier.body.watching): a coroutine that follows the entity's eyes for its lifetime,
+-- (nextbot2.body.watching): a coroutine that follows the entity's eyes for its lifetime,
 -- resumed once a look round. What asks, and how pressing each is, is its attention strategy,
 -- which a class swaps for its own (AttentionStrategy):
 --   interval            seconds between its looks round
@@ -38,11 +38,11 @@
 --   :Watch(bot, now)    or, in its place, a coroutine of its own: it attends, and
 --                       yields how long until it wants another say
 
-local Gaze = nextsoldier.body.gaze
-local Watching = nextsoldier.body.watching
-local ANSWER_YES = nextsoldier.behavior.action.ANSWER_YES
-local Host = nextsoldier.host
-local Sight = nextsoldier.senses.sight
+local Gaze = nextbot2.body.gaze
+local Watching = nextbot2.body.watching
+local ANSWER_YES = nextbot2.behavior.action.ANSWER_YES
+local Host = nextbot2.host
+local Sight = nextbot2.senses.sight
 
 -- The events its vision tells, by kind (the binary's names for them).
 local SIGHT, LOST_SIGHT, CONTACT, CONTACT_LOST = "OnSight", "OnLostSight", "OnContact", "OnContactLost"
@@ -83,13 +83,13 @@ local pvsCull = CreateConVar("nextbot2_vision_pvs", "1", FCVAR_ARCHIVE,
 
 local function TellCullByPVS(cull)
 	-- with no binary there is no vision to tell
-	local engine = nextsoldier.engine
+	local engine = nextbot2.engine
 	if engine and engine.SetCullByPVS then engine.SetCullByPVS(cull) end
 end
 
 TellCullByPVS(pvsCull:GetBool())
 cvars.AddChangeCallback("nextbot2_vision_pvs", function(_, _, value) TellCullByPVS(tonumber(value) ~= 0) end,
-	"nextsoldier.vision")
+	"nextbot2.vision")
 -- Periodic steps are phased by entity index over this many parts of their interval, so bots
 -- made together (a respawn wave) do not all look on one tick (PERFORMANCE §2.2 #1).
 local PHASES = 8
@@ -98,7 +98,7 @@ local function Hostile(disposition) return disposition == D_HT or disposition ==
 
 -------------------------------------------------------------------------------
 -- What it sets on its vision and hears from it: the vision never calls into Lua. The bodies it
--- looks at are every bot's (nextsoldier.senses.sight's roster).
+-- looks at are every bot's (nextbot2.senses.sight's roster).
 
 -- Its looks' urgency (ScanFactors: its hurry, its mode's violence and its adherence), and
 -- whether its battery leaves it the means to look often.
@@ -114,7 +114,7 @@ local function Looked(bot, quickness)
 	bot:SpendBattery("ScanCost", quickness ^ curve)
 end
 
--- A class's own sight, each in place of the native vision's where set (nextsoldier.senses.
+-- A class's own sight, each in place of the native vision's where set (nextbot2.senses.
 -- sight's Vision): reaction and memory (seconds), range and noticeNear (units), fieldOfView
 -- (degrees). A class that notices nothing out of sight sets noticeNear = 0. A key the vision
 -- does not know, or a value out of range, refuses the bot at its spawn, naming it.
@@ -140,7 +140,7 @@ function ENT:SetupVision()
 	self.vision = Sight.Vision(self, host)
 end
 
--- The native vision, as nextsoldier.components.Parts takes it: its bot's SetupVision's.
+-- The native vision, as nextbot2.components.Parts takes it: its bot's SetupVision's.
 local NATIVE = {
 	make = function(bot)
 		bot:SetupVision()
@@ -300,7 +300,7 @@ function ENT:Disposition(other) return self.vision:Disposition(other) end
 -- answer; violence, its mode's (ScenarioViolence; its own fighting its vision adds); adherence,
 -- full here (a class in a squad has its director's: base_nextsoldier).
 function ENT:ScanFactors(now)
-	local engine, hurry = nextsoldier.engine, 0
+	local engine, hurry = nextbot2.engine, 0
 	if self.state.debug and engine and engine.ShouldHurry(self) == ANSWER_YES then hurry = 1 end
 	return hurry, self:ScenarioViolence(now), 1
 end
@@ -336,7 +336,7 @@ function ENT:VisionPace(now) self.vision:SetUrgency(Urgency(self, now)) end
 -- The threat its orders keep to (their ThreatToKeep: a chase's target, a squad leader's enemy),
 -- pinned on its vision once a think (Think), which ranks it first; none, and it is let go.
 function ENT:VisionPin()
-	local keep = nextsoldier.engine.Query(self, "ThreatToKeep")
+	local keep = nextbot2.engine.Query(self, "ThreatToKeep")
 	self.vision:Pin(isentity(keep) and IsValid(keep) and keep or nil)
 end
 

@@ -2,7 +2,7 @@
 -- Travel as its stool says, a console's on its Task, and nb2_probe's on its Probe. What they
 -- ask of the follower: MayAct(), WantedBehavior() -> "Idle" or "Travel", UpdateToolBehavior(),
 -- UpdateTask(), UpdateProbe(). init.lua holds this as a local and gives InitialAction its first.
-local Action = nextsoldier.behavior.action
+local Action = nextbot2.behavior.action
 
 local _M = {}
 setfenv (1, _M)

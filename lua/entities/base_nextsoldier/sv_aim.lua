@@ -2,9 +2,9 @@
 -- BodyAim and HoldType), its state the body's aim and hand (Initialize). What it holds is
 -- sv_weapons'.
 
-local PlayerBody = nextsoldier.body.player_body
+local PlayerBody = nextbot2.body.player_body
 local Weapons = nextsoldier.body.weapons
-local Host = nextsoldier.host
+local Host = nextbot2.host
 
 -- The hold with no weapon.
 local HOLD_DEFAULT = "normal"
@@ -31,7 +31,7 @@ function ENT:HoldType()
 	return hold
 end
 
--- Its upper body aims as a hand does (nextsoldier.body.player_body's Pan, its host's
+-- Its upper body aims as a hand does (nextbot2.body.player_body's Pan, its host's
 -- marksmanship): at the enemy in sight, panned onto where it believes the enemy's centre is
 -- (its vision's estimate, of the centre; a projectile's meeting point, Weapons.Lead), shown apart from its
 -- legs by the model's aim_yaw and aim_pitch (held to their ranges); with none, straight
@@ -45,7 +45,7 @@ function ENT:BodyAim(now)
 	local aim, hand = body.aim, body.hand
 	if fighting then
 		local eye = self:GetEyePosition()
-		-- the vision tracks the enemy's centre (nextsoldier.senses.sight's World): its
+		-- the vision tracks the enemy's centre (nextbot2.senses.sight's World): its
 		-- estimate is the point to aim at, whatever the enemy's size
 		local at, moving = self:EstimateOf(enemy, now)
 		local point = { x = at.x, y = at.y, z = at.z }

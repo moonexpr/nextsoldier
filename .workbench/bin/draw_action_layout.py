@@ -35,7 +35,7 @@ NOTES = [
     (2, 7, ["the engine's links, written by its template code", "(InvokeUpdate, ApplyResult: SuspendFor, ChangeTo,", "Done); engine.Insert sets parent and child once"], "engine"),
     (8, 11, ["EventResult (0x20): an event's pending result,", "kept until the next update makes it;", "a reason is interned for good (engine.rs L128)"], "engine"),
     (12, 14, ["the engine's flags: engine.End reads started,", "IsSuspended answers Lua with suspended"], "engine"),
-    (16, 16, ["the slot of its Lua table: the registry's", "nextsoldier.engine.actions[id*2] = table, [id*2+1] = me"], "lua"),
+    (16, 16, ["the slot of its Lua table: the registry's", "nextbot2.engine.actions[id*2] = table, [id*2+1] = me"], "lua"),
     (17, 17, ["a native kind's own state", "(TacticalMonitor: never_retreats)"], "ours"),
     (18, 18, ["engine.End already ran OnEnd:", "the destructor's own does not run it again"], "ours"),
 ]

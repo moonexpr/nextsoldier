@@ -8,7 +8,7 @@
 -- admit]) -> each member's place within AMBUSH_REACH of the entrance, hidden, spacing apart, nearest
 -- it; Spring() (true the once), Sprung(). Its leggings' action is LegsAmbush: to its place at a run,
 -- there crouched; sprung, it fights from where it lies; falling back, it evacuates.
-local Action = nextsoldier.behavior.action
+local Action = nextbot2.behavior.action
 local Orders = nextsoldier.squad.orders
 local Radio = nextsoldier.squad.comms.radio
 local Legs = nextsoldier.squad.behaviors.legs

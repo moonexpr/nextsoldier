@@ -28,7 +28,7 @@
 -- build order (none before Places); WorksOf(kind); Claim(id, member) (true for its builder);
 -- Builder(id); SetBuilt(id, handle), Built(id), Object(id). Its leggings' action is LegsFortify: a builder to its work's
 -- stand at a run, there building; the rest to their places; falling back, it evacuates.
-local Action = nextsoldier.behavior.action
+local Action = nextbot2.behavior.action
 local Orders = nextsoldier.squad.orders
 local Legs = nextsoldier.squad.behaviors.legs
 local GroupIdentity = nextsoldier.behavior.group_identity

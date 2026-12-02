@@ -163,9 +163,9 @@ end
 
 local function run()
 	local ok = try("require", require, "nextsoldier")
-	local engine = nextsoldier and nextsoldier.engine
+	local engine = nextsoldier and nextbot2.engine
 	if not ok or not engine then
-		say("FAIL", "no nextsoldier.engine")
+		say("FAIL", "no nextbot2.engine")
 		return
 	end
 	if engine.refused then

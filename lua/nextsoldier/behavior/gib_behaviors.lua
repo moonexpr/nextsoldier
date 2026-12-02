@@ -33,7 +33,7 @@
 -- danger near point its squad should leave (nil for none), LegsContact() whether it is fighting
 -- an enemy now, and LegsSay(line) what it calls out. An order kind of the squad's
 -- (nextsoldier.squad) runs the action it registered (nextsoldier.squad.orders).
-local Action = nextsoldier.behavior.action
+local Action = nextbot2.behavior.action
 local GroupIdentity = nextsoldier.behavior.group_identity
 local SquadOrders = nextsoldier.squad.orders
 local Enum = core.enum

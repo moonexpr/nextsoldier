@@ -10,7 +10,7 @@ include("sv_aim.lua")
 include("sv_weapons.lua")
 local Intention = include("sv_intention.lua")
 
-local PlayerBody = nextsoldier.body.player_body
+local PlayerBody = nextbot2.body.player_body
 local Director = nextsoldier.squad.interactions.director
 local BaseClass = baseclass.Get("base_nextbot2")
 
@@ -48,7 +48,7 @@ end
 -- A soldier cuts none of its components (base_nextbot2's ENT.Cut): its intention runs from its
 -- root, looks through its vision and paths through its locomotion, and its aim and weapons are
 -- its body's. A class on it that cuts one is refused at its spawn.
-function ENT:NeededComponents() return nextsoldier.components.NAMES end
+function ENT:NeededComponents() return nextbot2.components.NAMES end
 
 -- Its looks' factors (base_nextbot2's), with its squad's adherence to its director: a squad whose
 -- commander fails the director's commands looks the harder, every member of it.

@@ -13,7 +13,7 @@
 --   :Forget(key)  :Reset()
 --
 -- self.state.body is what a class keeps of its own on its body (base_nextsoldier's weapons
--- and aim). self.body is whatever implements nextsoldier.components' body interface: this
+-- and aim). self.body is whatever implements nextbot2.components' body interface: this
 -- native one (Body.NATIVE), a stand-in, or a class's own; the rest of the bot reaches it only
 -- through the ENT methods below.
 
@@ -134,13 +134,13 @@ function Body.Form(bot)
 	return setmetatable({ bot = bot }, BodyState)
 end
 
--- The native body, as nextsoldier.components.Parts takes it: CLuaNextBotBody over its form's
+-- The native body, as nextbot2.components.Parts takes it: CLuaNextBotBody over its form's
 -- hull (Body.Form first), which it needs: an error where the binary has none or refuses it.
 Body.NATIVE = {
 	make = function(bot)
-		local engine = nextsoldier.engine
+		local engine = nextbot2.engine
 		if not (engine and engine.NextBotBody) then
-			error("nextsoldier.engine has no NextBotBody" .. (engine and engine.refused and ": " .. engine.refused or ""), 0)
+			error("nextbot2.engine has no NextBotBody" .. (engine and engine.refused and ": " .. engine.refused or ""), 0)
 		end
 		local hullMins, hullMaxs = bot:_Hull()
 		return engine.NextBotBody(bot, {
@@ -184,7 +184,7 @@ function ENT:GetEyePosition()
 	return self:GetPos() + Vector(0, 0, self:IsCrouching() and CROUCH_EYE_HEIGHT or EYE_HEIGHT)
 end
 
--- Where its eyes are for others' looks (nextsoldier.senses.sight's snapshot, every tick for
+-- Where its eyes are for others' looks (nextbot2.senses.sight's snapshot, every tick for
 -- every bot): its eyes attachment's offset from its origin, found once (EyeOffset), turned
 -- with it, lowered as it crouches; no bone setup, as GetEyePosition's attachment costs.
 function ENT:SightEyes()

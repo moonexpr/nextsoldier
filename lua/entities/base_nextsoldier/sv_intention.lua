@@ -4,7 +4,7 @@
 -- JoinFaction, SetFactionRelationship...): it joins its class's factions as it is made,
 -- and hates each one's enemy.
 
-local Ranges = nextsoldier.behavior.intention
+local Ranges = nextbot2.behavior.intention
 local Host = nextsoldier.host
 
 -- How far it backs off from its enemy while its battery is exhausted.

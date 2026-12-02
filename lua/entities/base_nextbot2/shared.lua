@@ -5,7 +5,7 @@
 --
 -- What it has that base_nextbot does not:
 --   its root      the engine's own Behavior holds an Action of ours at its root, in place of
---                 GMod's CLuaBehaviour (nextsoldier.engine.Adopt, addons/nextsoldier/native's
+--                 GMod's CLuaBehaviour (nextbot2.engine.Adopt, addons/nextsoldier/native's
 --                 root.rs), so its behaviours are engine Actions all the way up: the engine
 --                 starts, updates, suspends and ends them, walks its queries through them and
 --                 hands them events. The NEXTBOT hooks (OnInjured, OnKilled, OnContact, ...)
@@ -21,8 +21,8 @@
 --   body          its hull and posture, its animation by hold type and jump phase, its eyes
 --                 (sv_body)
 --
--- It needs NextSoldier's binary (nextsoldier.engine): a bot spawned without it says so and is
--- removed. It reads its host (nextsoldier.host) for how a body steps and jumps, the clearance
+-- It needs NextSoldier's binary (nextbot2.engine): a bot spawned without it says so and is
+-- removed. It reads its host (nextbot2.host) for how a body steps and jumps, the clearance
 -- a path is priced by, and what it collides with.
 --
 -- A class sets ENT.Base = "base_nextbot2", the profile values it changes (the *Defaults
@@ -59,7 +59,7 @@ ENT.BodyDefaults = {
 	Model = "models/player/kleiner.mdl",
 }
 
--- Its battery (nextsoldier.behavior.battery: its fatigue, and the budget of its costly work):
+-- Its battery (nextbot2.behavior.battery: its fatigue, and the budget of its costly work):
 -- its capacity, recharge a second, the charge it is spent at and the one it recovers at; what
 -- its actions cost (a sprint a second above its walk, a look at the shortest interval, a path
 -- computed, a climb) and what clever play gives back (a manoeuvre made unseen, an ambush).

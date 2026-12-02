@@ -1,10 +1,10 @@
 -- Locomotion (ILocomotion): the path followed, priced by the class, and the
 -- climbs (moves along a curve carried out over ticks: ledges, gaps, ladders, sv_jumps) that move it
 -- while its path waits. Its state is self.state.loco, the native implementation
--- of nextsoldier.components' locomotion interface (Loco.NATIVE): the bot asks it
+-- of nextbot2.components' locomotion interface (Loco.NATIVE): the bot asks it
 -- through the ENT methods below, and it asks the bot (never its vision or body).
 --
--- Three tools move it, each a mode of nextsoldier.locomotion.pursuit:
+-- Three tools move it, each a mode of nextbot2.locomotion.pursuit:
 --   ChasePath(target)    a moving target: led, repathed often, approached
 --                        straight on once close
 --   FollowPath(goal)     a goal that stands, or nearly
@@ -15,10 +15,10 @@ local Ladder = include("sv_ladder.lua")
 local Model = include("sv_model.lua")
 local Motion = include("sv_motion.lua")
 local MotionEngine = include("sv_motion_engine.lua")
-local Host = nextsoldier.host
-local RouteRecord = nextsoldier.debug.route_record
+local Host = nextbot2.host
+local RouteRecord = nextbot2.debug.route_record
 local Cooldowns = timer.cooldowns
-local Components = nextsoldier.components
+local Components = nextbot2.components
 
 local CHASE, FOLLOW, PRECISE = Path.Mode("chase"), Path.Mode("follow"), Path.Mode("precise")
 -- A path's segment types (Path:GetAllSegments) climbed or jumped (sv_jumps).
@@ -95,7 +95,7 @@ function Loco:Update(now)
 	Motion.Tick(self.motion, self.engine, now)
 end
 
--- The native locomotion, as nextsoldier.components.Parts takes it: a life's state for its bot
+-- The native locomotion, as nextbot2.components.Parts takes it: a life's state for its bot
 -- (made again each life), which needs a body, since its paths are priced for a hull that
 -- crouches where the mesh says (Host's PathClearance) and a ladder into a crouch area crouches it.
 Loco.NATIVE = {
@@ -169,7 +169,7 @@ local PATH_LINKS = CreateConVar("nextbot2_path_links", tostring(Path.SEARCH_LINK
 -- for a search that did not reach it.
 local GOAL_AREA_REACH = 200
 
--- A search recorded for nb2_routes (bot.RouteRecorder, nextsoldier.debug.route_record): each
+-- A search recorded for nb2_routes (bot.RouteRecorder, nextbot2.debug.route_record): each
 -- price its generator answers with the areas it read, then the path's areas, handed to the
 -- recorder. Wrap(cost) -> the generator recording; Finish(path, found).
 local function RouteRecording(bot, goal)
@@ -241,7 +241,7 @@ local function ComputePath(bot, path, goal)
 	local watch = bot.DebugPathWatch
 	-- priced by the engine's own search with no Lua a link (engine.ComputePath), where its cost
 	-- needs none and no debugger records each link's cost, nor nb2_routes the search
-	local engine = nextsoldier.engine
+	local engine = nextbot2.engine
 	local recorded = bot.RouteRecorder ~= nil
 	local spec = engine.ComputePath and not (watch and watch.costs) and not recorded and bot:NativePathSpec(bound, links)
 	local generator = not spec and bot:GetPathGenerator(nil, bound, links) or nil
@@ -579,7 +579,7 @@ function ENT:IsOnGround() return self.loco:IsOnGround() end
 function ENT:OnComputePath(from, to, ladder) return nil end
 local DEFAULT_ON_COMPUTE_PATH = ENT.OnComputePath
 
--- Its path's cost, as data: the spec nextsoldier.locomotion.path_cost.New takes, and the
+-- Its path's cost, as data: the spec nextbot2.locomotion.path_cost.New takes, and the
 -- Lua twin below reads. Its hull's clearance (each destination and opening traced once a
 -- hull, the verdict kept); the mode's strategy (cost), else the base rule: the length of each
 -- link or the ladder it climbs, plus OnComputePath, a link rising past its jump or falling
@@ -615,7 +615,7 @@ end
 -- The cost its path search takes (Path:Compute's generator): cost, the mode's strategy (nil:
 -- the base rule), within bound and links (nil: none). The Lua twin, unless the class asks for the native
 -- (ENT.NativePathCost) and the binary reads the engine's areas directly
--- (nextsoldier.locomotion.path_cost.Direct). Live, the two price a full-mesh search alike
+-- (nextbot2.locomotion.path_cost.Direct). Live, the two price a full-mesh search alike
 -- (2.0 against 2.1 ms warm, the same routes), the native's first runs slower, and what a link
 -- still costs is the Lua each calls (the class's OnComputePath, a ladder's IsValid): so the
 -- twin stays the default until the native beats it.
@@ -623,7 +623,7 @@ ENT.NativePathCost = false
 
 function ENT:GetPathGenerator(cost, bound, links)
 	local spec = self:PathCostSpec(cost, bound, links)
-	local native = nextsoldier.locomotion.path_cost
+	local native = nextbot2.locomotion.path_cost
 	if self.NativePathCost and native and native.Direct then return native.New(spec) end
 	return Model.PricedInLua(spec)
 end

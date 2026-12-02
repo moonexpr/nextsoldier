@@ -1,6 +1,6 @@
 -- Speech: what a bot says by the response rules (lua/autorun/server/responserules.lua,
 -- the ResponseRules service), and the line played: a sound (speak), one of a sentence
--- group's sentences (sentence: nextsoldier.body.sentences, from the game's
+-- group's sentences (sentence: nextbot2.body.sentences, from the game's
 -- scripts/sentences.txt), or text (print, a placeholder). Its state is self.state.speech:
 -- its speaker, whose contexts its rules apply.
 --
@@ -8,7 +8,7 @@
 --     or nil; criteria over its own (SpeechCriteria)
 --   ENT:SpeechCriteria() -> its criteria set: healthfrac, randomnum; a class adds its own
 --     (its affiliation and voice) and calls this through
-local Sentences = nextsoldier.body.sentences
+local Sentences = nextbot2.body.sentences
 
 local Speech = {}
 

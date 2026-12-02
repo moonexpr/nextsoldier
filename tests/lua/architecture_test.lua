@@ -1,10 +1,10 @@
 -- base_nextbot2's components as the source has them, under plain LuaJIT: each native
--- implementation answers its interface (nextsoldier.components.INTERFACES), and no component
+-- implementation answers its interface (nextbot2.components.INTERFACES), and no component
 -- reaches another's object or state: only the bot's composition root (init.lua) and the
 -- component's own file touch it, and the rest ask the bot. Run from the repository root:
 --   luajit tests/lua/architecture_test.lua
-assert(loadfile("lua/nextsoldier/components.lua"))("nextsoldier.components")
-local Components = package.loaded["nextsoldier.components"]
+assert(loadfile("lua/nextbot2/components.lua"))("nextbot2.components")
+local Components = package.loaded["nextbot2.components"]
 
 local ENTITIES = "lua/entities/"
 -- The base, the soldier on it and the classes on them: every Lua file in their folders, found
@@ -77,11 +77,12 @@ local OWNED = {
 	},
 	{
 		-- not state.body, what a class keeps of its own on its body (base_nextsoldier's weapons),
-		-- nor nextsoldier.body, the library's collection
+		-- nor nextbot2.body or nextsoldier.body, the libraries' collections
 		what = "the body (self.body)",
 		pattern = "[%w_]+%.body%f[^%w_]",
 		except = {
 			["state.body"] = true,
+			["nextbot2.body"] = true,
 			["nextsoldier.body"] = true,
 		},
 		owners = { "base_nextbot2/body/" },

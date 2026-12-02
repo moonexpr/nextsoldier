@@ -23,7 +23,7 @@ ENT.BodyDefaults =
 }
 
 -- The yes-or-no queries the stool's boxes answer for it.
-ENT.Queries = nextsoldier.behavior.YES_NO_QUERIES
+ENT.Queries = nextbot2.behavior.YES_NO_QUERIES
 
 -- base_nextbot2's table as it registered (its fields are not yet this one's while it loads).
 local Base = scripted_ents.GetStored ("base_nextbot2").t

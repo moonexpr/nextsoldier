@@ -9,7 +9,7 @@
 --   SquadMemberListen    ShouldAttack NO, until the order no longer awaits its leader
 --   SquadMemberCombat    ShouldAttack YES, until a new mission awaits its leader
 -- Its order is me:LegsOrder() (nil for none); it calls out by me:LegsSay(line, call).
-local Action = nextsoldier.behavior.action
+local Action = nextbot2.behavior.action
 local Orders = nextsoldier.squad.orders
 local Command = nextsoldier.squad.interactions.command
 module ("nextsoldier.squad.behaviors.member")

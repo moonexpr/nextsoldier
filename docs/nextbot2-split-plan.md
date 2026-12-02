@@ -1,6 +1,10 @@
 # NextBot2 apart from NextSoldier
 
-**Status: planned, awaiting the operator's approval of §4 (the native interface).**
+**Status: §4 approved (2026-12-02); phases 0–2 done (Lua: `lua/nextbot2/`, `nextbot2.*`, held by
+`tests/nextbot2_stands_alone_test.lua` and the layers test); phase 3 next. The debug layer's
+console commands become `nb2_*` (the operator): `nb2_debug_select` (since
+`nb2_select` is the trace layer's), `nb2_debug`, `nb2_debug_filter`,
+`nb2_dump`, `nb2_behavior_print`.**
 
 **Goal (the operator, 2026-12-02):** "an architecture which permits running a
 plain NextBot2 set-up without needing any NextSoldier code." A server with
@@ -204,7 +208,45 @@ soldiers fighting as before).
    `nextbot2_api`/`nextbot2` crates; NextSoldier depends on it as it does
    on foundation.
 
-## 6. Open questions
+## 6. Nav annotations (the operator, 2026-12-02)
+
+"Ephemeral navigation mesh annotations with an entity filter ... so nb2
+entities can drop in world annotations using Lua to help guide nextbots ...
+generic instead of assault, ambush, etc.: `no_pass`, `avoid_pass`,
+`prefer_pass`, `must_pass`."
+
+And: "ephemeral annotations are logical entities with a radius, type, and
+filter for entities, players, and teams (for sandcastle)."
+
+NextBot2 keeps the war's marks' mechanism (`features.aiwar.marks`: an
+`avoid` mark closes areas as a disabled hazard) but none of their nouns: an
+annotation is a logical (point) entity, made by Lua and never by the map's
+brushes, with a radius (the nav areas it covers), a type (the four kinds
+below) and a filter naming whom it binds: entities (classes or instances),
+players, and teams (Sandcastle's). It has a life in seconds and despawns once
+it expires ("they despawn once they expire"), or sooner when removed. It is Source's own
+design, generalised: `nav_entities.cpp`'s `func_nav_avoid` and
+`func_nav_prefer` (`CFuncNavCost`: a cost on the areas a brush covers, for
+the bots its `tags` and team name), `func_nav_blocker`, and TF2's
+`func_nav_prerequisite` (a place a bot must go first). Wetsands' handling of
+them (`features/npc/sv_blockers.lua`) is the first caller to fold onto it.
+
+| Kind | Path cost (`wetsands.navsearch`'s told) | Source's |
+|---|---|---|
+| `no_pass` | the areas closed | `func_nav_blocker` |
+| `avoid_pass` | the areas' cost multiplied up | `func_nav_avoid` |
+| `prefer_pass` | the areas' cost multiplied down | `func_nav_prefer` |
+| `must_pass` | not a cost: the route goes through the area first, a waypoint the search is split at | `func_nav_prerequisite` |
+
+The filter is parsed once as the annotation is made, into sets the search
+reads without asking Lua: entity classes and entities, players (a bot player
+is one), teams. A NextBot2 entity (or any Lua) drops one as it would spawn
+any logical entity; the told a team's searches hold (`navsearch.Told`) is
+rebuilt from the live annotations when one changes, never per search.
+Scheduled after phase 2, its own plan and tests; the war's marks then become
+annotations of these kinds plus the war's own meaning.
+
+## 7. Open questions
 
 1. **The interface** (§4): approve, or take the one-DLL feature build instead.
 2. **Console names.** The debug layer's commands are already `nb2_*`; its

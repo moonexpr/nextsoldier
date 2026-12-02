@@ -15,7 +15,7 @@ local Task = include ("behavior/sv_task.lua")
 local Probe = include ("behavior/sv_probe.lua")
 
 local BaseClass = baseclass.Get ("base_nextbot2")
-local Behavior = nextsoldier.behavior
+local Behavior = nextbot2.behavior
 
 -- Its reports, under the server's data/ (one JSON file a task).
 local REPORTS = "nextsoldier/pathfollower/"
