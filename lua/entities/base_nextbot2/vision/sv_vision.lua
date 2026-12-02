@@ -1,6 +1,6 @@
 -- Vision (IVision) and attention. self.vision is whatever implements nextbot2.components'
 -- vision interface: natively the bot's CLuaNextBotVision, in Rust (engine.NextBotVision:
--- nextsoldier's native/src/nextbot/vision.rs), which looks, remembers, ranks and tells; a
+-- nextsoldier's native/src/nb_vision/nextbot_vision.rs), which looks, remembers, ranks and tells; a
 -- stand-in; or a class's own. This file is what that vision asks of a bot and its class, the
 -- class's hooks it tells in turn, and the ENT methods through which the rest of the bot asks it
 -- (Sees, Recognizes, EstimateOf, Violence, GetEnemy).

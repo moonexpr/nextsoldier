@@ -52,11 +52,11 @@ local function Covers(methods, name, what)
 end
 
 Test("test_native_vision_answers_its_interface", function()
-	Covers(NativeMethods(Read("native/src/nextbot_bind.rs"), "NextBotVision"), Components.VISION, "CLuaNextBotVision")
+	Covers(NativeMethods(Read("native/src/engine/nextbot_bind.rs"), "NextBotVision"), Components.VISION, "CLuaNextBotVision")
 end)
 
 Test("test_native_body_answers_its_interface", function()
-	Covers(NativeMethods(Read("native/src/nextbot_bind.rs"), "NextBotBody"), Components.BODY, "CLuaNextBotBody")
+	Covers(NativeMethods(Read("native/src/engine/nextbot_bind.rs"), "NextBotBody"), Components.BODY, "CLuaNextBotBody")
 end)
 
 Test("test_native_locomotion_answers_its_interface", function()

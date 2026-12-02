@@ -1,5 +1,5 @@
 -- Body (IBody): its hull and posture, its animation, its head's attention. self.body is the
--- bot's CLuaNextBotBody, in Rust (engine.NextBotBody: nextsoldier's native/src/nextbot/body.rs):
+-- bot's CLuaNextBotBody, in Rust (engine.NextBotBody: nextsoldier's native/src/nb_body/nextbot_body.rs):
 -- it keeps its posture and hull, picks what its animation plays each tick and keeps what its
 -- head is asked to look at; this file is what that body asks of a bot and its class
 -- (BodyHost), and the class's own hooks for it (BodyAim, HoldType: base_nextsoldier's sv_aim

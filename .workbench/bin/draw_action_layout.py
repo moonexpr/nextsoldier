@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Draws docs/img/action-layout.svg: Action<CLuaNextBot> and our LuaAction as a
-memory map, from the offsets in native/src/layout.rs. Run from the repo root."""
+memory map, from the offsets in native/src/memory/layout.rs. Run from the repo root."""
 from html import escape
 
 TALL, ROW, TOP, X_OFF, X_BOX, W_BOX, X_NOTE = {0, 1, 16, 17, 18}, 26, 74, 118, 128, 360, 524
@@ -85,7 +85,7 @@ def main():
            '  <defs><pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">'
            '<line class="hatchline" x1="0" y1="0" x2="0" y2="6"/></pattern></defs>',
            '  <text class="head" x="20" y="34">LuaAction (0x80) = Action&lt;CLuaNextBot&gt; (0x68) + ours</text>',
-           '  <text class="dim" x="20" y="54">win64 server.dll, as #[repr(C)] in native/src/layout.rs; one row is one 8-byte word unless noted</text>']
+           '  <text class="dim" x="20" y="54">win64 server.dll, as #[repr(C)] in native/src/memory/layout.rs; one row is one 8-byte word unless noted</text>']
     for i, field in enumerate(FIELDS):
         y = row_y(i)
         if field is None:

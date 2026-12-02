@@ -23,7 +23,7 @@
   </style>
   <defs><pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line class="hatchline" x1="0" y1="0" x2="0" y2="6"/></pattern></defs>
   <text class="head" x="20" y="34">LuaAction (0x80) = Action&lt;CLuaNextBot&gt; (0x68) + ours</text>
-  <text class="dim" x="20" y="54">win64 server.dll, as #[repr(C)] in native/src/layout.rs; one row is one 8-byte word unless noted</text>
+  <text class="dim" x="20" y="54">win64 server.dll, as #[repr(C)] in native/src/memory/layout.rs; one row is one 8-byte word unless noted</text>
   <rect class="ours" x="128" y="76" width="360" height="34" rx="3"/>
   <text class="off" x="118" y="97">0x00</text>
   <text class="t" x="140" y="97">vtable</text>

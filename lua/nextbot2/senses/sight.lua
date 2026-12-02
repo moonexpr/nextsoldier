@@ -1,8 +1,8 @@
 -- Sight, on the server: a NextBot's CLuaNextBotVision (engine.NextBotVision, in Rust:
--- native/src/nextbot/vision.rs), and the world it looks at. The vision looks, remembers, ranks
+-- native/src/nb_vision/nextbot_vision.rs), and the world it looks at. The vision looks, remembers, ranks
 -- and tells, and never calls into Lua. The bodies it may look at are read by Rust every tick,
 -- as Lua keeps them (engine.SightKeep, below); the line traced and the PVS tested are the
--- engine's own (native/src/engine_world.rs); whether looks cull by the PVS is one setting for
+-- engine's own (native/src/engine/world.rs); whether looks cull by the PVS is one setting for
 -- the server, which base_nextbot2's nextbot2_vision_pvs tells it (engine.SetCullByPVS).
 --
 -- A vision is made for a CLuaNextBot (base_nextbot2's) or a NextSoldier bot player

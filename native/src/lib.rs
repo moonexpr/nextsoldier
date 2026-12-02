@@ -1,73 +1,38 @@
 //! `gmsv_nextbot2_win64.dll`: NextBot2 on the engine's own NextBot system (other builds load
-//! without the binding: `unbound`).
+//! without the binding: `engine::unbound`).
 //! A CLuaNextBot already runs IIntention > Behavior > Action, with one Action on
 //! it, CLuaBehaviour, which only calls Lua. This binary builds more Action objects,
 //! whose hooks are Lua tables' methods, and links them under it: the engine then
 //! starts, updates, suspends, ends and deletes them. A bot player has no statechart
 //! of its own, so `player.CreateNextBot2` gives it one. A NextBot may instead adopt a root
-//! of ours in CLuaBehaviour's place (`engine.Adopt`, `root`): base_nextbot2's way.
-//! Kinds of action implemented natively register at runtime (`kinds`), this binary's and
-//! another's (`gmsv_nextsoldier`'s), through the interface it publishes
-//! (`nextbot2_api::interface`).
+//! of ours in CLuaBehaviour's place (`engine.Adopt`, `nb_intention::root`): base_nextbot2's way.
+//! Kinds of action implemented natively register at runtime (`nb_intention::kinds`), this
+//! binary's and another's (`gmsv_nextsoldier`'s), through the interface it publishes
+//! (`nextbot2_api::engine::interface`).
+//!
+//! Its modules, by what they are about:
+//!
+//! ```text
+//! nb_intention   IIntention > Behavior > Action: the stacks, the root, the kinds, the acts
+//! nb_body        IBody: where a head looks and what it reaches, a CLuaNextBot's body
+//! nb_locomotion  ILocomotion: paths (cost, compute) and a group's spacing
+//! nb_vision      IVision: what a bot sees and knows, whom it is hostile to
+//! nb_player      a bot player: INextBotPlayerInput, its keys driven, its components from Lua
+//! memory         the binary as laid out: layouts, RTTI, x86, vtable swaps
+//! engine         the binding to server.dll and Lua: what Lua calls, the engine's world
+//! utils          library values: the roster, the handles the engine passes
+//! debug          the probe
+//! ```
 
-#[cfg(test)]
-mod act_layout_binary;
-pub mod action_layout;
-pub mod actor;
-pub mod area_layout;
-pub mod behavior;
-pub mod body;
-pub mod component;
-// only the win64 binding hooks the engine; other builds compile it for its tests
-pub mod actors;
-#[cfg_attr(not(all(windows, target_arch = "x86_64")), allow(dead_code))]
-pub(crate) mod hook;
-pub mod image;
-pub mod kinds;
-pub mod layout;
-pub mod locomotion;
-pub mod nextbot;
-pub mod path_compute;
-pub mod path_cost;
-pub(crate) mod path_cost_bind;
-pub mod player_input;
-pub mod player_locomotion;
-pub mod player_posture;
-pub mod root;
-pub mod roster;
-pub mod trace;
-pub mod vision;
-pub mod x86;
-
-// what the engine shares with the binaries that add kinds to it, at their old paths
-pub use nextbot2_api::{act_layout, outcome, types};
-
-#[cfg(all(windows, target_arch = "x86_64"))]
-pub(crate) mod engine;
-
-#[cfg(all(windows, target_arch = "x86_64", feature = "probe"))]
-pub(crate) mod probe_bind;
-
-#[cfg(all(windows, target_arch = "x86_64"))]
-pub(crate) mod actor_bind;
-
-#[cfg(all(windows, target_arch = "x86_64"))]
-pub(crate) mod engine_world;
-
-#[cfg(all(windows, target_arch = "x86_64"))]
-pub(crate) mod nextbot_bind;
-
-#[cfg(all(windows, target_arch = "x86_64"))]
-pub(crate) mod actors_bind;
-
-#[cfg(all(windows, target_arch = "x86_64"))]
-pub(crate) mod path_compute_bind;
-
-#[cfg(all(windows, target_arch = "x86_64"))]
-pub(crate) mod drive_bind;
-
-#[cfg(not(all(windows, target_arch = "x86_64")))]
-pub mod unbound;
+pub mod debug;
+pub mod engine;
+pub mod memory;
+pub mod nb_body;
+pub mod nb_intention;
+pub mod nb_locomotion;
+pub mod nb_player;
+pub mod nb_vision;
+pub mod utils;
 
 /// Stock Lua's entry point (`package.loadlib`), for the LuaJIT tests: the module's
 /// table laid out as the globals, installing nothing.
@@ -83,7 +48,7 @@ pub unsafe extern "C-unwind" fn luaopen_nextbot2(l: foundation::lua::L) -> std::
     (api.createtable)(l, 0, 1);
     // nextbot2.body.attention and nextbot2.locomotion.path_cost, at their globals, as a
     // server has them
-    body::attention_bind::provide(l);
-    path_cost_bind::provide(l);
+    nb_body::attention_bind::provide(l);
+    nb_locomotion::path_cost_bind::provide(l);
     1
 }

@@ -1,4 +1,4 @@
--- What a head attends to, the Lua twin of native/src/body/attention.rs: a
+-- What a head attends to, the Lua twin of native/src/nb_body/attention.rs: a
 -- server with NextSoldier's binary has the native one at this global, which
 -- keeps this contract, and this file is not loaded there (sh_init.lua).
 --

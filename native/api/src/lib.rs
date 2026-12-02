@@ -1,14 +1,16 @@
 //! `nextbot2_api`: what NextBot2's engine (`gmsv_nextbot2`) and a binary adding kinds of
-//! action to it (`gmsv_nextsoldier`) share. The `#[repr(C)]` interface table the engine fills
-//! and hands over (`interface`), an Action's layout (`action`), the `Act` trait a kind is
-//! written as and the lifting that answers its hooks in the engine's vtables (`act`,
-//! `act_layout`, `lift`), and the values they pass (`types`, `outcome`). It holds no engine
-//! state: its one static is the pointer to the interface, one per binary that links it.
+//! action to it (`gmsv_nextsoldier`) share. It holds no engine state: its one static is the
+//! pointer to the interface, one per binary that links it. Its modules, by what they are
+//! about:
+//!
+//! ```text
+//! nb_intention  the acts a kind is written as (`act`) and what they tell the engine (`outcome`)
+//! memory        an Action's layout (`action`) and where each hook sits in its vtables (`act_layout`)
+//! engine        the #[repr(C)] interface table (`interface`) and the lifting over it (`lift`)
+//! utils         the values the engine passes (`types`)
+//! ```
 
-pub mod act;
-pub mod act_layout;
-pub mod action;
-pub mod interface;
-pub mod lift;
-pub mod outcome;
-pub mod types;
+pub mod engine;
+pub mod memory;
+pub mod nb_intention;
+pub mod utils;

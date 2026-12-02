@@ -1,0 +1,565 @@
+//! `nextbot2.locomotion.path_cost`, native: the cost function `Path:Compute` calls for each
+//! link it expands, priced as base_nextbot2's Lua composition prices it (`ENT:GetPathGenerator`,
+//! its twin and oracle), with no Lua run per link once the hull's clearance is known.
+//!
+//!   nextbot2.locomotion.path_cost.New(spec) -> cost(area, fromArea, ladder, elevator, length)
+//!   nextbot2.locomotion.path_cost.Direct     whether it reads the engine's areas directly
+//!   nextbot2.locomotion.path_cost.DirectRefused   why not, where the binding said
+//!
+//! `spec` (read once, at New):
+//!   bound            a route dearer than this is refused (nil: none)
+//!   links            the most links one search prices: past it each is refused, so the
+//!                    engine builds its path to the closest area reached (nil: no limit)
+//!   clearance        the hull's clearance (nav_clearance): its memo tables `areas[id]` and
+//!                    `links[fromId][toId]` read directly; a miss asks its `Area`/`Link`, which
+//!                    fill them (nil: every move fits)
+//!   cost             the mode's strategy, called (area, fromArea, ladder, elevator, length,
+//!                    fits) in place of the base rule below (nil: the base rule)
+//!   jumpHeight, deathDropHeight
+//!                    the base rule's walkable rise (required without `cost`)
+//!   sprints          the laid sprint jumps, a plain table `sprints[fromId][toId]` (nav_gaps'
+//!                    SprintLinks), read raw (nil: none)
+//!   sprintJump       (fromId, toId) -> whether the bot makes that sprint jump, asked once a
+//!                    link and remembered (nil: it makes none, and a laid one is refused)
+//!   extra            (fromArea, area, ladder) -> what its class adds to a move, or below 0 to
+//!                    refuse it (`OnComputePath`; nil: nothing)
+//!
+//! An area is read one of two ways. Direct, where the binding read GMod's NavArea layout at bind
+//! (`area_layout`, win64's): GMod's own getter gives the CNavArea at the stack index, its id,
+//! cost so far and centre are read as fields, and the rise is the engine's own
+//! `ComputeAdjacentConnectionHeightChange`. Else through the area's methods, as the Lua twin asks
+//! them: what every other build does, the tests' fake areas among them. Asked through the C API,
+//! the methods cost more a link than the twin (live, 4.6 against 4.0 us), so the base takes the
+//! native only Direct.
+
+use crate::memory::area_layout::AreaLayout;
+use crate::nb_locomotion::path_cost::{base_price, link_length, past_bound, Limits, IMPASSABLE};
+use foundation::lua::{
+    api, push_str, raise_where, CFunction, GLOBALSINDEX, L, TBOOLEAN, TFUNCTION, TNIL, TNUMBER,
+    TTABLE,
+};
+use foundation::module;
+use std::ffi::{c_int, CStr};
+use std::sync::OnceLock;
+
+/// The engine's functions as the binding calls them: win64's ABI where there is a binding; a
+/// stand-in elsewhere, where none is ever set.
+#[cfg(all(windows, target_arch = "x86_64"))]
+mod abi {
+    pub type GetArea = unsafe extern "win64" fn(std::ffi::c_int) -> *const u8;
+    pub type HeightChange = unsafe extern "win64" fn(*const u8, *const u8) -> f32;
+}
+#[cfg(not(all(windows, target_arch = "x86_64")))]
+mod abi {
+    pub type GetArea = unsafe extern "C" fn(std::ffi::c_int) -> *const u8;
+    pub type HeightChange = unsafe extern "C" fn(*const u8, *const u8) -> f32;
+}
+
+/// The engine's areas as the binding read them: GMod's getter, the engine's rise, the fields.
+#[cfg_attr(not(all(windows, target_arch = "x86_64")), allow(dead_code))]
+pub(crate) struct Direct {
+    get_area: abi::GetArea,
+    pub(crate) height_change: abi::HeightChange,
+    pub(crate) layout: AreaLayout,
+}
+
+/// Set once, by the binding, before the module is published: the layout, or why not.
+static DIRECT: OnceLock<Result<Direct, String>> = OnceLock::new();
+
+/// The binding's word on the areas (`area_layout::read` over the running server.dll, at
+/// `base`): read directly from now on, or the reason it is not.
+///
+/// # Safety
+/// `base` is server.dll's load address, the layout read from that same image.
+#[cfg_attr(not(all(windows, target_arch = "x86_64")), allow(dead_code))]
+pub(crate) unsafe fn set_direct(base: usize, layout: Result<AreaLayout, String>) {
+    let direct = layout.map(|layout| Direct {
+        get_area: std::mem::transmute::<usize, abi::GetArea>(base + layout.get_area),
+        height_change: std::mem::transmute::<usize, abi::HeightChange>(base + layout.height_change),
+        layout,
+    });
+    let _ = DIRECT.set(direct);
+}
+
+pub(crate) fn direct() -> Option<&'static Direct> {
+    DIRECT.get().and_then(|direct| direct.as_ref().ok())
+}
+
+/// What `New` read of its spec, kept in the cost function's first upvalue.
+#[derive(Clone, Copy)]
+struct Spec {
+    bound: f64,
+    /// Links still to be priced before each is refused (f64: nil is infinity).
+    links: f64,
+    limits: Option<Limits>,
+    clearance: bool,
+    cost: bool,
+    sprints: bool,
+    sprint_jump: bool,
+    extra: bool,
+}
+
+/// The cost function's upvalues: its Spec, the spec table, the sprint jumps it has been told.
+const SPEC: c_int = GLOBALSINDEX - 1;
+const TABLE: c_int = GLOBALSINDEX - 2;
+const SPRINTS_TOLD: c_int = GLOBALSINDEX - 3;
+
+/// The cost function's arguments, as `Path:Compute` passes them.
+const AREA: c_int = 1;
+const FROM: c_int = 2;
+const LADDER: c_int = 3;
+const LENGTH: c_int = 5;
+
+/// Lua 5.1's LUA_REGISTRYINDEX: indices at or below it are pseudo-indices.
+const REGISTRYINDEX: c_int = -10000;
+
+unsafe fn kind_of(l: L, table: c_int, name: &CStr) -> c_int {
+    let api = api();
+    (api.getfield)(l, table, name.as_ptr());
+    let kind = (api.type_of)(l, -1);
+    (api.settop)(l, -2);
+    kind
+}
+
+/// The spec's number `name`; nil gives `absent`, anything else is the caller's mistake.
+unsafe fn spec_number(l: L, name: &CStr, absent: Option<f64>) -> f64 {
+    let api = api();
+    (api.getfield)(l, 1, name.as_ptr());
+    let kind = (api.type_of)(l, -1);
+    let value = (api.tonumber)(l, -1);
+    (api.settop)(l, -2);
+    match (kind, absent) {
+        (TNUMBER, _) => value,
+        (TNIL, Some(absent)) => absent,
+        _ => raise_where(
+            l,
+            format!("path_cost.New: spec.{} is a number", name.to_string_lossy()),
+        ),
+    }
+}
+
+/// Whether the spec's field `name` is given, held to `kind` (nil is always allowed).
+unsafe fn spec_given(l: L, name: &CStr, kind: c_int, what: &str) -> bool {
+    let given = kind_of(l, 1, name);
+    if given == TNIL {
+        return false;
+    }
+    if given != kind {
+        raise_where(
+            l,
+            format!("path_cost.New: spec.{} is {what}", name.to_string_lossy()),
+        );
+    }
+    true
+}
+
+/// nextbot2.locomotion.path_cost.New(spec) -> the cost function.
+unsafe extern "C-unwind" fn new(l: L) -> c_int {
+    let api = api();
+    (api.checktype)(l, 1, TTABLE);
+    let cost = spec_given(l, c"cost", TFUNCTION, "a function");
+    let limits = if cost {
+        None
+    } else {
+        Some(Limits {
+            jump_height: spec_number(l, c"jumpHeight", None),
+            death_drop_height: spec_number(l, c"deathDropHeight", None),
+        })
+    };
+    let spec = Spec {
+        bound: spec_number(l, c"bound", Some(f64::INFINITY)),
+        links: spec_number(l, c"links", Some(f64::INFINITY)),
+        limits,
+        clearance: spec_given(l, c"clearance", TTABLE, "a clearance"),
+        cost,
+        sprints: spec_given(l, c"sprints", TTABLE, "a table of tables"),
+        sprint_jump: spec_given(l, c"sprintJump", TFUNCTION, "a function"),
+        extra: spec_given(l, c"extra", TFUNCTION, "a function"),
+    };
+    (api.settop)(l, 1);
+    let data = (api.newuserdata)(l, std::mem::size_of::<Spec>()).cast::<Spec>();
+    data.write(spec);
+    (api.pushvalue)(l, 1);
+    (api.createtable)(l, 0, 0);
+    (api.pushcclosure)(l, price, 3);
+    1
+}
+
+/// Calls `object:name(args...)`, the args pushed by `push`, and leaves its one result on the
+/// stack. `object` is an absolute index.
+unsafe fn method(l: L, object: c_int, name: &CStr, push: impl FnOnce() -> c_int) {
+    let api = api();
+    (api.getfield)(l, object, name.as_ptr());
+    (api.pushvalue)(l, object);
+    let args = push();
+    (api.call)(l, args + 1, 1);
+}
+
+/// Pops the number at the top, or the caller's error naming what gave something else.
+unsafe fn pop_number(l: L, what: &str) -> f64 {
+    let api = api();
+    if (api.type_of)(l, -1) != TNUMBER {
+        raise_where(l, format!("path_cost: {what} is not a number"));
+    }
+    let value = (api.tonumber)(l, -1);
+    (api.settop)(l, -2);
+    value
+}
+
+/// Pops the value at the top as Lua's truth.
+unsafe fn pop_truth(l: L) -> bool {
+    let api = api();
+    let truth = (api.toboolean)(l, -1) != 0;
+    (api.settop)(l, -2);
+    truth
+}
+
+/// Whether the argument at `index` is an object and valid (Lua's IsValid, without its frame):
+/// nil and false are not; anything else answers its own IsValid.
+unsafe fn valid(l: L, index: c_int) -> bool {
+    let api = api();
+    match (api.type_of)(l, index) {
+        TNIL => false,
+        TBOOLEAN => (api.toboolean)(l, index) != 0,
+        _ => {
+            method(l, index, c"IsValid", || 0);
+            pop_truth(l)
+        }
+    }
+}
+
+/// Pushes `table[key]`, raw. `table` may be relative: it is made absolute before the key is
+/// pushed over it. Pseudo-indices (upvalues, the globals) stay as they are.
+unsafe fn memo(l: L, table: c_int, key: f64) {
+    let api = api();
+    let table = if table < 0 && table > REGISTRYINDEX {
+        (api.gettop)(l) + table + 1
+    } else {
+        table
+    };
+    (api.pushnumber)(l, key);
+    (api.rawget)(l, table);
+}
+
+/// The two areas of a move, read directly or through their methods.
+enum Areas {
+    Direct {
+        from: *const u8,
+        to: *const u8,
+        direct: &'static Direct,
+    },
+    Methods,
+}
+
+impl Areas {
+    /// The areas at FROM and AREA, directly where the binding reads them and GMod's getter
+    /// knows both; else through their methods.
+    unsafe fn of(_l: L) -> Areas {
+        if let Some(direct) = direct() {
+            let from = (direct.get_area)(FROM);
+            let to = (direct.get_area)(AREA);
+            if !from.is_null() && !to.is_null() {
+                return Areas::Direct { from, to, direct };
+            }
+        }
+        Areas::Methods
+    }
+
+    unsafe fn field<T: Copy>(area: *const u8, at: usize) -> T {
+        area.add(at).cast::<T>().read_unaligned()
+    }
+
+    unsafe fn so_far(&self, l: L) -> f64 {
+        match self {
+            Areas::Direct { from, direct, .. } => {
+                f64::from(Self::field::<f32>(*from, direct.layout.cost_so_far))
+            }
+            Areas::Methods => {
+                method(l, FROM, c"GetCostSoFar", || 0);
+                pop_number(l, "an area's GetCostSoFar")
+            }
+        }
+    }
+
+    /// The ids of the area moved from and into.
+    unsafe fn ids(&self, l: L) -> (f64, f64) {
+        match self {
+            Areas::Direct { from, to, direct } => (
+                f64::from(Self::field::<u32>(*from, direct.layout.id)),
+                f64::from(Self::field::<u32>(*to, direct.layout.id)),
+            ),
+            Areas::Methods => {
+                method(l, FROM, c"GetID", || 0);
+                let from = pop_number(l, "an area's GetID");
+                method(l, AREA, c"GetID", || 0);
+                (from, pop_number(l, "an area's GetID"))
+            }
+        }
+    }
+
+    /// The height the link changes by, as the engine computes it.
+    unsafe fn rise(&self, l: L) -> f64 {
+        match self {
+            Areas::Direct { from, to, direct } => f64::from((direct.height_change)(*from, *to)),
+            Areas::Methods => {
+                let api = api();
+                method(l, FROM, c"ComputeAdjacentConnectionHeightChange", || {
+                    (api.pushvalue)(l, AREA);
+                    1
+                });
+                pop_number(l, "ComputeAdjacentConnectionHeightChange")
+            }
+        }
+    }
+
+    /// The distance between the two areas' centres.
+    unsafe fn centres(&self, l: L) -> f64 {
+        match self {
+            Areas::Direct { from, to, direct } => {
+                let at = direct.layout.center;
+                let a: [f32; 3] = Self::field(*from, at);
+                let b: [f32; 3] = Self::field(*to, at);
+                let d = [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+                f64::from(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt()
+            }
+            Areas::Methods => {
+                let api = api();
+                method(l, AREA, c"GetCenter", || 0);
+                let centre = (api.gettop)(l);
+                method(l, centre, c"Distance", || {
+                    method(l, FROM, c"GetCenter", || 0);
+                    1
+                });
+                let distance = pop_number(l, "a centre's Distance");
+                (api.settop)(l, centre - 1);
+                distance
+            }
+        }
+    }
+}
+
+/// Whether the hull fits the area `to` (the clearance's `areas[to]`, else its `Area`).
+unsafe fn area_fits(l: L, clearance: c_int, to: f64) -> bool {
+    let api = api();
+    let top = (api.gettop)(l);
+    (api.getfield)(l, clearance, c"areas".as_ptr());
+    if (api.type_of)(l, -1) == TTABLE {
+        memo(l, -1, to);
+        if (api.type_of)(l, -1) == TBOOLEAN {
+            let fits = (api.toboolean)(l, -1) != 0;
+            (api.settop)(l, top);
+            return fits;
+        }
+    }
+    (api.settop)(l, top);
+    method(l, clearance, c"Area", || {
+        (api.pushvalue)(l, AREA);
+        1
+    });
+    pop_truth(l)
+}
+
+/// Whether the hull crosses from `from` into `to` (the clearance's `links[from][to]`, else its
+/// `Link`).
+unsafe fn link_fits(l: L, clearance: c_int, (from, to): (f64, f64)) -> bool {
+    let api = api();
+    let top = (api.gettop)(l);
+    (api.getfield)(l, clearance, c"links".as_ptr());
+    if (api.type_of)(l, -1) == TTABLE {
+        memo(l, -1, from);
+        if (api.type_of)(l, -1) == TTABLE {
+            memo(l, -1, to);
+            if (api.type_of)(l, -1) == TBOOLEAN {
+                let fits = (api.toboolean)(l, -1) != 0;
+                (api.settop)(l, top);
+                return fits;
+            }
+        }
+    }
+    (api.settop)(l, top);
+    method(l, clearance, c"Link", || {
+        (api.pushvalue)(l, FROM);
+        (api.pushvalue)(l, AREA);
+        2
+    });
+    pop_truth(l)
+}
+
+/// Whether the bot may take the link from `from` into `to` as far as sprint jumps go: a link
+/// that is no laid sprint jump is taken; one that is, only where the bot makes it.
+unsafe fn sprint_allowed(l: L, spec: &Spec, (from, to): (f64, f64)) -> bool {
+    let api = api();
+    let top = (api.gettop)(l);
+    (api.getfield)(l, TABLE, c"sprints".as_ptr());
+    memo(l, -1, from);
+    let laid = if (api.type_of)(l, -1) == TTABLE {
+        memo(l, -1, to);
+        !matches!((api.type_of)(l, -1), TNIL) && (api.toboolean)(l, -1) != 0
+    } else {
+        false
+    };
+    (api.settop)(l, top);
+    if !laid {
+        return true;
+    }
+    if !spec.sprint_jump {
+        return false;
+    }
+    // told once a link: the bot's verdict for (from, to)
+    memo(l, SPRINTS_TOLD, from);
+    if (api.type_of)(l, -1) != TTABLE {
+        (api.settop)(l, top);
+        (api.createtable)(l, 0, 4);
+        (api.pushnumber)(l, from);
+        (api.pushvalue)(l, -2);
+        (api.rawset)(l, SPRINTS_TOLD);
+    }
+    let told = (api.gettop)(l);
+    memo(l, told, to);
+    if (api.type_of)(l, -1) == TBOOLEAN {
+        let allowed = (api.toboolean)(l, -1) != 0;
+        (api.settop)(l, top);
+        return allowed;
+    }
+    (api.settop)(l, told);
+    (api.getfield)(l, TABLE, c"sprintJump".as_ptr());
+    (api.pushnumber)(l, from);
+    (api.pushnumber)(l, to);
+    (api.call)(l, 2, 1);
+    let allowed = (api.toboolean)(l, -1) != 0;
+    (api.settop)(l, told);
+    (api.pushnumber)(l, to);
+    (api.pushboolean)(l, allowed as c_int);
+    (api.rawset)(l, told);
+    (api.settop)(l, top);
+    allowed
+}
+
+unsafe fn answer(l: L, cost: f64) -> c_int {
+    (api().pushnumber)(l, cost);
+    1
+}
+
+/// The cost function: the price of moving from `fromArea` into `area`, or IMPASSABLE.
+unsafe extern "C-unwind" fn price(l: L) -> c_int {
+    let api = api();
+    (api.settop)(l, 5);
+    let held = (api.touserdata)(l, SPEC).cast::<Spec>();
+    let spec = *held;
+    if (api.type_of)(l, FROM) == TNIL {
+        return answer(l, 0.0);
+    }
+    let areas = Areas::of(l);
+    if matches!(areas, Areas::Methods) && !valid(l, FROM) {
+        return answer(l, 0.0);
+    }
+    if spec.links < 1.0 {
+        return answer(l, IMPASSABLE);
+    }
+    (*held).links = spec.links - 1.0;
+    let so_far = areas.so_far(l);
+    if past_bound(so_far, spec.bound) {
+        return answer(l, IMPASSABLE);
+    }
+    let ladder = valid(l, LADDER);
+    let ids = if spec.clearance || (spec.sprints && spec.cost.eq(&false)) {
+        Some(areas.ids(l))
+    } else {
+        None
+    };
+    let mut fits = None;
+    if let (true, Some(ids)) = (spec.clearance, ids) {
+        (api.getfield)(l, TABLE, c"clearance".as_ptr());
+        let clearance = (api.gettop)(l);
+        let mut verdict = area_fits(l, clearance, ids.1);
+        if verdict && !ladder {
+            verdict = link_fits(l, clearance, ids);
+        }
+        (api.settop)(l, clearance - 1);
+        fits = Some(verdict);
+    }
+    if spec.cost {
+        (api.getfield)(l, TABLE, c"cost".as_ptr());
+        for arg in 1..=5 {
+            (api.pushvalue)(l, arg);
+        }
+        match fits {
+            Some(fits) => (api.pushboolean)(l, fits as c_int),
+            None => (api.pushnil)(l),
+        }
+        (api.call)(l, 6, 1);
+        return 1;
+    }
+    if fits == Some(false) {
+        return answer(l, IMPASSABLE);
+    }
+    let Some(limits) = spec.limits else {
+        return answer(l, IMPASSABLE);
+    };
+    if !ladder && !limits.walkable(areas.rise(l)) {
+        return answer(l, IMPASSABLE);
+    }
+    if let (true, Some(ids)) = (spec.sprints, ids) {
+        if !sprint_allowed(l, &spec, ids) {
+            return answer(l, IMPASSABLE);
+        }
+    }
+    let extra = if spec.extra {
+        (api.getfield)(l, TABLE, c"extra".as_ptr());
+        (api.pushvalue)(l, FROM);
+        (api.pushvalue)(l, AREA);
+        (api.pushvalue)(l, LADDER);
+        (api.call)(l, 3, 1);
+        if (api.type_of)(l, -1) == TNUMBER {
+            Some(pop_number(l, "extra"))
+        } else {
+            (api.settop)(l, -2);
+            None
+        }
+    } else {
+        None
+    };
+    let ladder_length = if ladder {
+        method(l, LADDER, c"GetLength", || 0);
+        Some(pop_number(l, "a ladder's GetLength"))
+    } else {
+        None
+    };
+    let length = ((api.type_of)(l, LENGTH) == TNUMBER).then(|| (api.tonumber)(l, LENGTH));
+    let link = link_length(ladder_length, length, || areas.centres(l));
+    answer(l, base_price(so_far, link, extra))
+}
+
+/// The field `name` of the table at the top, made when absent; left on the stack.
+unsafe fn subtable(l: L, name: &CStr) {
+    let api = api();
+    (api.getfield)(l, -1, name.as_ptr());
+    if (api.type_of)(l, -1) != TTABLE {
+        (api.settop)(l, -2);
+        (api.createtable)(l, 0, 4);
+        (api.pushvalue)(l, -1);
+        (api.setfield)(l, -3, name.as_ptr());
+    }
+}
+
+/// Publishes the module at `nextbot2.locomotion.path_cost` (the tables made when absent),
+/// `Direct` as the binding left it (`set_direct`, before this).
+///
+/// # Safety
+/// `l` is a live state, after `lua::open`.
+pub unsafe fn provide(l: L) {
+    let api = api();
+    (api.pushvalue)(l, GLOBALSINDEX);
+    subtable(l, c"nextbot2");
+    subtable(l, c"locomotion");
+    let functions: &[(&CStr, CFunction)] = &[(c"New", new)];
+    module::push(l, functions, None);
+    (api.pushboolean)(l, direct().is_some() as c_int);
+    (api.setfield)(l, -2, c"Direct".as_ptr());
+    if let Some(Err(why)) = DIRECT.get() {
+        push_str(l, why);
+        (api.setfield)(l, -2, c"DirectRefused".as_ptr());
+    }
+    (api.setfield)(l, -2, c"path_cost".as_ptr());
+    (api.settop)(l, -4);
+}

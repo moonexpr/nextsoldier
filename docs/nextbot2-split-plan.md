@@ -2,7 +2,7 @@
 
 **Status: §4 approved (2026-12-02); phases 0–2 done (Lua: `lua/nextbot2/`, `nextbot2.*`, held by
 `tests/nextbot2_stands_alone_test.lua` and the layers test); phases 3–4 done (§8); next, the
-crates' category layout (§8), then phase 5, live. The debug layer's
+crates' category layout done (§8); next, phase 5, live. The debug layer's
 console commands become `nb2_*` (the operator): `nb2_debug_select` (since
 `nb2_select` is the trace layer's), `nb2_debug`, `nb2_debug_filter`,
 `nb2_dump`, `nb2_behavior_print`.**
@@ -279,13 +279,13 @@ binaries, every native kind registered through the interface.
 - **Departure from §4:** foundation's Lua API binds no `lua_pushlightuserdata`, so the
   registry's `NextBot2Interface001` is a full userdata whose block holds the `*const Engine`
   (`engine.rs`'s `publish_interface`, `lift::open`). Same handover, one indirection.
-- The engine's `KINDS` is a runtime registry (`src/kinds.rs`, data only, tested on every
+- The engine's `KINDS` is a runtime registry (`src/nb_intention/kinds.rs`, data only, tested on every
   platform): each kind's vtables copied from Action's with our destructor and name, its own
   answers over them; a taken name or a slot outside its vtable refused, registering nothing;
   cleared at unbind. The engine fills a static `Engine` at bind, puts it in the registry and
   adopts it, so its own kinds (now only `EventProbe`, `probe_bind.rs`) are lifted as another
   binary's are. `close` (and `gmod13_close`) unbinds once; a second run finds nothing to do.
-- `gmsv_nextsoldier` (`nextsoldier/src/open.rs`): `gmod13_open` finds the interface, pins the
+- `gmsv_nextsoldier` (`nextsoldier/src/engine/open.rs`): `gmod13_open` finds the interface, pins the
   engine's DLL (`pin.rs`: `GetModuleHandleExW` from the interface's address), registers
   `TacticalMonitor`, `ScenarioMonitor`, `NextLegs` and publishes their constructors at
   `nextsoldier.engine`; with no engine (another build, another version, `nextbot2` not
@@ -316,6 +316,26 @@ binaries, every native kind registered through the interface.
   names). `tests/lua/architecture_test.lua` reads `native/src/nextbot_bind.rs`, which did not
   move.
 
+**The category layout** (the operator, 2026-12-02: after phase 4, all three crates), so a
+module's place says what it is about. A pure move (`git mv`, paths rewritten, no re-export left
+at an old path); each crate's `lib.rs` lists its categories:
+
+| Category | Engine (`src/`) | `nextbot2_api` | `nextsoldier` |
+|---|---|---|---|
+| `nb_intention` | `main_nextbot`, `main_nextbotplayer`, `root`, `kinds`; `act`, `outcome` re-exported | `act`, `outcome` | the monitors, `main_nextlegs` |
+| `nb_body` | `attention`(`_bind`), `look`, `reach`, `nextbot_body` | | |
+| `nb_locomotion` | `group` (spacing), `path_cost`(`_bind`), `path_compute`(`_bind`) | | |
+| `nb_vision` | `nextbot_vision`, `known`, `bodies`, `relations`, `sight_host`, `closest` | | |
+| `nb_player` | `input`, `drive`(`_bind`), `posture`, `locomotion`, `component`, `actors`(`_bind`) | | |
+| `memory` | `layout`, `action_layout`, `area_layout`, `actor_layout`, `image`, `x86`, `hook`; `action`, `act_layout` re-exported | `action`, `act_layout` | |
+| `engine` | `binding` (was `engine.rs`, its items re-exported at `engine::`), `world`, `trace`, `component_world` (the port components ask the world through), `actor_bind`, `nextbot_bind`, `unbound`; `interface`, `lift` re-exported | `interface`, `lift` | `act_bind`, `open`, `pin` |
+| `utils` | `roster`; `types` re-exported | `types` | |
+| `debug` | `probe`, `probe_bind` | | |
+
+The world's code went where its purpose is: paths to `nb_locomotion`, the engine's trace and
+PVS and the components' port to `engine`. The paths naming files elsewhere (docs, the Lua's
+comments, `architecture_test.lua`, jaycemod's `nextbot_layout.py`, `sdk_layout.py`) follow.
+
 **Checks (2026-12-02):** `cargo test --release --workspace` (393: engine 335, api 32,
 nextsoldier 26), `cargo clippy --release --workspace --all-targets` on linux and
 `x86_64-pc-windows-msvc`, and the probe build, clean but for `body/drive.rs:741`'s test
@@ -328,17 +348,7 @@ one), and any live run.
 
 **Left, in order:**
 
-1. **The crates' category layout** (the operator, 2026-12-02: after phase 4, all three
-   crates). Modules by what they are about, so an agent sees the categories: `nb_intention`
-   (the intention, its behaviours and actions: `act`, `outcome`, the stacks, `root`, the
-   kinds), `nb_body`, `nb_locomotion`, `nb_vision`, `nb_player` (INextBotPlayerInput: buttons,
-   posture, a bot player's usercmd), `memory` (layouts, FFI, vtables, the PE/RTTI reader,
-   `hook`), `engine` (the binding, the interface, the lift, Lua bindings), `utils` (library
-   functions, handles) and `debug` (panics, the probe, the observer). What is about the world
-   (path cost and compute, nav areas, traces, PVS, factions) goes to the category its purpose
-   is, `engine` or `utils` where it serves several. `git mv`, re-exports at the old paths only
-   while callers move, the docs' links with them.
-2. Phase 5 needs both DLLs on a server, so a srcds restart: ask the operator first. Before it:
+1. Phase 5 needs both DLLs on a server, so a srcds restart: ask the operator first. Before it:
    a win64 build (`cargo xwin build --release --workspace --target x86_64-pc-windows-msvc`)
    and `NEXTSOLDIER_SERVER_DLL="$(.workbench/bin/fetch_server_dll.sh DIR)" cargo test
    --workspace`, then `.workbench/bin/run_srcds_smoke.sh`, which now installs both DLLs.
