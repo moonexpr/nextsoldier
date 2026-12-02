@@ -2626,7 +2626,7 @@ pub unsafe extern "C-unwind" fn gmod13_open(l: L) -> c_int {
         }
     }
     foundation::module::provide(l, Some(c"nextbot2"), c"engine");
-    crate::nb_body::attention_bind::provide(l);
+    crate::nb_attention::attention_bind::provide(l);
     crate::nb_locomotion::path_cost_bind::provide(l);
     0
 }

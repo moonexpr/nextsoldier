@@ -15,7 +15,7 @@ use super::known::{
 };
 use super::relations::{Faction, Factions, Relation, Relations};
 use crate::engine::component_world::{by_teams, Disposition, Urgency, World};
-use crate::nb_body::attention::{Attention, Lifetime, Point};
+use crate::nb_attention::attention::{Attention, Lifetime, Point};
 use crate::nb_player::component::{Entity, Vector, Vision};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;

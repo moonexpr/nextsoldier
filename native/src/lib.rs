@@ -14,6 +14,7 @@
 //!
 //! ```text
 //! nb_intention   IIntention > Behavior > Action: the stacks, the root, the kinds, the acts
+//! nb_attention   IAttention: which of the things a bot notices it looks at (ours; Valve's unwired)
 //! nb_body        IBody: where a head looks and what it reaches, a CLuaNextBot's body
 //! nb_locomotion  ILocomotion: paths (cost, compute) and a group's spacing
 //! nb_vision      IVision: what a bot sees and knows, whom it is hostile to
@@ -27,6 +28,7 @@
 pub mod debug;
 pub mod engine;
 pub mod memory;
+pub mod nb_attention;
 pub mod nb_body;
 pub mod nb_intention;
 pub mod nb_locomotion;
@@ -48,7 +50,7 @@ pub unsafe extern "C-unwind" fn luaopen_nextbot2(l: foundation::lua::L) -> std::
     (api.createtable)(l, 0, 1);
     // nextbot2.body.attention and nextbot2.locomotion.path_cost, at their globals, as a
     // server has them
-    nb_body::attention_bind::provide(l);
+    nb_attention::attention_bind::provide(l);
     nb_locomotion::path_cost_bind::provide(l);
     1
 }

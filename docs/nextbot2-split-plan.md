@@ -323,7 +323,8 @@ at an old path); each crate's `lib.rs` lists its categories:
 | Category | Engine (`src/`) | `nextbot2_api` | `nextsoldier` |
 |---|---|---|---|
 | `nb_intention` | `main_nextbot`, `main_nextbotplayer`, `root`, `kinds`; `act`, `outcome` re-exported | `act`, `outcome` | the monitors, `main_nextlegs` |
-| `nb_body` | `attention`(`_bind`), `look`, `reach`, `nextbot_body` | | |
+| `nb_attention` | `attention`(`_bind`): ours, finishing Valve's unwired IAttention | | |
+| `nb_body` | `look`, `reach`, `nextbot_body` | | |
 | `nb_locomotion` | `group` (spacing), `path_cost`(`_bind`), `path_compute`(`_bind`) | | |
 | `nb_vision` | `nextbot_vision`, `known`, `bodies`, `relations`, `sight_host`, `closest` | | |
 | `nb_player` | `input`, `drive`(`_bind`), `posture`, `locomotion`, `component`, `actors`(`_bind`) | | |
@@ -352,3 +353,13 @@ one), and any live run.
    a win64 build (`cargo xwin build --release --workspace --target x86_64-pc-windows-msvc`)
    and `NEXTSOLDIER_SERVER_DLL="$(.workbench/bin/fetch_server_dll.sh DIR)" cargo test
    --workspace`, then `.workbench/bin/run_srcds_smoke.sh`, which now installs both DLLs.
+2. **Attention's Lua interface** (the operator, 2026-12-02), tests first: Valve's IAttention
+   verbs on `nextbot2.body.attention`, added over `Track`/`Forget`/`Focus`, which stay as its
+   primitives: `AttendTo(entity or position, significance, reason)`, `Disregard`, `IsAwareOf`,
+   `AwareFor`, a `SIGNIFICANCE` enum (BORING, INTERESTING, COMPELLING, IRRESISTIBLE), in both
+   twins. With it, decide in writing which arbiter owns the head: `nb_attention` only feeding
+   `nb_body::look`'s priorities, or replacing them; not two rankings of one head.
+3. **Attention's event half**, only once (2) settles who decides: attend on `OnSight`,
+   `OnInjured`, `OnSound`, `OnContact`, let go on `OnLostSight`, as IAttention declares.
+   `IHearing` (also unwired in Valve's NextBot) would make `nb_hearing` the same way, for
+   what is Lua today (`nextbot2.body.noise`, `nextbot2.senses.HeardLookAt`).

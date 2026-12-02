@@ -8,7 +8,7 @@
 //! arrived and leaves `IsHeadAimingOnTarget`, `IsHeadSteady` and `GetHeadSteadyDuration` to the
 //! engine's own.
 
-use crate::nb_body::attention::{Attention, Lifetime, Point};
+use crate::nb_attention::attention::{Attention, Lifetime, Point};
 use crate::nb_player::component::{Body, Entity, Vector};
 use std::cell::{Cell, RefCell};
 use std::ffi::CStr;

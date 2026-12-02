@@ -608,7 +608,7 @@ static data, so reading those is the next step for the entity fields.
 | An action's Lua table and its `me` | the Lua registry table `nextbot2.engine.actions`, at `[id*2]` and `[id*2+1]` | set to nil by the destructor hook; `id` goes back on a free list | [engine.rs L276-L299](../native/src/engine/binding.rs#L276-L299), [L431-L441](../native/src/engine/binding.rs#L446-L456) |
 | An actor's vtable (a copy of `ILocomotion`'s, `IBody`'s or `IVision`'s, hooks in the slots its table defines) | `Box<[usize]>` in its entry, keyed by the component's address | `release`: the component's own vtable pointer is put back first, on `engine.Unactor`, `EntityRemoved`, its destructor (slot 0, hooked) or unload | [actors_bind.rs L557-L591](../native/src/nb_player/actors_bind.rs#L557-L591) |
 | An actor's Lua table and its player | the Lua registry table `nextbot2.engine.actors`, at `[id*2]` and `[id*2+1]` | set to nil by `release` | [actors_bind.rs L31, L572-L591](../native/src/nb_player/actors_bind.rs#L572-L591) |
-| `nextbot2.body.attention`, compiled scenarios | foundation userdata (`userdata::push`) | Lua's GC | [attention_bind.rs L46-L54](../native/src/nb_body/attention_bind.rs#L46-L54) |
+| `nextbot2.body.attention`, compiled scenarios | foundation userdata (`userdata::push`) | Lua's GC | [attention_bind.rs L46-L54](../native/src/nb_attention/attention_bind.rs#L46-L54) |
 
 Every action table also gets `_engine_action`, the address stored as a Lua
 number, plus three C closures (`QueryBelow`, `GetActionBuriedUnderMe`,
@@ -639,7 +639,7 @@ A `Soldier` holds `head: Option<Head>`. A `Head` is a `Look` (its sources as
 a `Vec`, a log `VecDeque` capped at 32 that fills only while watched) plus
 the head's own clock ([look.rs L96, L127-L138](../native/src/nb_body/look.rs#L127-L138)).
 `Attention` keeps its requests in a `Vec` and scans it linearly
-([attention.rs L39-L120](../native/src/nb_body/attention.rs#L39-L120)).
+([attention.rs L39-L120](../native/src/nb_attention/attention.rs#L39-L120)).
 
 ### 2.4 Lua side
 

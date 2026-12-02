@@ -29,7 +29,7 @@ pub unsafe extern "C-unwind" fn gmod13_open(l: L) -> c_int {
     push_str(l, REFUSAL);
     (api.setfield)(l, -2, c"refused".as_ptr());
     foundation::module::provide(l, Some(c"nextbot2"), c"engine");
-    crate::nb_body::attention_bind::provide(l);
+    crate::nb_attention::attention_bind::provide(l);
     crate::nb_locomotion::path_cost_bind::provide(l);
     0
 }
