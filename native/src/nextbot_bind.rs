@@ -26,7 +26,7 @@ use crate::nextbot::known::{Estimate, Event, Track, SCAN_MIN};
 use crate::nextbot::relations::{Faction, Factions, Relation};
 use crate::nextbot::sight_host::{self, HostTable, HostValue};
 use crate::nextbot::vision::{phase_of, CLuaNextBotVision, FocusChange, Settings};
-use crate::nextbot::world::{Disposition, Opinion, Urgency};
+use crate::nextbot::world::{Opinion, Urgency};
 use foundation::lua::{
     raise_where, CFunction, GLOBALSINDEX, L, TBOOLEAN, TNIL, TNUMBER, TSTRING, TTABLE, TUSERDATA,
 };
@@ -153,23 +153,8 @@ struct LuaOpinion {
 }
 
 impl Opinion for LuaOpinion {
-    fn disposition(&self, other: Entity) -> Disposition {
-        // SAFETY: asked on Lua's thread, while the binding is open
-        let asked = unsafe {
-            ask(
-                self.host.0,
-                "Disposition",
-                |l| push_entity_of(l, other),
-                number,
-            )
-        };
-        asked
-            .and_then(|n| Disposition::from_engine(n as i32))
-            .unwrap_or(Disposition::Neutral)
-    }
-
     fn more_dangerous(&self, a: Entity, b: Entity) -> bool {
-        // SAFETY: as `disposition`
+        // SAFETY: asked on Lua's thread, while the binding is open
         unsafe {
             ask(
                 self.host.0,
@@ -182,7 +167,7 @@ impl Opinion for LuaOpinion {
     }
 
     fn urgency(&self, now: f64) -> Urgency {
-        // SAFETY: as `disposition`
+        // SAFETY: as `more_dangerous`
         unsafe {
             ask(
                 self.host.0,
@@ -212,7 +197,7 @@ impl Opinion for LuaOpinion {
     }
 
     fn looked(&self, interval: f64) {
-        // SAFETY: as `disposition`
+        // SAFETY: as `more_dangerous`
         unsafe {
             ask(
                 self.host.0,

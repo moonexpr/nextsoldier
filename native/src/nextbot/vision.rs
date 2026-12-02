@@ -47,9 +47,6 @@ pub const FIGHT_VIOLENCE: f64 = 1.0;
 pub const HEARD_NOTICE: f64 = 2.0;
 /// Every this-many'th look is a full one, tracing for what its PVS leaves out.
 pub const FULL_LOOK: u64 = 5;
-/// How long what its class said of another (how it regards them) is taken to hold: a class's
-/// relations change rarely, and its answer is a call into Lua.
-pub const DISPOSITION_TTL: f64 = 1.0;
 /// Looks are phased over this many parts of the shortest interval.
 pub const PHASES: u64 = 8;
 
@@ -150,7 +147,7 @@ impl Settings {
                 unseen: true,
                 track,
             },
-            hostility: Hostility::Opinion,
+            hostility: Hostility::Relations,
             threats: Threats::Opinion,
             pacing: Pacing::Opinion,
             default_disposition: Disposition::Neutral,
@@ -210,7 +207,7 @@ pub struct Overrides {
     pub field_of_view: Option<FieldOfView>,
     /// What is this near is noticed wherever it stands ([`NOTICE_NEAR`]).
     pub notice_near: Option<Distance>,
-    /// Who it is hostile to ([`Hostility::Opinion`]).
+    /// Who it is hostile to ([`Hostility::Relations`]).
     pub hostility: Option<Hostility>,
     /// Which of two threats is the more dangerous ([`Threats::Opinion`]).
     pub threats: Option<Threats>,
@@ -222,18 +219,16 @@ pub struct Overrides {
     pub ally_disposition: Option<Disposition>,
 }
 
-/// Who a bot is hostile to: what its class says ([`Opinion::disposition`], a call into its class
-/// a second for each it may see), or the teams its world says each body fights for
-/// ([`by_teams`], as TF2's bots: no call).
+/// Who a bot is hostile to: whom its own relations say ([`Relations`], as its class set
+/// them), or the teams its world says each body fights for ([`by_teams`], as TF2's bots).
+/// Neither calls into Lua.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Hostility {
-    /// Its class's say.
+    /// Its relations'.
     #[default]
-    Opinion,
+    Relations,
     /// The teams' (`by_teams`).
     Teams,
-    /// Its own relations, as its class set them ([`Relations`]): no call.
-    Relations,
 }
 
 /// Which of two threats is the more dangerous.
@@ -317,8 +312,6 @@ pub struct CLuaNextBotVision {
     state: RefCell<State>,
     /// Its contact as of the last look, readable while it looks.
     contact: Cell<Option<Entity>>,
-    /// How its class regards others, and until when that holds.
-    regards: RefCell<HashMap<Entity, (Disposition, f64)>>,
     /// Its relations toward others, as its class set them.
     relations: RefCell<Relations>,
     /// The factions each entity is in, its own among them: every vision's one book.
@@ -388,7 +381,6 @@ impl CLuaNextBotVision {
                 field_of_view: settings.field_of_view,
             }),
             contact: Cell::new(None),
-            regards: RefCell::new(HashMap::new()),
             relations: RefCell::new(Relations::new(
                 settings.default_disposition,
                 settings.ally_disposition,
@@ -686,9 +678,6 @@ impl CLuaNextBotVision {
             if !seen.is_empty() {
                 state.seen_at = Some(now);
             }
-            self.regards
-                .borrow_mut()
-                .retain(|_, (_, until)| *until > now);
             state.known.prune(&|who| self.world.body_of(who).is_some())
         };
         self.settle(pruned);
@@ -696,28 +685,15 @@ impl CLuaNextBotVision {
         self.settle(updated);
     }
 
-    /// How its class regards `other`, asked at most once in [`DISPOSITION_TTL`].
-    fn regard(&self, other: Entity, now: f64) -> Disposition {
-        if self.settings.hostility == Hostility::Relations {
-            return self.disposition(other).disposition;
-        }
-        if let Some((disposition, until)) = self.regards.borrow().get(&other) {
-            if *until > now {
-                return *disposition;
-            }
-        }
-        let disposition = match self.settings.hostility {
-            Hostility::Opinion => self.opinion.disposition(other),
+    /// How it regards `other`, by its hostility: its relations, or the teams. No call into Lua.
+    fn regard(&self, other: Entity) -> Disposition {
+        match self.settings.hostility {
+            Hostility::Relations => self.disposition(other).disposition,
             Hostility::Teams => match (self.world.body_of(self.me), self.world.body_of(other)) {
                 (Some(me), Some(them)) => by_teams(me.team, them.team),
                 _ => Disposition::Neutral,
             },
-            Hostility::Relations => self.disposition(other).disposition,
-        };
-        self.regards
-            .borrow_mut()
-            .insert(other, (disposition, now + DISPOSITION_TTL));
-        disposition
+        }
     }
 
     /// The hostile in sight at `now`, and where.
@@ -753,7 +729,7 @@ impl CLuaNextBotVision {
             }
             let to = minus(other.center, eye);
             let distance = length(to);
-            if distance > range || !self.regard(other.who, now).hostile() {
+            if distance > range || !self.regard(other.who).hostile() {
                 continue;
             }
             let known_of = Some(other.who) == enemy
@@ -989,12 +965,10 @@ mod tests {
         }
     }
 
-    /// Hates everyone but the bot's friends; the lower handle is the more dangerous.
+    /// The lower handle is the more dangerous; its urgency as set, its looks as told.
     struct Hates {
-        friends: RefCell<HashSet<Entity>>,
         urgency: Cell<Urgency>,
         looked: RefCell<Vec<f64>>,
-        asked: Cell<u32>,
         /// How often it was asked which threat is the more dangerous.
         compared: Cell<u32>,
     }
@@ -1002,24 +976,14 @@ mod tests {
     impl Hates {
         fn new() -> Rc<Hates> {
             Rc::new(Hates {
-                friends: RefCell::default(),
                 urgency: Cell::new(Urgency::AT_EASE),
                 looked: RefCell::default(),
-                asked: Cell::new(0),
                 compared: Cell::new(0),
             })
         }
     }
 
     impl Opinion for Hates {
-        fn disposition(&self, other: Entity) -> Disposition {
-            self.asked.set(self.asked.get() + 1);
-            if self.friends.borrow().contains(&other) {
-                Disposition::Like
-            } else {
-                Disposition::Hate
-            }
-        }
         fn more_dangerous(&self, a: Entity, b: Entity) -> bool {
             self.compared.set(self.compared.get() + 1);
             a.raw() < b.raw()
@@ -1034,6 +998,14 @@ mod tests {
 
     const ME: usize = 1;
 
+    /// The base's sight, hating anyone its relations do not name.
+    fn hating() -> Settings {
+        Settings::new(0.0, true, TRACK).with(Overrides {
+            default_disposition: Some(Disposition::Hate),
+            ..Overrides::default()
+        })
+    }
+
     fn bot(world: &Rc<Table>, opinion: &Rc<Hates>) -> CLuaNextBotVision {
         world.put(who(ME), at(0.0, 0.0));
         CLuaNextBotVision::new(
@@ -1041,7 +1013,7 @@ mod tests {
             world.clone(),
             opinion.clone(),
             Rc::new(RefCell::new(Factions::default())),
-            Settings::new(0.0, true, TRACK),
+            hating(),
         )
     }
 
@@ -1059,9 +1031,6 @@ mod tests {
     }
 
     impl Opinion for AsksBack {
-        fn disposition(&self, _: Entity) -> Disposition {
-            Disposition::Hate
-        }
         fn more_dangerous(&self, a: Entity, b: Entity) -> bool {
             if let Some(vision) = self.vision.borrow().upgrade() {
                 let now = vision.world.now();
@@ -1103,7 +1072,7 @@ mod tests {
             world.clone(),
             opinion.clone(),
             Rc::new(RefCell::new(Factions::default())),
-            Settings::new(0.0, true, TRACK),
+            hating(),
         ));
         *opinion.vision.borrow_mut() = Rc::downgrade(&vision);
         world.put(who(2), at(500.0, 0.0));
@@ -1248,7 +1217,13 @@ mod tests {
         let vision = bot(&world, &opinion);
         world.put(who(2), at(100.0, 0.0));
         world.put(who(3), at(100.0, 10.0));
-        opinion.friends.borrow_mut().insert(who(2));
+        vision.relate(
+            who(2),
+            Some(Relation {
+                disposition: Disposition::Like,
+                priority: 0,
+            }),
+        );
         world.untargetable.borrow_mut().insert(who(3));
         look_at(&vision, &world, 0.0);
         assert!(!vision.visible(who(2)) && !vision.visible(who(3)));
@@ -1324,7 +1299,10 @@ mod tests {
             world.clone(),
             opinion.clone(),
             Rc::new(RefCell::new(Factions::default())),
-            Settings::new(0.0, false, TRACK),
+            Settings::new(0.0, false, TRACK).with(Overrides {
+                default_disposition: Some(Disposition::Hate),
+                ..Overrides::default()
+            }),
         );
         world.put(who(2), at(500.0, 0.0));
         world.outside_pvs.borrow_mut().insert(who(2));
@@ -1362,23 +1340,6 @@ mod tests {
         look_at(&vision, &world, 0.0);
         look_at(&vision, &world, 1.0);
         assert_eq!(world.pvs_made.get(), 0);
-    }
-
-    #[test]
-    fn test_look_how_its_class_regards_another_is_asked_once_a_second() {
-        let (world, opinion) = (Table::new(), Hates::new());
-        let vision = bot(&world, &opinion);
-        world.put(who(2), at(500.0, 0.0));
-        look_at(&vision, &world, 0.0);
-        look_at(&vision, &world, 0.5);
-        assert_eq!(opinion.asked.get(), 1, "held for DISPOSITION_TTL");
-        opinion.urgency.set(Urgency {
-            hurry: 1.0,
-            ..Urgency::AT_EASE
-        });
-        look_at(&vision, &world, 1.0);
-        look_at(&vision, &world, 1.2);
-        assert_eq!(opinion.asked.get(), 2, "asked again once it has run out");
     }
 
     #[test]
@@ -1795,7 +1756,7 @@ mod tests {
             world.clone(),
             opinion.clone(),
             Rc::new(RefCell::new(Factions::default())),
-            Settings::new(0.0, true, TRACK).with(overrides),
+            hating().with(overrides),
         )
     }
 
@@ -1804,7 +1765,7 @@ mod tests {
     }
 
     #[test]
-    fn test_relations_hostility_sees_whom_its_relations_hate_and_asks_its_class_nothing() {
+    fn test_relations_hostility_sees_whom_its_relations_hate() {
         let (world, opinion) = (Table::new(), Hates::new());
         let book = Rc::new(RefCell::new(Factions::default()));
         world.put(who(ME), at(0.0, 0.0));
@@ -1835,7 +1796,6 @@ mod tests {
         assert!(vision.visible(who(2)), "red: hated");
         assert!(!vision.visible(who(3)), "blue: its own, liked");
         assert!(!vision.visible(who(4)), "in none: the default, neutral");
-        assert_eq!(opinion.asked.get(), 0, "no call into its class");
         assert_eq!(
             vision.disposition(who(3)),
             Relation {
@@ -2024,7 +1984,7 @@ mod tests {
     }
 
     #[test]
-    fn test_with_hostility_by_teams_sees_the_other_game_teams_and_never_asks_its_class() {
+    fn test_with_hostility_by_teams_sees_the_other_game_teams() {
         let (world, opinion) = (Table::new(), Hates::new());
         let vision = bot_with(
             &world,
@@ -2046,11 +2006,6 @@ mod tests {
         assert!(!vision.visible(who(3)), "its own side");
         assert!(!vision.visible(who(4)), "on no game team");
         assert!(vision.visible(who(5)), "a third game team, fighting both");
-        assert_eq!(
-            opinion.asked.get(),
-            0,
-            "its class is not asked who it is hostile to"
-        );
     }
 
     #[test]

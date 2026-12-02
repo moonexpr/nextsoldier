@@ -141,12 +141,11 @@ fn pacing(host: &dyn HostTable) -> Result<Option<Pacing>, HostError> {
 fn hostility(host: &dyn HostTable) -> Result<Option<Hostility>, HostError> {
     match host.value("hostility") {
         HostValue::Nil => Ok(None),
-        HostValue::Text(word) if word == "opinion" => Ok(Some(Hostility::Opinion)),
         HostValue::Text(word) if word == "teams" => Ok(Some(Hostility::Teams)),
         HostValue::Text(word) if word == "relations" => Ok(Some(Hostility::Relations)),
         got => Err(HostError::Wrong {
             key: "hostility",
-            wanted: "\"opinion\", \"teams\" or \"relations\"",
+            wanted: "\"relations\" or \"teams\"",
             got,
         }),
     }
