@@ -78,6 +78,43 @@ impl FieldOfView {
     }
 }
 
+/// A time sight can take, in seconds: finite, and none or more.
+#[derive(Clone, Copy, Debug, PartialEq, PartialOrd)]
+pub struct Seconds(f64);
+
+impl Seconds {
+    /// `seconds`, or none when it is less than none or not a finite number.
+    pub fn new(seconds: f64) -> Option<Seconds> {
+        (seconds.is_finite() && seconds >= 0.0).then_some(Seconds(seconds))
+    }
+
+    /// Its seconds.
+    pub fn get(self) -> f64 {
+        self.0
+    }
+}
+
+/// A distance sight can take, in units: finite, and none or more.
+#[derive(Clone, Copy, Debug, PartialEq, PartialOrd)]
+pub struct Distance(f32);
+
+impl Distance {
+    /// `units`, or none when it is less than none or not a finite number.
+    pub fn new(units: f32) -> Option<Distance> {
+        (units.is_finite() && units >= 0.0).then_some(Distance(units))
+    }
+
+    /// `units`, or none when it is not more than none: a reach that reaches somewhere.
+    pub fn positive(units: f32) -> Option<Distance> {
+        Distance::new(units).filter(|d| d.0 > 0.0)
+    }
+
+    /// Its units.
+    pub fn get(self) -> f32 {
+        self.0
+    }
+}
+
 /// How it sees: what the profile and the class give it, held to what sight can be.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Settings {
@@ -111,26 +148,23 @@ impl Settings {
         }
     }
 
-    /// These settings with what a host said of its bot's sight in place of the base's; what
-    /// sight cannot be (a negative time, no range, a field of view past all the way round) is
-    /// not taken.
+    /// These settings with what a host said of its bot's sight in place of the base's; each
+    /// value one sight can have, as its type holds.
     pub fn with(mut self, overrides: Overrides) -> Settings {
-        let time = |t: f64| t >= 0.0;
-        let length = |d: f32| d > 0.0;
-        if let Some(reaction) = overrides.reaction.filter(|t| time(*t)) {
-            self.tuning.reaction = reaction;
+        if let Some(reaction) = overrides.reaction {
+            self.tuning.reaction = reaction.get();
         }
-        if let Some(memory) = overrides.memory.filter(|t| time(*t)) {
-            self.tuning.memory = memory;
+        if let Some(memory) = overrides.memory {
+            self.tuning.memory = memory.get();
         }
-        if let Some(range) = overrides.range.filter(|d| length(*d)) {
-            self.range = range;
+        if let Some(range) = overrides.range {
+            self.range = range.get();
         }
         if let Some(fov) = overrides.field_of_view {
             self.field_of_view = fov;
         }
-        if let Some(near) = overrides.notice_near.filter(|d| *d >= 0.0) {
-            self.notice_near = near;
+        if let Some(near) = overrides.notice_near {
+            self.notice_near = near.get();
         }
         if let Some(hostility) = overrides.hostility {
             self.hostility = hostility;
@@ -141,19 +175,19 @@ impl Settings {
 
 /// What a host may say of its bot's sight in place of the base's, as a mode tunes its own
 /// (the AI war's bot players: its difficulty's reaction, TF2's 90 degrees); each none keeps
-/// the base's.
+/// the base's. Parsed from a host by [`super::sight_host::parse`].
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Overrides {
     /// Seconds in sight before an enemy is recognized ([`REACTION`]).
-    pub reaction: Option<f64>,
+    pub reaction: Option<Seconds>,
     /// Seconds out of sight before a recognized enemy is forgotten ([`MEMORY`]).
-    pub memory: Option<f64>,
-    /// How far it sees ([`SIGHT_RANGE`]).
-    pub range: Option<f32>,
+    pub memory: Option<Seconds>,
+    /// How far it sees ([`SIGHT_RANGE`]), more than none.
+    pub range: Option<Distance>,
     /// How wide it sees, the whole cone, in degrees ([`FIELD_OF_VIEW`]).
     pub field_of_view: Option<FieldOfView>,
     /// What is this near is noticed wherever it stands ([`NOTICE_NEAR`]).
-    pub notice_near: Option<f32>,
+    pub notice_near: Option<Distance>,
     /// Who it is hostile to ([`Hostility::Opinion`]).
     pub hostility: Option<Hostility>,
 }
@@ -1541,7 +1575,7 @@ mod tests {
             &world,
             &opinion,
             Overrides {
-                reaction: Some(reaction),
+                reaction: Seconds::new(reaction),
                 ..Overrides::default()
             },
         );
@@ -1563,7 +1597,7 @@ mod tests {
             &world,
             &opinion,
             Overrides {
-                memory: Some(memory),
+                memory: Seconds::new(memory),
                 ..Overrides::default()
             },
         );
@@ -1590,7 +1624,7 @@ mod tests {
             &world,
             &opinion,
             Overrides {
-                range: Some(1000.0),
+                range: Distance::positive(1000.0),
                 field_of_view: FieldOfView::new(90.0),
                 ..Overrides::default()
             },
@@ -1616,7 +1650,7 @@ mod tests {
             &world,
             &opinion,
             Overrides {
-                notice_near: Some(NOTICE_NEAR * 2.0),
+                notice_near: Distance::new(NOTICE_NEAR * 2.0),
                 ..Overrides::default()
             },
         );
@@ -1680,27 +1714,17 @@ mod tests {
     }
 
     #[test]
-    fn test_with_what_sight_cannot_be_keeps_the_base_sight() {
-        let base = Settings::new(0.0, true, TRACK);
-        for overrides in [
-            Overrides {
-                reaction: Some(-1.0),
-                ..Overrides::default()
-            },
-            Overrides {
-                memory: Some(f64::NAN),
-                ..Overrides::default()
-            },
-            Overrides {
-                range: Some(0.0),
-                ..Overrides::default()
-            },
-            Overrides {
-                notice_near: Some(-5.0),
-                ..Overrides::default()
-            },
-        ] {
-            assert_eq!(base.with(overrides), base, "{overrides:?}");
+    fn test_seconds_and_distance_are_what_sight_can_take() {
+        assert_eq!(Seconds::new(0.0).map(Seconds::get), Some(0.0));
+        assert_eq!(Seconds::new(2.5).map(Seconds::get), Some(2.5));
+        for refused in [-1.0, f64::NAN, f64::INFINITY] {
+            assert_eq!(Seconds::new(refused), None, "{refused}");
+        }
+        assert_eq!(Distance::new(0.0).map(Distance::get), Some(0.0));
+        assert_eq!(Distance::positive(0.0), None, "a reach reaches somewhere");
+        assert_eq!(Distance::positive(1.0).map(Distance::get), Some(1.0));
+        for refused in [-5.0, f32::NAN, f32::INFINITY] {
+            assert_eq!(Distance::new(refused), None, "{refused}");
         }
     }
 }

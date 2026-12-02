@@ -7,5 +7,6 @@
 pub mod bodies;
 pub mod body;
 pub mod known;
+pub mod sight_host;
 pub mod vision;
 pub mod world;

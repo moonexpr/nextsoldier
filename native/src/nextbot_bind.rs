@@ -23,15 +23,14 @@ use crate::nextbot::body::{
     Anatomy, Animation, CLuaNextBotBody, Climb, Frame, JumpPhase, Style, CROUCH_HEIGHT,
 };
 use crate::nextbot::known::{Estimate, Event, Track, SCAN_MIN};
-use crate::nextbot::vision::{
-    phase_of, CLuaNextBotVision, FieldOfView, FocusChange, Hostility, Overrides, Settings,
-};
+use crate::nextbot::sight_host::{self, HostTable, HostValue};
+use crate::nextbot::vision::{phase_of, CLuaNextBotVision, FocusChange, Settings};
 use crate::nextbot::world::{Disposition, Opinion, Urgency};
 use foundation::lua::{
-    raise_where, CFunction, GLOBALSINDEX, L, TNIL, TNUMBER, TSTRING, TTABLE, TUSERDATA,
+    raise_where, CFunction, GLOBALSINDEX, L, TBOOLEAN, TNIL, TNUMBER, TSTRING, TTABLE, TUSERDATA,
 };
 use foundation::userdata::{self, Native};
-use std::ffi::{c_int, CStr};
+use std::ffi::{c_int, CStr, CString};
 use std::ptr::null_mut;
 use std::rc::Rc;
 
@@ -434,43 +433,56 @@ unsafe fn track_of(l: L, host: c_int) -> Track {
     Track { alpha, beta, gamma }
 }
 
-/// What `host` says of its bot's sight in place of the base's: `reaction` and `memory` in
-/// seconds, `range` and `noticeNear` in units, `fieldOfView` in degrees, each optional.
-unsafe fn overrides_of(l: L, host: c_int) -> Overrides {
-    Overrides {
-        reaction: field_number(l, host, c"reaction"),
-        memory: field_number(l, host, c"memory"),
-        range: field_number(l, host, c"range").map(|d| d as f32),
-        field_of_view: field_number(l, host, c"fieldOfView")
-            .and_then(|f| FieldOfView::new(f as f32)),
-        notice_near: field_number(l, host, c"noticeNear").map(|d| d as f32),
-        hostility: hostility_of(l, host),
-    }
+/// A host table on Lua's stack, read for [`sight_host::parse`].
+struct LuaHost {
+    l: L,
+    /// Its absolute index.
+    at: c_int,
 }
 
-/// Who `host.hostility` says the bot is hostile to: "opinion" (its class's `Disposition`) or
-/// "teams" (the teams its world's bodies fight for); none said keeps the base's, and any other
-/// word is a Lua error naming it.
-unsafe fn hostility_of(l: L, host: c_int) -> Option<Hostility> {
-    l.getfield(host, c"hostility");
-    let said =
-        (l.type_of(-1) == TSTRING).then(|| CStr::from_ptr(l.tolstring(-1, null_mut())).to_owned());
-    let missing = l.type_of(-1) == TNIL;
-    l.settop(-2);
-    match said.as_deref().map(CStr::to_bytes) {
-        Some(b"opinion") => Some(Hostility::Opinion),
-        Some(b"teams") => Some(Hostility::Teams),
-        _ if missing => None,
-        other => raise_where(
-            l,
-            format!(
-                "hostility is \"opinion\" or \"teams\", not {}",
-                other.map_or("a non-string".into(), |w| format!(
-                    "{:?}",
-                    String::from_utf8_lossy(w)
-                ))
-            ),
-        ),
+impl HostTable for LuaHost {
+    fn keys(&self) -> Vec<String> {
+        let (l, mut keys) = (self.l, Vec::new());
+        // SAFETY: Lua's one thread, a table at `at`; lua_next leaves the stack as it found it
+        unsafe {
+            l.pushnil();
+            while l.next(self.at) != 0 {
+                keys.push(if l.type_of(-2) == TSTRING {
+                    CStr::from_ptr(l.tolstring(-2, null_mut()))
+                        .to_string_lossy()
+                        .into_owned()
+                } else {
+                    "[a key that is not a string]".into()
+                });
+                l.settop(-2);
+            }
+        }
+        keys
+    }
+
+    fn value(&self, key: &str) -> HostValue {
+        let Ok(name) = CString::new(key) else {
+            return HostValue::Nil;
+        };
+        let l = self.l;
+        // SAFETY: as `keys`; the field read is popped
+        unsafe {
+            l.getfield(self.at, &name);
+            let value = match l.type_of(-1) {
+                TNIL => HostValue::Nil,
+                TNUMBER => HostValue::Number(l.tonumber(-1)),
+                TSTRING => HostValue::Text(
+                    CStr::from_ptr(l.tolstring(-1, null_mut()))
+                        .to_string_lossy()
+                        .into_owned(),
+                ),
+                TBOOLEAN => HostValue::Bool(l.toboolean(-1) != 0),
+                TTABLE => HostValue::Table,
+                _ => HostValue::Other,
+            };
+            l.settop(-2);
+            value
+        }
     }
 }
 
@@ -478,7 +490,8 @@ unsafe fn hostility_of(l: L, host: c_int) -> Option<Hostility> {
 /// and `vision` is its handle; a NextSoldier bot player (`player.CreateNextSoldier`) is given
 /// the same sight, which its mode reads and drives, its `IVision` left to its actor. `host` is
 /// `{ world = {...}, opinion = {...}, cullByPVS = bool, track = { alpha, beta, gamma } }`, and
-/// what it says of its sight in place of the base's (`overrides_of`): `world`'s methods are
+/// what it says of its sight in place of the base's (`sight_host::parse`: an unknown key or
+/// a value sight cannot have is an error naming it): `world`'s methods are
 /// `Snapshot` (a flat array of numbers, ten to a body that may be looked at: its entity's index,
 /// its centre, its eyes and the way it faces; built once a game tick for every bot) and
 /// `CullsByPVS`, `opinion`'s `Disposition`, `MoreDangerous`, `Urgency` and `Looked` (told the
@@ -499,7 +512,10 @@ pub(crate) unsafe extern "C-unwind" fn vision(l: L) -> c_int {
     l.settop(2);
     let track = track_of(l, 2);
     l.settop(2);
-    let overrides = overrides_of(l, 2);
+    let overrides = match sight_host::parse(&LuaHost { l, at: 2 }) {
+        Ok(overrides) => overrides,
+        Err(why) => raise_where(l, why.to_string()),
+    };
     if let Err(why) = &b.world {
         raise_where(
             l,
