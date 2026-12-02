@@ -708,12 +708,31 @@ unsafe extern "C-unwind" fn vision_look(l: L) -> c_int {
     0
 }
 
+/// vision:Events() -> what happened since it was last asked, in order: each look it took
+/// (`OnLooked`, its `interval` and `quickness`, under `pacing = "set"`), what it learned of
+/// enemies (`OnSight`, `OnLostSight`, `OnContact`, `OnContactLost`, each its `entity`), then
+/// where its head looks if that changed (`OnFocus`, `OnFocusLost`).
 unsafe extern "C-unwind" fn vision_events(l: L) -> c_int {
     let vision = vision_at(l);
+    let looks = vision.take_looks();
     let events = vision.take_events();
     let focus = vision.take_focus_change();
-    l.createtable(events.len() as c_int + c_int::from(focus.is_some()), 0);
-    let count = events.len();
+    l.createtable(
+        (looks.len() + events.len()) as c_int + c_int::from(focus.is_some()),
+        0,
+    );
+    for (at, look) in looks.iter().enumerate() {
+        l.createtable(0, 3);
+        foundation::lua::push_str(l, "OnLooked");
+        l.setfield(-2, c"kind");
+        l.pushnumber(look.interval);
+        l.setfield(-2, c"interval");
+        l.pushnumber(look.quickness);
+        l.setfield(-2, c"quickness");
+        l.rawseti(-2, at as c_int + 1);
+    }
+    let first = looks.len();
+    let count = first + events.len();
     for (at, event) in events.into_iter().enumerate() {
         let (kind, who) = match event {
             Event::Sight(who) => ("OnSight", who),
@@ -726,7 +745,7 @@ unsafe extern "C-unwind" fn vision_events(l: L) -> c_int {
         l.setfield(-2, c"kind");
         push_entity(l, who.raw());
         l.setfield(-2, c"entity");
-        l.rawseti(-2, at as c_int + 1);
+        l.rawseti(-2, (first + at) as c_int + 1);
     }
     // where its head looks, when that changed: last, after what it saw
     match focus {
@@ -987,6 +1006,36 @@ unsafe extern "C-unwind" fn vision_disposition(l: L) -> c_int {
     2
 }
 
+/// vision:SetUrgency{ hurry, violence, adherence[, exhausted] }: its urgency from now on
+/// (`pacing = "set"`), each a finite number (held to 0..1 where it is read), `exhausted` a
+/// boolean (false when none); else a Lua error naming the field.
+unsafe extern "C-unwind" fn vision_set_urgency(l: L) -> c_int {
+    l.checktype(2, TTABLE);
+    let factor = |name: &CStr| {
+        let n = field_number(l, 2, name).filter(|n| n.is_finite());
+        n.unwrap_or_else(|| {
+            raise_where(
+                l,
+                format!("urgency.{} is not a finite number", name.to_string_lossy()),
+            )
+        })
+    };
+    let (hurry, violence, adherence) =
+        (factor(c"hurry"), factor(c"violence"), factor(c"adherence"));
+    l.getfield(2, c"exhausted");
+    let exhausted = match l.type_of(-1) {
+        TNIL => false,
+        TBOOLEAN => l.toboolean(-1) != 0,
+        _ => raise_where(l, "urgency.exhausted is not a boolean".into()),
+    };
+    l.settop(-2);
+    let Some(urgency) = Urgency::new(hurry, violence, adherence, exhausted) else {
+        raise_where(l, "urgency is not finite numbers".into())
+    };
+    vision_at(l).set_urgency(urgency);
+    0
+}
+
 /// vision:Pin(ent | nil): the threat its orders keep to, first of any when it ranks threats
 /// (host `threats = "ranked"`); nil: none. Let go when the entity is removed.
 unsafe extern "C-unwind" fn vision_pin(l: L) -> c_int {
@@ -1050,6 +1099,7 @@ impl Native for NextBotVision {
         (c"Factions", vision_factions),
         (c"Disposition", vision_disposition),
         (c"Pin", vision_pin),
+        (c"SetUrgency", vision_set_urgency),
     ];
 }
 

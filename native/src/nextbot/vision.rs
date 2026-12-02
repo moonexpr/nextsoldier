@@ -17,7 +17,7 @@ use super::known::{
     scan_interval, Estimate, Event, Known, Track, Tuning, Unsettled, SCAN_MAX, SCAN_MIN, V3,
 };
 use super::relations::{Faction, Factions, Relation, Relations};
-use super::world::{by_teams, Disposition, Opinion, World};
+use super::world::{by_teams, Disposition, Opinion, Urgency, World};
 use crate::body::attention::{Attention, Lifetime, Point};
 use crate::component::{Entity, Vector, Vision};
 use std::cell::{Cell, RefCell};
@@ -127,6 +127,7 @@ pub struct Settings {
     tuning: Tuning,
     hostility: Hostility,
     threats: Threats,
+    pacing: Pacing,
     /// Toward anyone its relations do not name, and one sharing a faction with it.
     default_disposition: Disposition,
     ally_disposition: Disposition,
@@ -151,6 +152,7 @@ impl Settings {
             },
             hostility: Hostility::Opinion,
             threats: Threats::Opinion,
+            pacing: Pacing::Opinion,
             default_disposition: Disposition::Neutral,
             ally_disposition: Disposition::Like,
         }
@@ -179,6 +181,9 @@ impl Settings {
         }
         if let Some(threats) = overrides.threats {
             self.threats = threats;
+        }
+        if let Some(pacing) = overrides.pacing {
+            self.pacing = pacing;
         }
         if let Some(disposition) = overrides.default_disposition {
             self.default_disposition = disposition;
@@ -209,6 +214,8 @@ pub struct Overrides {
     pub hostility: Option<Hostility>,
     /// Which of two threats is the more dangerous ([`Threats::Opinion`]).
     pub threats: Option<Threats>,
+    /// How its looks are paced ([`Pacing::Opinion`]).
+    pub pacing: Option<Pacing>,
     /// Its relations' disposition toward anyone they do not name ([`Disposition::Neutral`]).
     pub default_disposition: Option<Disposition>,
     /// Its relations' disposition toward one sharing a faction with it ([`Disposition::Like`]).
@@ -238,6 +245,28 @@ pub enum Threats {
     /// Its own ranking, no call: the one it pinned ([`CLuaNextBotVision::pin`]), then the higher
     /// priority of its relations, then the nearer.
     Ranked,
+}
+
+/// How its looks are paced.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Pacing {
+    /// Its class is asked its urgency each look ([`Opinion::urgency`]) and told each look's cost
+    /// ([`Opinion::looked`]).
+    #[default]
+    Opinion,
+    /// Its class sets its urgency when it changes ([`CLuaNextBotVision::set_urgency`]); each
+    /// look's cost is queued for it ([`CLuaNextBotVision::take_looks`]). No call.
+    Set,
+}
+
+/// A look it took, as its battery pays for it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Look {
+    /// Seconds until its next.
+    pub interval: f64,
+    /// How much quicker than its slowest it looked: [`SCAN_MIN`] over its interval, 1 at its
+    /// quickest.
+    pub quickness: f64,
 }
 
 /// An entity's place in the order of phases.
@@ -296,6 +325,10 @@ pub struct CLuaNextBotVision {
     factions: Rc<RefCell<Factions>>,
     /// The threat its orders keep to, first of any when it ranks them.
     pin: Cell<Option<Entity>>,
+    /// Its urgency as its class last set it ([`Pacing::Set`]); at ease until then.
+    urgency: Cell<Urgency>,
+    /// The looks it took since they were last taken ([`Pacing::Set`]).
+    looks: RefCell<Vec<Look>>,
     /// What its head is asked to look at: its own until its body's is shared with it
     /// (`share_attention`), so the body's own requests (the engine's `AimHeadTowards`) and
     /// its class's are one.
@@ -362,6 +395,8 @@ impl CLuaNextBotVision {
             )),
             factions,
             pin: Cell::new(None),
+            urgency: Cell::new(Urgency::AT_EASE),
+            looks: RefCell::new(Vec::new()),
             attention: RefCell::new(Rc::new(RefCell::new(Attention::new()))),
             told: Cell::new(None),
         }
@@ -520,6 +555,16 @@ impl CLuaNextBotVision {
         self.pin.get()
     }
 
+    /// Its urgency from now on, as its class says when it changes ([`Pacing::Set`]).
+    pub fn set_urgency(&self, urgency: Urgency) {
+        self.urgency.set(urgency);
+    }
+
+    /// The looks it took since this was last asked, in order, for its battery to pay for.
+    pub fn take_looks(&self) -> Vec<Look> {
+        std::mem::take(&mut self.looks.borrow_mut())
+    }
+
     /// Whether `a` ranks above `b` ([`Threats::Ranked`]): the pinned, then the higher priority
     /// of its relations, then the nearer to it (one with no body is the farthest).
     fn ranks_above(&self, a: Entity, b: Entity) -> bool {
@@ -612,7 +657,10 @@ impl CLuaNextBotVision {
                 state.field_of_view,
             )
         };
-        let urgency = self.opinion.urgency(now);
+        let urgency = match self.settings.pacing {
+            Pacing::Opinion => self.opinion.urgency(now),
+            Pacing::Set => self.urgency.get(),
+        };
         let interval = if urgency.exhausted {
             SCAN_MAX
         } else {
@@ -622,7 +670,13 @@ impl CLuaNextBotVision {
                 urgency.adherence,
             )
         };
-        self.opinion.looked(interval);
+        match self.settings.pacing {
+            Pacing::Opinion => self.opinion.looked(interval),
+            Pacing::Set => self.looks.borrow_mut().push(Look {
+                interval,
+                quickness: SCAN_MIN / interval,
+            }),
+        }
         let seen = self.sight(now, looks, &noticed, attacker, enemy, range, fov);
         let pruned = {
             let mut state = self.state.borrow_mut();
@@ -1371,6 +1425,56 @@ mod tests {
         assert_eq!(told.len(), 2);
         assert_eq!(told[0], SCAN_MAX);
         assert!((told[1] - SCAN_MIN).abs() < 1e-12);
+    }
+
+    #[test]
+    fn test_set_urgency_paces_its_looks_and_each_looks_cost_is_queued_not_told() {
+        let (world, opinion) = (Table::new(), Hates::new());
+        let vision = bot_with(
+            &world,
+            &opinion,
+            Overrides {
+                pacing: Some(Pacing::Set),
+                ..Overrides::default()
+            },
+        );
+        opinion.urgency.set(Urgency {
+            hurry: 1.0,
+            ..Urgency::AT_EASE
+        });
+        look_at(&vision, &world, 0.0);
+        vision.set_urgency(Urgency {
+            hurry: 1.0,
+            ..Urgency::AT_EASE
+        });
+        look_at(&vision, &world, 1.0);
+        vision.set_urgency(Urgency {
+            exhausted: true,
+            ..Urgency::AT_EASE
+        });
+        look_at(&vision, &world, 1.2);
+        assert!(opinion.looked.borrow().is_empty(), "its class is not told");
+        let looks = vision.take_looks();
+        assert_eq!(looks.len(), 3);
+        assert_eq!(
+            looks[0].interval, SCAN_MAX,
+            "at ease until set: its class's hurry unread"
+        );
+        assert!((looks[1].interval - SCAN_MIN).abs() < 1e-12);
+        assert!((looks[1].quickness - 1.0).abs() < 1e-12, "its quickest");
+        assert_eq!(looks[2].interval, SCAN_MAX, "exhausted: its slowest");
+        assert!(vision.take_looks().is_empty(), "taken");
+    }
+
+    #[test]
+    fn test_urgency_is_finite_numbers_only() {
+        assert!(Urgency::new(0.5, 0.0, 1.0, false).is_some());
+        assert!(
+            Urgency::new(2.0, -1.0, 0.0, true).is_some(),
+            "held to 0..1 where it is read"
+        );
+        assert_eq!(Urgency::new(f64::NAN, 0.0, 1.0, false), None);
+        assert_eq!(Urgency::new(0.0, f64::INFINITY, 1.0, false), None);
     }
 
     #[test]

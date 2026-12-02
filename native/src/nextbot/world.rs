@@ -143,6 +143,20 @@ pub struct Urgency {
 }
 
 impl Urgency {
+    /// An urgency of these, or none when any is not a finite number (each is held to 0..1
+    /// where it is read: `known::urgency`).
+    pub fn new(hurry: f64, violence: f64, adherence: f64, exhausted: bool) -> Option<Urgency> {
+        [hurry, violence, adherence]
+            .iter()
+            .all(|x| x.is_finite())
+            .then_some(Urgency {
+                hurry,
+                violence,
+                adherence,
+                exhausted,
+            })
+    }
+
     /// No hurry, no violence about it, full adherence, rested.
     pub const AT_EASE: Urgency = Urgency {
         hurry: 0.0,

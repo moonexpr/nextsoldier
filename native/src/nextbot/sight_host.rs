@@ -6,12 +6,12 @@
 //! The host is read through [`HostTable`], so the parse is plain Rust: the binding reads
 //! Lua's table, a test a map.
 
-use super::vision::{Distance, FieldOfView, Hostility, Overrides, Seconds, Threats};
+use super::vision::{Distance, FieldOfView, Hostility, Overrides, Pacing, Seconds, Threats};
 use super::world::Disposition;
 use std::fmt;
 
 /// Every key a host may have: what the binding reads itself, then what [`parse`] does.
-pub const KEYS: [&str; 13] = [
+pub const KEYS: [&str; 14] = [
     "world",
     "opinion",
     "track",
@@ -23,6 +23,7 @@ pub const KEYS: [&str; 13] = [
     "noticeNear",
     "hostility",
     "threats",
+    "pacing",
     "defaultDisposition",
     "allyDisposition",
 ];
@@ -124,6 +125,19 @@ fn threats(host: &dyn HostTable) -> Result<Option<Threats>, HostError> {
     }
 }
 
+fn pacing(host: &dyn HostTable) -> Result<Option<Pacing>, HostError> {
+    match host.value("pacing") {
+        HostValue::Nil => Ok(None),
+        HostValue::Text(word) if word == "opinion" => Ok(Some(Pacing::Opinion)),
+        HostValue::Text(word) if word == "set" => Ok(Some(Pacing::Set)),
+        got => Err(HostError::Wrong {
+            key: "pacing",
+            wanted: "\"opinion\" or \"set\"",
+            got,
+        }),
+    }
+}
+
 fn hostility(host: &dyn HostTable) -> Result<Option<Hostility>, HostError> {
     match host.value("hostility") {
         HostValue::Nil => Ok(None),
@@ -161,6 +175,7 @@ pub fn parse(host: &dyn HostTable) -> Result<Overrides, HostError> {
         })?,
         hostility: hostility(host)?,
         threats: threats(host)?,
+        pacing: pacing(host)?,
         default_disposition: number(host, "defaultDisposition", DISPOSITION, disposition)?,
         ally_disposition: number(host, "allyDisposition", DISPOSITION, disposition)?,
     })
@@ -249,6 +264,9 @@ mod tests {
             parse(&host(&ranked)).map(|o| o.threats),
             Ok(Some(Threats::Ranked))
         );
+        let mut set = plumbing();
+        set.push(("pacing", HostValue::Text("set".into())));
+        assert_eq!(parse(&host(&set)).map(|o| o.pacing), Ok(Some(Pacing::Set)));
         ranked.push(("threats", HostValue::Text("loudest".into())));
         assert!(matches!(
             parse(&host(&ranked)),
