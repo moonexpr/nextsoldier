@@ -15,9 +15,7 @@
 
 use crate::action_layout::ActionLayout;
 use crate::behavior::main_nextbot::{self, Legs};
-use crate::behavior::main_nextsoldier::{
-    self, create_next_soldier, release_soldier, Head, Soldier,
-};
+use crate::behavior::main_nextbotplayer::{self, create_next_bot2, release_soldier, Head, Soldier};
 use crate::body::look::{Angles, Kind as SourceKind, Look, Point, Priority, Source, Tuning};
 use crate::hook::{guard, Swap};
 use crate::image::Image;
@@ -37,17 +35,17 @@ use std::collections::{HashMap, HashSet};
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::ptr::null_mut;
 
-const ACTIONS: &CStr = c"nextsoldier.engine.actions";
+const ACTIONS: &CStr = c"nextbot2.engine.actions";
 /// `debug.traceback` as it was at load, in the registry: a hook's error handler, found by one
 /// lookup on every call into Lua instead of two (PERFORMANCE §3.1 #5).
-const TRACEBACK: &CStr = c"nextsoldier.engine.traceback";
+const TRACEBACK: &CStr = c"nextbot2.engine.traceback";
 /// The hooks an action's class inherits without defining (engine.Defaults: the Lua twin's
 /// own, generator.state_chart's), in the registry: a hook that is one of these is no hook of
 /// the class's, so the engine answers it as if undefined rather than calling into Lua.
-const DEFAULTS: &CStr = c"nextsoldier.engine.defaults";
+const DEFAULTS: &CStr = c"nextbot2.engine.defaults";
 /// The function engine.Observe was given, in the registry: told each action's start, end,
 /// suspension and resumption, with why.
-const OBSERVER: &CStr = c"nextsoldier.engine.observer";
+const OBSERVER: &CStr = c"nextbot2.engine.observer";
 
 extern "system" {
     fn GetModuleHandleA(name: *const c_char) -> *mut c_void;
@@ -1016,7 +1014,7 @@ pub(crate) unsafe fn call_with_config(l: L, this: *mut LuaAction, config: c_int)
 /// What the engine's Behavior answers to the IContextualQuery at `slot`, walking from
 /// the innermost action out. `me` is the actor the action was handed.
 /// The intention's answer to the query at `slot` (IContextualQuery's) for the actor at `me`:
-/// IIntention asks each Behavior it holds in turn, the primary then the legs (main_nextsoldier,
+/// IIntention asks each Behavior it holds in turn, the primary then the legs (main_nextbotplayer,
 /// main_nextbot), and takes the first that is not ANSWER_UNDEFINED, as L4D2's survivors' does.
 /// The legs speak only where the primary has no opinion.
 pub(crate) unsafe fn intention_answer(me: *mut u8, slot: usize) -> i32 {
@@ -1131,7 +1129,7 @@ unsafe fn behavior_of(l: L, index: c_int) -> (*mut u8, bool) {
         }
         foundation::lua::raise_where(
             l,
-            format!("player {entindex} was not made with player.CreateNextSoldier"),
+            format!("player {entindex} was not made with player.CreateNextBot2"),
         );
     }
     foundation::lua::raise_where(
@@ -2488,7 +2486,7 @@ unsafe fn bind(l: L) -> Result<Binding, String> {
     query[SHOULD_RETREAT] = should_retreat as *const () as usize;
     let mut player_intention = absolute_slots(&base_slots);
     let base_intention_destructor = player_intention[DESTRUCTOR];
-    main_nextsoldier::install(&mut player_intention);
+    main_nextbotplayer::install(&mut player_intention);
     let reach = crate::body::reach::read(&image)?;
     let components = crate::actor::read(&image).map(|c| base as usize + c.lua_vision);
     let actors = crate::actors_bind::read(&image, base);
@@ -2551,8 +2549,8 @@ unsafe fn bind(l: L) -> Result<Binding, String> {
     })
 }
 
-/// GMod's entry point: `nextsoldier.engine`, or a message saying why it did not
-/// bind, leaving the engine as it was.
+/// GMod's entry point: `nextbot2.engine`, or a message saying why it did not bind, leaving
+/// the engine as it was; and the interface (`KEY`) for the binaries that add kinds to it.
 #[no_mangle]
 pub unsafe extern "C-unwind" fn gmod13_open(l: L) -> c_int {
     if foundation::lua::open_or_raise(l).is_none() {
@@ -2587,19 +2585,20 @@ pub unsafe extern "C-unwind" fn gmod13_open(l: L) -> c_int {
                 set_function(l, &button.press_name(), press);
                 set_function(l, &button.release_name(), release);
             }
-            if let Err(why) = crate::act_bind::register_all(l, (api.gettop)(l)) {
+            #[cfg(feature = "probe")]
+            if let Err(why) = crate::probe_bind::register(l, (api.gettop)(l)) {
                 push_str(l, &why);
                 (api.setfield)(l, -2, c"refused".as_ptr());
             }
             crate::actor_bind::provide(l);
             crate::path_compute_bind::provide(l);
             (api.getfield)(l, GLOBALSINDEX, c"player".as_ptr());
-            set_function(l, c"CreateNextSoldier", create_next_soldier);
+            set_function(l, c"CreateNextBot2", create_next_bot2);
             (api.settop)(l, -2);
             (api.getfield)(l, GLOBALSINDEX, c"hook".as_ptr());
             (api.getfield)(l, -1, c"Add".as_ptr());
             push_str(l, "EntityRemoved");
-            push_str(l, "nextsoldier.engine");
+            push_str(l, "nextbot2.engine");
             (api.pushcclosure)(l, entity_removed, 0);
             (api.call)(l, 3, 0);
             (api.settop)(l, -2);
@@ -2609,7 +2608,7 @@ pub unsafe extern "C-unwind" fn gmod13_open(l: L) -> c_int {
             (api.setfield)(l, -2, c"refused".as_ptr());
         }
     }
-    foundation::module::provide(l, Some(c"nextsoldier"), c"engine");
+    foundation::module::provide(l, Some(c"nextbot2"), c"engine");
     crate::body::attention_bind::provide(l);
     crate::path_cost_bind::provide(l);
     0

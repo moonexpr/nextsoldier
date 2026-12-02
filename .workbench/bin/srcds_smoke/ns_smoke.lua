@@ -1,4 +1,4 @@
--- A live smoke run of gmsv_nextsoldier_win64.dll's native acts on a bare server: installed by
+-- A live smoke run of gmsv_nextbot2_win64.dll's and gmsv_nextsoldier_win64.dll's native acts on a bare server: installed by
 -- run_srcds_smoke.sh as an addon's lua/autorun/server file. Every line it prints starts
 -- "[smoke]"; the script reads them. Bot A runs EventProbe (the `probe` build), which notes every
 -- hook it hears; B runs TacticalMonitor over ScenarioMonitor; C runs NextLegs beside its tree.
@@ -162,8 +162,9 @@ local function sight_check(engine, origin, passing)
 end
 
 local function run()
-	local ok = try("require", require, "nextsoldier")
-	local engine = nextsoldier and nextbot2.engine
+	-- NextBot2's engine first, then the soldier's kinds added to it through its interface
+	local ok = try("require nextbot2", require, "nextbot2")
+	local engine = nextbot2 and nextbot2.engine
 	if not ok or not engine then
 		say("FAIL", "no nextbot2.engine")
 		return
@@ -172,9 +173,19 @@ local function run()
 		say("FAIL", "refused", engine.refused)
 		return
 	end
+	local soldier = try("require nextsoldier", require, "nextsoldier")
+	local kinds = nextsoldier and nextsoldier.engine
+	if not soldier or not kinds then
+		say("FAIL", "no nextsoldier.engine")
+		return
+	end
+	if kinds.refused then
+		say("FAIL", "nextsoldier refused", kinds.refused)
+		return
+	end
 	say("bound", "actor_refused", json(engine.actor_refused))
-	say("kinds", tostring(engine.TacticalMonitor), tostring(engine.ScenarioMonitor),
-		tostring(engine.NextLegs), tostring(engine.EventProbe))
+	say("kinds", tostring(kinds.TacticalMonitor), tostring(kinds.ScenarioMonitor),
+		tostring(kinds.NextLegs), tostring(engine.EventProbe))
 
 	local origin = Vector(0, 0, 0)
 	local spawns = ents.FindByClass("info_player_start")
@@ -191,8 +202,8 @@ local function run()
 
 	-- B: the tactical monitor over the scenario monitor
 	local b = spawn(origin + Vector(120, 0, 10))
-	local tactical = engine.TacticalMonitor({
-		scenario = engine.ScenarioMonitor({
+	local tactical = kinds.TacticalMonitor({
+		scenario = kinds.ScenarioMonitor({
 			choose = function(me) return 1 end,
 			monitors = { "idle" },
 			behaviors = { idle = function(me) return lua_action("Idle") end },
@@ -209,7 +220,7 @@ local function run()
 
 	-- C: NextLegs as the tree beside its main one
 	local c = spawn(origin + Vector(-120, 0, 10))
-	try("InsertGroup legs", engine.InsertGroup, c, engine.NextLegs({ initial = lua_action("LegsIdle") }))
+	try("InsertGroup legs", engine.InsertGroup, c, kinds.NextLegs({ initial = lua_action("LegsIdle") }))
 
 	-- a bot takes an action once it has started (its BehaveStart): a tick after its spawn
 	timer.Simple(1, function()

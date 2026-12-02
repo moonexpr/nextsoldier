@@ -153,7 +153,7 @@ pub const BEHAVIOR_ME: usize = 0x48;
 
 // NextBotPlayer<CGMOD_Player>'s INextBot, and the plain IIntention it holds: 46
 // slots, its fields those of INextBotComponent (0x28 bytes). A player has no
-// statechart of its own, so CreateNextSoldier gives it one: the engine's Behavior,
+// statechart of its own, so CreateNextBot2 gives it one: the engine's Behavior,
 // run by CLuaNextBotIntention::Update on a shadow of the intention. That code takes
 // its actor from GetBot() - INEXTBOT_OFFSET and reaches it only at + INEXTBOT_OFFSET,
 // so it never sees that the actor is no CLuaNextBot.

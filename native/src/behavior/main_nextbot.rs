@@ -6,7 +6,7 @@
 //! engine's events reach the main tree then the legs and its queries ask the main tree first,
 //! and whose Update runs GMod's own (the main tree) and then the legs, on the bot's own
 //! schedule: nothing in Lua updates them. The copy is shared; each bot's legs are found by
-//! its intention's address. A bot player's are main_nextsoldier's.
+//! its intention's address. A bot player's are main_nextbotplayer's.
 
 use crate::engine::{binding, release_tree, Tree};
 use crate::hook::guard;

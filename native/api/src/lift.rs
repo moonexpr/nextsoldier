@@ -55,6 +55,14 @@ pub unsafe fn adopt(engine: *const Engine) {
     *std::ptr::addr_of_mut!(ENGINE) = engine;
 }
 
+/// The engine's interface, if this binary has found it (`open`) or been handed it (`adopt`).
+///
+/// # Safety
+/// Lua's one thread.
+pub unsafe fn found() -> Option<&'static Engine> {
+    (*std::ptr::addr_of!(ENGINE)).as_ref()
+}
+
 /// The engine's interface.
 ///
 /// # Safety

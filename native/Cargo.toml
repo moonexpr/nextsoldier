@@ -1,8 +1,8 @@
 [package]
-name = "nextsoldier"
+name = "nextbot2"
 version = "0.1.0"
 edition = "2021"
-description = "NextSoldier, native: a soldier's behaviours as the engine's own Action<CLuaNextBot>s, run by its Behavior and IIntention"
+description = "NextBot2, native: the engine binding behind gmsv_nextbot2, actions as the engine's own Action<CLuaNextBot>s, run by its Behavior and IIntention"
 publish = false
 
 [lib]
@@ -21,5 +21,6 @@ panic = "unwind"
 lto = true
 
 [workspace]
-# the engine (this crate), the interface it shares with the binaries that add kinds to it
-members = [".", "api"]
+# the engine (this crate, gmsv_nextbot2), the interface it shares with the binaries that add
+# kinds to it, and NextSoldier's (gmsv_nextsoldier)
+members = [".", "api", "nextsoldier"]

@@ -28,7 +28,7 @@ use std::rc::Rc;
 
 const REGISTRY: c_int = -10000;
 /// The actors' Lua tables and players, two to an id, in the registry.
-const ACTORS: &CStr = c"nextsoldier.engine.actors";
+const ACTORS: &CStr = c"nextbot2.engine.actors";
 
 /// A component taken by an actor.
 struct Entry {

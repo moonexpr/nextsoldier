@@ -4,7 +4,7 @@
 //! end, buff items, health and ammo, sentries, teleporters) waits on what it needs from
 //! the game.
 //!
-//! A pure `Act`: the binding (`crate::act_bind`) reads its config and the engine for it.
+//! A pure `Act`: the binding (`crate::act_bind`, over `nextbot2_api::lift`) reads its config and the engine for it.
 
 use super::act::{Act, Answer, Decision, Hook, Response, Why};
 use std::ffi::{CStr, CString};

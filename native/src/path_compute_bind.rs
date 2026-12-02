@@ -7,7 +7,7 @@
 //! not unwind through the engine's frames, so it refuses the link and is raised once the search
 //! is done.
 //!
-//! The spec is `nextsoldier.locomotion.path_cost`'s, without `cost` or `extra`: what calls Lua a
+//! The spec is `nextbot2.locomotion.path_cost`'s, without `cost` or `extra`: what calls Lua a
 //! link is the Lua cost's to price (`Path:Compute` with path_cost or its twin), refused here.
 //! As GMod's own method does, it refuses a path already computing, marks it computing, calls the
 //! path's method after, and deletes it then where Lua deleted it meanwhile.

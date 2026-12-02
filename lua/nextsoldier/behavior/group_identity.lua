@@ -1,5 +1,5 @@
 -- The tree a soldier runs beside its main one, as L4D2's survivors run their legs: who it
--- is with, and where that puts its feet. Its root is native (engine.NextLegs);
+-- is with, and where that puts its feet. Its root is native (nextsoldier.engine.NextLegs);
 -- what it does under that is nextsoldier.behavior.gib_behaviors'. With no group to be part of
 -- yet, it waits.
 --
@@ -842,15 +842,17 @@ function Assault (room)
 	return NewOrder (Breach, { kind = "Assault", point = room.center, entry = room.entry, room = room, exits = room.exits })
 end
 
--- Its root, holding first (gib_behaviors' LegsWait, for none).
-function InitialAction (engine, first)
-	return engine.NextLegs ({ initial = first or nextsoldier.behavior.gib_behaviors.LegsWait:New () })
+-- Its root, holding first (gib_behaviors' LegsWait, for none): kinds is the soldier's binary's
+-- table (nextsoldier.engine), whose NextLegs makes it.
+function InitialAction (kinds, first)
+	return kinds.NextLegs ({ initial = first or nextsoldier.behavior.gib_behaviors.LegsWait:New () })
 end
 
--- Puts the tree on ent, telling its actions me. Whether it could: where the binary is not
+-- Puts the tree on ent by NextBot2's engine (nextbot2.engine), its root of the soldier's kinds
+-- (nextsoldier.engine), telling its actions me. Whether it could: where either binary is not
 -- bound, a soldier goes without.
-function Give (ent, engine, me)
-	if not (engine and engine.InsertGroup) then return false end
-	engine.InsertGroup (ent, InitialAction (engine), me)
+function Give (ent, engine, kinds, me)
+	if not (engine and engine.InsertGroup and kinds and kinds.NextLegs) then return false end
+	engine.InsertGroup (ent, InitialAction (kinds), me)
 	return true
 end

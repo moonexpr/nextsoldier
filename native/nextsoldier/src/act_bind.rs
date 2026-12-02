@@ -1,31 +1,28 @@
-//! Each native kind's `Bind` (`nextbot2_api::lift`): the fields its config must have, how its
-//! port reads its config and the engine, and how what it names is made. The lifting itself
+//! The soldier's kinds' `Bind`s (`nextbot2_api::lift`): the fields each config must have, how
+//! its port reads its config and the engine, and how what it names is made. The lifting itself
 //! (hooks in the vtables, the state in the action's tail, the outcomes) is the interface
-//! crate's, which reaches the engine only through its interface, so each `Bind` here would
-//! move to another binary unchanged (`use nextbot2_api::lift as engine`).
+//! crate's, which reaches NextBot2's engine only through its interface.
 
 use crate::behavior::act::Answer;
 use crate::behavior::main_nextlegs::{LegsMake, NextLegs};
 use crate::behavior::monitor_nextsoldier_scenario::{ScenarioMake, ScenarioMonitor, ScenarioPort};
 use crate::behavior::monitor_nextsoldier_tactical::{TacticalMake, TacticalMonitor, TacticalPort};
-use crate::layout::{LuaAction, SHOULD_RETREAT};
-use crate::outcome::{Made, Reason};
 use foundation::lua::{api, string_at, L, TFUNCTION, TNUMBER, TTABLE};
+use nextbot2_api::action::{LuaAction, SHOULD_RETREAT};
 use nextbot2_api::lift::{self as engine, Bind};
+use nextbot2_api::outcome::{Made, Reason};
 use std::ffi::{c_int, CStr};
 use std::ptr::null_mut;
 
-/// Registers every kind this binary implements with the engine, each constructor set in the
-/// table at `table` (`engine.TacticalMonitor{...}` and the rest); or why one was refused.
+/// Registers the soldier's kinds with NextBot2's engine, each constructor set in the table at
+/// `table` (`nextsoldier.engine.TacticalMonitor{...}` and the rest); or why one was refused.
 ///
 /// # Safety
 /// `l` is the engine's state, its interface adopted (`lift::adopt`); `table` an absolute index.
-pub(crate) unsafe fn register_all(l: L, table: c_int) -> Result<(), String> {
+pub unsafe fn register_all(l: L, table: c_int) -> Result<(), String> {
     engine::register::<TacticalMonitor>(l, table)?;
     engine::register::<ScenarioMonitor>(l, table)?;
     engine::register::<NextLegs>(l, table)?;
-    #[cfg(feature = "probe")]
-    engine::register::<crate::behavior::probe::EventProbe>(l, table)?;
     Ok(())
 }
 
@@ -269,53 +266,5 @@ impl Bind for NextLegs {
         match what {
             LegsMake::Initial => action_at_field(this, c"initial").map(|m| (m, Reason::NONE)),
         }
-    }
-}
-
-// EventProbe (the `probe` feature) ----------------------------------------------------
-
-/// Notes each hook heard in its config's `heard`, a list, in order.
-#[cfg(feature = "probe")]
-struct ProbeLua {
-    this: *mut LuaAction,
-}
-
-#[cfg(feature = "probe")]
-impl crate::behavior::probe::ProbePort for ProbeLua {
-    fn heard(&mut self, hook: &str) {
-        // SAFETY: the port lives only within a hook, while the action is live.
-        unsafe {
-            engine::with_config(self.this, |l| {
-                let api = api();
-                (api.getfield)(l, -1, c"heard".as_ptr());
-                if (api.type_of)(l, -1) != TTABLE {
-                    return;
-                }
-                let next = (api.objlen)(l, -1) as c_int + 1;
-                (api.pushlstring)(l, hook.as_ptr().cast(), hook.len());
-                (api.rawseti)(l, -2, next);
-            })
-        }
-    }
-}
-
-#[cfg(feature = "probe")]
-impl Bind for crate::behavior::probe::EventProbe {
-    const NEEDS: &'static [(&'static CStr, c_int, &'static str)] = &[(
-        c"heard",
-        TTABLE,
-        "EventProbe needs heard, the list it notes hooks in",
-    )];
-
-    unsafe fn with_port<R>(
-        this: *mut LuaAction,
-        _me: *mut u8,
-        f: impl FnOnce(&mut Self::Port) -> R,
-    ) -> R {
-        f(&mut ProbeLua { this })
-    }
-
-    unsafe fn make(_: *mut LuaAction, what: std::convert::Infallible) -> Option<(Made, Reason)> {
-        match what {}
     }
 }

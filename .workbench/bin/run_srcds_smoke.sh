@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# A live smoke run of gmsv_nextsoldier_win64.dll on GMod's win64 dedicated server, under Wine in
-# Docker: builds the DLL (with the `probe` feature, so EventProbe is in it) with cargo-xwin,
+# A live smoke run of gmsv_nextbot2_win64.dll and gmsv_nextsoldier_win64.dll on GMod's win64
+# dedicated server, under Wine in Docker: builds both DLLs (the engine with the `probe` feature,
+# so EventProbe is in it) with cargo-xwin,
 # installs it and srcds_smoke/ns_smoke.lua into the server at SERVER (fetch_server_dll.sh's
 # DIR), runs gm_construct for SECONDS (default 60), and prints the "[smoke]" lines the smoke file
 # keeps in garrysmod/data/ns_smoke.txt.
@@ -15,10 +16,13 @@ seconds="${2:-60}"
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
 
-(cd "$root/native" && cargo xwin build --release --target x86_64-pc-windows-msvc --features probe >&2)
+(cd "$root/native" && cargo xwin build --release --target x86_64-pc-windows-msvc --workspace \
+	--features nextbot2/probe >&2)
 mkdir -p "$server/garrysmod/lua/bin" "$server/garrysmod/addons/ns_smoke/lua/autorun/server"
-cp "$root/native/target/x86_64-pc-windows-msvc/release/nextsoldier.dll" \
-	"$server/garrysmod/lua/bin/gmsv_nextsoldier_win64.dll"
+for binary in nextbot2 nextsoldier; do
+	cp "$root/native/target/x86_64-pc-windows-msvc/release/$binary.dll" \
+		"$server/garrysmod/lua/bin/gmsv_${binary}_win64.dll"
+done
 cp "$here/srcds_smoke/ns_smoke.lua" "$server/garrysmod/addons/ns_smoke/lua/autorun/server/ns_smoke.lua"
 
 docker build -q --network host -t nextsoldier-srcds-wine -f "$here/srcds-wine.Dockerfile" "$here" >&2

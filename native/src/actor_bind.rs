@@ -1,7 +1,7 @@
 //! An actor's engine components as Lua objects, as GMod gives a NextBot `loco`:
 //! `actor.body` (CLuaBody), `actor.vision` (CLuaVision) and `actor.intention`
 //! (CLuaIntention), on a CLuaNextBot and on a NextSoldier bot player alike.
-//! `engine.Components(actor)` attaches them; `player.CreateNextSoldier` does it itself.
+//! `engine.Components(actor)` attaches them; `player.CreateNextBot2` does it itself.
 //!
 //! Each object holds only its actor's index and address, checked against the entity list
 //! on every call, and asks INextBot for the component each time: the engine owns and frees
@@ -576,7 +576,7 @@ unsafe fn body_at(l: L) -> (Actor, usize) {
 unsafe fn with_head_of<R>(
     l: L,
     actor: Actor,
-    f: impl FnOnce(&mut crate::behavior::main_nextsoldier::Head) -> R,
+    f: impl FnOnce(&mut crate::behavior::main_nextbotplayer::Head) -> R,
 ) -> Option<R> {
     let nextbot = actor.nextbot(l);
     if actor.offset() != Some(PLAYER_INEXTBOT_OFFSET) {
@@ -880,7 +880,7 @@ pub(crate) unsafe fn attach(l: L, index: c_int, sees: bool) {
 }
 
 /// engine.Components(actor[, sees]) -> actor, its body, vision and intention set: a
-/// CLuaNextBot's or a NextSoldier's (player.CreateNextSoldier sets them itself). `sees` false
+/// CLuaNextBot's or a NextSoldier's (player.CreateNextBot2 sets them itself). `sees` false
 /// leaves its IVision unmade (base_nextbot2's ENT.Cut.vision); none or nil makes it.
 unsafe extern "C-unwind" fn components(l: L) -> c_int {
     let given = l.gettop() >= 2;

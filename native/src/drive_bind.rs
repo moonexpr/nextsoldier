@@ -1,5 +1,5 @@
 //! `engine.Drive (ply, orders)`: a NextSoldier bot player driven as TF2's bots drive theirs,
-//! its keys made every tick in its Upkeep (`main_nextsoldier`) from standing orders its mode
+//! its keys made every tick in its Upkeep (`main_nextbotplayer`) from standing orders its mode
 //! sends at think intervals, with no Lua in the tick (`body::drive`).
 //!
 //! Each tick: where it stands and looks, how it moves and whether it stands on something are
@@ -13,7 +13,7 @@
 
 use crate::actors::Kind;
 use crate::actors_bind::{adopt_player, player_component, unadopt};
-use crate::behavior::main_nextsoldier::Soldier;
+use crate::behavior::main_nextbotplayer::Soldier;
 use crate::body::drive::{presses, Angles, Drive, Pan, Sense, Weapon, V3};
 use crate::component::Actor;
 use crate::engine::{
@@ -171,7 +171,7 @@ unsafe fn soldier_at(l: L) -> (usize, usize) {
     if with_soldier(intention, |_| ()).is_none() {
         raise_where(
             l,
-            format!("player {entindex} was not made with player.CreateNextSoldier"),
+            format!("player {entindex} was not made with player.CreateNextBot2"),
         );
     }
     (entity, intention)

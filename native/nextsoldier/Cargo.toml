@@ -1,0 +1,13 @@
+[package]
+name = "nextsoldier"
+version = "0.1.0"
+edition = "2021"
+description = "NextSoldier, native: the soldier's kinds of action (TacticalMonitor, ScenarioMonitor, NextLegs), added to NextBot2's engine through its interface"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+foundation = { path = "../../../foundation/native", default-features = false }
+nextbot2_api = { path = "../api" }

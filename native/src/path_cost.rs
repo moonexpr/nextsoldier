@@ -1,7 +1,7 @@
 //! A NextBot's path cost, natively: the one function `Path:Compute` calls for each link it
 //! expands (IPathCost), in place of base_nextbot2's three Lua closures (the search's bound, the
 //! hull's clearance, the base's rule or the mode's strategy). Published as
-//! `nextsoldier.locomotion.path_cost.New(spec)` (`path_cost_bind`), on every build: it needs no
+//! `nextbot2.locomotion.path_cost.New(spec)` (`path_cost_bind`), on every build: it needs no
 //! engine binding, only Lua's C API, so the LuaJIT tests hold it to its Lua twin
 //! (`ENT:GetPathGenerator`'s composition, which runs where the binary does not).
 //!

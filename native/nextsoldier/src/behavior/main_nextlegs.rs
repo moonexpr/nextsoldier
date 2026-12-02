@@ -1,8 +1,9 @@
 //! The root of the tree a soldier runs beside its main one, as L4D2's survivors run their
-//! legs: NextLegs. It runs what its config starts it on; how a group keeps apart
-//! is the soldier's locomotion (`crate::locomotion`).
+//! legs: NextLegs. It runs what its config starts it on; how a group keeps apart is NextBot2's
+//! engine's (`engine.GroupPush`, `engine.Separation`), which runs any second tree it is given.
 //!
-//! A pure `Act`: the binding (`crate::act_bind`) makes what it names from its config.
+//! A pure `Act`: the binding (`crate::act_bind`, over `nextbot2_api::lift`) makes what it names
+//! from its config.
 
 use super::act::{Act, Hook};
 use std::ffi::CStr;

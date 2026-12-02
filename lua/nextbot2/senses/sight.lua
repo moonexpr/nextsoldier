@@ -6,7 +6,7 @@
 -- the server, which base_nextbot2's nextbot2_vision_pvs tells it (engine.SetCullByPVS).
 --
 -- A vision is made for a CLuaNextBot (base_nextbot2's) or a NextSoldier bot player
--- (player.CreateNextSoldier: the AI war's) alike. A bot's vision is its IVision; a bot player's
+-- (player.CreateNextBot2: the AI war's) alike. A bot's vision is its IVision; a bot player's
 -- leaves its IVision to its actor and is read and driven by its mode.
 local FL_NOTARGET = FL_NOTARGET
 local ents, ipairs, pairs, IsValid, error = ents, ipairs, pairs, IsValid, error
@@ -104,7 +104,7 @@ end)
 -- Those already here as this loads (a reload mid-map): gathered this once.
 for _, ent in ents.Iterator() do Admit(ent) end
 
--- The vision of bot (a CLuaNextBot, or a bot player player.CreateNextSoldier made), as sight
+-- The vision of bot (a CLuaNextBot, or a bot player player.CreateNextBot2 made), as sight
 -- says: every key of sight is the host's (engine.NextBotVision parses them once,
 -- and refuses a key it does not know or a value out of range, naming it): track, cullByPVS,
 -- reaction and memory (seconds), range and noticeNear (units), fieldOfView (degrees), hostility

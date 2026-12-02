@@ -2,7 +2,7 @@
 -- base_nextbot2 is the ENT every NextBot2 comes to, with its interface, on a player:
 --   its profile   NextBotDefaults, LocomotionDefaults, BodyDefaults and VisionDefaults, each
 --                 bot's own copy reading through to its class's (SetupProfile, OnProfile)
---   its behaviour the engine's Behavior that player.CreateNextSoldier gave its intention holds
+--   its behaviour the engine's Behavior that player.CreateNextBot2 gave its intention holds
 --                 its root at its top: the action PLAYER.Behavior names in action_registry
 --                 (NextBotPlayer, here, or a class's deriving from it), which sets its pace each
 --                 update and contains InitialAction, as base_nextbot2's root does; its legs
@@ -217,7 +217,7 @@ function PLAYER:Actor (kind) return Actors.DEFAULTS [kind] end
 function PLAYER:RootAction () return Registry.New (self.Behavior) end
 
 -- Its legs' first action (PLAYER.Legs), or none: a class whose legs take more than a name (a
--- native kind's config: engine.NextLegs) returns its own.
+-- native kind's config, made by the binary that registered the kind) returns its own.
 function PLAYER:LegsAction ()
 	if self.Legs then return Registry.New (self.Legs) end
 end

@@ -10,7 +10,7 @@
 //! id so a wave does not choose on one tick; its interrupts are asked every update, as a
 //! flag picked up must be heard at once.
 //!
-//! A pure `Act`: the binding (`crate::act_bind`) reads its config and calls its Lua for it.
+//! A pure `Act`: the binding (`crate::act_bind`, over `nextbot2_api::lift`) reads its config and calls its Lua for it.
 
 use super::act::{Act, Decision, Hook, Pack, Why};
 use std::ffi::CStr;

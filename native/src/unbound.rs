@@ -3,19 +3,19 @@
 //! vtables. Linux's `server.so` lays NextBot out by another ABI (Itanium's
 //! vtables and type info), which no binding reads yet. The module still loads,
 //! as GMod's Linux server in a container loads it (srcds.py --runtime docker):
-//! `nextsoldier.engine` is published refused, saying why, as `engine` publishes
+//! `nextbot2.engine` is published refused, saying why, as `engine` publishes
 //! a binding a GMod update broke, and the native attention as on any server.
 
 use foundation::lua::{api, push_str, L};
 use std::ffi::c_int;
 
-/// Why `nextsoldier.engine` is not bound on this build.
+/// Why `nextbot2.engine` is not bound on this build.
 pub const REFUSAL: &str =
-    "nextsoldier.engine binds only win64's server.dll (its MSVC classes and vtables); \
+    "nextbot2.engine binds only win64's server.dll (its MSVC classes and vtables); \
      this build has no binding for the server it runs in";
 
-/// GMod's entry point: `nextsoldier.engine` refused, and
-/// `nextsoldier.body.attention`.
+/// GMod's entry point: `nextbot2.engine` refused, and
+/// `nextbot2.body.attention`.
 ///
 /// # Safety
 /// Called by GMod with a live state.
@@ -28,7 +28,7 @@ pub unsafe extern "C-unwind" fn gmod13_open(l: L) -> c_int {
     (api.createtable)(l, 0, 1);
     push_str(l, REFUSAL);
     (api.setfield)(l, -2, c"refused".as_ptr());
-    foundation::module::provide(l, Some(c"nextsoldier"), c"engine");
+    foundation::module::provide(l, Some(c"nextbot2"), c"engine");
     crate::body::attention_bind::provide(l);
     crate::path_cost_bind::provide(l);
     0

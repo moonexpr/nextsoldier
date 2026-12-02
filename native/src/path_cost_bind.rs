@@ -1,10 +1,10 @@
-//! `nextsoldier.locomotion.path_cost`, native: the cost function `Path:Compute` calls for each
+//! `nextbot2.locomotion.path_cost`, native: the cost function `Path:Compute` calls for each
 //! link it expands, priced as base_nextbot2's Lua composition prices it (`ENT:GetPathGenerator`,
 //! its twin and oracle), with no Lua run per link once the hull's clearance is known.
 //!
-//!   nextsoldier.locomotion.path_cost.New(spec) -> cost(area, fromArea, ladder, elevator, length)
-//!   nextsoldier.locomotion.path_cost.Direct     whether it reads the engine's areas directly
-//!   nextsoldier.locomotion.path_cost.DirectRefused   why not, where the binding said
+//!   nextbot2.locomotion.path_cost.New(spec) -> cost(area, fromArea, ladder, elevator, length)
+//!   nextbot2.locomotion.path_cost.Direct     whether it reads the engine's areas directly
+//!   nextbot2.locomotion.path_cost.DirectRefused   why not, where the binding said
 //!
 //! `spec` (read once, at New):
 //!   bound            a route dearer than this is refused (nil: none)
@@ -153,7 +153,7 @@ unsafe fn spec_given(l: L, name: &CStr, kind: c_int, what: &str) -> bool {
     true
 }
 
-/// nextsoldier.locomotion.path_cost.New(spec) -> the cost function.
+/// nextbot2.locomotion.path_cost.New(spec) -> the cost function.
 unsafe extern "C-unwind" fn new(l: L) -> c_int {
     let api = api();
     (api.checktype)(l, 1, TTABLE);
@@ -542,7 +542,7 @@ unsafe fn subtable(l: L, name: &CStr) {
     }
 }
 
-/// Publishes the module at `nextsoldier.locomotion.path_cost` (the tables made when absent),
+/// Publishes the module at `nextbot2.locomotion.path_cost` (the tables made when absent),
 /// `Direct` as the binding left it (`set_direct`, before this).
 ///
 /// # Safety
@@ -550,7 +550,7 @@ unsafe fn subtable(l: L, name: &CStr) {
 pub unsafe fn provide(l: L) {
     let api = api();
     (api.pushvalue)(l, GLOBALSINDEX);
-    subtable(l, c"nextsoldier");
+    subtable(l, c"nextbot2");
     subtable(l, c"locomotion");
     let functions: &[(&CStr, CFunction)] = &[(c"New", new)];
     module::push(l, functions, None);

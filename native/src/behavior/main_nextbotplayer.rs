@@ -2,7 +2,7 @@
 //! default one, as a CLuaNextBot's runs its CLuaBehaviour. It owns the soldier's Behavior,
 //! the main tree, and runs the tree beside it (NextLegs,
 //! `main_nextlegs`) after it on each update; its Upkeep turns the head
-//! (`crate::body`). `player.CreateNextSoldier` installs it.
+//! (`crate::body`). `player.CreateNextBot2` installs it.
 
 use crate::body::look::{Look, View};
 use crate::engine::{
@@ -221,10 +221,10 @@ unsafe extern "win64" fn soldier_destructor(this: usize, flags: u32) -> usize {
     destroy(this, flags)
 }
 
-/// player.CreateNextSoldier(botName) -> a bot player whose intention runs the
+/// player.CreateNextBot2(botName) -> a bot player whose intention runs the
 /// engine's statechart, as a NextBot's does; nil when GMod made no player. Its
 /// behaviours go on with nextsoldier.engine.Insert.
-pub(crate) unsafe extern "C-unwind" fn create_next_soldier(l: L) -> c_int {
+pub(crate) unsafe extern "C-unwind" fn create_next_bot2(l: L) -> c_int {
     let api = api();
     (api.settop)(l, 1);
     (api.getfield)(l, GLOBALSINDEX, c"player".as_ptr());

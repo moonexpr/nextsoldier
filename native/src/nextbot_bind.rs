@@ -395,7 +395,7 @@ pub(crate) unsafe extern "C-unwind" fn set_cull_by_pvs(l: L) -> c_int {
 }
 
 /// engine.NextBotVision(bot, host) -> vision: a CLuaNextBot's `IVision` is `CLuaNextBotVision`,
-/// and `vision` is its handle; a NextSoldier bot player (`player.CreateNextSoldier`) is given
+/// and `vision` is its handle; a NextSoldier bot player (`player.CreateNextBot2`) is given
 /// the same sight, which its mode reads and drives, its `IVision` left to its actor. `host` is
 /// `{ cullByPVS = bool, track = { alpha, beta, gamma } }` (its class's: whether its looks may
 /// cull by the PVS, where `engine.SetCullByPVS` lets every bot's), and what it says of its sight

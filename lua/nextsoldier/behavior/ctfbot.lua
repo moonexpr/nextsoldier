@@ -101,11 +101,12 @@ local FLAG_MODES = { mvm = 1, ctf = 1 }
 -- The place it plays in its round's mode (MONITORS'), or nil for nothing.
 function Choose (me) return FLAG_MODES [me:RoundMode ()] end
 
--- The tree it runs, the native monitors over the scenario it chooses.
-function InitialAction (engine)
-	return engine.TacticalMonitor (
+-- The tree it runs, the native monitors over the scenario it chooses: kinds is the soldier's
+-- binary's table (nextsoldier.engine), whose TacticalMonitor and ScenarioMonitor make them.
+function InitialAction (kinds)
+	return kinds.TacticalMonitor (
 		{
-			scenario = engine.ScenarioMonitor (
+			scenario = kinds.ScenarioMonitor (
 				{
 					choose = Choose,
 					monitors = MONITORS,

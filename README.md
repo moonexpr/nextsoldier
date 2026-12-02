@@ -3,12 +3,15 @@
 NextSoldier is a soldier AI for Garry's Mod built on Source's NextBot. It
 covers how a soldier moves (paths, doors, ladders, leaps, rappels), what it
 senses (sight, hearing, attention), its body (aim, gaze, gestures, voice) and
-its behaviours. It ships as a GMod addon (`addon.json`) and has an optional
-Rust binary module, `gmsv_nextsoldier_win64.dll`. On a win64 server that
-module runs a soldier's behaviours as the engine's own
+its behaviours. It ships as a GMod addon (`addon.json`) and has two optional
+Rust binary modules: `gmsv_nextbot2_win64.dll`, NextBot2's engine, and
+`gmsv_nextsoldier_win64.dll`, the soldier's kinds of action on it, which it
+reaches only through the engine's versioned C interface
+([`docs/nextbot2-split-plan.md`](docs/nextbot2-split-plan.md) §4). On a win64
+server they run a soldier's behaviours as the engine's own
 `Action<CLuaNextBot>` objects, so they live inside the real `IIntention` and
 `Behavior` and no Lua copy of the statechart is needed
-([`native/src/lib.rs`](native/src/lib.rs#L1-L6)).
+([`native/src/lib.rs`](native/src/lib.rs)).
 
 NextSoldier only describes the soldier. Strategy (fire teams, squads, lanes,
 scenarios) is in the separate `wartactics` addon, and rounds and teams are
@@ -57,16 +60,19 @@ batteries, [docs/batteries.md](docs/batteries.md).
    `PathClearance`, `PathDebug`, `GazeUpdate`, `Marksmanship` and
    `SolidMask`) before it makes any soldier
    ([host.lua](lua/nextsoldier/host.lua#L1-L40)).
-2. `nextsoldier/sh_init.lua` runs. On a server where the binary is
-   installed, it calls `require("nextsoldier")` first
-   ([L15](lua/nextsoldier/sh_init.lua#L15)). `gmod13_open` then reads
-   `server.dll` and checks the classes, slot counts, offsets and function
-   bytes. If everything matches, it publishes `nextbot2.engine` and
-   `player.CreateNextSoldier`. Otherwise it publishes
-   `nextbot2.engine.refused` with the reason and leaves the engine
-   untouched ([engine.rs L1779-L1823](native/src/engine.rs#L1779-L1823)).
-   Either way it also publishes `wartactics.scenarios` and
-   `nextbot2.body.attention`.
+2. `nextbot2/sh_init.lua` runs, then `nextsoldier/sh_init.lua`. On a server
+   where the binaries are installed, each requires its own first:
+   `require("nextbot2")`, whose `gmod13_open` reads `server.dll` and checks
+   the classes, slot counts, offsets and function bytes. If everything
+   matches, it publishes `nextbot2.engine`, `player.CreateNextBot2` and its
+   interface in Lua's registry (`NextBot2Interface001`). Otherwise it
+   publishes `nextbot2.engine.refused` with the reason and leaves the engine
+   untouched (`engine.rs`, `gmod13_open`). Either way it also publishes
+   `nextbot2.body.attention` and `nextbot2.locomotion.path_cost`. Then
+   `require("nextsoldier")` finds the interface, registers `TacticalMonitor`,
+   `ScenarioMonitor` and `NextLegs` with the engine and publishes their
+   constructors at `nextsoldier.engine`, or that table refused, saying why
+   (`native/nextsoldier/src/open.rs`).
 3. The loader then includes the Lua collections. The native `attention`, if
    present, is used in place of its Lua twin
    ([sh_init.lua L42-L51](lua/nextsoldier/sh_init.lua#L42-L51)).
@@ -121,22 +127,22 @@ same goal asked by another tool keeps its path, retuned
 The thresholds are in
 [`locomotion/pursuit.lua`](lua/nextbot2/locomotion/pursuit.lua#L24-L53).
 
-**A bot player.** `player.CreateNextSoldier(name)` creates a
+**A bot player.** `player.CreateNextBot2(name)` creates a
 `NextBotPlayer` and swaps its plain `IIntention` vtable for one that owns an
 engine `Behavior`
-([main_nextsoldier.rs L164-L208](native/src/behavior/main_nextsoldier.rs#L164-L208)).
+([main_nextbotplayer.rs](native/src/behavior/main_nextbotplayer.rs)).
 Then:
 
 ```lua
-local engine = nextbot2.engine
-local bot = player.CreateNextSoldier("Soldier")
--- the main tree: each config is checked by its constructor (engine.rs, behavior/*.rs)
-engine.Insert(bot, engine.TacticalMonitor({
-	scenario = engine.ScenarioMonitor({ scenarios = compiled, context = ContextOf, sides = SidesOf }),
+local engine, kinds = nextbot2.engine, nextsoldier.engine
+local bot = player.CreateNextBot2("Soldier")
+-- the main tree: each config is checked by its constructor (native/nextsoldier/src/act_bind.rs)
+engine.Insert(bot, kinds.TacticalMonitor({
+	scenario = kinds.ScenarioMonitor({ choose = Choose, monitors = MONITORS, behaviors = BEHAVIORS }),
 	retreat = MakeRetreat,       -- function(me) -> an action table
 }))
 -- the tree beside it (NextLegs)
-engine.InsertGroup(bot, engine.NextLegs({ initial = LegsAtEase }))
+engine.InsertGroup(bot, kinds.NextLegs({ initial = LegsAtEase }))
 -- the head: configured once, then turned in Rust every tick
 engine.Look(bot, { settle = ..., steady_rate = ..., turn_rate = ..., interval = ..., sources = { ... } })
 ```
@@ -175,9 +181,10 @@ The function table is at
 
 ```sh
 cd native
-cargo test                                          # pure models, layout offsets, PE/RTTI reader
-NEXTSOLDIER_SERVER_DLL=.../garrysmod/bin/win64/server.dll cargo test  # and against a real server.dll
-cargo build --release --target x86_64-pc-windows-msvc  # gmsv_nextsoldier_win64.dll
+cargo test --workspace                              # pure models, layout offsets, PE/RTTI reader
+NEXTSOLDIER_SERVER_DLL=.../garrysmod/bin/win64/server.dll cargo test --workspace  # and against a real server.dll
+cargo build --release --workspace --target x86_64-pc-windows-msvc  # nextbot2.dll, nextsoldier.dll
+# installed as gmsv_nextbot2_win64.dll and gmsv_nextsoldier_win64.dll
 ```
 
 The crate needs foundation's crate checked out next to this repository
@@ -188,7 +195,7 @@ under `$HOME`; they pass silently when there is none, so run them with one:
 `NEXTSOLDIER_SERVER_DLL="$(.workbench/bin/fetch_server_dll.sh DIR)" cargo test` fetches it with
 SteamCMD in Docker
 ([image.rs](native/src/image.rs#L257-L274), [reach.rs](native/src/body/reach.rs#L93-L104), [root.rs](native/src/root.rs#L158-L179)).
-A live run: `.workbench/bin/run_srcds_smoke.sh DIR` builds the DLL with the `probe` feature
+A live run: `.workbench/bin/run_srcds_smoke.sh DIR` builds both DLLs, the engine with the `probe` feature
 (EventProbe, an act that notes every hook it hears; never in a shipped build), runs GMod's win64
 server from `DIR` under Wine in Docker on gm_construct, and prints what
 `.workbench/bin/srcds_smoke/ns_smoke.lua` saw: the native acts' stacks, each hook the probe heard,

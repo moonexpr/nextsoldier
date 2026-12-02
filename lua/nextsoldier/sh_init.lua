@@ -8,6 +8,12 @@
 -- line a file, never a loop; a collection comes after the ones its files read.
 nextsoldier = nextsoldier or {}
 
+-- The soldier's kinds of action, where the server has the binary (addons/nextsoldier/native/
+-- nextsoldier): gmsv_nextsoldier adds TacticalMonitor, ScenarioMonitor and NextLegs to NextBot2's
+-- engine (required before it, by nextbot2/sh_init.lua) and publishes their constructors at
+-- nextsoldier.engine, or that table refused, saying why.
+if SERVER and util.IsBinaryModuleInstalled("nextsoldier") then require("nextsoldier") end
+
 local function Load(path)
 	-- TODO(Claude): Only send what the client absolutely needs to know about. Clients do not need the entire library available as this may result in system tampering.
 	if SERVER then AddCSLuaFile(path) end

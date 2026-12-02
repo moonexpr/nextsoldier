@@ -1,4 +1,4 @@
-# GMod's win64 dedicated server under Wine, for a live run of gmsv_nextsoldier_win64.dll.
+# GMod's win64 dedicated server under Wine, for a live run of gmsv_nextbot2_win64.dll and gmsv_nextsoldier_win64.dll.
 # The server itself is mounted at /gmod (fetch_server_dll.sh installs it); this image is
 # only Wine. Built and run by run_srcds_smoke.sh.
 FROM ubuntu:24.04

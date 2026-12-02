@@ -15,31 +15,10 @@
 nextbot2 = nextbot2 or {}
 
 -- The engine's own statechart, where the server has the binary (addons/nextsoldier/native):
--- nextbot2.engine, and player.CreateNextSoldier. Until the crate is split (the plan's phase 4)
--- the binary is gmsv_nextsoldier, which publishes its tables at the global its name gives: they
--- are taken over here, and that global is left as it was before.
-local BINARY = "nextsoldier"
-if SERVER and util.IsBinaryModuleInstalled(BINARY) then
-	local before = rawget(_G, BINARY)
-	require(BINARY)
-	local native = rawget(_G, BINARY)
-	nextbot2.engine = native.engine
-	if native.body and native.body.attention then
-		nextbot2.body = nextbot2.body or {}
-		nextbot2.body.attention = native.body.attention
-	end
-	if native.locomotion and native.locomotion.path_cost then
-		nextbot2.locomotion = nextbot2.locomotion or {}
-		nextbot2.locomotion.path_cost = native.locomotion.path_cost
-	end
-	if before == nil then
-		_G[BINARY] = nil
-	else
-		native.engine = nil
-		if native.body then native.body.attention = nil end
-		if native.locomotion then native.locomotion.path_cost = nil end
-	end
-end
+-- gmsv_nextbot2 publishes nextbot2.engine, nextbot2.body.attention,
+-- nextbot2.locomotion.path_cost and player.CreateNextBot2 itself, and the interface the binaries
+-- adding kinds to it read (NextSoldier's, which Lua requires after this).
+if SERVER and util.IsBinaryModuleInstalled("nextbot2") then require("nextbot2") end
 
 -- The actions a NextBot's engine runs, registered by name as player classes are
 -- (base_nextbot2's ENT.Behavior and ENT.Legs): a global, before the action contract
@@ -143,8 +122,8 @@ Load("nextbot2/player/base_nextbot_player.lua")
 -- is bound, else plain ones run from Lua alone
 if SERVER then
 	nextbot2.player.Install({
-		CreateBot = function(name) return (player.CreateNextSoldier or player.CreateNextBot)(name) end,
-		Engine = nextbot2.engine or { refused = "gmsv_" .. BINARY .. " is not installed" },
+		CreateBot = function(name) return (player.CreateNextBot2 or player.CreateNextBot)(name) end,
+		Engine = nextbot2.engine or { refused = "gmsv_nextbot2 is not installed" },
 		Now = CurTime,
 		Angle = Angle,
 		RunConCommand = concommand.Run,

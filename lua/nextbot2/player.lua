@@ -10,7 +10,7 @@
 -- A class is a table registered by name (Register), its Base another's name; the root of
 -- them all is base_nextbot_player (its part of the same name). A bot is made of one
 -- (Create), or an existing bot player made one (Attach), on a server where the binary has
--- given bot players an intention (player.CreateNextSoldier), else a plain bot player run from Lua
+-- given bot players an intention (player.CreateNextBot2), else a plain bot player run from Lua
 -- alone. Either is a regular player in the game: its team, spawns, health, loadout and death are
 -- the gamemode's, as any player's, and its class hears of them. The mode hosting them installs
 -- the services they reach the game through (Install, SERVICES) before it makes any.
@@ -21,7 +21,7 @@ module ("nextbot2.player")
 -- What a CLuaNextBotPlayer reaches the game through, each a function, and Engine, the binary's
 -- nextbot2.engine (a table, which says why it is not bound in its `refused`):
 --   CreateBot(name) -> a bot player, or nil (no slot): one whose intention runs the engine's
---     Behavior where the binary is bound (player.CreateNextSoldier), else a plain one
+--     Behavior where the binary is bound (player.CreateNextBot2), else a plain one
 --     (player.CreateNextBot)
 --   Now() -> the game's time (CurTime)
 --   Angle(pitch, yaw, roll) -> the engine's Angle

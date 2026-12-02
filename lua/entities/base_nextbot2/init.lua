@@ -199,7 +199,7 @@ end
 function ENT:RootAction() return action_registry.New(self.Behavior) end
 
 -- Its legs' first action (ENT.Legs), or none: a class whose legs take more than a name (a
--- native kind's config: engine.NextLegs) returns its own.
+-- native kind's config, made by the binary that registered the kind) returns its own.
 function ENT:LegsAction()
 	if self.Legs then return action_registry.New(self.Legs) end
 end

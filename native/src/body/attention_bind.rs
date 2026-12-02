@@ -1,7 +1,7 @@
-//! nextsoldier.body.attention, native: the bridge between Lua and `attention.rs`.
+//! nextbot2.body.attention, native: the bridge between Lua and `attention.rs`.
 //! Every argument is parsed here, once; the model takes only what is valid.
 //!
-//!   nextsoldier.body.attention.New() -> attention
+//!   nextbot2.body.attention.New() -> attention
 //!   attention:Track(now, key, x, y, z, priority, seconds)
 //!   attention:Forget(key)
 //!   attention:Focus(now) -> key, x, y, z, or nothing
@@ -17,7 +17,7 @@ pub struct AttentionData {
 }
 
 impl Native for AttentionData {
-    const NAME: &'static CStr = c"nextsoldier.body.attention";
+    const NAME: &'static CStr = c"nextbot2.body.attention";
     const METHODS: &'static [(&'static CStr, CFunction)] =
         &[(c"Track", track), (c"Forget", forget), (c"Focus", focus)];
 }
@@ -109,7 +109,7 @@ unsafe fn subtable(l: L, name: &CStr) {
     }
 }
 
-/// Publishes the module at `nextsoldier.body.attention` (the tables made when
+/// Publishes the module at `nextbot2.body.attention` (the tables made when
 /// absent), before NextSoldier's Lua loads: its sh_init.lua then keeps it in
 /// place of the Lua twin.
 ///
@@ -118,7 +118,7 @@ unsafe fn subtable(l: L, name: &CStr) {
 pub unsafe fn provide(l: L) {
     let api = api();
     (api.pushvalue)(l, GLOBALSINDEX);
-    subtable(l, c"nextsoldier");
+    subtable(l, c"nextbot2");
     subtable(l, c"body");
     module::push(l, &[(c"New", new)], None);
     (api.setfield)(l, -2, c"attention".as_ptr());

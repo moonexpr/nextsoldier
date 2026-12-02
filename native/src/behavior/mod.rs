@@ -1,29 +1,25 @@
-//! The behaviours implemented in Rust: TF2's NextBot Actions, each a kind the engine
-//! runs under a Behavior as it runs a Lua one. Each is an `Act` (`act`), pure: its
-//! decisions over its own state and its own port, with no vtable, pointer or Lua stack in
-//! it, so it compiles and is tested on any platform. The lifting (hooks in the vtable, the
-//! state in the action, the port over Lua and the engine) is `nextbot2_api::lift`'s, once for
-//! every act, and each act's `Bind` is `crate::act_bind`'s.
+//! The engine's own stacks and the acts it holds itself: TF2's NextBot Actions, each a kind the
+//! engine runs under a Behavior as it runs a Lua one. An act is pure (`act`): its decisions
+//! over its own state and its own port, with no vtable, pointer or Lua stack in it, so it
+//! compiles and is tested on any platform. The lifting (hooks in the vtable, the state in the
+//! action, the port over Lua and the engine) is `nextbot2_api::lift`'s, the same for an act of
+//! this binary (the probe) as for another's (NextSoldier's monitors and NextLegs, in
+//! `gmsv_nextsoldier`, registered through the interface).
 //!
-//! A file's name says where it stands: `main_X` is a behaviour stack of its own, and
-//! `monitor_X_Y` the high-level controller Y within stack X. A soldier runs two stacks,
-//! as L4D2's survivors run their behaviour and their legs:
+//! A file's name says where it stands: `main_X` is a behaviour stack of its own. A bot runs
+//! two stacks, as L4D2's survivors run their behaviour and their legs, and the engine runs
+//! whatever roots it is given in each:
 //!
 //! ```text
-//! main_nextsoldier   NextSoldier's intention, in place of a bot player's default one
-//!   TacticalMonitor (monitor_nextsoldier_tactical)
-//!     ScenarioMonitor (monitor_nextsoldier_scenario) > ...   what it is doing
-//! main_nextlegs      NextLegs, the stack beside it   who it is with, where it stands
-//! main_nextbot       a CLuaNextBot's intention with legs: GMod's own, its legs after it
+//! main_nextbotplayer  a bot player's intention, in place of its default one: the main tree,
+//!                     the tree beside it, its head (`player.CreateNextBot2`)
+//! main_nextbot        a CLuaNextBot's intention with legs: GMod's own, its legs after it
 //! ```
 
 pub use nextbot2_api::act;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub(crate) mod main_nextbot;
-pub mod main_nextlegs;
 #[cfg(all(windows, target_arch = "x86_64"))]
-pub(crate) mod main_nextsoldier;
-pub mod monitor_nextsoldier_scenario;
-pub mod monitor_nextsoldier_tactical;
+pub(crate) mod main_nextbotplayer;
 #[cfg(feature = "probe")]
 pub mod probe;
