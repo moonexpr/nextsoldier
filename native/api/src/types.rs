@@ -18,12 +18,12 @@ pub struct ActionRef(usize);
 #[cfg_attr(not(all(windows, target_arch = "x86_64")), allow(dead_code))]
 impl Entity {
     /// The handle of the entity at `address`; none for null.
-    pub(crate) fn from_raw(address: usize) -> Option<Self> {
+    pub fn from_raw(address: usize) -> Option<Self> {
         (address != 0).then_some(Entity(address))
     }
 
     /// The address the engine passed.
-    pub(crate) fn raw(self) -> usize {
+    pub fn raw(self) -> usize {
         self.0
     }
 }
@@ -31,7 +31,7 @@ impl Entity {
 #[cfg_attr(not(all(windows, target_arch = "x86_64")), allow(dead_code))]
 impl ActionRef {
     /// The handle of the action at `address`; none for null.
-    pub(crate) fn from_raw(address: usize) -> Option<Self> {
+    pub fn from_raw(address: usize) -> Option<Self> {
         (address != 0).then_some(ActionRef(address))
     }
 }

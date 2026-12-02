@@ -2,7 +2,7 @@
 //! action that exists and a reason that lives as long as the engine holds it. The
 //! engine's own ActionResult and EventResult are made from it, in one place.
 
-use crate::layout::{Action, ActionResult, EventResult, CHANGE_TO, CONTINUE, SUSPEND_FOR};
+use crate::action::{Action, ActionResult, EventResult, CHANGE_TO, CONTINUE, SUSPEND_FOR};
 use std::ffi::{c_char, CStr};
 use std::ptr::{null_mut, NonNull};
 
@@ -11,13 +11,24 @@ const DONE: i32 = 3;
 
 /// Why an action answered as it did: text the engine keeps by pointer, for good.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(transparent)]
 pub struct Reason(*const c_char);
 
 impl Reason {
+    /// No reason.
     pub const NONE: Reason = Reason(std::ptr::null());
 
+    /// The reason `text` gives.
     pub const fn of(text: &'static CStr) -> Self {
         Reason(text.as_ptr())
+    }
+
+    /// The reason at `text`, which the engine keeps for good (an interned one), or none for null.
+    ///
+    /// # Safety
+    /// `text` is null or a NUL-terminated string that lives as long as the program.
+    pub const unsafe fn from_raw(text: *const c_char) -> Self {
+        Reason(text)
     }
 
     /// Its text, or None for no reason.
@@ -132,7 +143,7 @@ pub fn started_from(this: *mut Action, prior: *mut Action) -> *mut Action {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::layout::RESULT_TRY;
+    use crate::action::RESULT_TRY;
 
     fn made() -> Made {
         Made::new(NonNull::<Action>::dangling().as_ptr()).expect("not null")
@@ -185,9 +196,9 @@ mod tests {
 
     #[test]
     fn test_needs_action_only_for_change_and_suspend() {
-        assert!(Outcome::needs_action(crate::layout::CHANGE_TO));
-        assert!(Outcome::needs_action(crate::layout::SUSPEND_FOR));
-        assert!(!Outcome::needs_action(crate::layout::CONTINUE));
+        assert!(Outcome::needs_action(crate::action::CHANGE_TO));
+        assert!(Outcome::needs_action(crate::action::SUSPEND_FOR));
+        assert!(!Outcome::needs_action(crate::action::CONTINUE));
         assert!(!Outcome::needs_action(3));
         assert!(!Outcome::needs_action(7));
     }

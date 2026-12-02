@@ -5,15 +5,16 @@
 //! lifecycle, every event an `INextBotEventResponder` hears, and the contextual queries the
 //! binding holds to the binary. It names what to make (its own `Make`), never an action.
 //!
-//! The binding (`crate::act_bind`) does the lifting for every `Act` at once: it installs the
-//! hooks the act lists in a copy of Action<CLuaNextBot>'s vtables, keeps its `State` in the
+//! The lifting (`crate::lift`, built into whichever binary defines the act) does it for
+//! every `Act` at once: it has the engine install the hooks the act lists in a copy of
+//! Action<CLuaNextBot>'s vtables, keeps its `State` in the
 //! action's tail, builds its `Port` over the action's Lua config and the engine, turns each
 //! `Make` into an engine action and each answer into the engine's result. Nothing here
 //! touches a pointer, a vtable, a Lua stack or a target's layout, so an act compiles and is
 //! tested on any platform with a fake port.
 //!
 //! ```text
-//! engine ──calls──▶ act_bind (vtable slot, Lua, State in the tail)
+//! engine ──calls──▶ lift (vtable slot, Lua, State in the tail)
 //!                     │ builds Port, unpacks State
 //!                     ▼
 //!                   Act::on_sight(state, port, subject) ──▶ (State, Response<Make>)
