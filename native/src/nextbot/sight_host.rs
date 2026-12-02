@@ -6,12 +6,12 @@
 //! The host is read through [`HostTable`], so the parse is plain Rust: the binding reads
 //! Lua's table, a test a map.
 
-use super::vision::{Distance, FieldOfView, Hostility, Overrides, Seconds};
+use super::vision::{Distance, FieldOfView, Hostility, Overrides, Seconds, Threats};
 use super::world::Disposition;
 use std::fmt;
 
 /// Every key a host may have: what the binding reads itself, then what [`parse`] does.
-pub const KEYS: [&str; 12] = [
+pub const KEYS: [&str; 13] = [
     "world",
     "opinion",
     "track",
@@ -22,6 +22,7 @@ pub const KEYS: [&str; 12] = [
     "fieldOfView",
     "noticeNear",
     "hostility",
+    "threats",
     "defaultDisposition",
     "allyDisposition",
 ];
@@ -110,6 +111,19 @@ pub fn disposition(n: f64) -> Option<Disposition> {
     Disposition::from_engine(n as i32)
 }
 
+fn threats(host: &dyn HostTable) -> Result<Option<Threats>, HostError> {
+    match host.value("threats") {
+        HostValue::Nil => Ok(None),
+        HostValue::Text(word) if word == "opinion" => Ok(Some(Threats::Opinion)),
+        HostValue::Text(word) if word == "ranked" => Ok(Some(Threats::Ranked)),
+        got => Err(HostError::Wrong {
+            key: "threats",
+            wanted: "\"opinion\" or \"ranked\"",
+            got,
+        }),
+    }
+}
+
 fn hostility(host: &dyn HostTable) -> Result<Option<Hostility>, HostError> {
     match host.value("hostility") {
         HostValue::Nil => Ok(None),
@@ -146,6 +160,7 @@ pub fn parse(host: &dyn HostTable) -> Result<Overrides, HostError> {
             Distance::new(d as f32)
         })?,
         hostility: hostility(host)?,
+        threats: threats(host)?,
         default_disposition: number(host, "defaultDisposition", DISPOSITION, disposition)?,
         ally_disposition: number(host, "allyDisposition", DISPOSITION, disposition)?,
     })
@@ -228,6 +243,17 @@ mod tests {
         ]);
         let overrides = parse(&host(&fields)).expect("D_HT and D_LI");
         assert_eq!(overrides.hostility, Some(Hostility::Relations));
+        let mut ranked = plumbing();
+        ranked.push(("threats", HostValue::Text("ranked".into())));
+        assert_eq!(
+            parse(&host(&ranked)).map(|o| o.threats),
+            Ok(Some(Threats::Ranked))
+        );
+        ranked.push(("threats", HostValue::Text("loudest".into())));
+        assert!(matches!(
+            parse(&host(&ranked)),
+            Err(HostError::Wrong { key: "threats", .. })
+        ));
         assert_eq!(overrides.default_disposition, Some(Disposition::Hate));
         assert_eq!(overrides.ally_disposition, Some(Disposition::Like));
         for refused in [0.0, 5.0, 1.5] {

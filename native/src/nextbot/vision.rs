@@ -126,6 +126,7 @@ pub struct Settings {
     cull_by_pvs: bool,
     tuning: Tuning,
     hostility: Hostility,
+    threats: Threats,
     /// Toward anyone its relations do not name, and one sharing a faction with it.
     default_disposition: Disposition,
     ally_disposition: Disposition,
@@ -149,6 +150,7 @@ impl Settings {
                 track,
             },
             hostility: Hostility::Opinion,
+            threats: Threats::Opinion,
             default_disposition: Disposition::Neutral,
             ally_disposition: Disposition::Like,
         }
@@ -174,6 +176,9 @@ impl Settings {
         }
         if let Some(hostility) = overrides.hostility {
             self.hostility = hostility;
+        }
+        if let Some(threats) = overrides.threats {
+            self.threats = threats;
         }
         if let Some(disposition) = overrides.default_disposition {
             self.default_disposition = disposition;
@@ -202,6 +207,8 @@ pub struct Overrides {
     pub notice_near: Option<Distance>,
     /// Who it is hostile to ([`Hostility::Opinion`]).
     pub hostility: Option<Hostility>,
+    /// Which of two threats is the more dangerous ([`Threats::Opinion`]).
+    pub threats: Option<Threats>,
     /// Its relations' disposition toward anyone they do not name ([`Disposition::Neutral`]).
     pub default_disposition: Option<Disposition>,
     /// Its relations' disposition toward one sharing a faction with it ([`Disposition::Like`]).
@@ -220,6 +227,17 @@ pub enum Hostility {
     Teams,
     /// Its own relations, as its class set them ([`Relations`]): no call.
     Relations,
+}
+
+/// Which of two threats is the more dangerous.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Threats {
+    /// Its class's say ([`Opinion::more_dangerous`], a call into its class each comparison).
+    #[default]
+    Opinion,
+    /// Its own ranking, no call: the one it pinned ([`CLuaNextBotVision::pin`]), then the higher
+    /// priority of its relations, then the nearer.
+    Ranked,
 }
 
 /// An entity's place in the order of phases.
@@ -276,6 +294,8 @@ pub struct CLuaNextBotVision {
     relations: RefCell<Relations>,
     /// The factions each entity is in, its own among them: every vision's one book.
     factions: Rc<RefCell<Factions>>,
+    /// The threat its orders keep to, first of any when it ranks them.
+    pin: Cell<Option<Entity>>,
     /// What its head is asked to look at: its own until its body's is shared with it
     /// (`share_attention`), so the body's own requests (the engine's `AimHeadTowards`) and
     /// its class's are one.
@@ -341,6 +361,7 @@ impl CLuaNextBotVision {
                 settings.ally_disposition,
             )),
             factions,
+            pin: Cell::new(None),
             attention: RefCell::new(Rc::new(RefCell::new(Attention::new()))),
             told: Cell::new(None),
         }
@@ -435,7 +456,10 @@ impl CLuaNextBotVision {
     /// class is Lua, which may ask this vision back (`opinion`'s one way in, so every borrow of
     /// `state` is held only over plain Rust and the engine's world, and never fails).
     fn settle(&self, unsettled: Unsettled) {
-        let settled = unsettled.pick(&|a, b| self.opinion.more_dangerous(a, b));
+        let settled = match self.settings.threats {
+            Threats::Opinion => unsettled.pick(&|a, b| self.opinion.more_dangerous(a, b)),
+            Threats::Ranked => unsettled.pick(&|a, b| self.ranks_above(a, b)),
+        };
         let mut state = self.state.borrow_mut();
         let events = state.known.settle(settled);
         self.contact.set(state.known.contact());
@@ -480,7 +504,43 @@ impl CLuaNextBotVision {
             state.known.forget(who)
         };
         self.relations.borrow_mut().forget(who);
+        if self.pin.get() == Some(who) {
+            self.pin.set(None);
+        }
         self.settle(unsettled);
+    }
+
+    /// The threat its orders keep to, or none: the first of any when it ranks threats.
+    pub fn pin(&self, threat: Option<Entity>) {
+        self.pin.set(threat);
+    }
+
+    /// The threat it keeps to.
+    pub fn pinned(&self) -> Option<Entity> {
+        self.pin.get()
+    }
+
+    /// Whether `a` ranks above `b` ([`Threats::Ranked`]): the pinned, then the higher priority
+    /// of its relations, then the nearer to it (one with no body is the farthest).
+    fn ranks_above(&self, a: Entity, b: Entity) -> bool {
+        match self.pin.get() {
+            Some(p) if p == a => return true,
+            Some(p) if p == b => return false,
+            _ => {}
+        }
+        let (pa, pb) = (self.disposition(a).priority, self.disposition(b).priority);
+        if pa != pb {
+            return pa > pb;
+        }
+        let Some(me) = self.world.body_of(self.me) else {
+            return false;
+        };
+        let away = |who| {
+            self.world
+                .body_of(who)
+                .map_or(f32::INFINITY, |body| length(minus(body.center, me.center)))
+        };
+        away(a) < away(b)
     }
 
     /// Its relation toward `other`, or none to clear it.
@@ -881,6 +941,8 @@ mod tests {
         urgency: Cell<Urgency>,
         looked: RefCell<Vec<f64>>,
         asked: Cell<u32>,
+        /// How often it was asked which threat is the more dangerous.
+        compared: Cell<u32>,
     }
 
     impl Hates {
@@ -890,6 +952,7 @@ mod tests {
                 urgency: Cell::new(Urgency::AT_EASE),
                 looked: RefCell::default(),
                 asked: Cell::new(0),
+                compared: Cell::new(0),
             })
         }
     }
@@ -904,6 +967,7 @@ mod tests {
             }
         }
         fn more_dangerous(&self, a: Entity, b: Entity) -> bool {
+            self.compared.set(self.compared.get() + 1);
             a.raw() < b.raw()
         }
         fn urgency(&self, _: f64) -> Urgency {
@@ -1681,6 +1745,64 @@ mod tests {
             book.borrow().of(who(ME)).is_empty(),
             "its own in the one book"
         );
+    }
+
+    /// A bot ranking threats itself, with `world`'s enemies 2 (far) and 3 (near) in sight from
+    /// its first look, recognized at its second.
+    fn ranking(world: &Rc<Table>, opinion: &Rc<Hates>) -> CLuaNextBotVision {
+        let vision = bot_with(
+            world,
+            opinion,
+            Overrides {
+                threats: Some(Threats::Ranked),
+                ..Overrides::default()
+            },
+        );
+        world.put(who(2), at(900.0, 0.0));
+        world.put(who(3), at(300.0, 0.0));
+        vision
+    }
+
+    #[test]
+    fn test_ranked_threats_the_nearer_is_the_contact_and_its_class_is_not_asked() {
+        let (world, opinion) = (Table::new(), Hates::new());
+        let vision = ranking(&world, &opinion);
+        look_at(&vision, &world, 0.0);
+        look_at(&vision, &world, 1.0);
+        assert_eq!(vision.enemy(), Some(who(3)));
+        assert_eq!(opinion.compared.get(), 0, "no call into its class");
+    }
+
+    #[test]
+    fn test_ranked_threats_a_higher_priority_outranks_the_nearer() {
+        let (world, opinion) = (Table::new(), Hates::new());
+        let vision = ranking(&world, &opinion);
+        vision.relate(
+            who(2),
+            Some(Relation {
+                disposition: Disposition::Hate,
+                priority: 5,
+            }),
+        );
+        look_at(&vision, &world, 0.0);
+        look_at(&vision, &world, 1.0);
+        assert_eq!(vision.enemy(), Some(who(2)));
+    }
+
+    #[test]
+    fn test_ranked_threats_the_pinned_outranks_all_until_unpinned_or_gone() {
+        let (world, opinion) = (Table::new(), Hates::new());
+        let vision = ranking(&world, &opinion);
+        vision.pin(Some(who(2)));
+        look_at(&vision, &world, 0.0);
+        look_at(&vision, &world, 1.0);
+        assert_eq!(vision.enemy(), Some(who(2)), "pinned, though farther");
+        vision.pin(None);
+        look_at(&vision, &world, 2.0);
+        assert_eq!(vision.enemy(), Some(who(3)), "unpinned: the nearer");
+        vision.pin(Some(who(2)));
+        vision.forget(who(2));
+        assert_eq!(vision.pinned(), None, "the pinned forgotten with it");
     }
 
     #[test]

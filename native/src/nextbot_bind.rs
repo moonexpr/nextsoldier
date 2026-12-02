@@ -987,6 +987,17 @@ unsafe extern "C-unwind" fn vision_disposition(l: L) -> c_int {
     2
 }
 
+/// vision:Pin(ent | nil): the threat its orders keep to, first of any when it ranks threats
+/// (host `threats = "ranked"`); nil: none. Let go when the entity is removed.
+unsafe extern "C-unwind" fn vision_pin(l: L) -> c_int {
+    let threat = match l.type_of(2) {
+        TNIL => None,
+        _ => Some(entity_arg(l, 2)),
+    };
+    vision_at(l).pin(threat);
+    0
+}
+
 /// engine.SetFactions(ent, { faction, ... } | nil): the factions `ent` is in, and no other, as
 /// every vision reads them; nil: none. Its mode says so for anyone that is not a soldier (a
 /// soldier's are its own `Join` and `Leave`); forgotten when it is removed.
@@ -1038,6 +1049,7 @@ impl Native for NextBotVision {
         (c"Leave", vision_leave),
         (c"Factions", vision_factions),
         (c"Disposition", vision_disposition),
+        (c"Pin", vision_pin),
     ];
 }
 
