@@ -115,6 +115,7 @@ Load("nextbot2/behavior/action.lua")
 -- its controller on the server, its view and menu on clients
 Load("nextbot2/debug/model.lua")
 Load("nextbot2/debug/wire.lua")
+LoadServer("nextbot2/debug/subjects.lua")
 LoadServer("nextbot2/debug/sv.lua")
 -- its operations on steps (nb2_select, nb2_track, nb2_watch, nb2_report, nb2_probe) and searches
 -- (nb2_routes): rules, then commands
