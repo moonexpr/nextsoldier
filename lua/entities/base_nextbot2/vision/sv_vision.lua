@@ -111,22 +111,25 @@ end
 
 -- A class's own sight, each in place of the native vision's where set (nextsoldier.senses.
 -- sight's Vision): reaction and memory (seconds), range and noticeNear (units), fieldOfView
--- (degrees). A class that notices nothing out of sight sets noticeNear = 0.
+-- (degrees). A class that notices nothing out of sight sets noticeNear = 0. A key the vision
+-- does not know, or a value out of range, refuses the bot at its spawn, naming it.
 ENT.Sight = nil
 
 -- Its vision as CLuaNextBotVision, which it needs: an error where the binary has none or
--- refuses it.
+-- refuses it. Whom it is hostile to is its own relations' (the vision's, below), neutral to
+-- everyone but as its profile says (DefaultRelationship) and liking whoever shares a faction.
 function ENT:SetupVision()
-	local sight = self.Sight or {}
-	self.vision = Sight.Vision(self, NativeOpinion, {
+	local host = {
 		cullByPVS = self.CullByPVS,
 		track = Host.current:Marksmanship().track,
-		reaction = sight.reaction,
-		memory = sight.memory,
-		range = sight.range,
-		fieldOfView = sight.fieldOfView,
-		noticeNear = sight.noticeNear,
-	})
+		hostility = "relations",
+		defaultDisposition = self.NextBotDefaults.DefaultRelationship or D_NU,
+		allyDisposition = D_LI,
+	}
+	for key, value in pairs(self.Sight or {}) do
+		host[key] = value
+	end
+	self.vision = Sight.Vision(self, NativeOpinion, host)
 end
 
 -- The native vision, as nextsoldier.components.Parts takes it: its bot's SetupVision's.
@@ -267,10 +270,23 @@ end
 
 function ENT:HasEnemy() return self:GetEnemy() ~= nil end
 
--- How it regards another, and how pressing that is: what its looks and its hearing
--- go by, only the hostile (D_HT, D_FR) seen or heard. Neutral to everyone here; a
--- class with relations says otherwise (base_nextsoldier's factions).
-function ENT:Disposition(other) return D_NU, 0 end
+-- Its relations, its vision's, which its looks read with no call into Lua (TF2's INextBot
+-- IsEnemy and IsFriend; DrGBase's names): toward an entity or a faction (a disposition, or nil
+-- to clear it, and a whole-number priority, 0 when none); the factions it is in, joined and
+-- left (what every vision reads of it); and how it regards another, and how pressing that is:
+-- what its looks and its hearing go by, only the hostile (D_HT, D_FR) seen or heard. Its own
+-- relation toward another first, then its factions' (the highest priority), then an ally's
+-- where they share one, then its default (SetupVision).
+function ENT:AddEntityRelationship(other, disposition, priority)
+	self.vision:SetRelation(other, disposition, priority)
+end
+function ENT:SetFactionRelationship(faction, disposition, priority)
+	self.vision:SetFactionRelation(faction, disposition, priority)
+end
+function ENT:JoinFaction(faction) self.vision:Join(faction) end
+function ENT:LeaveFaction(faction) self.vision:Leave(faction) end
+function ENT:GetFactions() return self.vision:Factions() end
+function ENT:Disposition(other) return self.vision:Disposition(other) end
 
 -- What its looks' interval is of, each from 0 to 1: hurry, its behaviour's ShouldHurry
 -- answer; violence, its mode's (ScenarioViolence; its own fighting its vision adds); adherence,

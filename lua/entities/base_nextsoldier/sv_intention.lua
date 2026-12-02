@@ -1,18 +1,11 @@
 -- Intention (IIntention): whom it fights and how, by its relations and its
 -- class's ranges, and the AI on or off. Its state is self.state.intention; the
--- enemy it settled on is its senses'.
+-- enemy it settled on is its senses'. Its relations are its vision's (base_nextbot2's
+-- JoinFaction, SetFactionRelationship...): it joins its class's factions as it is made,
+-- and hates each one's enemy.
 
-local Behavior = nextsoldier.behavior
 local Ranges = nextsoldier.behavior.intention
 local Host = nextsoldier.host
-
--- The factions another entity is in, for a disposition toward it.
-local function FactionsOf(other)
-	if other.IsNextSoldier then return other:GetFactions() end
-	if other:IsPlayer() then return Host.Soldier():PlayerFactions(other) end
-	if other.GetFactions then return other:GetFactions() end
-	return {}
-end
 
 -- How far it backs off from its enemy while its battery is exhausted.
 local RETREAT = 300
@@ -21,19 +14,13 @@ local Intention = {}
 Intention.__index = Intention
 
 function Intention.New(bot)
-	local nextbot = bot.NextBotDefaults
-	local relations = Behavior.Relations({
-		default = nextbot.DefaultRelationship,
-		ally = D_LI,
-	})
-	for _, faction in ipairs(nextbot.Factions) do
-		relations:Join(faction)
+	for _, faction in ipairs(bot.NextBotDefaults.Factions) do
+		bot:JoinFaction(faction)
 		local enemy = Host.Soldier():FactionEnemy(faction)
-		if enemy then relations:SetFaction(enemy, D_HT) end
+		if enemy then bot:SetFactionRelationship(enemy, D_HT) end
 	end
 	return setmetatable({
 		bot = bot,
-		relations = relations,
 		-- the class's ranges, read again as its weapon changes (ReadRanges)
 		ranges = nil,
 		-- the stage of fighting its enemy this update (Ranges.Stage), or nil with none
@@ -114,12 +101,5 @@ function ENT:ReadRanges()
 		melee = intention.MeleeAttackRange,
 	})
 end
-
-function ENT:AddEntityRelationship(other, disposition, priority) self.state.intention.relations:SetEntity(other, disposition, priority) end
-function ENT:SetFactionRelationship(faction, disposition, priority) self.state.intention.relations:SetFaction(faction, disposition, priority) end
-function ENT:Disposition(other) return self.state.intention.relations:Disposition(other, FactionsOf) end
-function ENT:JoinFaction(faction) self.state.intention.relations:Join(faction) end
-function ENT:LeaveFaction(faction) self.state.intention.relations:Leave(faction) end
-function ENT:GetFactions() return self.state.intention.relations:Factions() end
 
 return Intention

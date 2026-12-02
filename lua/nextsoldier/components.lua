@@ -51,6 +51,9 @@ INTERFACES = {
 		-- its attention: what its head is asked to look at, under a key; a key let go (its
 		-- focus changing comes back among its Events)
 		"Attend", "Unattend",
+		-- its relations, which its looks read: toward an entity, toward a faction; the factions
+		-- it is in, joined and left; how it regards another (a disposition and its priority)
+		"SetRelation", "SetFactionRelation", "Join", "Leave", "Factions", "Disposition",
 	},
 }
 

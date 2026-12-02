@@ -9,9 +9,10 @@
 -- (player.CreateNextSoldier: the AI war's) alike. A bot's vision is its IVision; a bot player's
 -- leaves its IVision to its actor and is read and driven by its mode.
 local GetConVar, FL_NOTARGET = GetConVar, FL_NOTARGET
-local ents, ipairs, IsValid, error = ents, ipairs, IsValid, error
+local ents, ipairs, pairs, IsValid, error = ents, ipairs, pairs, IsValid, error
 local hook, timer, math, engine = hook, timer, math, engine
 local nextsoldier = nextsoldier
+local Bots = nextsoldier.bots
 
 module("nextsoldier.senses.sight")
 
@@ -45,12 +46,26 @@ local function EyesOf(other)
 	return other:EyePos()
 end
 
--- What Rust is told of it: its eyes and centre from its engine eye position, and its team.
+-- The factions it is in, for the one book every vision's relations read (engine.SetFactions): a
+-- player's as its mode says (a soldier's host's PlayerFactions; a mode hosting no soldiers puts
+-- players in none), another's its own (GetFactions). A bot on base_nextbot2 writes its own, its
+-- vision's Join and Leave.
+local function FactionsOf(ent, host)
+	if ent:IsPlayer() then return host.PlayerFactions and host:PlayerFactions(ent) or nil end
+	if Bots[ent] or not ent.GetFactions then return nil end
+	return ent:GetFactions()
+end
+
+-- What Rust is told of it: its eyes and centre from its engine eye position, its team, and the
+-- factions it is in.
 local function Keep(ent)
 	local engine = nextsoldier.engine
 	if not (engine and engine.SightKeep) then return end
+	local host = nextsoldier.host.current
 	local eye = ent:EyePos()
-	engine.SightKeep(ent, EyesOf(ent) - eye, ent:WorldSpaceCenter() - eye, nextsoldier.host.current:TeamOf(ent))
+	engine.SightKeep(ent, EyesOf(ent) - eye, ent:WorldSpaceCenter() - eye, host:TeamOf(ent))
+	local factions = FactionsOf(ent, host)
+	if factions and engine.SetFactions then engine.SetFactions(ent, factions) end
 end
 
 local function Admit(ent)
@@ -100,27 +115,20 @@ function World.CullsByPVS()
 end
 
 -- The vision of bot (a CLuaNextBot, or a bot player player.CreateNextSoldier made), looking at
--- World and asking opinion (Disposition, MoreDangerous, Urgency, Looked: engine.NextBotVision's)
--- as sight says: track (its alpha-beta-gamma gains) and cullByPVS, and, each in place of the
--- base's where given, reaction and memory (seconds), range and noticeNear (units), fieldOfView
--- (degrees) and hostility ("opinion": opinion's Disposition; "teams": game teams apart are
--- enemies, by each body's team, with no call into Lua). An error where the binary has no vision
--- or refuses it.
+-- World and asking opinion (engine.NextBotVision's) as sight says: every key of sight is the
+-- host's (engine.NextBotVision parses them once, and refuses a key it does not know or a value
+-- out of range, naming it): track, cullByPVS, reaction and memory (seconds), range and
+-- noticeNear (units), fieldOfView (degrees), hostility ("opinion", "teams" or "relations", the
+-- vision's own, with defaultDisposition and allyDisposition) and threats. An error where the
+-- binary has no vision or refuses it.
 function Vision(bot, opinion, sight)
 	local engine = nextsoldier.engine
 	if not (engine and engine.NextBotVision) then
 		error("nextsoldier.engine has no NextBotVision" .. (engine and engine.refused and ": " .. engine.refused or ""), 2)
 	end
-	return engine.NextBotVision(bot, {
-		world = World,
-		opinion = opinion,
-		cullByPVS = sight.cullByPVS,
-		track = sight.track,
-		reaction = sight.reaction,
-		memory = sight.memory,
-		range = sight.range,
-		fieldOfView = sight.fieldOfView,
-		noticeNear = sight.noticeNear,
-		hostility = sight.hostility,
-	})
+	local host = { world = World, opinion = opinion }
+	for key, value in pairs(sight) do
+		host[key] = value
+	end
+	return engine.NextBotVision(bot, host)
 end

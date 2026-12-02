@@ -4,7 +4,8 @@
 --   BLIND     vision: sees and hears no one, so it has no enemy and tells its class nothing;
 --             hurt or heard, it notes nothing; it is never violent about anything, so every
 --             climb its bot makes is rewarded as one made unseen; asked to look at something,
---             it has no head to turn, so its focus never changes
+--             it has no head to turn, so its focus never changes; it holds no relations (none
+--             set, no faction joined) and regards everyone as neutral
 --   HEADLESS  body: plays nothing (the engine's own IBody calls BodyUpdate, where a class
 --             animates its model) and never crouches (crouching it is refused: no posture)
 --   Still     locomotion: follows no path and makes no climb; asked to (Chase, Follow,
@@ -13,7 +14,7 @@
 --             class that moves it itself moves it at its pace
 -- SPECS are their implementations, by component, as nextsoldier.components.Parts takes them.
 local components = nextsoldier.components
-local error, setmetatable = error, setmetatable
+local error, setmetatable, D_NU = error, setmetatable, D_NU
 
 module("nextsoldier.components.standins")
 
@@ -35,6 +36,12 @@ function BLIND:Hear(ent, pos) end
 function BLIND:Reset() end
 function BLIND:Attend(key, pos, priority, seconds) end
 function BLIND:Unattend(key) end
+function BLIND:SetRelation(ent, disposition, priority) end
+function BLIND:SetFactionRelation(faction, disposition, priority) end
+function BLIND:Join(faction) end
+function BLIND:Leave(faction) end
+function BLIND:Factions() return {} end
+function BLIND:Disposition(ent) return D_NU, 0 end
 
 HEADLESS = {}
 function HEADLESS:Tick() end
