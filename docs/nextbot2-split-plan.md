@@ -75,6 +75,15 @@ methods (`Announce`, `Gesture`), the response rules (modules, autorun,
 `scripts/responserules/`), `base_nextsoldier`, `npc_pathfollower` (it is
 driven by the soldier's legs); natively, the two monitors.
 
+**Settled by the plain server (2026-12-02):** the response rules' engine (`includes/modules/responserules`,
+`responserules_script`, `autorun/server/responserules.lua`, the `ResponseRules` service) is
+NextBot2's: base_nextbot2's speech (`body/sv_speech.lua`) reads it, and a plain NextBot2 bot
+refused its setup without it. It reads nothing of NextSoldier (talker scripts on the GAME path,
+any addon's); NextSoldier keeps its scripts (`scripts/responserules/`), and a bot with none loaded
+says nothing. The stands-alone test greps NextBot2's code for NextSoldier's names, and so missed a
+global only NextSoldier's autorun published; the plain server (dev-nb2-lake's `run_plain.sh`) is
+what caught it.
+
 Two to settle as they move, by the rule "does a plain NextBot2 need it?":
 `body.weapons` and `body.sentences` (a plain bot may hold a weapon and speak;
 if `sv_melee`/`sv_speech` stay in `base_nextbot2`, their modules come with
