@@ -11,9 +11,10 @@
 -- Missing(marks, ladders) -> the marks no ladder's foot stands at. A ladder is { bottom }.
 -- Build(marks, ladders, ports) -> how many it made; saved once when any. Ports: Create(spec) ->
 --   ladder, AreaNear(pos) -> an area or nil, Connect(ladder, area, "bottom" or "top"), Save().
--- GMod() -> those ports on GMod's navmesh; Marks(), Ladders() read the map's; Ensure() builds.
+-- GMod() -> those ports on GMod's navmesh; Marks(), Ladders() read the map's; Ensure() builds, or
+--   answers nil while no mesh is loaded.
 local abs, ipairs = math.abs, ipairs
-local navmesh, ents, Vector = navmesh, ents, Vector
+local G = _G -- GMod's navmesh, ents and Vector, read when called: the mesh loads after this does
 module ("nextbot2.world.nav_ladders")
 
 SAME_FOOT = 32 -- a ladder's foot this near a mark's (across the ground, and in height) is its
@@ -102,16 +103,16 @@ end
 
 -- GMod's side, on the server
 
-local function V (p) return Vector (p.x, p.y, p.z) end
+local function V (p) return G.Vector (p.x, p.y, p.z) end
 
 function GMod ()
 	return
 	{
 		Create = function (spec)
-			return navmesh.CreateNavLadder (V (spec.top), V (spec.bottom), spec.width, V (spec.normal), 0)
+			return G.navmesh.CreateNavLadder (V (spec.top), V (spec.bottom), spec.width, V (spec.normal), 0)
 		end,
 		AreaNear = function (pos)
-			local area = navmesh.GetNearestNavArea (V (pos), false, 128, false, true)
+			local area = G.navmesh.GetNearestNavArea (V (pos), false, 128, false, true)
 			return area and area:IsValid () and area or nil
 		end,
 		Connect = function (ladder, area, role)
@@ -119,13 +120,13 @@ function GMod ()
 			ladder:ConnectTo (area)
 			area:ConnectTo (ladder)
 		end,
-		Save = function () navmesh.Save () end
+		Save = function () G.navmesh.Save () end
 	}
 end
 
 function Marks ()
 	local marks = {}
-	for _, ent in ipairs (ents.FindByClass ("func_simpleladder")) do
+	for _, ent in ipairs (G.ents.FindByClass ("func_simpleladder")) do
 		local mins, maxs = ent:WorldSpaceAABB ()
 		marks [#marks + 1] = { mins = mins, maxs = maxs, open = ent.Open and ent:Open () }
 	end
@@ -135,7 +136,7 @@ end
 -- The mesh's ladders, found from its areas (GMod lists no ladders whole).
 function Ladders ()
 	local ladders, seen = {}, {}
-	for _, area in ipairs (navmesh.GetAllNavAreas ()) do
+	for _, area in ipairs (G.navmesh.GetAllNavAreas ()) do
 		for _, ladder in ipairs (area:GetLadders ()) do
 			local id = ladder:GetID ()
 			if not seen [id] then
@@ -147,7 +148,8 @@ function Ladders ()
 	return ladders
 end
 
+-- How many it made, or nil while no mesh is loaded (it loads after the map's entities do).
 function Ensure ()
-	if not navmesh.IsLoaded () then return 0 end
+	if not G.navmesh.IsLoaded () then return nil end
 	return Build (Marks (), Ladders (), GMod ())
 end

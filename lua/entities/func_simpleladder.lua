@@ -10,7 +10,7 @@ ENT.Base = "base_brush"
 function ENT:KeyValue (key, value)
 	-- GMod sets a map's keyvalues before Initialize
 	self.keyvalues = self.keyvalues or {}
-	if key == "Open" then self.keyvalues.open = tonumber (value) end
+	if key:lower () == "open" then self.keyvalues.open = tonumber (value) end
 end
 
 function ENT:Initialize ()
@@ -24,7 +24,17 @@ function ENT:Open ()
 	return (open == 1 or open == -1) and open or nil
 end
 
-hook.Add ("InitPostEntity", "nextbot2.world.nav_ladders", function ()
+-- The mesh loads after the map's entities: until it has, asked again each second, for a minute.
+local RETRY = "nextbot2.world.nav_ladders"
+
+local function Build ()
 	local made = nextbot2.world.nav_ladders.Ensure ()
+	if made == nil then return false end
+	timer.Remove (RETRY)
 	if made > 0 then print ("nextbot2: built " .. made .. " nav ladder(s) from func_simpleladder, saved") end
+	return true
+end
+
+hook.Add ("InitPostEntity", RETRY, function ()
+	if not Build () then timer.Create (RETRY, 1, 60, Build) end
 end)
