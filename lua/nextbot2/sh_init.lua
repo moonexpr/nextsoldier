@@ -60,6 +60,7 @@ Load("nextbot2/world/portal.lua")
 LoadServer("nextbot2/world/annotations.lua")
 Load("nextbot2/extensions/nav_gaps.lua")
 Load("nextbot2/world/nav_stairs.lua")
+LoadServer("nextbot2/world/nav_ladders.lua")
 
 -- What a head attends to: native where the binary put it at its global (it keeps
 -- the twin's contract), else its Lua twin, on the server alone: no client reads it.
