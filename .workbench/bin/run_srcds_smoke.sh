@@ -25,7 +25,12 @@ for binary in nextbot2 nextsoldier; do
 done
 cp "$here/srcds_smoke/ns_smoke.lua" "$server/garrysmod/addons/ns_smoke/lua/autorun/server/ns_smoke.lua"
 
-docker build -q --network host -t nextsoldier-srcds-wine -f "$here/srcds-wine.Dockerfile" "$here" >&2
+# behind a proxy, the image's apt-get reaches the archive only through it
+proxy=()
+for var in HTTPS_PROXY HTTP_PROXY https_proxy http_proxy NO_PROXY no_proxy; do
+	if [[ -n "${!var:-}" ]]; then proxy+=(--build-arg "$var=${!var}"); fi
+done
+docker build -q --network host "${proxy[@]}" -t nextsoldier-srcds-wine -f "$here/srcds-wine.Dockerfile" "$here" >&2
 
 # a result left by an earlier run must not pass for this one's
 rm -f "$server/garrysmod/data/ns_smoke.txt"

@@ -347,12 +347,22 @@ checked:** a win64 link (no cargo-xwin here: the msvc target type-checks, nothin
 server.dll tests (no server.dll here: they return early; `fetch_server_dll.sh` would fetch
 one), and any live run.
 
+**Live, in Docker (2026-12-02, on `main` at b31b403):** `cargo xwin build --release
+--workspace --target x86_64-pc-windows-msvc --features nextbot2/probe` links both DLLs;
+`fetch_server_dll.sh` fetched GMod's win64 server; `cargo test --release --workspace` with
+`NEXTSOLDIER_SERVER_DLL` set holds every binary test to that server.dll (act_layout's among
+them); `run_srcds_smoke.sh` ran it under Wine on gm_construct: `nextsoldier.engine` bound, its
+three kinds registered through the interface, EventProbe hearing every hook, B's stack
+`CLuaBehaviour > TacticalMonitor > ScenarioMonitor > Idle` suspending for its interrupt and
+command, C's `NextLegs > LegsIdle` beside it, no panic, no Lua error. A `quit` over RCON with 8
+actions live closed both binaries cleanly (srcds exit 0, no exception): the close order and the
+pin hold. GMod refuses `quit` from Lua, and srcds under `script` ignores it on stdin.
+
 **Left, in order:**
 
-1. Phase 5 needs both DLLs on a server, so a srcds restart: ask the operator first. Before it:
-   a win64 build (`cargo xwin build --release --workspace --target x86_64-pc-windows-msvc`)
-   and `NEXTSOLDIER_SERVER_DLL="$(.workbench/bin/fetch_server_dll.sh DIR)" cargo test
-   --workspace`, then `.workbench/bin/run_srcds_smoke.sh`, which now installs both DLLs.
+1. Phase 5 on the dev server: both DLLs there (`.workbench/gmod.toml` names them), so a srcds
+   restart: ask the operator first. Then a plain NextBot2 on `base` (no `addons/nextsoldier`
+   NextSoldier code, no `gmsv_nextsoldier`), then the war unchanged.
 2. **Attention's Lua interface** (the operator, 2026-12-02), tests first: Valve's IAttention
    verbs on `nextbot2.body.attention`, added over `Track`/`Forget`/`Focus`, which stay as its
    primitives: `AttendTo(entity or position, significance, reason)`, `Disregard`, `IsAwareOf`,
