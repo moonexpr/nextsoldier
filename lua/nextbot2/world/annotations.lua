@@ -93,7 +93,7 @@ function Set:Changed ()
 end
 
 -- Drop(spec, now) -> the annotation, or refused: spec { kind, pos, radius, life?, factor?,
--- filter?, name?, reason? }.
+-- filter?, name?, reason?, areas? (given: not found by radius) }.
 function Set:Drop (spec, now)
 	if type (spec) ~= "table" then Refuse ("is a table") end
 	local kind = spec.kind
@@ -110,6 +110,7 @@ function Set:Drop (spec, now)
 	elseif FACTORED [kind] then
 		factor = kind == "avoid_pass" and self.avoid or self.prefer
 	end
+	if spec.areas ~= nil and type (spec.areas) ~= "table" then Refuse ("areas are a list of nav area ids, or none") end
 	local filter = ParseFilter (spec.filter)
 	local note = setmetatable (
 		{
@@ -122,7 +123,8 @@ function Set:Drop (spec, now)
 			name    = spec.name,
 			reason  = spec.reason,
 			expires = spec.life and now + spec.life or nil,
-			areas   = self.find (spec.pos, spec.radius)
+			-- a brush's are given (func_nav_prerequisite's); else those within its radius
+			areas = spec.areas or self.find (spec.pos, spec.radius)
 		},
 		Note
 	)

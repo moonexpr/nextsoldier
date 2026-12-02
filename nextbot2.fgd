@@ -26,3 +26,23 @@
 	output OnDropped(string) : "An annotation was dropped; its name."
 	output OnExpired(string) : "An annotation's life ended; its name."
 ]
+
+@SolidClass base(Targetname) = func_nav_prerequisite :
+	"TF2's prerequisite volume, which GMod lacks, as NextBot2 keeps it: a bot's route goes through " +
+	"it first (a must_pass annotation over the nav areas in it). TF2's Task, Entity and Value are not kept."
+[
+	TeamNum(choices) : "Team" : 0 : "Whose bots it routes." =
+	[
+		0 : "Any"
+		2 : "Red"
+		3 : "Blue"
+	]
+	StartDisabled(choices) : "Start disabled" : 0 : "Disabled, it routes no bot." =
+	[
+		0 : "No"
+		1 : "Yes"
+	]
+
+	input Enable(void) : "It routes bots through it again."
+	input Disable(void) : "It routes no bot until enabled."
+]

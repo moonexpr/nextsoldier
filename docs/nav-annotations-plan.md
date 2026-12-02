@@ -156,6 +156,16 @@ checks which route a bot takes.
   so the leg from a waypoint to the goal cannot be searched; `NextWaypoint` takes the legs' cost
   as a port, the distance until a search from any point prices them (navsearch's, phase 3).
 
+## 4c. func_nav_prerequisite (the operator, 2026-12-02)
+
+TF2's prerequisite volume, which GMod lacks, is NextBot2's own brush entity
+(`lua/entities/func_nav_prerequisite.lua`, in `nextbot2.fgd`): one `must_pass` over the nav
+areas in its box (`navmesh.FindInBox`, given to the drop as its `areas`), its centre the
+waypoint, visited within its larger half-width; `TeamNum` binds one team's bots, `StartDisabled`,
+`Enable` and `Disable` as TF2's. TF2's `Task`, `Entity` and `Value` are not kept. The engine's
+`func_nav_avoid`, `func_nav_prefer` and `func_nav_blocker` stay GMod's (the operator): NextBot2
+does not take them on, and the plan's "never by a map's brushes" gives way for this one.
+
 ## 5. Decided
 
 1. Annotations are records the annotator holds, a handle each; no entity, no edict.
