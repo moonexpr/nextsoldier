@@ -57,6 +57,7 @@ Load("nextbot2/host.lua")
 Load("nextbot2/world.lua")
 Load("nextbot2/world/doors.lua")
 Load("nextbot2/world/portal.lua")
+LoadServer("nextbot2/world/annotations.lua")
 Load("nextbot2/extensions/nav_gaps.lua")
 Load("nextbot2/world/nav_stairs.lua")
 

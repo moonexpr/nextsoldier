@@ -1,0 +1,29 @@
+// NextBot2's own entities, for Hammer, loaded after garrysmod.fgd. tests/nextbot2_fgd_test.lua
+// (jaycemod) holds each class's keyvalues, inputs and outputs to what its Lua reads and fires.
+
+@include "garrysmod.fgd"
+
+@PointClass base(Targetname) iconsprite("editor/info_target.vmt") = info_annotator :
+	"The controller of NextBot2's ephemeral nav annotations, as tf_gamerules is TF2's rules: one a " +
+	"map holds (NextBot2 makes one where it has none). Lua drops annotations through it; the map may " +
+	"too. An annotation biases or binds the routes bots take over the nav areas within its radius: " +
+	"no_pass closes them, avoid_pass and prefer_pass multiply and divide their cost, must_pass is " +
+	"gone through first. A map's own binds every bot."
+[
+	avoidfactor(float) : "Avoid factor" : 8 : "How many times its cost a step into an avoid_pass area costs, where a drop gives none."
+	preferfactor(float) : "Prefer factor" : 8 : "How many times less a step into a prefer_pass area costs, where a drop gives none."
+	startdisabled(choices) : "Start disabled" : 0 : "A disabled annotator binds no bot." =
+	[
+		0 : "No"
+		1 : "Yes"
+	]
+
+	input Enable(void) : "Its annotations bind bots again."
+	input Disable(void) : "Its annotations bind no bot until enabled."
+	input Drop(string) : "Drops one: 'kind target radius [life]'. At the named entity's origin, binding every bot, named for that entity. Kinds: no_pass, avoid_pass, prefer_pass, must_pass. Life in seconds; none lasts until removed."
+	input Remove(string) : "Removes every annotation of this name."
+	input RemoveAll(void) : "Removes every annotation."
+
+	output OnDropped(string) : "An annotation was dropped; its name."
+	output OnExpired(string) : "An annotation's life ended; its name."
+]
