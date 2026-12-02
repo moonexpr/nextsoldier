@@ -19,7 +19,7 @@ use crate::act_layout::{self, Slot};
 use crate::action::{Action, LuaAction, Tail, ANSWER_NO, ANSWER_UNDEFINED, ANSWER_YES};
 use crate::interface::{self, Engine, Kind, SlotAnswer, NATIVE_KIND, REGISTERED};
 use crate::outcome::{Made, Reason};
-use foundation::lua::{api, raise_where, set_function, L, TTABLE};
+use foundation::lua::{api, raise_where, L, TTABLE};
 use std::any::Any;
 use std::ffi::{c_int, CStr};
 use std::fmt;
@@ -37,7 +37,9 @@ static mut ENGINE: *const Engine = null();
 pub unsafe fn open(l: L) -> Result<&'static Engine, String> {
     let api = api();
     (api.getfield)(l, interface::REGISTRY, interface::KEY.as_ptr());
-    let found = (api.touserdata)(l, -1).cast::<Engine>().cast_const();
+    // the block holds the interface's address (`interface::KEY`); none when the key is absent
+    let block = (api.touserdata)(l, -1).cast::<*const Engine>();
+    let found = if block.is_null() { null() } else { *block };
     (api.settop)(l, -2);
     interface::check(found.as_ref())?;
     adopt(found);
@@ -119,8 +121,8 @@ pub unsafe fn register<B: Bind>(l: L, table: c_int) -> Result<(), String> {
     };
     match (engine().register_kind)(&kind) {
         REGISTERED => {
-            set_function(l, B::NAME, constructor::<B>);
-            let _ = table;
+            (api().pushcclosure)(l, constructor::<B>, 0);
+            (api().setfield)(l, table, B::NAME.as_ptr());
             Ok(())
         }
         refused => Err(format!(

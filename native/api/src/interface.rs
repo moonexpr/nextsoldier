@@ -1,7 +1,7 @@
 //! The interface NextBot2's engine (`gmsv_nextbot2`) hands every binary that adds kinds of
 //! action to it (`gmsv_nextsoldier`), as Source's modules hand theirs (`CreateInterface`): one
-//! versioned table of function pointers the engine owns, put in Lua's registry as a light
-//! userdata under `KEY` when the engine binds. A binary that wants it requires the engine's
+//! versioned table of function pointers the engine owns, its address put in Lua's registry
+//! under `KEY` (a userdata whose block holds it) when the engine binds. A binary that wants it requires the engine's
 //! module first, reads the key and checks `version`; the engine's state (its binding, the live
 //! actions, the kinds) exists once, in the engine, and is reached only through this table.
 //!
@@ -19,7 +19,8 @@ pub const VERSION: u32 = 1;
 /// Lua 5.1's registry pseudo-index (LUA_REGISTRYINDEX), where `KEY` is.
 pub const REGISTRY: c_int = -10000;
 
-/// Where the engine puts its interface in Lua's registry, a light userdata.
+/// Where the engine puts its interface in Lua's registry: a userdata whose block holds the
+/// `*const Engine` (foundation's Lua API has no light userdata).
 pub const KEY: &CStr = c"NextBot2Interface001";
 
 /// The field a native kind's config is marked with (its kind's name): the engine makes an
@@ -120,4 +121,90 @@ pub fn check(found: Option<&Engine>) -> Result<(), String> {
         ));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::action::Action;
+
+    unsafe extern "C-unwind" fn register_kind(_: *const Kind) -> c_int {
+        REGISTERED
+    }
+    unsafe extern "C-unwind" fn keep_panic(_: *const u8, _: usize) {}
+    unsafe extern "C-unwind" fn push_config(_: L, _: *mut LuaAction) {}
+    unsafe extern "C-unwind" fn action_from_top(_: L, _: *mut LuaAction) -> *mut Action {
+        std::ptr::null_mut()
+    }
+    unsafe extern "C-unwind" fn call_with_me(_: L, _: *mut LuaAction) -> bool {
+        false
+    }
+    unsafe extern "C-unwind" fn call_with_config(_: L, _: *mut LuaAction, _: c_int) -> bool {
+        false
+    }
+    unsafe extern "C-unwind" fn intention_answer(_: *mut u8, _: usize) -> i32 {
+        0
+    }
+    unsafe extern "C-unwind" fn intern(_: *const u8, _: usize) -> *const c_char {
+        std::ptr::null()
+    }
+    unsafe extern "C-unwind" fn close() {}
+
+    fn engine(version: u32, size: usize) -> Engine {
+        Engine {
+            version,
+            size: size as u32,
+            // SAFETY: L is a transparent pointer; check never calls into Lua through it
+            lua: unsafe { std::mem::transmute::<*mut u8, L>(std::ptr::null_mut()) },
+            action: ActionFields {
+                query: 0,
+                actor: 0,
+                tail: 0,
+            },
+            register_kind,
+            keep_panic,
+            push_config,
+            action_from_top,
+            call_with_me,
+            call_with_config,
+            intention_answer,
+            intern,
+            close,
+        }
+    }
+
+    #[test]
+    fn test_check_takes_this_version() {
+        assert_eq!(
+            check(Some(&engine(VERSION, std::mem::size_of::<Engine>()))),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn test_check_takes_a_larger_table_of_this_version() {
+        let larger = engine(VERSION, std::mem::size_of::<Engine>() + 8);
+        assert_eq!(check(Some(&larger)), Ok(()), "a later engine may append");
+    }
+
+    #[test]
+    fn test_check_refuses_an_absent_engine_naming_the_key() {
+        let why = check(None).expect_err("absent");
+        assert!(why.contains("NextBot2Interface001"), "{why}");
+        assert!(why.contains("gmsv_nextbot2"), "{why}");
+    }
+
+    #[test]
+    fn test_check_refuses_another_version_naming_both() {
+        let why = check(Some(&engine(VERSION + 1, std::mem::size_of::<Engine>())))
+            .expect_err("another version");
+        assert!(why.contains(&format!("version {}", VERSION + 1)), "{why}");
+        assert!(why.contains(&format!("needs {VERSION}")), "{why}");
+    }
+
+    #[test]
+    fn test_check_refuses_a_smaller_table() {
+        let why = check(Some(&engine(VERSION, 16))).expect_err("smaller");
+        assert!(why.contains("16 bytes"), "{why}");
+    }
 }

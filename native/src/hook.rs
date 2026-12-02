@@ -36,7 +36,12 @@ fn message(payload: &(dyn Any + Send)) -> String {
 }
 
 fn keep(site: &dyn Display, payload: &(dyn Any + Send)) {
-    let line = format!("{site}: {}", message(payload));
+    keep_line(format!("{site}: {}", message(payload)));
+}
+
+/// Keeps a caught panic's line as it is: another binary's hook, caught there and handed over
+/// through the interface (`keep_panic`).
+pub(crate) fn keep_line(line: String) {
     let mut kept = PANICS
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());

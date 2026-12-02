@@ -21,20 +21,23 @@ use crate::behavior::main_nextsoldier::{
 use crate::body::look::{Angles, Kind as SourceKind, Look, Point, Priority, Source, Tuning};
 use crate::hook::{guard, Swap};
 use crate::image::Image;
+use crate::kinds::{self, Kinds};
 use crate::layout::*;
 use crate::locomotion;
 use crate::outcome::{Made, Outcome, Reason};
 use foundation::lua::{
     api, push_str, set_function, string_at, CFunction, GLOBALSINDEX, L, TFUNCTION, TTABLE,
 };
+use nextbot2_api::interface::{
+    self, ActionFields, Engine, Kind, EVENT_MARK, KEY, NATIVE_KIND, REGISTRY, UNBOUND,
+};
+use nextbot2_api::lift;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::ptr::null_mut;
 
-const REGISTRY: c_int = -10000;
 const ACTIONS: &CStr = c"nextsoldier.engine.actions";
-const NATIVE_KIND: &CStr = c"_native_kind";
 /// `debug.traceback` as it was at load, in the registry: a hook's error handler, found by one
 /// lookup on every call into Lua instead of two (PERFORMANCE §3.1 #5).
 const TRACEBACK: &CStr = c"nextsoldier.engine.traceback";
@@ -56,7 +59,8 @@ pub(crate) struct Binding {
     query: Box<[usize]>,
     /// An adopted root's: CLuaBehaviour's handlers, our lifecycle (`root::compose`).
     root_primary: Box<[usize]>,
-    natives: Vec<NativeTables>,
+    /// The kinds implemented natively, this binary's and others' (`register_kind`).
+    natives: RefCell<Kinds>,
     original_destructor: usize,
     pub(crate) bot_vtable: usize,
     root_vtable: usize,
@@ -153,14 +157,6 @@ struct EventCall {
     last: c_int,
 }
 
-/// What engine.Event sends in place of a command; no command is called this.
-const EVENT_MARK: &CStr = c"\x01nextsoldier.event";
-
-/// Whether `command` is what engine.Event sends in place of one.
-pub(crate) fn is_event_mark(command: &CStr) -> bool {
-    command == EVENT_MARK
-}
-
 /// A tree beside its main one: a Behavior and the shadow it updates through.
 pub(crate) struct Tree {
     pub(crate) behavior: *mut u64,
@@ -184,31 +180,10 @@ pub(crate) unsafe fn new_tree(nextbot: usize) -> Tree {
     Tree { behavior, shadow }
 }
 
-/// A kind of action implemented in Rust: a pure `Act` (`crate::behavior::act`), bound by
-/// `crate::act_bind`. Its Lua table is only its config; `engine.<name>` makes a config. A
-/// new action of a kind starts with its state 0, which its act unpacks fresh.
-pub(crate) struct Kind {
-    pub name: &'static CStr,
-    /// (slot of the primary or query vtable, what answers it)
-    pub slots: fn() -> Vec<(crate::act_layout::Slot, usize)>,
-    pub constructor: CFunction,
-}
-
-const KINDS: &[&Kind] = &[
-    &crate::act_bind::TACTICAL,
-    &crate::act_bind::SCENARIO,
-    &crate::act_bind::LEGS,
-    #[cfg(feature = "probe")]
-    &crate::act_bind::PROBE,
-];
-
-struct NativeTables {
-    name: &'static CStr,
-    primary: Box<[usize]>,
-    query: Box<[usize]>,
-}
-
 static mut BINDING: Option<Binding> = None;
+
+/// The interface this binary hands every binary that adds kinds to it, filled as it binds.
+static mut INTERFACE: Option<Engine> = None;
 
 /// The binding if it is open: a destructor Lua runs as it unloads asks, and finds none.
 ///
@@ -332,7 +307,7 @@ fn ours(action: *mut Action) -> bool {
             let (vtable, b) = ((*action).vtable, binding());
             vtable == b.primary.as_ptr()
                 || vtable == b.root_primary.as_ptr()
-                || b.natives.iter().any(|n| vtable == n.primary.as_ptr())
+                || b.natives.borrow().owns(vtable)
         }
 }
 
@@ -340,13 +315,7 @@ fn ours(action: *mut Action) -> bool {
 /// its Lua table's.
 fn native(action: *mut Action) -> bool {
     // SAFETY: an action pointer the engine gave us is live for the call.
-    unsafe {
-        let vtable = (*action).vtable;
-        binding()
-            .natives
-            .iter()
-            .any(|n| vtable == n.primary.as_ptr())
-    }
+    unsafe { binding().natives.borrow().owns((*action).vtable) }
 }
 
 /// Pushes the Lua table of an action of ours, nil for any other.
@@ -447,12 +416,13 @@ unsafe fn new_action(l: L, table: c_int, me: c_int) -> *mut LuaAction {
     });
     // a native kind's config: its hooks are that kind's, not its table's
     (api.getfield)(l, table, NATIVE_KIND.as_ptr());
-    let kind = string_at(l, -1);
-    let native = b.natives.iter().find(|n| kind == Some(n.name.to_bytes()));
+    let natives = b.natives.borrow();
+    let native = string_at(l, -1).and_then(|kind| natives.named(kind));
     let (vtable, query_vtable) = match native {
         Some(n) => (n.primary.as_ptr(), n.query.as_ptr()),
         None => (b.primary.as_ptr(), b.query.as_ptr()),
     };
+    drop(natives);
     (api.settop)(l, top);
     push_actions(l);
     (api.pushvalue)(l, table);
@@ -987,17 +957,6 @@ unsafe extern "win64" fn should_retreat(this: *mut u8, _me: *const c_void) -> i3
 
 // What a native action has of the binding ---------------------------------------------
 
-/// Runs `f` with the action's config table at the top of the stack, then puts the
-/// stack back.
-pub(crate) unsafe fn with_config<R>(this: *mut LuaAction, f: impl FnOnce(L) -> R) -> R {
-    let l = binding().lua;
-    let top = (api().gettop)(l);
-    push_table(l, this.cast());
-    let result = f(l);
-    (api().settop)(l, top);
-    result
-}
-
 /// A new action of the table at the top of the stack, for this action's soldier; nil
 /// or any other value makes none.
 pub(crate) unsafe fn action_from_top(l: L, this: *mut LuaAction) -> *mut Action {
@@ -1054,15 +1013,6 @@ pub(crate) unsafe fn call_with_config(l: L, this: *mut LuaAction, config: c_int)
     true
 }
 
-/// The action the function at the top of the stack makes for this action's soldier.
-pub(crate) unsafe fn made_by(l: L, this: *mut LuaAction) -> *mut Action {
-    if call_with_me(l, this, |_| 0) {
-        action_from_top(l, this)
-    } else {
-        null_mut()
-    }
-}
-
 /// What the engine's Behavior answers to the IContextualQuery at `slot`, walking from
 /// the innermost action out. `me` is the actor the action was handed.
 /// The intention's answer to the query at `slot` (IContextualQuery's) for the actor at `me`:
@@ -1080,25 +1030,6 @@ pub(crate) unsafe fn intention_answer(me: *mut u8, slot: usize) -> i32 {
     let ask: unsafe extern "win64" fn(*mut u8, *const c_void) -> i32 =
         std::mem::transmute(*table.add(slot));
     ask(query, nextbot.cast())
-}
-
-/// Marks the table at 1 as a config of `kind`.
-pub(crate) unsafe fn mark_config(l: L, kind: &CStr) {
-    let api = api();
-    (api.pushlstring)(l, kind.as_ptr(), kind.to_bytes().len());
-    (api.setfield)(l, 1, c"name".as_ptr());
-    (api.pushlstring)(l, kind.as_ptr(), kind.to_bytes().len());
-    (api.setfield)(l, 1, NATIVE_KIND.as_ptr());
-}
-
-/// A new action of the kind and config this one has: a monitor starting over.
-pub(crate) unsafe fn same_again(this: *mut LuaAction) -> *mut Action {
-    with_config(this, |l| action_from_top(l, this))
-}
-
-/// A reason the binding keeps for good, which the engine holds by pointer.
-pub(crate) fn interned(bytes: &[u8]) -> Reason {
-    Reason::of(intern(bytes))
 }
 
 // What Lua calls -----------------------------------------------------------------------
@@ -2272,6 +2203,102 @@ const FUNCTIONS: &[(&CStr, CFunction)] = &[
     (c"ProbeResponder", probe_responder),
 ];
 
+// The interface ------------------------------------------------------------------------
+//
+// What `nextbot2_api::interface::Engine` hands a binary adding kinds: each function the
+// engine's own helper, over the C ABI. A binary's hook calls them while the engine is bound;
+// `register_kind` and `close` are also safe to call when it is not.
+
+/// `Engine::register_kind`.
+unsafe extern "C-unwind" fn interface_register_kind(kind: *const Kind) -> c_int {
+    guard(
+        "register_kind",
+        || kinds::register_raw(binding_open().map(|b| &b.natives), kind),
+        || UNBOUND,
+    )
+}
+
+/// `Engine::keep_panic`.
+unsafe extern "C-unwind" fn interface_keep_panic(line: *const u8, len: usize) {
+    let line = std::slice::from_raw_parts(line, len);
+    crate::hook::keep_line(String::from_utf8_lossy(line).into_owned());
+}
+
+/// `Engine::push_config`.
+unsafe extern "C-unwind" fn interface_push_config(l: L, this: *mut LuaAction) {
+    push_table(l, this.cast());
+}
+
+/// `Engine::action_from_top`.
+unsafe extern "C-unwind" fn interface_action_from_top(l: L, this: *mut LuaAction) -> *mut Action {
+    action_from_top(l, this)
+}
+
+/// `Engine::call_with_me`.
+unsafe extern "C-unwind" fn interface_call_with_me(l: L, this: *mut LuaAction) -> bool {
+    call_with_me(l, this, |_| 0)
+}
+
+/// `Engine::call_with_config`.
+unsafe extern "C-unwind" fn interface_call_with_config(
+    l: L,
+    this: *mut LuaAction,
+    config: c_int,
+) -> bool {
+    call_with_config(l, this, config)
+}
+
+/// `Engine::intention_answer`.
+unsafe extern "C-unwind" fn interface_intention_answer(me: *mut u8, slot: usize) -> i32 {
+    intention_answer(me, slot)
+}
+
+/// `Engine::intern`.
+unsafe extern "C-unwind" fn interface_intern(bytes: *const u8, len: usize) -> *const c_char {
+    intern(std::slice::from_raw_parts(bytes, len)).as_ptr()
+}
+
+/// `Engine::close`: unbinds now, while every binary's code is loaded; then nothing to do.
+unsafe extern "C-unwind" fn interface_close() {
+    if (*std::ptr::addr_of!(BINDING)).is_none() {
+        return;
+    }
+    guard("close", || unbind(), || ());
+    // SAFETY: Lua's one thread; nothing of the binding is borrowed once unbind has returned
+    *std::ptr::addr_of_mut!(BINDING) = None;
+}
+
+/// The interface over the open binding, put in the registry under `KEY` and adopted by this
+/// binary's own lifting, so its kinds reach the engine as another binary's do.
+unsafe fn publish_interface(l: L, b: &Binding) {
+    let interface = std::ptr::addr_of_mut!(INTERFACE);
+    *interface = Some(Engine {
+        version: interface::VERSION,
+        size: std::mem::size_of::<Engine>() as u32,
+        lua: l,
+        action: ActionFields {
+            query: b.action.query,
+            actor: b.action.actor,
+            tail: b.action.tail(),
+        },
+        register_kind: interface_register_kind,
+        keep_panic: interface_keep_panic,
+        push_config: interface_push_config,
+        action_from_top: interface_action_from_top,
+        call_with_me: interface_call_with_me,
+        call_with_config: interface_call_with_config,
+        intention_answer: interface_intention_answer,
+        intern: interface_intern,
+        close: interface_close,
+    });
+    let engine: *const Engine = (*interface).as_ref().map_or(std::ptr::null(), |e| e);
+    // a userdata holding the pointer: foundation's Lua API has no lua_pushlightuserdata
+    let block = (api().newuserdata)(l, std::mem::size_of::<*const Engine>());
+    block.cast::<*const Engine>().write(engine);
+    (api().setfield)(l, REGISTRY, KEY.as_ptr());
+    lift::adopt(engine);
+}
+
 // Open and close -------------------------------------------------------------------
 
 unsafe fn module_bytes<'a>() -> Option<(&'a [u8], u64)> {
@@ -2417,28 +2444,12 @@ unsafe fn bind(l: L) -> Result<Binding, String> {
     let mut primary = absolute_slots(&primary);
     let mut query = absolute_slots(&query);
     let original_destructor = primary[DESTRUCTOR];
-    // each native kind's: the base Action's, but for what it answers itself
-    let natives = KINDS
-        .iter()
-        .map(|kind| {
-            let mut own = primary.clone();
-            own[DESTRUCTOR] = destructor as *const () as usize;
-            own[GET_NAME] = get_name as *const () as usize;
-            // the engine's own queries, not the Lua ones: a native kind's config has no hooks
-            let mut own_query = query.clone();
-            for (slot, answer) in (kind.slots)() {
-                match slot {
-                    crate::act_layout::Slot::Primary(at) => own[at] = answer,
-                    crate::act_layout::Slot::Query(at) => own_query[at] = answer,
-                }
-            }
-            NativeTables {
-                name: kind.name,
-                primary: own,
-                query: own_query,
-            }
-        })
-        .collect();
+    // each native kind's start from the base Action's, our destructor and name in them, and
+    // the engine's own queries, not the Lua ones: a native kind's config has no hooks
+    let mut native_primary = primary.clone();
+    native_primary[DESTRUCTOR] = destructor as *const () as usize;
+    native_primary[GET_NAME] = get_name as *const () as usize;
+    let natives = RefCell::new(Kinds::new(native_primary, query.clone()));
     primary[DESTRUCTOR] = destructor as *const () as usize;
     primary[GET_NAME] = get_name as *const () as usize;
     primary[ON_START] = on_start as *const () as usize;
@@ -2557,6 +2568,7 @@ pub unsafe extern "C-unwind" fn gmod13_open(l: L) -> c_int {
     match bound {
         Ok(binding) => {
             BINDING = Some(binding);
+            publish_interface(l, crate::engine::binding());
             (api.createtable)(l, 0, 0);
             (api.setfield)(l, REGISTRY, ACTIONS.as_ptr());
             (api.getfield)(l, GLOBALSINDEX, c"debug".as_ptr());
@@ -2575,8 +2587,9 @@ pub unsafe extern "C-unwind" fn gmod13_open(l: L) -> c_int {
                 set_function(l, &button.press_name(), press);
                 set_function(l, &button.release_name(), release);
             }
-            for kind in KINDS {
-                set_function(l, kind.name, kind.constructor);
+            if let Err(why) = crate::act_bind::register_all(l, (api.gettop)(l)) {
+                push_str(l, &why);
+                (api.setfield)(l, -2, c"refused".as_ptr());
             }
             crate::actor_bind::provide(l);
             crate::path_compute_bind::provide(l);
@@ -2608,12 +2621,7 @@ pub unsafe extern "C-unwind" fn gmod13_open(l: L) -> c_int {
 /// destructors, each one a tree's top.
 #[no_mangle]
 pub unsafe extern "C-unwind" fn gmod13_close(_l: L) -> c_int {
-    if (*std::ptr::addr_of!(BINDING)).is_none() {
-        return 0;
-    }
-    guard("gmod13_close", || unbind(), || ());
-    // SAFETY: Lua's one thread; nothing of the binding is borrowed once unbind has returned
-    *std::ptr::addr_of_mut!(BINDING) = None;
+    interface_close();
     0
 }
 
@@ -2685,4 +2693,6 @@ unsafe fn unbind() {
             }
         }
     }
+    // no action of any kind is left to point at their vtables
+    b.natives.borrow_mut().clear();
 }

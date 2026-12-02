@@ -20,6 +20,7 @@ pub mod actors;
 #[cfg_attr(not(all(windows, target_arch = "x86_64")), allow(dead_code))]
 pub(crate) mod hook;
 pub mod image;
+pub mod kinds;
 pub mod layout;
 pub mod locomotion;
 pub mod nextbot;
