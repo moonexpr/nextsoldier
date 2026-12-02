@@ -1,0 +1,12 @@
+[package]
+name = "nextbot2_api"
+version = "0.1.0"
+edition = "2021"
+description = "NextBot2's native interface: what the engine and a binary adding kinds to it share, over a C ABI"
+publish = false
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+foundation = { path = "../../../foundation/native", default-features = false }

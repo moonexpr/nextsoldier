@@ -16,6 +16,9 @@ use std::ffi::{c_char, c_int, CStr};
 /// The interface's version: a binary built against another refuses to load, naming both.
 pub const VERSION: u32 = 1;
 
+/// Lua 5.1's registry pseudo-index (LUA_REGISTRYINDEX), where `KEY` is.
+pub const REGISTRY: c_int = -10000;
+
 /// Where the engine puts its interface in Lua's registry, a light userdata.
 pub const KEY: &CStr = c"NextBot2Interface001";
 

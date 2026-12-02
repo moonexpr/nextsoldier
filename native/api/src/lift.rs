@@ -14,14 +14,14 @@
 //! under `guarded`, so a panic answers as the engine's own Action would, and an action
 //! `engine.End` has ended answers so too, as a Lua one does.
 
-use crate::act::{Act, Answer, Hook, Pack};
+use crate::act::{Act, Answer, Hook};
 use crate::act_layout::{self, Slot};
 use crate::action::{Action, LuaAction, Tail, ANSWER_NO, ANSWER_UNDEFINED, ANSWER_YES};
 use crate::interface::{self, Engine, Kind, SlotAnswer, NATIVE_KIND, REGISTERED};
 use crate::outcome::{Made, Reason};
 use foundation::lua::{api, raise_where, set_function, L, TTABLE};
 use std::any::Any;
-use std::ffi::{c_int, c_void, CStr};
+use std::ffi::{c_int, CStr};
 use std::fmt;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::ptr::null;
@@ -36,7 +36,7 @@ static mut ENGINE: *const Engine = null();
 /// `l` is a live state, after `foundation::lua::open`.
 pub unsafe fn open(l: L) -> Result<&'static Engine, String> {
     let api = api();
-    (api.getfield)(l, foundation::lua::REGISTRY, interface::KEY.as_ptr());
+    (api.getfield)(l, interface::REGISTRY, interface::KEY.as_ptr());
     let found = (api.touserdata)(l, -1).cast::<Engine>().cast_const();
     (api.settop)(l, -2);
     interface::check(found.as_ref())?;
@@ -162,10 +162,7 @@ unsafe fn mark_config(l: L, kind: &CStr) {
 /// # Safety
 /// `action` is an action of ours, live.
 pub unsafe fn tail<'a>(action: *mut LuaAction) -> &'a mut Tail {
-    &mut *action
-        .cast::<u8>()
-        .add(engine().action.tail)
-        .cast::<Tail>()
+    &mut *action.cast::<u8>().add(engine().action.tail).cast::<Tail>()
 }
 
 /// Runs `f` with the action's config table at the top of the stack, then puts the stack back.
@@ -297,41 +294,39 @@ pub unsafe fn guarded<R>(
     }
 }
 
-/// Where a panic in a hook is reported from: the act's name and the hook's.
-struct Site(&'static CStr, &'static str);
-
-impl fmt::Display for Site {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{} {}", self.0.to_string_lossy(), self.1)
-    }
-}
-
-unsafe fn state<B: Bind>(this: *mut LuaAction) -> B::State {
-    B::State::unpack(tail(this).state)
-}
-
-unsafe fn keep<B: Bind>(this: *mut LuaAction, state: B::State) {
-    tail(this).state = state.pack();
-}
-
-/// Whether `engine.End` has ended it: it answers nothing more of its own.
-unsafe fn ended(this: *mut LuaAction) -> bool {
-    tail(this).ended
-}
-
 /// The hooks themselves: functions the engine calls through a vtable, so only the win64
 /// binding has them; other builds take `answer` as no function.
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod hooks {
     use super::*;
-    use crate::act::{Decision, MoveFailure, Priority, Response, Why};
-    use crate::action::{
-        ActionResult, EventResult, RESULT_CRITICAL, RESULT_IMPORTANT, RESULT_TRY,
-    };
+    use crate::act::{Decision, MoveFailure, Pack, Priority, Response, Why};
+    use crate::action::{ActionResult, EventResult, RESULT_CRITICAL, RESULT_IMPORTANT, RESULT_TRY};
     use crate::outcome::Outcome;
     use crate::types::{ActionRef, Entity, Vector};
-    use std::ffi::c_char;
+    use std::ffi::{c_char, c_void};
     use std::ptr::null_mut;
+
+    /// Where a panic in a hook is reported from: the act's name and the hook's.
+    struct Site(&'static CStr, &'static str);
+
+    impl fmt::Display for Site {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            write!(f, "{} {}", self.0.to_string_lossy(), self.1)
+        }
+    }
+
+    unsafe fn state<B: Bind>(this: *mut LuaAction) -> B::State {
+        B::State::unpack(tail(this).state)
+    }
+
+    unsafe fn keep<B: Bind>(this: *mut LuaAction, state: B::State) {
+        tail(this).state = state.pack();
+    }
+
+    /// Whether `engine.End` has ended it: it answers nothing more of its own.
+    unsafe fn ended(this: *mut LuaAction) -> bool {
+        tail(this).ended
+    }
 
     /// A decision as the engine's outcome: what it names made, else it continues.
     unsafe fn outcome<B: Bind>(this: *mut LuaAction, decision: Decision<B::Make>) -> Outcome {
@@ -625,6 +620,8 @@ mod hooks {
 mod hooks {
     use super::*;
 
+    // the win64 twin's signature, which names a hook of `B`'s
+    #[allow(clippy::extra_unused_type_parameters)]
     pub(super) fn answer<B: Bind>(_hook: Hook) -> usize {
         0
     }

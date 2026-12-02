@@ -2,8 +2,8 @@
 //! runs under a Behavior as it runs a Lua one. Each is an `Act` (`act`), pure: its
 //! decisions over its own state and its own port, with no vtable, pointer or Lua stack in
 //! it, so it compiles and is tested on any platform. The lifting (hooks in the vtable, the
-//! state in the action, the port over Lua and the engine) is `crate::act_bind`'s, once for
-//! every act.
+//! state in the action, the port over Lua and the engine) is `nextbot2_api::lift`'s, once for
+//! every act, and each act's `Bind` is `crate::act_bind`'s.
 //!
 //! A file's name says where it stands: `main_X` is a behaviour stack of its own, and
 //! `monitor_X_Y` the high-level controller Y within stack X. A soldier runs two stacks,
@@ -17,7 +17,7 @@
 //! main_nextbot       a CLuaNextBot's intention with legs: GMod's own, its legs after it
 //! ```
 
-pub mod act;
+pub use nextbot2_api::act;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub(crate) mod main_nextbot;
 pub mod main_nextlegs;

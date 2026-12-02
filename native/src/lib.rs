@@ -7,7 +7,8 @@
 //! of its own, so `player.CreateNextSoldier` gives it one. A NextBot may instead adopt a root
 //! of ours in CLuaBehaviour's place (`engine.Adopt`, `root`): base_nextbot2's way.
 
-pub mod act_layout;
+#[cfg(test)]
+mod act_layout_binary;
 pub mod action_layout;
 pub mod actor;
 pub mod area_layout;
@@ -22,7 +23,6 @@ pub mod image;
 pub mod layout;
 pub mod locomotion;
 pub mod nextbot;
-pub mod outcome;
 pub mod path_compute;
 pub mod path_cost;
 pub(crate) mod path_cost_bind;
@@ -32,9 +32,11 @@ pub mod player_posture;
 pub mod root;
 pub mod roster;
 pub mod trace;
-pub mod types;
 pub mod vision;
 pub mod x86;
+
+// what the engine shares with the binaries that add kinds to it, at their old paths
+pub use nextbot2_api::{act_layout, outcome, types};
 
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub(crate) mod engine;

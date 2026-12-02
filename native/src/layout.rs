@@ -15,12 +15,10 @@ pub const PLAYER_CLASS: &str = ".?AV?$NextBotPlayer@VCGMOD_Player@@@@";
 pub const BASE_INTENTION_CLASS: &str = ".?AVIIntention@@";
 pub const BEHAVIOR_CLASS: &str = ".?AV?$Behavior@VCLuaNextBot@@@@";
 
-
 // IHandleEntity::GetRefEHandle on every entity's primary vtable (`lea rax, [rcx+0x3FC]; ret`
 // in GMod's win64 server.dll, CBaseEntity's and every class's below it): an entity pointer's
 // handle, and so its index.
 pub const ENTITY_REF_EHANDLE: usize = 2;
-
 
 // CBaseEntity's slots and field, checked by reach.rs against the Lua methods' calls.
 pub const IS_ALIVE: usize = 66;
@@ -178,7 +176,6 @@ pub const MAX_PLAYERS: usize = 128;
 /// An entity's index is below this: GMod's MAX_EDICTS (8192, 1 << 13); the list has at least
 /// as many entries.
 pub const MAX_EDICTS: usize = 8192;
-
 
 // ILocomotion's vtable in GMod's win64 server.dll: INextBotComponent's 46 slots, then its own from
 // LOCOMOTION_FIRST in the SDK's declaration order (NextBotLocomotionInterface.h at source-sdk-2013

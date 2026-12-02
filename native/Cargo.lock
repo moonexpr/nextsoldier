@@ -7,8 +7,16 @@ name = "foundation"
 version = "0.1.0"
 
 [[package]]
+name = "nextbot2_api"
+version = "0.1.0"
+dependencies = [
+ "foundation",
+]
+
+[[package]]
 name = "nextsoldier"
 version = "0.1.0"
 dependencies = [
  "foundation",
+ "nextbot2_api",
 ]
