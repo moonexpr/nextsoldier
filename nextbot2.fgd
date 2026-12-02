@@ -1,5 +1,4 @@
-// NextBot2's own entities, for Hammer, loaded after garrysmod.fgd. tests/nextbot2_fgd_test.lua
-// (jaycemod) holds each class's keyvalues, inputs and outputs to what its Lua reads and fires.
+// NextBot2's own entities, for Hammer, loaded after garrysmod.fgd.
 
 @include "garrysmod.fgd"
 
