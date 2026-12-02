@@ -23,6 +23,9 @@
 //!                    link and remembered (nil: it makes none, and a laid one is refused)
 //!   extra            (fromArea, area, ladder) -> what its class adds to a move, or below 0 to
 //!                    refuse it (`OnComputePath`; nil: nothing)
+//!   annotations      what the annotations binding the bot say (`info_annotator`'s For):
+//!                    `closed[id]` refuses the area, `factors[id]` scales a step into it; read
+//!                    raw. The base rule's alone: a spec with `cost` prices its own (nil: none)
 //!
 //! An area is read one of two ways. Direct, where the binding read GMod's NavArea layout at bind
 //! (`area_layout`, win64's): GMod's own getter gives the CNavArea at the stack index, its id,
@@ -97,6 +100,7 @@ struct Spec {
     sprints: bool,
     sprint_jump: bool,
     extra: bool,
+    annotations: bool,
 }
 
 /// The cost function's upvalues: its Spec, the spec table, the sprint jumps it has been told.
@@ -175,7 +179,14 @@ unsafe extern "C-unwind" fn new(l: L) -> c_int {
         sprints: spec_given(l, c"sprints", TTABLE, "a table of tables"),
         sprint_jump: spec_given(l, c"sprintJump", TFUNCTION, "a function"),
         extra: spec_given(l, c"extra", TFUNCTION, "a function"),
+        annotations: spec_given(l, c"annotations", TTABLE, "a table"),
     };
+    if spec.cost && spec.annotations {
+        raise_where(
+            l,
+            "path_cost.New: spec.annotations is the base rule's: a spec.cost prices its own".into(),
+        );
+    }
     (api.settop)(l, 1);
     let data = (api.newuserdata)(l, std::mem::size_of::<Spec>()).cast::<Spec>();
     data.write(spec);
@@ -462,7 +473,7 @@ unsafe extern "C-unwind" fn price(l: L) -> c_int {
         return answer(l, IMPASSABLE);
     }
     let ladder = valid(l, LADDER);
-    let ids = if spec.clearance || (spec.sprints && spec.cost.eq(&false)) {
+    let ids = if spec.clearance || spec.annotations || (spec.sprints && spec.cost.eq(&false)) {
         Some(areas.ids(l))
     } else {
         None
@@ -504,6 +515,13 @@ unsafe extern "C-unwind" fn price(l: L) -> c_int {
             return answer(l, IMPASSABLE);
         }
     }
+    let factor = match (spec.annotations, ids) {
+        (true, Some((_, to))) => match annotated(l, to) {
+            Annotated::Closed => return answer(l, IMPASSABLE),
+            Annotated::Factor(factor) => factor,
+        },
+        _ => 1.0,
+    };
     let extra = if spec.extra {
         (api.getfield)(l, TABLE, c"extra".as_ptr());
         (api.pushvalue)(l, FROM);
@@ -527,7 +545,44 @@ unsafe extern "C-unwind" fn price(l: L) -> c_int {
     };
     let length = ((api.type_of)(l, LENGTH) == TNUMBER).then(|| (api.tonumber)(l, LENGTH));
     let link = link_length(ladder_length, length, || areas.centres(l));
-    answer(l, base_price(so_far, link, extra))
+    answer(l, base_price(so_far, link, extra, factor))
+}
+
+/// What the annotations say of the area a move enters.
+enum Annotated {
+    Closed,
+    Factor(f64),
+}
+
+/// The spec's annotations on the area `to`: closed, else its factor (1: none). Read raw.
+unsafe fn annotated(l: L, to: f64) -> Annotated {
+    let api = api();
+    let top = (api.gettop)(l);
+    (api.getfield)(l, TABLE, c"annotations".as_ptr());
+    let annotations = (api.gettop)(l);
+    let seen = |name: &CStr| {
+        (api.pushlstring)(l, name.as_ptr(), name.to_bytes().len());
+        (api.rawget)(l, annotations);
+        if (api.type_of)(l, -1) != TTABLE {
+            return false;
+        }
+        (api.pushnumber)(l, to);
+        (api.rawget)(l, -2);
+        true
+    };
+    let closed = seen(c"closed") && (api.toboolean)(l, -1) != 0;
+    (api.settop)(l, annotations);
+    let factor = if seen(c"factors") && (api.type_of)(l, -1) == TNUMBER {
+        (api.tonumber)(l, -1)
+    } else {
+        1.0
+    };
+    (api.settop)(l, top);
+    if closed {
+        Annotated::Closed
+    } else {
+        Annotated::Factor(factor)
+    }
 }
 
 /// The field `name` of the table at the top, made when absent; left on the stack.

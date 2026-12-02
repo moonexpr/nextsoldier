@@ -5,7 +5,7 @@ local Geometry = math.geometry
 local Noise = nextbot2.body.noise
 local Select = list.select
 local Walkable = wetsands.path.Walkable
-local abs, ipairs, setmetatable, sqrt, huge = math.abs, ipairs, setmetatable, math.sqrt, math.huge
+local abs, error, ipairs, setmetatable, sqrt, huge = math.abs, error, ipairs, setmetatable, math.sqrt, math.huge
 local _M = {}
 setfenv (1, _M)
 
@@ -150,6 +150,25 @@ function Arrived (pos, goal, within, height)
 	return dx * dx + dy * dy <= within * within and rise <= height and rise >= -within
 end
 
+-- The next must_pass annotation a route goes through (nav-annotations-plan.md), or nil for none:
+-- of must (those binding the bot) not in visited, the one whose two legs, here to it and it to
+-- goal, cost least by cost(from, to) (the distance by default), the earlier of two alike. One the
+-- bot stands within the radius of (here) is put in visited, and passed by from then on.
+-- GMod's Path searches only from the bot, so the second leg is not searched: both are priced by
+-- cost, which a search from any point may price better.
+function NextWaypoint (must, visited, here, goal, cost)
+	cost = cost or Geometry.Distance
+	local best, least
+	for _, note in ipairs (must) do
+		if not visited [note] and Geometry.Distance (here, note.pos) <= note.radius then visited [note] = true end
+		if not visited [note] then
+			local total = cost (here, note.pos) + cost (note.pos, goal)
+			if least == nil or total < least then best, least = note, total end
+		end
+	end
+	return best
+end
+
 -- The route with each of its turns rounded, each from the point before it as
 -- rounded; its first and last points stay.
 function RoundCorners (points, clear)
@@ -280,6 +299,12 @@ function PricedInLua (spec)
 	local limits = { jumpHeight = spec.jumpHeight, deathDropHeight = spec.deathDropHeight }
 	local bound, clearance, cost, sprints = spec.bound, spec.clearance, spec.cost, spec.sprints
 	local sprintJump, sprintTold, extra = spec.sprintJump, spec.sprintTold, spec.extra
+	-- what the annotations binding the bot say (info_annotator's For): the base rule's alone
+	local annotations = spec.annotations
+	if annotations and cost then
+		error ("path_cost: spec.annotations is the base rule's: a spec.cost prices its own", 2)
+	end
+	local closed, factors = annotations and annotations.closed, annotations and annotations.factors
 	-- the links this search may still price (spec.links): past them each is refused
 	local links = spec.links or huge
 	-- whether the bot makes the laid jump: told before (sprintTold, kept across its searches),
@@ -317,11 +342,17 @@ function PricedInLua (spec)
 			local laid = sprints [fromId]
 			if laid and laid [toId] and not Makes (fromId, toId) then return -1 end
 		end
+		local factor = 1
+		if annotations then
+			local id = area:GetID ()
+			if closed and closed [id] then return -1 end
+			factor = factors and factors [id] or 1
+		end
 		local more = extra and extra (fromArea, area, ladder)
 		if more ~= nil and more < 0 then return -1 end
 		local link = climbs and ladder:GetLength ()
 			or length and length > 0 and length or area:GetCenter ():Distance (fromArea:GetCenter ())
-		return soFar + link + (more or 0)
+		return soFar + (link + (more or 0)) * factor
 	end
 end
 

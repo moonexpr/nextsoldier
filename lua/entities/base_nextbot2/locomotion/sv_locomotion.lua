@@ -377,6 +377,9 @@ function Loco:Move(mode, goal, tolerance, now)
 	if motion.climb then return "moving" end
 	motion.approach = nil
 	if isentity(goal) then goal = goal:GetPos() end
+	-- by way of its must_pass annotations first: their legs reached are no arrival
+	local final = goal
+	goal = self:Leg(final)
 	-- already there: no path is planned to where it stands (a search to its own area may find
 	-- none, and a failed one is held), so it would answer "moving" for good
 	if self:Arrived(goal, tolerance or mode.tolerance) then return "reached" end
@@ -397,7 +400,7 @@ function Loco:Move(mode, goal, tolerance, now)
 	if traits.ladder and bot:ClimbPathLadder(path) then return "moving" end
 	path:Update(bot)
 	motion.followed = now
-	if not path:IsValid() then return "reached" end
+	if not path:IsValid() then return goal == final and "reached" or "moving" end
 	if bot.loco:IsStuck() then
 		-- reported once (the class may vault or hop), then cleared, its path
 		-- planned again from where it stands: GMod's locomotion stays stuck
@@ -408,6 +411,17 @@ function Loco:Move(mode, goal, tolerance, now)
 		return "obstacle"
 	end
 	return "moving"
+end
+
+-- Where it walks to on its way to goal: its next must_pass annotation's position (sv_model's
+-- NextWaypoint over those binding it, each visited once it stands in its radius), else goal.
+function Loco:Leg(goal)
+	local told = self.bot:Annotations()
+	local must = told and told.must
+	if not must or #must == 0 then return goal end
+	self.visited = self.visited or setmetatable({}, { __mode = "k" })
+	local note = Model.NextWaypoint(must, self.visited, self.bot:GetPos(), goal)
+	return note and note.pos or goal
 end
 
 -- Whether its hull passes from `from` to `at` with nothing but the target in
@@ -600,7 +614,26 @@ function ENT:PathCostSpec(cost, bound, links)
 		sprintTold = sprintJumps and self:SprintTold() or nil,
 		extra = self.OnComputePath ~= DEFAULT_ON_COMPUTE_PATH
 			and function(from, to, ladder) return self:OnComputePath(from, to, ladder) end or nil,
+		-- the base rule's alone: a mode's strategy prices its own steps
+		annotations = not cost and self:PricedAnnotations() or nil,
 	}
+end
+
+-- What the annotations binding it say (info_annotator's For: closed, factors, must), or nil
+-- where none binds it or there is no annotator.
+function ENT:Annotations()
+	local Annotator = nextbot2.world.Annotator
+	if not Annotator then return nil end
+	local told = Annotator():For(self)
+	if next(told.closed) == nil and next(told.factors) == nil and #told.must == 0 then return nil end
+	return told
+end
+
+-- Its annotations as its path's cost reads them (closed, factors), or nil where none prices.
+function ENT:PricedAnnotations()
+	local told = self:Annotations()
+	if not told or (next(told.closed) == nil and next(told.factors) == nil) then return nil end
+	return told
 end
 
 -- Its path's cost as a spec the engine's own search prices with no Lua a link

@@ -31,13 +31,14 @@ pub fn past_bound(so_far: f64, bound: f64) -> bool {
     so_far > bound
 }
 
-/// The base rule's price of a move it allows: what the search has spent, the link's length,
-/// and what the class adds (`OnComputePath`), or IMPASSABLE when the class refuses it.
-pub fn base_price(so_far: f64, link: f64, extra: Option<f64>) -> f64 {
+/// The base rule's price of a move it allows: what the search has spent, then the step (the
+/// link's length and what the class adds, `OnComputePath`) times the annotations' factor on the
+/// area it enters (1: none); IMPASSABLE when the class refuses it.
+pub fn base_price(so_far: f64, link: f64, extra: Option<f64>, factor: f64) -> f64 {
     match extra {
         Some(extra) if extra < 0.0 => IMPASSABLE,
-        Some(extra) => so_far + link + extra,
-        None => so_far + link,
+        Some(extra) => so_far + (link + extra) * factor,
+        None => so_far + link * factor,
     }
 }
 
@@ -81,10 +82,18 @@ mod tests {
 
     #[test]
     fn test_base_price_adds_the_link_and_the_class_s_extra() {
-        assert_eq!(base_price(100.0, 50.0, None), 150.0);
-        assert_eq!(base_price(100.0, 50.0, Some(25.0)), 175.0);
-        assert_eq!(base_price(100.0, 50.0, Some(0.0)), 150.0);
-        assert_eq!(base_price(100.0, 50.0, Some(-1.0)), IMPASSABLE);
+        assert_eq!(base_price(100.0, 50.0, None, 1.0), 150.0);
+        assert_eq!(base_price(100.0, 50.0, Some(25.0), 1.0), 175.0);
+        assert_eq!(base_price(100.0, 50.0, Some(0.0), 1.0), 150.0);
+        assert_eq!(base_price(100.0, 50.0, Some(-1.0), 1.0), IMPASSABLE);
+    }
+
+    #[test]
+    fn test_base_price_scales_the_step_not_what_was_spent() {
+        assert_eq!(base_price(100.0, 50.0, None, 2.0), 200.0, "avoided");
+        assert_eq!(base_price(100.0, 50.0, None, 0.5), 125.0, "preferred");
+        assert_eq!(base_price(100.0, 50.0, Some(25.0), 2.0), 250.0, "the extra too");
+        assert_eq!(base_price(100.0, 50.0, Some(-1.0), 0.5), IMPASSABLE, "a refusal stays one");
     }
 
     #[test]

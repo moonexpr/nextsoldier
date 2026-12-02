@@ -9,6 +9,8 @@
 //!
 //! The spec is `nextbot2.locomotion.path_cost`'s, without `cost` or `extra`: what calls Lua a
 //! link is the Lua cost's to price (`Path:Compute` with path_cost or its twin), refused here.
+//! `spec.annotations` (the annotations binding the bot) is read raw, as path_cost reads it: a
+//! closed area refused, a step into a factored one scaled.
 //! As GMod's own method does, it refuses a path already computing, marks it computing, calls the
 //! path's method after, and deletes it then where Lua deleted it meanwhile.
 
@@ -16,7 +18,7 @@ use crate::engine::{binding, entity_at};
 use crate::memory::hook::guard;
 use crate::memory::layout::{INEXTBOT_OFFSET, PLAYER_INEXTBOT_OFFSET};
 use crate::nb_locomotion::path_compute::ComputeLayout;
-use crate::nb_locomotion::path_cost::{link_length, past_bound, Limits, IMPASSABLE};
+use crate::nb_locomotion::path_cost::{base_price, link_length, past_bound, Limits, IMPASSABLE};
 use crate::nb_locomotion::path_cost_bind::{direct, Direct};
 use foundation::lua::{
     api, push_str, raise_where, GLOBALSINDEX, L, TBOOLEAN, TFUNCTION, TNIL, TNUMBER, TTABLE,
@@ -86,6 +88,9 @@ struct NativeCost {
     areas_memo: c_int,
     links_memo: c_int,
     sprints: c_int,
+    /// The annotations binding the bot (spec.annotations): its closed areas and its factors.
+    closed: c_int,
+    factors: c_int,
     sprint_jump: bool,
     /// This search's own: whether the hull fits an area (by id: 0 unasked, 1 fits, 2 not), and
     /// whether an area leaves by any laid sprint jump (0 unasked, 1 none, 2 some).
@@ -315,6 +320,10 @@ unsafe fn price(
     if cost.sprints != 0 && sprint_allowed(l, cost, from_id, to_id) != Some(true) {
         return IMPASSABLE;
     }
+    let factor = match annotated(l, cost, to_id) {
+        Some(factor) => factor,
+        None => return IMPASSABLE,
+    };
     let ladder_length =
         (!ladder.is_null()).then(|| f64::from(field::<f32>(ladder, cost.ladder_length)));
     let link = link_length(ladder_length, Some(f64::from(length)), || {
@@ -323,7 +332,31 @@ unsafe fn price(
         let d = [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
         f64::from(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt()
     });
-    so_far + link
+    base_price(so_far, link, None, factor)
+}
+
+/// The annotations' word on the area `to`: its factor (1: none), or None where it is closed.
+/// Read raw.
+unsafe fn annotated(l: L, cost: &NativeCost, to: u32) -> Option<f64> {
+    let api = api();
+    let top = (api.gettop)(l);
+    let mut factor = 1.0;
+    if cost.closed != 0 {
+        raw_number(l, cost.closed, f64::from(to));
+        let closed = (api.toboolean)(l, -1) != 0;
+        (api.settop)(l, top);
+        if closed {
+            return None;
+        }
+    }
+    if cost.factors != 0 {
+        raw_number(l, cost.factors, f64::from(to));
+        if (api.type_of)(l, -1) == TNUMBER {
+            factor = (api.tonumber)(l, -1);
+        }
+        (api.settop)(l, top);
+    }
+    Some(factor)
 }
 
 /// The spec's number `name` at the table `spec`; nil gives `absent`.
@@ -406,13 +439,16 @@ unsafe extern "C-unwind" fn compute_path(l: L) -> c_int {
     let clearance = spec_kind(l, 4, c"clearance");
     let sprints = spec_kind(l, 4, c"sprints");
     let sprint_jump = spec_kind(l, 4, c"sprintJump");
+    let annotated = spec_kind(l, 4, c"annotations");
     if !matches!(clearance, TNIL | TTABLE)
         || !matches!(sprints, TNIL | TTABLE)
+        || !matches!(annotated, TNIL | TTABLE)
         || !matches!(sprint_jump, TNIL | TFUNCTION)
     {
         raise_where(
             l,
-            "ComputePath: spec.clearance and spec.sprints are tables, spec.sprintJump a function"
+            "ComputePath: spec.clearance, spec.sprints and spec.annotations are tables, \
+             spec.sprintJump a function"
                 .into(),
         );
     }
@@ -439,6 +475,17 @@ unsafe extern "C-unwind" fn compute_path(l: L) -> c_int {
         }
     }
     raw_string(l, 4, c"sprints");
+    // 10 and 11: the annotations' closed areas and factors (nil where absent)
+    raw_string(l, 4, c"annotations");
+    let annotations = (api.gettop)(l);
+    if (api.type_of)(l, annotations) == TTABLE {
+        raw_string(l, annotations, c"closed");
+        raw_string(l, annotations, c"factors");
+    } else {
+        (api.pushnil)(l);
+        (api.pushnil)(l);
+    }
+    (api.remove)(l, annotations);
     let slot = |index: c_int| {
         if (api.type_of)(l, index) == TTABLE {
             index
@@ -460,6 +507,8 @@ unsafe extern "C-unwind" fn compute_path(l: L) -> c_int {
         areas_memo: slot(7),
         links_memo: slot(8),
         sprints: slot(9),
+        closed: slot(10),
+        factors: slot(11),
         sprint_jump: sprint_jump == TFUNCTION,
         area_fits: Vec::new(),
         sprint_from: Vec::new(),
