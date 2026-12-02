@@ -358,6 +358,7 @@ function ENT:Think()
 		local now = CurTime()
 		self.state.loco:Update(now)
 		self:VisionPace(now)
+		self:VisionPin()
 		self:DrainVision()
 		self.state.attention:Update(now)
 	end
@@ -429,7 +430,6 @@ function ENT:OnProfile() end
 function ENT:OnNewEnemy(enemy) end
 function ENT:OnEnemyChange(old, new) end
 function ENT:OnLastEnemy(enemy) end
-function ENT:OnFetchEnemy(a, b) return nil end
 function ENT:OnSpotted(ent) end
 function ENT:OnLost(ent) end
 function ENT:OnUpdateAnimation() return nil end

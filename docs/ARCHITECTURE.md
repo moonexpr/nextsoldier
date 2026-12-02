@@ -397,7 +397,8 @@ phased by entity index over eighths of the shortest): the hostile within 15000 u
 seconds), by a line from its eyes to their centre or their eyes, skipping the trace for what
 its PVS leaves out except what it knows of and on every fifth look (`ENT.CullByPVS`,
 `nextbot2_vision_pvs`). It recognizes after 0.1 s, remembers for 30 s and ranks by danger
-(`OnFetchEnemy`, then priority, then range). The body hull comes from the profile
+(the threat its orders keep to, pinned each think from their `ThreatToKeep`, then its
+relations' priority, then range). The body hull comes from the profile
 (`_Hull`, `CrouchHeight`), crouching at once, and its animation each tick is the climb's,
 then the jump in the air (the start for 0.2 s, then the fall, once its feet have left the ground
 0.1 s), then its class's, then its own.
@@ -441,7 +442,7 @@ fakes, the binding compiles for win64 and the Lua parses.
 | `nextbot2_vision_pvs` | 1 | Whether a look skips tracing for what the bot's PVS leaves out |
 
 **Hooks a class overrides**, all with empty defaults here: `OnProfile`,
-`OnDeath`, `OnNewEnemy`, `OnEnemyChange`, `OnLastEnemy`, `OnFetchEnemy`,
+`OnDeath`, `OnNewEnemy`, `OnEnemyChange`, `OnLastEnemy`,
 `OnSpotted`, `OnLost`, `OnUpdateAnimation`, `OnComputePath`, `OnStartClimbing`,
 `CustomClimbing`, `OnSound`; with defaults of use: `CalcDesiredSpeed`,
 `AttentionStrategy`, `Disposition`, `ScenarioViolence`, `HoldType`,

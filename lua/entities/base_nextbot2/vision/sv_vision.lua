@@ -40,7 +40,6 @@
 
 local Gaze = nextsoldier.body.gaze
 local Watching = nextsoldier.body.watching
-local Intention = nextsoldier.behavior.intention
 local ANSWER_YES = nextsoldier.behavior.action.ANSWER_YES
 local Host = nextsoldier.host
 local Sight = nextsoldier.senses.sight
@@ -93,8 +92,6 @@ local function Hostile(disposition) return disposition == D_HT or disposition ==
 
 local NativeOpinion = {}
 
-function NativeOpinion.Disposition(_, bot, other) return (bot:Disposition(other)) end
-function NativeOpinion.MoreDangerous(_, bot, a, b) return bot:IsMoreDangerous(a, b) end
 
 -- Its looks' urgency (ScanFactors: its hurry, its mode's violence and its adherence), and
 -- whether its battery leaves it the means to look often.
@@ -130,6 +127,9 @@ function ENT:SetupVision()
 		hostility = "relations",
 		-- how often it looks: as it is set each think (VisionPace), each look's cost an event
 		pacing = "set",
+		-- the worse of two threats: the one its orders keep to (VisionPin), then its relations'
+		-- priority, then the nearer
+		threats = "ranked",
 		defaultDisposition = self.NextBotDefaults.DefaultRelationship or D_NU,
 		allyDisposition = D_LI,
 	}
@@ -332,6 +332,13 @@ function ENT:DrainVision() self:VisionTell(self.vision:Events()) end
 -- The urgency it looks with from now on, set once a think (Think), never asked during a look.
 function ENT:VisionPace(now) self.vision:SetUrgency(Urgency(self, now)) end
 
+-- The threat its orders keep to (their ThreatToKeep: a chase's target, a squad leader's enemy),
+-- pinned on its vision once a think (Think), which ranks it first; none, and it is let go.
+function ENT:VisionPin()
+	local keep = nextsoldier.engine.Query(self, "ThreatToKeep")
+	self.vision:Pin(isentity(keep) and IsValid(keep) and keep or nil)
+end
+
 -- Someone as a step's detail words them: a player by number and name, else class and index;
 -- and how far off.
 local function Whom(bot, entity)
@@ -375,15 +382,6 @@ function ENT:VisionTell(events)
 			attention:Focused(event)
 		end
 	end
-end
-
--- Which of two threats is the more dangerous: the class's OnFetchEnemy,
--- then the higher priority, then the nearer (nextsoldier.behavior.intention).
-function ENT:IsMoreDangerous(a, b)
-	return Intention.Better(a, b,
-		function(x, y) return self:OnFetchEnemy(x, y) end,
-		function(x) local _, priority = self:Disposition(x) return priority end,
-		function(x) return self:GetRangeTo(x) end)
 end
 
 -- A noise heard (DrGBase's OnSound: sound = { Entity, Pos, SoundLevel,

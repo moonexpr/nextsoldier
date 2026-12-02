@@ -5,7 +5,8 @@
 --             hurt or heard, it notes nothing; it is never violent about anything, so every
 --             climb its bot makes is rewarded as one made unseen; asked to look at something,
 --             it has no head to turn, so its focus never changes; it holds no relations (none
---             set, no faction joined) and regards everyone as neutral
+--             set, no faction joined) and regards everyone as neutral; urged or pinned, it
+--             takes no notice
 --   HEADLESS  body: plays nothing (the engine's own IBody calls BodyUpdate, where a class
 --             animates its model) and never crouches (crouching it is refused: no posture)
 --   Still     locomotion: follows no path and makes no climb; asked to (Chase, Follow,
@@ -42,6 +43,8 @@ function BLIND:Join(faction) end
 function BLIND:Leave(faction) end
 function BLIND:Factions() return {} end
 function BLIND:Disposition(ent) return D_NU, 0 end
+function BLIND:SetUrgency(urgency) end
+function BLIND:Pin(ent) end
 
 HEADLESS = {}
 function HEADLESS:Tick() end

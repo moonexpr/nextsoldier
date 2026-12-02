@@ -464,7 +464,6 @@ function PLAYER:OnProfile () end
 function PLAYER:OnNewEnemy (enemy) end
 function PLAYER:OnEnemyChange (old, new) end
 function PLAYER:OnLastEnemy (enemy) end
-function PLAYER:OnFetchEnemy (a, b) return nil end
 function PLAYER:OnSpotted (ent) end
 function PLAYER:OnLost (ent) end
 function PLAYER:OnComputePath (from, to, ladder) return nil end

@@ -161,12 +161,15 @@ PORT = Port.New ("NextSoldier soldier", METHODS)
 --               (OnHeard) and a death seen (OnOtherKilled)
 --   QUERIES     what the soldier asks them, as TF2's bots' contextual
 --               queries: ShouldAttack, ShouldHurry, ShouldRetreat,
---               ShouldPickUp, SelectMoreDangerousThreat
+--               ShouldPickUp; and ThreatToKeep, the threat its orders keep
+--               to (a chase's target), pinned on its vision once a think,
+--               which ranks it first (TF2's SelectMoreDangerousThreat, decided
+--               in Rust)
 EVENTS = { "OnInjured", "OnSight", "OnLostSight", "OnContact", "OnContactLost", "OnNavAreaChanged", "OnHeard",
 	"OnOtherKilled" }
 
-QUERIES = { "ShouldAttack", "ShouldHurry", "ShouldRetreat", "ShouldPickUp", "SelectMoreDangerousThreat" }
--- Those answered yes or no (SelectMoreDangerousThreat picks between two threats).
+QUERIES = { "ShouldAttack", "ShouldHurry", "ShouldRetreat", "ShouldPickUp", "ThreatToKeep" }
+-- Those answered yes or no (ThreatToKeep answers a threat).
 YES_NO_QUERIES = { "ShouldAttack", "ShouldHurry", "ShouldRetreat", "ShouldPickUp" }
 
 -- A brain with no chart behind it (a soldier's Brain): it answers the
@@ -202,76 +205,3 @@ end
 
 function ResponderClass:Event () end
 
--- Whom a soldier fights: its dispositions toward entities and factions,
--- answered when asked, as TF2's INextBot::IsEnemy and IsFriend are, never
--- pushed to every entity on the map as they change (DrGBase's way, about
--- 34 ms a change in the war). Dispositions are the caller's values (GMod's
--- D_HT, D_LI, D_FR, D_NU); priorities are numbers, 0 when none is given.
---
--- Relations{ default, ally } -> relations: default, the disposition toward
---   anyone nothing else names; ally, toward one sharing a faction with it
--- relations:SetEntity(other, disposition[, priority]) (nil disposition: clear)
--- relations:SetFaction(faction, disposition[, priority]) (likewise)
--- relations:Join(faction), Leave(faction), InFaction(faction), Factions()
---   (sorted)
--- relations:Disposition(other, factionsOf) -> disposition, priority: its own
---   entity disposition when set; else, of its factions (factionsOf(other)
---   -> a list, asked only then), the highest priority faction disposition,
---   a tie to the faction first by name; else the ally disposition when it
---   shares one of them; else the default.
-local Dispositions = {}
-Dispositions.__index = Dispositions
-
-function Relations (spec)
-	if type (spec) ~= "table" or spec.default == nil then error ("relations need a default disposition", 2) end
-	if spec.ally == nil then error ("relations need an ally disposition", 2) end
-	return setmetatable (
-		{
-			default = spec.default,
-			ally = spec.ally,
-			entities = setmetatable ({}, { __mode = "k" }),
-			factions = {},
-			joined = {}
-		}, Dispositions)
-end
-
-local function Entry (disposition, priority)
-	if disposition == nil then return nil end
-	return { disposition = disposition, priority = priority or 0 }
-end
-
-function Dispositions:SetEntity (other, disposition, priority)
-	self.entities [other] = Entry (disposition, priority)
-end
-
-function Dispositions:SetFaction (faction, disposition, priority)
-	self.factions [faction] = Entry (disposition, priority)
-end
-
-function Dispositions:Join (faction) self.joined [faction] = true end
-function Dispositions:Leave (faction) self.joined [faction] = nil end
-function Dispositions:InFaction (faction) return self.joined [faction] == true end
-
-function Dispositions:Factions ()
-	local list = {}
-	for faction in pairs (self.joined) do list [#list + 1] = faction end
-	sort (list)
-	return list
-end
-
-function Dispositions:Disposition (other, factionsOf)
-	local own = self.entities [other]
-	if own then return own.disposition, own.priority end
-	local best, bestName, shared
-	for _, faction in ipairs (factionsOf (other)) do
-		local entry = self.factions [faction]
-		if entry and (best == nil or entry.priority > best.priority
-			or (entry.priority == best.priority and faction < bestName)) then
-				best, bestName = entry, faction
-			end
-		if self.joined [faction] then shared = true end
-	end
-	if best then return best.disposition, best.priority end
-	if shared then return self.ally, 0 end
-	return self.default, 0
-end

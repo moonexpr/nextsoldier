@@ -54,6 +54,8 @@ INTERFACES = {
 		-- its relations, which its looks read: toward an entity, toward a faction; the factions
 		-- it is in, joined and left; how it regards another (a disposition and its priority)
 		"SetRelation", "SetFactionRelation", "Join", "Leave", "Factions", "Disposition",
+		-- how urgently it looks (once a think); the threat its orders keep to, ranked first
+		"SetUrgency", "Pin",
 	},
 }
 
