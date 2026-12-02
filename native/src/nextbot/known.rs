@@ -78,6 +78,82 @@ pub enum Event {
     ContactLost(Entity),
 }
 
+/// Where an enemy was last seen, and when.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sighting {
+    pub position: V3,
+    pub at: f64,
+}
+
+/// Where it is believed an enemy is at some time, and how fast it goes then.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Estimate {
+    pub position: V3,
+    pub velocity: V3,
+}
+
+/// What its knowledge changed, its contact not yet picked again: a value holding nothing of
+/// `Known`, so the picking, which asks the bot's class (Lua, which may ask the bot's vision
+/// back), runs while nothing is borrowed. [`Unsettled::pick`] it, then [`Known::settle`] it.
+#[must_use = "its contact is picked again only once it is picked and settled"]
+#[derive(Clone, Debug, PartialEq)]
+pub struct Unsettled {
+    events: Vec<Event>,
+    /// Who the contact may be picked from; none when it stays as it is.
+    candidates: Option<Candidates>,
+}
+
+/// Who the contact is picked from: the recognized enemies in sight, and failing them its
+/// fallback. Each list is in the order it learned of them, so a tie goes the same way.
+#[derive(Clone, Debug, PartialEq)]
+struct Candidates {
+    in_sight: Vec<Entity>,
+    fallback: Fallback,
+}
+
+/// The contact when no recognized enemy is in sight.
+#[derive(Clone, Debug, PartialEq)]
+enum Fallback {
+    /// A bot that pursues: the most dangerous of the recognized it remembers.
+    Pursue(Vec<Entity>),
+    /// Else: the contact as it was, while it is remembered.
+    Keep(Option<Entity>),
+}
+
+/// The most dangerous of `among` (`better(a, b)`: a is), a tie to the earlier.
+fn most_dangerous(among: &[Entity], better: &dyn Fn(Entity, Entity) -> bool) -> Option<Entity> {
+    among.iter().copied().fold(None, |best, who| match best {
+        Some(b) if !better(who, b) => Some(b),
+        _ => Some(who),
+    })
+}
+
+impl Unsettled {
+    /// Its contact picked by `better` (`better(a, b)`: a is the more dangerous): the most
+    /// dangerous in sight; with none in sight, its fallback.
+    pub fn pick(self, better: &dyn Fn(Entity, Entity) -> bool) -> Settled {
+        let contact = self.candidates.map(|c| {
+            most_dangerous(&c.in_sight, better).or_else(|| match c.fallback {
+                Fallback::Pursue(remembered) => most_dangerous(&remembered, better),
+                Fallback::Keep(kept) => kept,
+            })
+        });
+        Settled {
+            events: self.events,
+            contact,
+        }
+    }
+}
+
+/// What its knowledge changed and the contact picked for it, for [`Known::settle`].
+#[must_use = "the contact picked is taken only once it is settled"]
+#[derive(Clone, Debug, PartialEq)]
+pub struct Settled {
+    events: Vec<Event>,
+    /// The contact picked; none when it stays as it is.
+    contact: Option<Option<Entity>>,
+}
+
 #[derive(Clone, Copy, Debug)]
 struct Entry {
     /// Where it was last seen, and when.
@@ -163,8 +239,11 @@ impl Known {
     }
 
     /// Where `who` was last seen, and when; none once forgotten.
-    pub fn last_known(&self, who: Entity) -> Option<(V3, f64)> {
-        self.entry(who).map(|e| (e.pos, e.seen_at))
+    pub fn last_known(&self, who: Entity) -> Option<Sighting> {
+        self.entry(who).map(|e| Sighting {
+            position: e.pos,
+            at: e.seen_at,
+        })
     }
 
     /// How many it knows.
@@ -180,7 +259,7 @@ impl Known {
     /// Where it believes `who` is at `at`, and its velocity then: its motion as last read,
     /// carried on from its last look. None when it does not know `who`.
     #[allow(clippy::needless_range_loop)] // four arrays read by the same axis
-    pub fn estimate(&self, who: Entity, at: f64) -> Option<(V3, V3)> {
+    pub fn estimate(&self, who: Entity, at: f64) -> Option<Estimate> {
         let e = self.entry(who)?;
         let t = at - e.seen_at;
         let half = 0.5 * t * t;
@@ -190,7 +269,7 @@ impl Known {
             position[k] = e.at[k] + e.velocity[k] * t + e.acceleration[k] * half;
             velocity[k] = e.velocity[k] + e.acceleration[k] * t;
         }
-        Some((position, velocity))
+        Some(Estimate { position, velocity })
     }
 
     /// Its contact: the enemy it settled on.
@@ -198,31 +277,40 @@ impl Known {
         self.contact
     }
 
-    /// The most dangerous (`better(a, b)`: a is) of the recognized enemies, in sight or (not
-    /// `in_sight`) any remembered.
-    fn best(&self, better: &dyn Fn(Entity, Entity) -> bool, in_sight: bool) -> Option<Entity> {
-        let mut best: Option<Entity> = None;
-        for (who, e) in &self.entries {
-            if e.recognized
-                && (e.since.is_some() || !in_sight)
-                && best.is_none_or(|b| better(*who, b))
-            {
-                best = Some(*who);
-            }
-        }
-        best
+    /// The recognized enemies, in sight or (not `in_sight`) any remembered.
+    fn recognized_ones(&self, in_sight: bool) -> Vec<Entity> {
+        self.entries
+            .iter()
+            .filter(|(_, e)| e.recognized && (e.since.is_some() || !in_sight))
+            .map(|(who, _)| *who)
+            .collect()
     }
 
-    /// The contact after this look: the most dangerous in sight; with none in sight, the most
-    /// dangerous remembered when pursuing, else the contact as it was while it is remembered.
-    fn pick_contact(&self, better: &dyn Fn(Entity, Entity) -> bool) -> Option<Entity> {
-        if let Some(best) = self.best(better, true) {
-            return Some(best);
+    /// These events, its contact to be picked again from who it knows now.
+    fn unsettled(&self, events: Vec<Event>) -> Unsettled {
+        let fallback = if self.tuning.unseen {
+            Fallback::Pursue(self.recognized_ones(false))
+        } else {
+            Fallback::Keep(self.contact.filter(|c| self.entry(*c).is_some()))
+        };
+        Unsettled {
+            events,
+            candidates: Some(Candidates {
+                in_sight: self.recognized_ones(true),
+                fallback,
+            }),
         }
-        if self.tuning.unseen {
-            return self.best(better, false);
+    }
+
+    /// The contact picked for what it changed taken, and every event of it, in order. The
+    /// contact is one it knows: one it forgot while the contact was picked is none.
+    pub fn settle(&mut self, settled: Settled) -> Vec<Event> {
+        let mut events = settled.events;
+        if let Some(contact) = settled.contact {
+            let known = contact.filter(|c| self.entry(*c).is_some());
+            self.set_contact(known, &mut events);
         }
-        self.contact.filter(|c| self.entry(*c).is_some())
+        events
     }
 
     fn set_contact(&mut self, contact: Option<Entity>, events: &mut Vec<Event>) {
@@ -254,13 +342,8 @@ impl Known {
     }
 
     /// A look at `now`: `seen` is every enemy in sight and where. The events, in the order
-    /// they happened.
-    pub fn update(
-        &mut self,
-        now: f64,
-        seen: &[(Entity, V3)],
-        better: &dyn Fn(Entity, Entity) -> bool,
-    ) -> Vec<Event> {
+    /// they happened, its contact to be picked again.
+    pub fn update(&mut self, now: f64, seen: &[(Entity, V3)]) -> Unsettled {
         let mut events = Vec::new();
         let tuning = self.tuning;
         for &(who, pos) in seen {
@@ -299,66 +382,49 @@ impl Known {
             }
         }
         self.entries.retain(|(who, _)| !gone.contains(who));
-        let contact = self.pick_contact(better);
-        self.set_contact(contact, &mut events);
-        events
+        self.unsettled(events)
     }
 
     /// An enemy heard at `now`, at `pos` (TF2's OnSound adding a known entity): known to be
-    /// an enemy, remembered from now where it was heard, not in sight; the events, as
-    /// `update`'s.
-    pub fn hear(
-        &mut self,
-        now: f64,
-        who: Entity,
-        pos: V3,
-        better: &dyn Fn(Entity, Entity) -> bool,
-    ) -> Vec<Event> {
-        let mut events = Vec::new();
+    /// an enemy, remembered from now where it was heard, not in sight; its contact to be
+    /// picked again.
+    pub fn hear(&mut self, now: f64, who: Entity, pos: V3) -> Unsettled {
         let e = self.slot(who, now, pos);
         e.pos = pos;
         e.seen_at = now;
         e.recognized = true;
         e.read_afresh(pos);
-        let contact = self.pick_contact(better);
-        self.set_contact(contact, &mut events);
-        events
+        self.unsettled(Vec::new())
     }
 
-    /// Forgets every known enemy `alive` says is no more (removed, dead), the contact
-    /// picked again at once; the events, as `update`'s.
-    pub fn prune(
-        &mut self,
-        alive: &dyn Fn(Entity) -> bool,
-        better: &dyn Fn(Entity, Entity) -> bool,
-    ) -> Vec<Event> {
-        let mut events = Vec::new();
+    /// Forgets every known enemy `alive` says is no more (removed, dead); its contact to be
+    /// picked again when it was one of them, or when it had none and forgot anyone.
+    pub fn prune(&mut self, alive: &dyn Fn(Entity) -> bool) -> Unsettled {
         let before = self.entries.len();
         let contact = self.contact;
         self.entries.retain(|(who, _)| alive(*who));
         let lost = contact.is_some_and(|c| self.entry(c).is_none());
-        if lost || (before != self.entries.len() && contact.is_none()) {
-            let picked = self.pick_contact(better);
-            self.set_contact(picked, &mut events);
-        }
-        events
+        self.unsettled_if(lost || (before != self.entries.len() && contact.is_none()))
     }
 
-    /// Forgets an enemy at once (it died or left); the events, as `update`'s. Given `better`,
-    /// the contact it was is picked again at once, else at the next look (none until then).
-    pub fn forget(
-        &mut self,
-        who: Entity,
-        better: Option<&dyn Fn(Entity, Entity) -> bool>,
-    ) -> Vec<Event> {
-        let mut events = Vec::new();
+    /// Forgets an enemy at once (it died or left); its contact to be picked again when it was
+    /// the one forgotten.
+    pub fn forget(&mut self, who: Entity) -> Unsettled {
         let before = self.entries.len();
         self.entries.retain(|(e, _)| *e != who);
-        if before != self.entries.len() && self.contact == Some(who) {
-            let picked = better.and_then(|b| self.pick_contact(b));
-            self.set_contact(picked, &mut events);
+        self.unsettled_if(before != self.entries.len() && self.contact == Some(who))
+    }
+
+    /// Nothing happened yet, its contact to be picked again only when `again`.
+    fn unsettled_if(&self, again: bool) -> Unsettled {
+        if again {
+            self.unsettled(Vec::new())
+        } else {
+            Unsettled {
+                events: Vec::new(),
+                candidates: None,
+            }
         }
-        events
     }
 
     /// Forgets everyone it knows, its contact lost with them.
@@ -404,6 +470,33 @@ mod tests {
         [x, 0.0, 0.0]
     }
 
+    /// Each change as the vision makes it: told, its contact picked by `lower`, settled.
+    trait Settles {
+        fn look(&mut self, now: f64, seen: &[(Entity, V3)]) -> Vec<Event>;
+        fn heard(&mut self, now: f64, who: Entity, pos: V3) -> Vec<Event>;
+        fn pruned(&mut self, alive: &dyn Fn(Entity) -> bool) -> Vec<Event>;
+        fn forgot(&mut self, who: Entity) -> Vec<Event>;
+    }
+
+    impl Settles for Known {
+        fn look(&mut self, now: f64, seen: &[(Entity, V3)]) -> Vec<Event> {
+            let unsettled = self.update(now, seen);
+            self.settle(unsettled.pick(&lower))
+        }
+        fn heard(&mut self, now: f64, who: Entity, pos: V3) -> Vec<Event> {
+            let unsettled = self.hear(now, who, pos);
+            self.settle(unsettled.pick(&lower))
+        }
+        fn pruned(&mut self, alive: &dyn Fn(Entity) -> bool) -> Vec<Event> {
+            let unsettled = self.prune(alive);
+            self.settle(unsettled.pick(&lower))
+        }
+        fn forgot(&mut self, who: Entity) -> Vec<Event> {
+            let unsettled = self.forget(who);
+            self.settle(unsettled.pick(&lower))
+        }
+    }
+
     #[test]
     fn test_scan_interval_runs_from_slowest_at_ease_to_fastest_when_urgent() {
         assert_eq!(scan_interval(0.0, 0.0, 1.0), SCAN_MAX);
@@ -428,19 +521,19 @@ mod tests {
     #[test]
     fn test_update_sight_is_told_once_and_is_not_yet_recognized() {
         let mut known = Known::new(TUNING);
-        let events = known.update(1.0, &[(who(1), at(100.0))], &lower);
+        let events = known.look(1.0, &[(who(1), at(100.0))]);
         assert_eq!(events, [Event::Sight(who(1))]);
         assert!(known.visible(who(1)));
         assert!(!known.recognized(who(1), 1.2));
         assert!(known.recognized(who(1), 1.5), "after the reaction time");
-        assert!(known.update(1.1, &[(who(1), at(100.0))], &lower).is_empty());
+        assert!(known.look(1.1, &[(who(1), at(100.0))]).is_empty());
     }
 
     #[test]
     fn test_update_recognized_enemy_in_sight_becomes_the_contact() {
         let mut known = Known::new(TUNING);
-        known.update(1.0, &[(who(1), at(0.0))], &lower);
-        let events = known.update(1.5, &[(who(1), at(0.0))], &lower);
+        known.look(1.0, &[(who(1), at(0.0))]);
+        let events = known.look(1.5, &[(who(1), at(0.0))]);
         assert_eq!(events, [Event::Contact(who(1))]);
         assert_eq!(known.contact(), Some(who(1)));
     }
@@ -449,19 +542,19 @@ mod tests {
     fn test_update_the_most_dangerous_in_sight_is_the_contact() {
         let mut known = Known::new(TUNING);
         let both = [(who(5), at(0.0)), (who(2), at(0.0))];
-        known.update(1.0, &both, &lower);
-        known.update(1.6, &both, &lower);
+        known.look(1.0, &both);
+        known.look(1.6, &both);
         assert_eq!(known.contact(), Some(who(2)));
     }
 
     #[test]
     fn test_update_a_glimpse_not_recognized_is_not_remembered() {
         let mut known = Known::new(TUNING);
-        known.update(1.0, &[(who(1), at(0.0))], &lower);
-        let events = known.update(1.2, &[], &lower);
+        known.look(1.0, &[(who(1), at(0.0))]);
+        let events = known.look(1.2, &[]);
         assert_eq!(events, [Event::LostSight(who(1))]);
         assert_eq!(known.last_known(who(1)), None);
-        known.update(1.3, &[(who(1), at(0.0))], &lower);
+        known.look(1.3, &[(who(1), at(0.0))]);
         assert!(
             !known.recognized(who(1), 1.7),
             "it waits the reaction time again"
@@ -471,13 +564,19 @@ mod tests {
     #[test]
     fn test_update_a_recognized_enemy_out_of_sight_is_remembered_until_the_memory_runs_out() {
         let mut known = Known::new(TUNING);
-        known.update(1.0, &[(who(1), at(40.0))], &lower);
-        known.update(1.6, &[(who(1), at(40.0))], &lower);
-        let events = known.update(5.0, &[], &lower);
+        known.look(1.0, &[(who(1), at(40.0))]);
+        known.look(1.6, &[(who(1), at(40.0))]);
+        let events = known.look(5.0, &[]);
         assert_eq!(events, [Event::LostSight(who(1))]);
-        assert_eq!(known.last_known(who(1)), Some((at(40.0), 1.6)));
+        assert_eq!(
+            known.last_known(who(1)),
+            Some(Sighting {
+                position: at(40.0),
+                at: 1.6
+            })
+        );
         assert_eq!(known.contact(), Some(who(1)), "kept while remembered");
-        let events = known.update(11.6, &[], &lower);
+        let events = known.look(11.6, &[]);
         assert_eq!(events, [Event::ContactLost(who(1))]);
         assert_eq!(known.count(), 0);
     }
@@ -486,16 +585,16 @@ mod tests {
     fn test_update_pursuing_takes_the_most_dangerous_remembered_when_none_is_in_sight() {
         let mut known = Known::new(PURSUING);
         let both = [(who(4), at(0.0)), (who(3), at(0.0))];
-        known.update(1.0, &both, &lower);
-        known.update(1.6, &both, &lower);
+        known.look(1.0, &both);
+        known.look(1.6, &both);
         assert_eq!(known.contact(), Some(who(3)));
-        known.update(2.0, &[(who(4), at(0.0))], &lower);
+        known.look(2.0, &[(who(4), at(0.0))]);
         assert_eq!(
             known.contact(),
             Some(who(4)),
             "the one in sight, while one is"
         );
-        known.update(3.0, &[], &lower);
+        known.look(3.0, &[]);
         assert_eq!(
             known.contact(),
             Some(who(3)),
@@ -513,9 +612,9 @@ mod tests {
             },
             ..TUNING
         });
-        known.update(0.0, &[(who(1), at(0.0))], &lower);
-        known.update(1.0, &[(who(1), at(100.0))], &lower);
-        let (position, velocity) = known.estimate(who(1), 2.0).expect("known");
+        known.look(0.0, &[(who(1), at(0.0))]);
+        known.look(1.0, &[(who(1), at(100.0))]);
+        let Estimate { position, velocity } = known.estimate(who(1), 2.0).expect("known");
         assert!((velocity[0] - 100.0).abs() < 1e-9);
         assert!((position[0] - 200.0).abs() < 1e-9);
     }
@@ -542,12 +641,12 @@ mod tests {
         loop {
             let t = look as f64 * LOOK;
             if t >= 12.0 {
-                let (_, velocity) = known.estimate(who(1), t).expect("known");
+                let Estimate { velocity, .. } = known.estimate(who(1), t).expect("known");
                 return (turned, (velocity[0] + 250.0).abs());
             }
-            known.update(t, &[(who(1), at(path(t)))], &lower);
+            known.look(t, &[(who(1), at(path(t)))]);
             if t > 3.0 && t < 5.0 {
-                let (position, _) = known.estimate(who(1), t).expect("known");
+                let Estimate { position, .. } = known.estimate(who(1), t).expect("known");
                 turned += (position[0] - path(t)).abs() * LOOK;
             }
             look += 1;
@@ -590,37 +689,43 @@ mod tests {
     #[test]
     fn test_update_two_looks_at_once_tell_nothing_of_its_motion() {
         let mut known = Known::new(TUNING);
-        known.update(1.0, &[(who(1), at(0.0))], &lower);
-        known.update(1.0, &[(who(1), at(500.0))], &lower);
-        let (_, velocity) = known.estimate(who(1), 1.0).expect("known");
+        known.look(1.0, &[(who(1), at(0.0))]);
+        known.look(1.0, &[(who(1), at(500.0))]);
+        let Estimate { velocity, .. } = known.estimate(who(1), 1.0).expect("known");
         assert_eq!(velocity, [0.0; 3]);
     }
 
     #[test]
     fn test_hear_a_bot_that_does_not_pursue_remembers_the_noise_but_makes_it_no_contact() {
         let mut known = Known::new(TUNING);
-        assert!(known.hear(2.0, who(7), at(30.0), &lower).is_empty());
+        assert!(known.heard(2.0, who(7), at(30.0)).is_empty());
         assert!(known.recognized(who(7), 2.0));
     }
 
     #[test]
     fn test_hear_remembers_an_enemy_heard_as_recognized_and_not_in_sight() {
         let mut known = Known::new(PURSUING);
-        let events = known.hear(2.0, who(7), at(30.0), &lower);
+        let events = known.heard(2.0, who(7), at(30.0));
         assert_eq!(events, [Event::Contact(who(7))]);
         assert!(!known.visible(who(7)));
         assert!(known.recognized(who(7), 2.0));
-        assert_eq!(known.last_known(who(7)), Some((at(30.0), 2.0)));
+        assert_eq!(
+            known.last_known(who(7)),
+            Some(Sighting {
+                position: at(30.0),
+                at: 2.0
+            })
+        );
     }
 
     #[test]
     fn test_prune_forgets_the_dead_and_picks_the_contact_again() {
         let mut known = Known::new(TUNING);
         let both = [(who(1), at(0.0)), (who(2), at(0.0))];
-        known.update(1.0, &both, &lower);
-        known.update(1.6, &both, &lower);
+        known.look(1.0, &both);
+        known.look(1.6, &both);
         assert_eq!(known.contact(), Some(who(1)));
-        let events = known.prune(&|e| e != who(1), &lower);
+        let events = known.pruned(&|e| e != who(1));
         assert_eq!(events, [Event::Contact(who(2))]);
         assert_eq!(known.count(), 1);
     }
@@ -628,45 +733,72 @@ mod tests {
     #[test]
     fn test_prune_losing_the_only_contact_says_so() {
         let mut known = Known::new(TUNING);
-        known.update(1.0, &[(who(1), at(0.0))], &lower);
-        known.update(1.6, &[(who(1), at(0.0))], &lower);
-        assert_eq!(
-            known.prune(&|_| false, &lower),
-            [Event::ContactLost(who(1))]
-        );
+        known.look(1.0, &[(who(1), at(0.0))]);
+        known.look(1.6, &[(who(1), at(0.0))]);
+        assert_eq!(known.pruned(&|_| false), [Event::ContactLost(who(1))]);
     }
 
     #[test]
     fn test_prune_everyone_alive_changes_nothing() {
         let mut known = Known::new(TUNING);
-        known.update(1.0, &[(who(1), at(0.0))], &lower);
-        assert!(known.prune(&|_| true, &lower).is_empty());
+        known.look(1.0, &[(who(1), at(0.0))]);
+        assert!(known.pruned(&|_| true).is_empty());
         assert_eq!(known.count(), 1);
     }
 
     #[test]
-    fn test_forget_the_contact_is_none_until_the_next_look_unless_told_to_pick() {
+    fn test_forget_the_contact_picks_it_again_from_who_is_left() {
         let mut known = Known::new(TUNING);
         let both = [(who(1), at(0.0)), (who(2), at(0.0))];
-        known.update(1.0, &both, &lower);
-        known.update(1.6, &both, &lower);
-        assert_eq!(known.forget(who(1), None), [Event::ContactLost(who(1))]);
-        assert_eq!(known.contact(), None);
-        known.update(1.7, &[(who(2), at(0.0))], &lower);
-        known.forget(who(2), Some(&lower));
+        known.look(1.0, &both);
+        known.look(1.6, &both);
+        assert_eq!(known.forgot(who(1)), [Event::Contact(who(2))]);
+        assert_eq!(known.forgot(who(2)), [Event::ContactLost(who(2))]);
         assert_eq!(known.contact(), None, "no one left to pick");
+    }
+
+    #[test]
+    fn test_settle_a_contact_forgotten_while_it_was_picked_is_none() {
+        let mut known = Known::new(TUNING);
+        let one = [(who(1), at(0.0))];
+        known.look(1.0, &one);
+        let unsettled = known.update(1.6, &one);
+        let settled = unsettled.pick(&lower);
+        let _ = known.forget(who(1));
+        assert_eq!(known.settle(settled), [], "it never became the contact");
+        assert_eq!(known.contact(), None);
+    }
+
+    #[test]
+    fn test_pick_asks_only_among_the_recognized_in_sight_while_there_are_any() {
+        let mut known = Known::new(PURSUING);
+        let both = [(who(4), at(0.0)), (who(3), at(0.0))];
+        known.look(1.0, &both);
+        known.look(1.6, &both);
+        let asked = std::cell::RefCell::new(Vec::new());
+        let unsettled = known.update(2.0, &[(who(4), at(0.0))]);
+        let settled = unsettled.pick(&|a, b| {
+            asked.borrow_mut().push((a, b));
+            lower(a, b)
+        });
+        assert!(
+            asked.borrow().is_empty(),
+            "one in sight: nothing to compare"
+        );
+        known.settle(settled);
+        assert_eq!(known.contact(), Some(who(4)));
     }
 
     #[test]
     fn test_forget_someone_not_known_changes_nothing() {
         let mut known = Known::new(TUNING);
-        assert!(known.forget(who(9), None).is_empty());
+        assert!(known.forgot(who(9)).is_empty());
     }
 
     #[test]
     fn test_forget_all_loses_the_contact_too() {
         let mut known = Known::new(PURSUING);
-        known.hear(1.0, who(3), at(0.0), &lower);
+        known.heard(1.0, who(3), at(0.0));
         assert_eq!(known.forget_all(), [Event::ContactLost(who(3))]);
         assert_eq!(known.count(), 0);
     }

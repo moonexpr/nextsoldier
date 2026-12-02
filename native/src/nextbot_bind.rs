@@ -22,9 +22,9 @@ use crate::layout::{GET_BODY, GET_VISION, INEXTBOT_OFFSET};
 use crate::nextbot::body::{
     Anatomy, Animation, CLuaNextBotBody, Climb, Frame, JumpPhase, Style, CROUCH_HEIGHT,
 };
-use crate::nextbot::known::{Event, Track, SCAN_MIN};
+use crate::nextbot::known::{Estimate, Event, Track, SCAN_MIN};
 use crate::nextbot::vision::{
-    phase_of, CLuaNextBotVision, FocusChange, Hostility, Overrides, Settings,
+    phase_of, CLuaNextBotVision, FieldOfView, FocusChange, Hostility, Overrides, Settings,
 };
 use crate::nextbot::world::{Disposition, Opinion, Urgency};
 use foundation::lua::{
@@ -441,7 +441,8 @@ unsafe fn overrides_of(l: L, host: c_int) -> Overrides {
         reaction: field_number(l, host, c"reaction"),
         memory: field_number(l, host, c"memory"),
         range: field_number(l, host, c"range").map(|d| d as f32),
-        field_of_view: field_number(l, host, c"fieldOfView").map(|f| f as f32),
+        field_of_view: field_number(l, host, c"fieldOfView")
+            .and_then(|f| FieldOfView::new(f as f32)),
         notice_near: field_number(l, host, c"noticeNear").map(|d| d as f32),
         hostility: hostility_of(l, host),
     }
@@ -838,7 +839,7 @@ unsafe extern "C-unwind" fn vision_estimate(l: L) -> c_int {
     let at = l.checknumber(3);
     let known = entity_here(l, 2).and_then(|who| vision_at(l).estimate(who, at));
     match known {
-        Some((position, velocity)) => {
+        Some(Estimate { position, velocity }) => {
             push_plain(l, position);
             push_plain(l, velocity);
             2

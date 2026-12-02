@@ -13,7 +13,9 @@
 //! enemy is then the one it had when the look began; anything else unknown to it is read as
 //! unknown.
 
-use super::known::{scan_interval, Event, Known, Track, Tuning, SCAN_MAX, SCAN_MIN, V3};
+use super::known::{
+    scan_interval, Estimate, Event, Known, Track, Tuning, Unsettled, SCAN_MAX, SCAN_MIN, V3,
+};
 use super::world::{by_teams, Disposition, Opinion, World};
 use crate::body::attention::{Attention, Lifetime, Point};
 use crate::component::{Entity, Vector, Vision};
@@ -50,11 +52,37 @@ pub const DISPOSITION_TTL: f64 = 1.0;
 /// Looks are phased over this many parts of the shortest interval.
 pub const PHASES: u64 = 8;
 
+/// How wide it sees, the whole cone, in degrees: more than none and no more than all the way
+/// round. Made only by [`FieldOfView::new`], so one that exists is one sight can have.
+#[derive(Clone, Copy, Debug, PartialEq, PartialOrd)]
+pub struct FieldOfView(f32);
+
+impl FieldOfView {
+    /// [`FIELD_OF_VIEW`].
+    pub const DEFAULT: FieldOfView = FieldOfView(FIELD_OF_VIEW);
+
+    /// `degrees` as a field of view, or none when sight cannot be that wide (none, less, past
+    /// all the way round, not a number).
+    pub fn new(degrees: f32) -> Option<FieldOfView> {
+        (degrees > 0.0 && degrees <= 360.0).then_some(FieldOfView(degrees))
+    }
+
+    /// Its degrees.
+    pub fn degrees(self) -> f32 {
+        self.0
+    }
+
+    /// The cosine of half of it: what a direction's cosine to the facing must reach to be in it.
+    fn cos_half(self) -> f32 {
+        (self.0.to_radians() / 2.0).cos()
+    }
+}
+
 /// How it sees: what the profile and the class give it, held to what sight can be.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Settings {
     range: f32,
-    field_of_view: f32,
+    field_of_view: FieldOfView,
     notice_near: f32,
     phase: f64,
     cull_by_pvs: bool,
@@ -69,7 +97,7 @@ impl Settings {
     pub fn new(phase: f64, cull_by_pvs: bool, track: Track) -> Settings {
         Settings {
             range: SIGHT_RANGE,
-            field_of_view: FIELD_OF_VIEW,
+            field_of_view: FieldOfView::DEFAULT,
             notice_near: NOTICE_NEAR,
             phase: phase.clamp(0.0, 1.0),
             cull_by_pvs,
@@ -98,10 +126,7 @@ impl Settings {
         if let Some(range) = overrides.range.filter(|d| length(*d)) {
             self.range = range;
         }
-        if let Some(fov) = overrides
-            .field_of_view
-            .filter(|f| length(*f) && *f <= 360.0)
-        {
+        if let Some(fov) = overrides.field_of_view {
             self.field_of_view = fov;
         }
         if let Some(near) = overrides.notice_near.filter(|d| *d >= 0.0) {
@@ -126,7 +151,7 @@ pub struct Overrides {
     /// How far it sees ([`SIGHT_RANGE`]).
     pub range: Option<f32>,
     /// How wide it sees, the whole cone, in degrees ([`FIELD_OF_VIEW`]).
-    pub field_of_view: Option<f32>,
+    pub field_of_view: Option<FieldOfView>,
     /// What is this near is noticed wherever it stands ([`NOTICE_NEAR`]).
     pub notice_near: Option<f32>,
     /// Who it is hostile to ([`Hostility::Opinion`]).
@@ -164,7 +189,7 @@ struct State {
     seen_at: Option<f64>,
     events: Vec<Event>,
     range: f32,
-    field_of_view: f32,
+    field_of_view: FieldOfView,
 }
 
 /// How far its focus's point may move before the move is told (units): a head following
@@ -321,27 +346,37 @@ impl CLuaNextBotVision {
 
     /// Whether `who` is in sight as of the last look.
     pub fn visible(&self, who: Entity) -> bool {
-        self.state
-            .try_borrow()
-            .is_ok_and(|state| state.known.visible(who))
+        self.state.borrow().known.visible(who)
     }
 
     /// Whether `who` is recognized as of `now`: in sight for the reaction time, or so once.
     pub fn recognized(&self, who: Entity, now: f64) -> bool {
-        self.state
-            .try_borrow()
-            .is_ok_and(|state| state.known.recognized(who, now))
+        self.state.borrow().known.recognized(who, now)
     }
 
-    /// Where it believes `who` is at `at`, and how fast it goes then.
-    pub fn estimate(&self, who: Entity, at: f64) -> Option<(V3, V3)> {
-        self.state.try_borrow().ok()?.known.estimate(who, at)
+    /// Where it believes `who` is at `at`, and how fast it goes then; none for one it does
+    /// not know.
+    pub fn estimate(&self, who: Entity, at: f64) -> Option<Estimate> {
+        self.state.borrow().known.estimate(who, at)
     }
 
     /// Where it last saw `who` (its centre), as GMod's `NPC:GetEnemyLastKnownPos` and the SDK's
     /// `CKnownEntity::GetLastKnownPosition`; none for one it does not know.
     pub fn enemy_last_known_pos(&self, who: Entity) -> Option<V3> {
-        Some(self.state.try_borrow().ok()?.known.last_known(who)?.0)
+        let sighting = self.state.borrow().known.last_known(who)?;
+        Some(sighting.position)
+    }
+
+    /// Its contact picked again for what its knowledge changed, then taken, with the events.
+    /// Its class is asked which threat is the more dangerous with its state not borrowed: its
+    /// class is Lua, which may ask this vision back (`opinion`'s one way in, so every borrow of
+    /// `state` is held only over plain Rust and the engine's world, and never fails).
+    fn settle(&self, unsettled: Unsettled) {
+        let settled = unsettled.pick(&|a, b| self.opinion.more_dangerous(a, b));
+        let mut state = self.state.borrow_mut();
+        let events = state.known.settle(settled);
+        self.contact.set(state.known.contact());
+        state.events.extend(events);
     }
 
     /// What changed in what it knows since this was last asked, in order: its class's
@@ -362,30 +397,26 @@ impl CLuaNextBotVision {
     /// next looks wherever it stands.
     pub fn hear(&self, who: Entity, at: Vector) {
         let now = self.world.now();
-        let opinion = Rc::clone(&self.opinion);
-        let better = move |a, b| opinion.more_dangerous(a, b);
-        let mut state = self.state.borrow_mut();
-        state.noticed.insert(who, now + HEARD_NOTICE);
-        let events = state.known.hear(now, who, point(at), &better);
-        self.contact.set(state.known.contact());
-        state.events.extend(events);
+        let unsettled = {
+            let mut state = self.state.borrow_mut();
+            state.noticed.insert(who, now + HEARD_NOTICE);
+            state.known.hear(now, who, point(at))
+        };
+        self.settle(unsettled);
     }
 
     /// `who` is no more (the engine removed the entity): forgotten at once, as a thing it
     /// noticed, was hurt by or knew of, and its contact picked again.
     pub fn forget(&self, who: Entity) {
-        let opinion = Rc::clone(&self.opinion);
-        let better = move |a, b| opinion.more_dangerous(a, b);
-        let Ok(mut state) = self.state.try_borrow_mut() else {
-            return;
+        let unsettled = {
+            let mut state = self.state.borrow_mut();
+            state.noticed.remove(&who);
+            if state.attacker == Some(who) {
+                state.attacker = None;
+            }
+            state.known.forget(who)
         };
-        state.noticed.remove(&who);
-        if state.attacker == Some(who) {
-            state.attacker = None;
-        }
-        let events = state.known.forget(who, Some(&better));
-        self.contact.set(state.known.contact());
-        state.events.extend(events);
+        self.settle(unsettled);
     }
 
     /// How violent it is about it now, from 0 to 1: an enemy fought in sight, being hurt
@@ -436,25 +467,22 @@ impl CLuaNextBotVision {
         };
         self.opinion.looked(interval);
         let seen = self.sight(now, looks, &noticed, attacker, enemy, range, fov);
-        let opinion = Rc::clone(&self.opinion);
-        let better = move |a, b| opinion.more_dangerous(a, b);
-        let world = Rc::clone(&self.world);
-        let mut state = self.state.borrow_mut();
-        state.next_look = now + interval;
-        state.looks += 1;
-        state.noticed.retain(|_, until| *until > now);
-        self.regards
-            .borrow_mut()
-            .retain(|_, (_, until)| *until > now);
-        let mut events = state
-            .known
-            .prune(&|who| world.body_of(who).is_some(), &better);
-        events.extend(state.known.update(now, &seen, &better));
-        if !seen.is_empty() {
-            state.seen_at = Some(now);
-        }
-        self.contact.set(state.known.contact());
-        state.events.extend(events);
+        let pruned = {
+            let mut state = self.state.borrow_mut();
+            state.next_look = now + interval;
+            state.looks += 1;
+            state.noticed.retain(|_, until| *until > now);
+            if !seen.is_empty() {
+                state.seen_at = Some(now);
+            }
+            self.regards
+                .borrow_mut()
+                .retain(|_, (_, until)| *until > now);
+            state.known.prune(&|who| self.world.body_of(who).is_some())
+        };
+        self.settle(pruned);
+        let updated = self.state.borrow_mut().known.update(now, &seen);
+        self.settle(updated);
     }
 
     /// How its class regards `other`, asked at most once in [`DISPOSITION_TTL`].
@@ -487,13 +515,13 @@ impl CLuaNextBotVision {
         attacker: Option<Entity>,
         enemy: Option<Entity>,
         range: f32,
-        fov: f32,
+        fov: FieldOfView,
     ) -> Vec<(Entity, V3)> {
         let Some(me) = self.world.body_of(self.me) else {
             return Vec::new();
         };
         let (eye, facing) = (me.eyes, me.facing);
-        let cos_half = (fov.to_radians() / 2.0).cos();
+        let cos_half = fov.cos_half();
         let culls = self.settings.cull_by_pvs
             && self.world.culls_by_pvs()
             && !looks.is_multiple_of(FULL_LOOK);
@@ -587,7 +615,7 @@ impl Vision for CLuaNextBotVision {
 
     fn time_since_visible(&self, _team: i32) -> Option<f32> {
         let now = self.world.now();
-        let state = self.state.try_borrow().ok()?;
+        let state = self.state.borrow();
         if state.known.each().any(|who| state.known.visible(who)) {
             return Some(0.0);
         }
@@ -595,7 +623,7 @@ impl Vision for CLuaNextBotVision {
     }
 
     fn max_vision_range(&self) -> Option<f32> {
-        Some(self.state.try_borrow().ok()?.range)
+        Some(self.state.borrow().range)
     }
 
     fn min_recognize_time(&self) -> Option<f32> {
@@ -610,24 +638,21 @@ impl Vision for CLuaNextBotVision {
     fn is_visible_entity_noticed(&self, entity: Option<Entity>) -> Option<bool> {
         let who = entity?;
         let now = self.world.now();
-        let state = self.state.try_borrow().ok()?;
+        let state = self.state.borrow();
         Some(state.known.visible(who) && state.known.recognized(who, now))
     }
 
     fn default_field_of_view(&self) -> Option<f32> {
-        Some(self.settings.field_of_view)
+        Some(self.settings.field_of_view.degrees())
     }
 
     fn field_of_view(&self) -> Option<f32> {
-        Some(self.state.try_borrow().ok()?.field_of_view)
+        Some(self.state.borrow().field_of_view.degrees())
     }
 
-    /// A field of view is more than none and no more than all the way round.
-    fn set_field_of_view(&self, fov: f32) -> Option<()> {
-        if !(fov > 0.0 && fov <= 360.0) {
-            return None;
-        }
-        self.state.try_borrow_mut().ok()?.field_of_view = fov;
+    /// One sight cannot have ([`FieldOfView::new`]) is left to the engine's own.
+    fn set_field_of_view(&self, degrees: f32) -> Option<()> {
+        self.state.borrow_mut().field_of_view = FieldOfView::new(degrees)?;
         Some(())
     }
 
@@ -804,6 +829,81 @@ mod tests {
     fn look_at(vision: &CLuaNextBotVision, world: &Table, time: f64) {
         world.now.set(time);
         vision.look();
+    }
+
+    /// Hates as `Hates` does, but asks the bot's vision, while it is asked which threat is the
+    /// more dangerous, what it knows of them: as a Lua `MoreDangerous` may.
+    struct AsksBack {
+        vision: RefCell<std::rc::Weak<CLuaNextBotVision>>,
+        answers: RefCell<Vec<(bool, bool)>>,
+    }
+
+    impl Opinion for AsksBack {
+        fn disposition(&self, _: Entity) -> Disposition {
+            Disposition::Hate
+        }
+        fn more_dangerous(&self, a: Entity, b: Entity) -> bool {
+            if let Some(vision) = self.vision.borrow().upgrade() {
+                let now = vision.world.now();
+                self.answers
+                    .borrow_mut()
+                    .push((vision.visible(a), vision.estimate(a, now).is_some()));
+            }
+            a.raw() < b.raw()
+        }
+        fn urgency(&self, _: f64) -> Urgency {
+            Urgency::AT_EASE
+        }
+        fn looked(&self, _: f64) {}
+    }
+
+    #[test]
+    fn test_field_of_view_is_more_than_none_and_no_more_than_all_the_way_round() {
+        assert_eq!(FieldOfView::new(90.0).map(FieldOfView::degrees), Some(90.0));
+        assert_eq!(
+            FieldOfView::new(360.0).map(FieldOfView::degrees),
+            Some(360.0)
+        );
+        for refused in [0.0, -10.0, 360.5, f32::NAN, f32::INFINITY] {
+            assert_eq!(FieldOfView::new(refused), None, "{refused}");
+        }
+        assert_eq!(FieldOfView::DEFAULT.degrees(), FIELD_OF_VIEW);
+    }
+
+    #[test]
+    fn test_opinion_asking_the_vision_back_while_it_picks_a_contact_is_answered() {
+        let world = Table::new();
+        let opinion = Rc::new(AsksBack {
+            vision: RefCell::new(std::rc::Weak::new()),
+            answers: RefCell::default(),
+        });
+        world.put(who(ME), at(0.0, 0.0));
+        let vision = Rc::new(CLuaNextBotVision::new(
+            who(ME),
+            world.clone(),
+            opinion.clone(),
+            Settings::new(0.0, true, TRACK),
+        ));
+        *opinion.vision.borrow_mut() = Rc::downgrade(&vision);
+        world.put(who(2), at(500.0, 0.0));
+        world.put(who(3), at(600.0, 0.0));
+        look_at(&vision, &world, 0.0);
+        look_at(&vision, &world, 1.0);
+        vision.hear(who(4), at(700.0, 0.0));
+        vision.forget(who(2));
+        let answers = opinion.answers.borrow();
+        assert!(!answers.is_empty(), "it was asked to compare");
+        assert!(
+            answers
+                .iter()
+                .all(|&(visible, estimated)| visible && estimated),
+            "{answers:?}: each threat compared is in sight and estimated"
+        );
+        assert_eq!(
+            vision.enemy(),
+            Some(who(3)),
+            "the contact picked after 2 left"
+        );
     }
 
     // Attention ---------------------------------------------------------------------------
@@ -1491,7 +1591,7 @@ mod tests {
             &opinion,
             Overrides {
                 range: Some(1000.0),
-                field_of_view: Some(90.0),
+                field_of_view: FieldOfView::new(90.0),
                 ..Overrides::default()
             },
         );
@@ -1593,10 +1693,6 @@ mod tests {
             },
             Overrides {
                 range: Some(0.0),
-                ..Overrides::default()
-            },
-            Overrides {
-                field_of_view: Some(400.0),
                 ..Overrides::default()
             },
             Overrides {

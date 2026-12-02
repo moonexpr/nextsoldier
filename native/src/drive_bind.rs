@@ -276,8 +276,9 @@ pub(crate) unsafe fn upkeep(intention: usize, entity: usize) {
         let engaged = vision
             .enemy()
             .filter(|&enemy| vision.visible(enemy) && vision.recognized(enemy, driven.now));
-        if let Some((at, moving)) = engaged.and_then(|enemy| vision.estimate(enemy, driven.now)) {
-            sense.aim = Some(at);
+        if let Some(estimate) = engaged.and_then(|enemy| vision.estimate(enemy, driven.now)) {
+            let moving = estimate.velocity;
+            sense.aim = Some(estimate.position);
             sense.aim_velocity = [
                 moving[0] - velocity[0],
                 moving[1] - velocity[1],
