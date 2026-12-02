@@ -357,6 +357,7 @@ function ENT:Think()
 	if self:IsAlive() then
 		local now = CurTime()
 		self.state.loco:Update(now)
+		self:VisionPace(now)
 		self:DrainVision()
 		self.state.attention:Update(now)
 	end

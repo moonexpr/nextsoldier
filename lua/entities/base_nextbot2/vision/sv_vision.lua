@@ -48,6 +48,7 @@ local Sight = nextsoldier.senses.sight
 -- The events its vision tells, by kind (the binary's names for them).
 local SIGHT, LOST_SIGHT, CONTACT, CONTACT_LOST = "OnSight", "OnLostSight", "OnContact", "OnContactLost"
 local FOCUS, FOCUS_LOST = "OnFocus", "OnFocusLost"
+local LOOKED = "OnLooked"
 
 -- The key attention keeps a place under, apart from every entity's: the
 -- world's index.
@@ -97,17 +98,21 @@ function NativeOpinion.MoreDangerous(_, bot, a, b) return bot:IsMoreDangerous(a,
 
 -- Its looks' urgency (ScanFactors: its hurry, its mode's violence and its adherence), and
 -- whether its battery leaves it the means to look often.
-function NativeOpinion.Urgency(_, bot, now)
+local function Urgency(bot, now)
 	local hurry, violence, adherence = bot:ScanFactors(now)
 	return { hurry = hurry, violence = violence, adherence = adherence, exhausted = bot:IsExhausted() }
 end
 
+function NativeOpinion.Urgency(_, bot, now) return Urgency(bot, now) end
+
 -- A look costs its battery by how fast it looks: a whole ScanCost at the shortest interval
 -- (`quickness` 1), less the longer it waits, by ScanCurve.
-function NativeOpinion.Looked(_, bot, interval, quickness)
+local function Looked(bot, quickness)
 	local curve = bot.BatteryDefaults.ScanCurve or 1
 	bot:SpendBattery("ScanCost", quickness ^ curve)
 end
+
+function NativeOpinion.Looked(_, bot, interval, quickness) Looked(bot, quickness) end
 
 -- A class's own sight, each in place of the native vision's where set (nextsoldier.senses.
 -- sight's Vision): reaction and memory (seconds), range and noticeNear (units), fieldOfView
@@ -123,6 +128,8 @@ function ENT:SetupVision()
 		cullByPVS = self.CullByPVS,
 		track = Host.current:Marksmanship().track,
 		hostility = "relations",
+		-- how often it looks: as it is set each think (VisionPace), each look's cost an event
+		pacing = "set",
 		defaultDisposition = self.NextBotDefaults.DefaultRelationship or D_NU,
 		allyDisposition = D_LI,
 	}
@@ -322,6 +329,9 @@ end
 -- Its class told of what its vision found since: VisionTell.
 function ENT:DrainVision() self:VisionTell(self.vision:Events()) end
 
+-- The urgency it looks with from now on, set once a think (Think), never asked during a look.
+function ENT:VisionPace(now) self.vision:SetUrgency(Urgency(self, now)) end
+
 -- Someone as a step's detail words them: a player by number and name, else class and index;
 -- and how far off.
 local function Whom(bot, entity)
@@ -347,7 +357,9 @@ function ENT:VisionTell(events)
 		if self.DebugTraced and STEP_KINDS[event.kind] then
 			self:DebugStep("vision", STEP_KINDS[event.kind], Whom(self, entity))
 		end
-		if event.kind == SIGHT then
+		if event.kind == LOOKED then
+			Looked(self, event.quickness)
+		elseif event.kind == SIGHT then
 			self:OnSpotted(entity)
 		elseif event.kind == LOST_SIGHT then
 			self:OnLost(entity)
