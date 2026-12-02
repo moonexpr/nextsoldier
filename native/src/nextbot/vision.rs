@@ -175,7 +175,11 @@ pub const FOCUS_MOVED: f64 = 4.0;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum FocusChange {
     /// It looks at `point`, kept under `key`, asked at `priority`.
-    On { key: u32, point: Point, priority: i32 },
+    On {
+        key: u32,
+        point: Point,
+        priority: i32,
+    },
     /// It looks at nothing.
     Lost,
 }
@@ -264,7 +268,10 @@ impl CLuaNextBotVision {
     pub fn attend(&self, key: u32, point: Point, priority: i32, seconds: f64) {
         if let Some(lifetime) = Lifetime::new(seconds) {
             let now = self.world.now();
-            self.attention.borrow().borrow_mut().track(now, key, point, priority, lifetime);
+            self.attention
+                .borrow()
+                .borrow_mut()
+                .track(now, key, point, priority, lifetime);
         }
     }
 
@@ -287,7 +294,9 @@ impl CLuaNextBotVision {
         let changed = match (told, now) {
             (None, None) => false,
             (Some((key, point, priority)), Some((now_key, now_point, now_priority))) => {
-                key != now_key || priority != now_priority || distance(point, now_point) > FOCUS_MOVED
+                key != now_key
+                    || priority != now_priority
+                    || distance(point, now_point) > FOCUS_MOVED
             }
             _ => true,
         };
@@ -296,7 +305,11 @@ impl CLuaNextBotVision {
         }
         self.told.set(now);
         Some(match now {
-            Some((key, point, priority)) => FocusChange::On { key, point, priority },
+            Some((key, point, priority)) => FocusChange::On {
+                key,
+                point,
+                priority,
+            },
             None => FocusChange::Lost,
         })
     }
@@ -820,7 +833,13 @@ mod tests {
         vision.attend(7, [10.0 + FOCUS_MOVED / 2.0, 0.0, 64.0], 2, 3.0);
         assert_eq!(vision.take_focus_change(), None, "within FOCUS_MOVED");
         vision.attend(7, [10.0 + FOCUS_MOVED * 2.0, 0.0, 64.0], 2, 3.0);
-        assert!(matches!(vision.take_focus_change(), Some(FocusChange::On { key: 7, .. })), "moved");
+        assert!(
+            matches!(
+                vision.take_focus_change(),
+                Some(FocusChange::On { key: 7, .. })
+            ),
+            "moved"
+        );
     }
 
     #[test]
@@ -841,7 +860,14 @@ mod tests {
         vision.attend(7, [10.0, 0.0, 64.0], 1, 3.0);
         vision.take_focus_change();
         vision.attend(8, [0.0, 10.0, 64.0], 3, 3.0);
-        assert!(matches!(vision.take_focus_change(), Some(FocusChange::On { key: 8, priority: 3, .. })));
+        assert!(matches!(
+            vision.take_focus_change(),
+            Some(FocusChange::On {
+                key: 8,
+                priority: 3,
+                ..
+            })
+        ));
     }
 
     #[test]
@@ -860,7 +886,9 @@ mod tests {
         let shared = Rc::new(RefCell::new(Attention::new()));
         vision.share_attention(Rc::clone(&shared));
         let lifetime = Lifetime::new(3.0).expect("a positive lifetime");
-        shared.borrow_mut().track(0.0, 9, [1.0, 2.0, 3.0], 1, lifetime);
+        shared
+            .borrow_mut()
+            .track(0.0, 9, [1.0, 2.0, 3.0], 1, lifetime);
         assert_eq!(vision.focus(), Some((9, [1.0, 2.0, 3.0], 1)));
     }
 

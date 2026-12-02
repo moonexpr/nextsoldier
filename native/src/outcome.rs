@@ -247,7 +247,10 @@ mod tests {
     #[test]
     fn test_started_from_is_none_for_a_first_start() {
         let this = NonNull::<Action>::dangling().as_ptr();
-        assert!(started_from(this, this).is_null(), "the engine hands a first action itself");
+        assert!(
+            started_from(this, this).is_null(),
+            "the engine hands a first action itself"
+        );
         assert!(started_from(this, null_mut()).is_null(), "or nothing");
     }
 

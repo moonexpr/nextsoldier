@@ -41,7 +41,11 @@ fn plus(a: [f32; 3], b: [f32; 3]) -> Vector {
 /// The unit vector of a look `pitch` below the horizon and `yaw` round from +x, in degrees.
 fn facing(pitch: f32, yaw: f32) -> Vector {
     let (pitch, yaw) = (pitch.to_radians(), yaw.to_radians());
-    Vector([pitch.cos() * yaw.cos(), pitch.cos() * yaw.sin(), -pitch.sin()])
+    Vector([
+        pitch.cos() * yaw.cos(),
+        pitch.cos() * yaw.sin(),
+        -pitch.sin(),
+    ])
 }
 
 impl Roster {
@@ -52,7 +56,12 @@ impl Roster {
     /// `who` is a body, its eyes and centre `eyes` and `center` from its engine eye position, on
     /// `team`: kept, or its offsets and team brought up to date.
     pub fn keep(&mut self, who: Entity, eyes: [f32; 3], center: [f32; 3], team: i32) {
-        let kept = Kept { who, eyes, center, team };
+        let kept = Kept {
+            who,
+            eyes,
+            center,
+            team,
+        };
         match self.places.get(&who) {
             Some(&place) => self.kept[place] = kept,
             None => {
@@ -111,7 +120,11 @@ mod tests {
     }
 
     fn level(eye: [f32; 3], yaw: f32) -> Option<Reading> {
-        Some(Reading { eye, pitch: 0.0, yaw })
+        Some(Reading {
+            eye,
+            pitch: 0.0,
+            yaw,
+        })
     }
 
     fn close(a: Vector, b: [f32; 3]) -> bool {
@@ -135,7 +148,13 @@ mod tests {
         roster.keep(who(2), [0.0; 3], [0.0; 3], 0);
         let ahead = roster.bodies(|_| level([0.0; 3], 90.0));
         assert!(close(ahead[0].facing, [0.0, 1.0, 0.0]), "round to +y");
-        let down = roster.bodies(|_| Some(Reading { eye: [0.0; 3], pitch: 90.0, yaw: 0.0 }));
+        let down = roster.bodies(|_| {
+            Some(Reading {
+                eye: [0.0; 3],
+                pitch: 90.0,
+                yaw: 0.0,
+            })
+        });
         assert!(close(down[0].facing, [0.0, 0.0, -1.0]), "pitched down");
     }
 
@@ -144,7 +163,13 @@ mod tests {
         let mut roster = Roster::new();
         roster.keep(who(2), [0.0; 3], [0.0; 3], 0);
         roster.keep(who(3), [0.0; 3], [0.0; 3], 0);
-        let bodies = roster.bodies(|w| if w == who(2) { None } else { level([0.0; 3], 0.0) });
+        let bodies = roster.bodies(|w| {
+            if w == who(2) {
+                None
+            } else {
+                level([0.0; 3], 0.0)
+            }
+        });
         assert_eq!(bodies.len(), 1);
         assert_eq!(bodies[0].who, who(3));
     }
@@ -168,7 +193,11 @@ mod tests {
         }
         roster.leave(who(2));
         roster.leave(who(9));
-        let teams: Vec<i32> = roster.bodies(|_| level([0.0; 3], 0.0)).iter().map(|b| b.team).collect();
+        let teams: Vec<i32> = roster
+            .bodies(|_| level([0.0; 3], 0.0))
+            .iter()
+            .map(|b| b.team)
+            .collect();
         assert_eq!(roster.len(), 2);
         assert!(teams.contains(&3) && teams.contains(&4));
         roster.leave(who(4));

@@ -654,13 +654,11 @@ mod tests {
         assert_eq!(scene.started.borrow()[..], [77]);
     }
 
-
     #[test]
     fn test_activity_before_any_is_started_is_none_playing() {
         let (_, body) = body();
         assert_eq!(body.activity(), Some(ACT_INVALID));
     }
-
 
     #[test]
     fn test_reset_forgets_the_activity_it_started() {
@@ -845,7 +843,11 @@ mod tests {
         scene.on_ground.set(false);
         scene.now.set(10.0);
         body.tick();
-        assert_eq!(body.activity().expect("an activity"), STANDING, "a step's bump is no jump");
+        assert_eq!(
+            body.activity().expect("an activity"),
+            STANDING,
+            "a step's bump is no jump"
+        );
         scene.now.set(10.15);
         body.tick();
         assert_eq!(body.activity().expect("an activity"), JUMP_START);

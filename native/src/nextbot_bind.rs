@@ -20,10 +20,12 @@ use crate::engine::{binding, entity_at, index_of_entity, push_entity, push_vecto
 use crate::engine_world::EngineWorld;
 use crate::layout::{GET_BODY, GET_VISION, INEXTBOT_OFFSET};
 use crate::nextbot::body::{
-    Anatomy, Animation, CLuaNextBotBody, Frame, JumpPhase, Climb, Style, CROUCH_HEIGHT,
+    Anatomy, Animation, CLuaNextBotBody, Climb, Frame, JumpPhase, Style, CROUCH_HEIGHT,
 };
 use crate::nextbot::known::{Event, Track, SCAN_MIN};
-use crate::nextbot::vision::{phase_of, CLuaNextBotVision, FocusChange, Hostility, Overrides, Settings};
+use crate::nextbot::vision::{
+    phase_of, CLuaNextBotVision, FocusChange, Hostility, Overrides, Settings,
+};
 use crate::nextbot::world::{Disposition, Opinion, Urgency};
 use foundation::lua::{
     raise_where, CFunction, GLOBALSINDEX, L, TNIL, TNUMBER, TSTRING, TTABLE, TUSERDATA,
@@ -548,7 +550,10 @@ pub(crate) unsafe extern "C-unwind" fn sight_keep(l: L) -> c_int {
         raise_where(l, "engine.SightKeep: argument 3 is not a Vector".into())
     };
     let team = l.checknumber(4) as i32;
-    binding().sight.borrow_mut().keep(who, eyes.0, center.0, team);
+    binding()
+        .sight
+        .borrow_mut()
+        .keep(who, eyes.0, center.0, team);
     0
 }
 
@@ -706,7 +711,11 @@ unsafe extern "C-unwind" fn vision_events(l: L) -> c_int {
     }
     // where its head looks, when that changed: last, after what it saw
     match focus {
-        Some(FocusChange::On { key, point, priority }) => {
+        Some(FocusChange::On {
+            key,
+            point,
+            priority,
+        }) => {
             l.createtable(0, 4);
             foundation::lua::push_str(l, "OnFocus");
             l.setfield(-2, c"kind");
@@ -735,7 +744,10 @@ unsafe extern "C-unwind" fn vision_events(l: L) -> c_int {
 unsafe extern "C-unwind" fn vision_attend(l: L) -> c_int {
     let key = l.checknumber(2);
     if key.fract() != 0.0 || key < 0.0 || key > f64::from(u32::MAX) {
-        raise_where(l, format!("vision:Attend: a key is a whole number from 0, not {key}"));
+        raise_where(
+            l,
+            format!("vision:Attend: a key is a whole number from 0, not {key}"),
+        );
     }
     l.pushvalue(3);
     let Some(at) = vector_top(l) else {
@@ -743,7 +755,10 @@ unsafe extern "C-unwind" fn vision_attend(l: L) -> c_int {
     };
     let priority = l.checknumber(4);
     if priority.fract() != 0.0 {
-        raise_where(l, format!("vision:Attend: a priority is a whole number, not {priority}"));
+        raise_where(
+            l,
+            format!("vision:Attend: a priority is a whole number, not {priority}"),
+        );
     }
     let point = [f64::from(at.0[0]), f64::from(at.0[1]), f64::from(at.0[2])];
     vision_at(l).attend(key as u32, point, priority as i32, l.checknumber(5));

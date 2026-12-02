@@ -193,7 +193,7 @@ mod tests {
         assert!(!Disposition::Like.hostile() && !Disposition::Neutral.hostile());
     }
 
-            #[test]
+    #[test]
     fn test_by_teams_two_game_teams_apart_are_enemies_and_one_is_friends() {
         assert_eq!(by_teams(2, 3), Disposition::Hate);
         assert_eq!(
@@ -220,5 +220,4 @@ mod tests {
             );
         }
     }
-
-    }
+}
