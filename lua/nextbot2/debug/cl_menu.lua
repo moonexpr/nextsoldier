@@ -1,12 +1,15 @@
--- The bot context menu (nextbot2.debug), after Sandcastle's wetsands (cl_nb_menu.lua):
--- hold the context menu key (C) and right-click any NextSoldier bot
--- (base_nextbot2 and every class derived from it) for "Select NPC for
--- Debug" and "Debug NPC", for superadmins (wire.lua's Allowed). Every entry runs
--- a nextsoldier_nb_* command naming the bot by its entity index:
+-- The bot context menu (nextbot2.debug): hold the context menu key (C) and right-click any
+-- bot (base_nextbot2 and every class derived from it, or a bot player, which a host may run
+-- as one: nextbot2.debug.subjects) for "Select NPC for Debug" and "Debug NPC", for
+-- superadmins (wire.lua's Allowed). Every entry runs an nb2_* command naming the bot by its
+-- entity index:
 -- - select it (COST, NAV and MARKS draw the selected bot; a check marks it);
 -- - in Debug NPC: print its behavior to the console (its action stack in both
 --   notations and its recent changes), and the layers, which the server turns
 --   on and off (their state comes back as NextBot2DebugState, from cl.lua).
+-- A host adds its own entries to Debug NPC through NextBot2DebugMenu(menu, index), and builds
+-- these menus elsewhere (a list of its bots) with nextbot2.debug.menu's SelectOption(menu,
+-- index) and DebugMenu(menu, index).
 local Debug = nextbot2.debug.model
 -- Sandbox's properties, which this may load before
 require("properties")
@@ -57,6 +60,12 @@ local function ToggleSelection(index)
 	RunConsoleCommand("nb2_debug_select", tostring(selected == index and Debug.NO_SELECTION or index))
 end
 
+local function SelectOption(menu, index)
+	local option = Check(menu, "Select NPC for Debug", selected == index, function() ToggleSelection(index) end)
+	option:SetIcon("icon16/zoom.png")
+	return option
+end
+
 local function DebugMenu(menu, index)
 	menu:AddOption("Print behavior to console", function()
 		RunConsoleCommand("nb2_behavior_print", tostring(index))
@@ -72,11 +81,16 @@ local function DebugMenu(menu, index)
 	menu:AddOption("All layers off", function()
 		RunConsoleCommand("nb2_debug", "OFF")
 	end)
+	hook.Run("NextBot2DebugMenu", menu, index)
 end
 
--- A NextSoldier bot: base_nextbot2, or a class derived from it.
+nextbot2.debug.menu = { SelectOption = SelectOption, DebugMenu = DebugMenu }
+
+-- A bot: base_nextbot2 or a class derived from it, or a bot player.
 local function Filter(_, ent, ply)
-	return IsValid(ent) and scripted_ents.IsBasedOn(ent:GetClass(), "base_nextbot2") and nextbot2.debug.wire.Allowed(ply)
+	if not IsValid(ent) then return false end
+	local bot = scripted_ents.IsBasedOn(ent:GetClass(), "base_nextbot2") or ent:IsPlayer() and ent:IsBot()
+	return bot and nextbot2.debug.wire.Allowed(ply)
 end
 
 properties.Add("nb2_debug_select", {
