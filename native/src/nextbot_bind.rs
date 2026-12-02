@@ -125,21 +125,6 @@ pub(crate) unsafe fn cur_time() -> f64 {
     now
 }
 
-// The world's host --------------------------------------------------------------------
-
-/// The Lua table a bot's world is given by (`host.world`), kept in the registry: what its
-/// sight asks of Lua is once a look (`CullsByPVS`); the bodies are kept by Lua
-/// (`engine.SightKeep`) and read by Rust, the rest of the world is the engine's (`engine_world`).
-pub(crate) struct Host(Kept);
-
-impl Host {
-    /// Whether the host's method `name` answers true.
-    pub(crate) fn says(&self, name: &str) -> bool {
-        // SAFETY: asked on Lua's thread, from a hook or a method, while the binding is open
-        unsafe { ask(self.0 .0, name, |_| 0, truthy) }.unwrap_or(false)
-    }
-}
-
 // What a class makes of others --------------------------------------------------------
 
 // A body, as a Lua table answers for it ----------------------------------------------
@@ -400,17 +385,24 @@ impl HostTable for LuaHost {
     }
 }
 
+/// engine.SetCullByPVS(cull): whether every bot's looks may skip tracing what their PVS leaves
+/// out (a class's `cullByPVS` still may say no), from now on; true until said. A server-wide
+/// setting, as its convar (`nextbot2_vision_pvs`) is.
+pub(crate) unsafe extern "C-unwind" fn set_cull_by_pvs(l: L) -> c_int {
+    l.checktype(1, TBOOLEAN);
+    binding().cull_by_pvs.set(l.toboolean(1) != 0);
+    0
+}
+
 /// engine.NextBotVision(bot, host) -> vision: a CLuaNextBot's `IVision` is `CLuaNextBotVision`,
 /// and `vision` is its handle; a NextSoldier bot player (`player.CreateNextSoldier`) is given
 /// the same sight, which its mode reads and drives, its `IVision` left to its actor. `host` is
-/// `{ world = {...}, cullByPVS = bool, track = { alpha, beta, gamma } }`, and
-/// what it says of its sight in place of the base's (`sight_host::parse`: an unknown key or
-/// a value sight cannot have is an error naming it): `world`'s methods are
-/// `Snapshot` (a flat array of numbers, ten to a body that may be looked at: its entity's index,
-/// its centre, its eyes and the way it faces; built once a game tick for every bot) and
-/// `CullsByPVS`, each called with the table and the bot. The class says the rest through the
-/// handle (relations, `Pin`, `SetUrgency`) and hears what changed through `Events`; the vision
-/// never calls into Lua.
+/// `{ cullByPVS = bool, track = { alpha, beta, gamma } }` (its class's: whether its looks may
+/// cull by the PVS, where `engine.SetCullByPVS` lets every bot's), and what it says of its sight
+/// in place of the base's (`sight_host::parse`: an unknown key or a value sight cannot have is
+/// an error naming it). The bodies it looks at are the engine's roster (`engine.SightKeep`).
+/// The class says the rest through the handle (relations, `Pin`, `SetUrgency`) and hears what
+/// changed through `Events`; the vision never calls into Lua.
 pub(crate) unsafe extern "C-unwind" fn vision(l: L) -> c_int {
     l.settop(2);
     l.checktype(2, TTABLE);
@@ -436,7 +428,7 @@ pub(crate) unsafe extern "C-unwind" fn vision(l: L) -> c_int {
             format!("the engine's trace and PVS are not bound: {why}"),
         );
     }
-    let world = EngineWorld::new(Host(kept_field(l, 2, c"world")));
+    let world = EngineWorld::new();
     let vision = Rc::new(CLuaNextBotVision::new(
         me,
         Rc::new(world),

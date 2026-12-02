@@ -15,10 +15,10 @@
 --   :Violence(now)           how violent it is about it, from 0 to 1
 --   :Hurt(ent)  :Hear(ent, pos)  :Forget(ent)  :Reset()
 --
--- What it asks of the world, called with its table and the bot: nextsoldier.senses.sight's
--- World (the bodies it may look at, once a game tick for every bot). The line traced and the
--- PVS tested are the engine's own, from Rust. It never asks the class: the class sets its
--- relations, the threat it keeps to and its urgency, and hears its Events.
+-- The bodies it may look at are the engine's roster, kept by nextsoldier.senses.sight once a
+-- game tick for every bot; the line traced and the PVS tested are the engine's own, from Rust.
+-- It never asks Lua: its class sets its relations, the threat it keeps to and its urgency, and
+-- hears its Events.
 --
 -- Attention is its vision's (vision:Attend, Unattend, Focus: one with its body's, natively):
 -- requests to look at an entity or a place, each with a priority (a whole number) and a
@@ -76,9 +76,20 @@ function DefaultAttention:Notice(bot, now) end
 -- with ways back should that cull what it could see: never what it already knows of (its
 -- enemy, who hurt it, what it heard), never on every fifth look, never in a class with
 -- ENT.CullByPVS false, and not at all while nextbot2_vision_pvs is 0. Every bot's vision reads
--- it (nextsoldier.senses.sight's World), a bot player's too.
-CreateConVar("nextbot2_vision_pvs", "1", FCVAR_ARCHIVE,
+-- it, a bot player's too: one setting for the server (engine.SetCullByPVS), told as this loads
+-- (each map, as the binary's binding is) and as it changes.
+local pvsCull = CreateConVar("nextbot2_vision_pvs", "1", FCVAR_ARCHIVE,
 	"Whether NextBot2 bots skip tracing for what their PVS leaves out (0: trace for all)", 0, 1)
+
+local function TellCullByPVS(cull)
+	-- with no binary there is no vision to tell
+	local engine = nextsoldier.engine
+	if engine and engine.SetCullByPVS then engine.SetCullByPVS(cull) end
+end
+
+TellCullByPVS(pvsCull:GetBool())
+cvars.AddChangeCallback("nextbot2_vision_pvs", function(_, _, value) TellCullByPVS(tonumber(value) ~= 0) end,
+	"nextsoldier.vision")
 -- Periodic steps are phased by entity index over this many parts of their interval, so bots
 -- made together (a respawn wave) do not all look on one tick (PERFORMANCE §2.2 #1).
 local PHASES = 8
@@ -86,8 +97,8 @@ local PHASES = 8
 local function Hostile(disposition) return disposition == D_HT or disposition == D_FR end
 
 -------------------------------------------------------------------------------
--- What it sets on its vision and hears from it: the vision never calls into Lua. The world it
--- looks at is every bot's (nextsoldier.senses.sight.World).
+-- What it sets on its vision and hears from it: the vision never calls into Lua. The bodies it
+-- looks at are every bot's (nextsoldier.senses.sight's roster).
 
 -- Its looks' urgency (ScanFactors: its hurry, its mode's violence and its adherence), and
 -- whether its battery leaves it the means to look often.

@@ -1,14 +1,14 @@
 -- Sight, on the server: a NextBot's CLuaNextBotVision (engine.NextBotVision, in Rust:
 -- native/src/nextbot/vision.rs), and the world it looks at. The vision looks, remembers, ranks
--- and tells; World is what it asks of Lua, the same for every bot: once a look whether the PVS
--- is used. The bodies it may look at are read by Rust every tick, as Lua keeps them
--- (engine.SightKeep, below); the line traced and the PVS tested are the engine's own
--- (native/src/engine_world.rs).
+-- and tells, and never calls into Lua. The bodies it may look at are read by Rust every tick,
+-- as Lua keeps them (engine.SightKeep, below); the line traced and the PVS tested are the
+-- engine's own (native/src/engine_world.rs); whether looks cull by the PVS is one setting for
+-- the server, which base_nextbot2's nextbot2_vision_pvs tells it (engine.SetCullByPVS).
 --
 -- A vision is made for a CLuaNextBot (base_nextbot2's) or a NextSoldier bot player
 -- (player.CreateNextSoldier: the AI war's) alike. A bot's vision is its IVision; a bot player's
 -- leaves its IVision to its actor and is read and driven by its mode.
-local GetConVar, FL_NOTARGET = GetConVar, FL_NOTARGET
+local FL_NOTARGET = FL_NOTARGET
 local ents, ipairs, pairs, IsValid, error = ents, ipairs, pairs, IsValid, error
 local hook, timer, math, engine = hook, timer, math, engine
 local nextsoldier = nextsoldier
@@ -16,9 +16,6 @@ local Bots = nextsoldier.bots
 
 module("nextsoldier.senses.sight")
 
--- Whether looks skip tracing what their PVS leaves out, for every bot: base_nextbot2's
--- nextbot2_vision_pvs (sv_vision.lua), read the first time a look asks.
-local pvsCull = nil
 -- What any of them may look at: the players, NPCs and NextBots, and what
 -- else a mode marks as fought (ent.Combatant: a team's sentry). Kept as they
 -- come and go, never gathered again: one created joins the tick after (what it
@@ -107,15 +104,8 @@ end)
 -- Those already here as this loads (a reload mid-map): gathered this once.
 for _, ent in ents.Iterator() do Admit(ent) end
 
-World = {}
-
-function World.CullsByPVS()
-	pvsCull = pvsCull or GetConVar("nextbot2_vision_pvs")
-	return pvsCull:GetBool()
-end
-
--- The vision of bot (a CLuaNextBot, or a bot player player.CreateNextSoldier made), looking at
--- World as sight says: every key of sight is the host's (engine.NextBotVision parses them once,
+-- The vision of bot (a CLuaNextBot, or a bot player player.CreateNextSoldier made), as sight
+-- says: every key of sight is the host's (engine.NextBotVision parses them once,
 -- and refuses a key it does not know or a value out of range, naming it): track, cullByPVS,
 -- reaction and memory (seconds), range and noticeNear (units), fieldOfView (degrees), hostility
 -- ("relations", the vision's own, with defaultDisposition and allyDisposition; or "teams").
@@ -126,7 +116,7 @@ function Vision(bot, sight)
 	if not (engine and engine.NextBotVision) then
 		error("nextsoldier.engine has no NextBotVision" .. (engine and engine.refused and ": " .. engine.refused or ""), 2)
 	end
-	local host = { world = World }
+	local host = {}
 	for key, value in pairs(sight) do
 		host[key] = value
 	end

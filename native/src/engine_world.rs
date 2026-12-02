@@ -16,7 +16,6 @@ use crate::component::{Entity, Vector};
 use crate::engine::binding;
 use crate::image::Image;
 use crate::nextbot::world::{Body, Pvs, World};
-use crate::nextbot_bind::Host;
 use crate::trace::{Ray, Trace, MASK_SHOT};
 use std::cell::Cell;
 use std::ffi::{c_char, c_int, c_void, CStr};
@@ -246,18 +245,16 @@ impl Snapshot {
 }
 
 /// What a bot's sight asks of the world, answered by the engine: the bodies of this game time
-/// from the snapshot (made by its host's `Snapshot` once a tick), the PVS and the traces by the
-/// engine's own.
+/// from the snapshot (made once a tick), the PVS and the traces by the engine's own, and
+/// whether looks cull by the PVS as `engine.SetCullByPVS` last said, for every bot.
 pub(crate) struct EngineWorld {
-    host: Host,
     /// The game time it last asked for: what the snapshot is of.
     now: Cell<f64>,
 }
 
 impl EngineWorld {
-    pub(crate) fn new(host: Host) -> EngineWorld {
+    pub(crate) fn new() -> EngineWorld {
         EngineWorld {
-            host,
             now: Cell::new(0.0),
         }
     }
@@ -323,6 +320,7 @@ impl World for EngineWorld {
     }
 
     fn culls_by_pvs(&self) -> bool {
-        self.host.says("CullsByPVS")
+        // SAFETY: Lua's one thread, while the binding is open
+        unsafe { crate::engine::binding() }.cull_by_pvs.get()
     }
 }

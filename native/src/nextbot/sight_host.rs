@@ -11,8 +11,7 @@ use super::world::Disposition;
 use std::fmt;
 
 /// Every key a host may have: what the binding reads itself, then what [`parse`] does.
-pub const KEYS: [&str; 11] = [
-    "world",
+pub const KEYS: [&str; 10] = [
     "track",
     "cullByPVS",
     "reaction",
@@ -177,7 +176,6 @@ mod tests {
     /// What the binding reads itself, which a host always has.
     fn plumbing() -> Vec<(&'static str, HostValue)> {
         vec![
-            ("world", HostValue::Table),
             ("track", HostValue::Table),
             ("cullByPVS", HostValue::Bool(true)),
         ]
@@ -244,8 +242,8 @@ mod tests {
     }
 
     #[test]
-    fn test_parse_refuses_the_opinion_port_and_its_modes_as_keys_it_does_not_know() {
-        for key in ["opinion", "threats", "pacing"] {
+    fn test_parse_refuses_the_opinion_port_its_modes_and_the_world_as_keys_it_does_not_know() {
+        for key in ["opinion", "threats", "pacing", "world"] {
             let mut fields = plumbing();
             fields.push((key, HostValue::Text("set".into())));
             assert_eq!(parse(&host(&fields)), Err(HostError::Unknown(key.into())));
