@@ -1,5 +1,5 @@
 -- The map as a walker meets it, what GMod's nav mesh does not tell: its parts
--- doors, portal and nav_gaps; here, which clips it stands on and where a
+-- doors and portal; here, which clips it stands on and where a
 -- solid brush stands in the mesh.
 local abs, ipairs = math.abs, ipairs
 module ("nextbot2.world")

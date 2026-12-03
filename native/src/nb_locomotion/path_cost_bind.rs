@@ -17,8 +17,8 @@
 //!                    fits) in place of the base rule below (nil: the base rule)
 //!   jumpHeight, deathDropHeight
 //!                    the base rule's walkable rise (required without `cost`)
-//!   sprints          the laid sprint jumps, a plain table `sprints[fromId][toId]` (nav_gaps'
-//!                    SprintLinks), read raw (nil: none)
+//!   sprints          the laid sprint jumps, a plain table `sprints[fromId][toId]` (navmesh's
+//!                    GetSprintLinks), read raw (nil: none)
 //!   sprintJump       (fromId, toId) -> whether the bot makes that sprint jump, asked once a
 //!                    link and remembered (nil: it makes none, and a laid one is refused)
 //!   extra            (fromArea, area, ladder) -> what its class adds to a move, or below 0 to

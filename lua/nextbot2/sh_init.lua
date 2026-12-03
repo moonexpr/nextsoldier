@@ -1,7 +1,7 @@
 -- NextBot2: the NextBot base NextSoldier stands on (base_nextbot2 and its library), on
 -- foundation and reading nothing of NextSoldier, so a plain NextBot2 runs without it
 -- (docs/nextbot2-split-plan.md). It loads itself whole, and what it exports is its collections:
---   world       the map as a walker meets it: doors, portals, nav gaps, stairs, clips
+--   world       the map as a walker meets it: doors, portals, clips
 --   body        attention, gaze, noise, a player's body, voice, melee pacing
 --   locomotion  a walker's path delegate, the native path cost (base_nextbot2 keeps its own
 --               walker's rules, and its jumps' acts, in its components)
@@ -58,8 +58,6 @@ Load("nextbot2/world.lua")
 Load("nextbot2/world/doors.lua")
 Load("nextbot2/world/portal.lua")
 LoadServer("nextbot2/world/annotations.lua")
-Load("nextbot2/extensions/nav_gaps.lua")
-Load("nextbot2/world/nav_stairs.lua")
 LoadServer("nextbot2/world/nav_ladders.lua")
 -- the map's func_simpleladders made nav ladders once its mesh has loaded (GMod's generator makes none)
 if SERVER then nextbot2.world.nav_ladders.Install(hook, timer) end
