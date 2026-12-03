@@ -1,6 +1,12 @@
 # NextBot2 on Linux: the engine binding for `server.so` (plan, for approval)
 
-Status: **approved** (J1–J8 as written). **Slice 0 done**: the seam, held by its tests and live on the Linux server. The
+Status: **approved** (J1–J8 as written). **Slice 0 done**: the seam, held by its tests and live on the Linux server. **Slice 1
+done**: a registered behaviour's root runs on a CLuaNextBot on Linux, live. Found against
+the plan: `Pace` and `Update` need bot players and stay refused until slice 5; `engine.Event`
+does not reach native acts (`lift.rs` keeps them from its marker), so the slot proof used
+`engine.Command`; `engine.Query` asks Lua hooks only; native acts also hear
+`InitialContainedAction` and `OnContact`; gmsv_nextsoldier refuses off Windows until slice 2
+pins NextBot2's binary; GMod's Linux root names itself `LuaBotBehaviour`, not `CLuaBehaviour`. The
 programmer implements slice by slice; each slice ends with its acceptance check passing on the
 live Linux dev server, and the next does not start before that.
 
