@@ -47,7 +47,8 @@ ENT.LocomotionDefaults = {
 	-- its paces: CalcDesiredSpeed chooses between them
 	WalkSpeed = 90,
 	RunSpeed = 220,
-	ClimbLedges = false,
+	-- it climbs what its path prices as a climb, and what stands across its way no higher
+	ClimbLedges = true,
 	ClimbLedgesMaxHeight = 64,
 	DeathDropHeight = 200,
 	-- whether it makes the sprint jumps the mesh lays (sv_jumps), as its run and jump allow
@@ -55,7 +56,7 @@ ENT.LocomotionDefaults = {
 	-- whether it goes round a small obstacle's top its path would climb past its jump, on the
 	-- side its hull clears (sv_jumps' PassBesidePathGoal, sv_model's PassBeside): where the
 	-- mesh joins two floors only over a pillar's top
-	PassBeside = false,
+	PassBeside = true,
 }
 -- None by default: BloodColor, CollisionBounds (its half width and height, else a player's
 -- hull: _Hull), IdleAnimation, WalkAnimation, RunAnimation (else a player model's acts).

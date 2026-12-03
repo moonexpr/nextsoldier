@@ -38,8 +38,6 @@ ENT.LocomotionDefaults = {
 	-- its paces: CalcDesiredSpeed chooses between them
 	WalkSpeed = 90,
 	RunSpeed = 220,
-	ClimbLedges = false,
-	ClimbLedgesMaxHeight = 64,
 	DeathDropHeight = 200,
 }
 -- None by default: BloodColor, CollisionBounds (its half width and height,
