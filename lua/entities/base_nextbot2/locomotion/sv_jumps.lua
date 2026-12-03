@@ -54,6 +54,9 @@ function Jumps.New()
 		besideRefused = {},
 		besideTold = nil,
 		besideToldKey = nil,
+		-- a vault under way (VaultRun): the push across, given once its sole has risen past
+		-- the top (VaultPush), or nil
+		push = nil,
 	}
 end
 
@@ -411,11 +414,46 @@ function ENT:VaultPlan(dir)
 	}
 end
 
--- A vault planned (VaultPlan), moved as CustomClimbing moves it (Move).
+-- How long a vault's push across waits for its body to rise past the top, before it is let go.
+local PUSH_WAIT = 1
+
+-- A vault planned (VaultPlan), as impulses (sv_leap's VaultImpulses): a jump straight up now,
+-- the push across once its sole has risen past the top (VaultPush); physics carries it the rest
+-- of the way, so what flies at it in the air meets it.
 function ENT:VaultRun(plan)
 	local from, top, land = plan.from, plan.top, plan.land
-	local vault = Leap.Vault(from, top, land)
-	Move(self, Leap.VAULT_DURATION, function(t) return V(vault:At(t)) end, land)
+	local _, maxs = self:GetCollisionBounds()
+	local loco = self.loco
+	local push = Leap.VaultImpulses(from, top, land, loco:GetGravity(), maxs.x)
+	self:FaceTowards(land)
+	-- the engine's jump takes its height from JumpHeight, whatever velocity is set beside it: the
+	-- vault's for this jump, its own back once it is pushed across; asked for more than its apex,
+	-- as the engine's jump falls short of what it is asked (sv_leap's JumpHeightFor)
+	local gravity = loco:GetGravity()
+	local jumpHeight = loco:GetJumpHeight()
+	loco:SetJumpHeight(Leap.JumpHeightFor(push.up * push.up / (2 * gravity), gravity))
+	loco:Jump()
+	self.state.jumps.push = {
+		height = from.z + push.rise,
+		across = Vector(push.across.x, push.across.y, 0),
+		expires = CurTime() + PUSH_WAIT,
+		jumpHeight = jumpHeight,
+	}
+end
+
+-- Each tick: the push across a vault under way waits for, given once its sole has risen past
+-- the top; let go if it never rises so far.
+function ENT:VaultPush()
+	local push = self.state.jumps.push
+	if not push then return end
+	if CurTime() > push.expires then
+		self.state.jumps.push = nil
+		self.loco:SetJumpHeight(push.jumpHeight)
+	elseif self:GetPos().z >= push.height then
+		self.state.jumps.push = nil
+		self.loco:SetJumpHeight(push.jumpHeight)
+		self.loco:SetVelocity(push.across + Vector(0, 0, self.loco:GetVelocity().z))
+	end
 end
 
 -- Its path held up by an obstacle it cannot stand on (a railing, where
@@ -424,6 +462,8 @@ end
 -- after finding no way over. Whether it vaulted.
 function ENT:Vault()
 	local cooldowns = self.state.jumps.cooldowns
+	-- one under way, or in the air: none
+	if self.state.jumps.push or not self:IsOnGround() then return false end
 	if cooldowns:Active(LEAP) then return false end
 	cooldowns:Start(LEAP, LEAP_RETRY)
 	local path = self:GetPath()

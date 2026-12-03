@@ -83,6 +83,9 @@ function Loco.New(bot)
 		-- when it last stuck against what its mesh does not know, or nil: it looks ahead for a
 		-- way over for a while after (sv_model's LooksAhead)
 		stuckAt = nil,
+		-- where it stood when its headway along its path was last counted from (sv_model's
+		-- Progress): a stall sets stuckAt long before GMod's IsStuck
+		progress = nil,
 	}, Loco)
 	-- the engine its motion moves it through (sv_motion_engine), checked against its port
 	loco.engine = Motion.ENGINE:Check(MotionEngine.New(bot, loco))
@@ -94,6 +97,8 @@ end
 -- faced, the path walked sideways or backing (BodyMoveXY), as a player fights: the path's own
 -- turn comes first.
 function Loco:Update(now)
+	-- a vault's push across, once it has risen past the top (sv_jumps' VaultPush)
+	self.bot:VaultPush()
 	self.motion.path = self.path
 	Motion.Tick(self.motion, self.engine, now)
 end
@@ -413,6 +418,13 @@ function Loco:Move(mode, goal, tolerance, now)
 		return "moving"
 	end
 	path:Update(bot)
+	-- no headway on its path for a while counts as stuck long before GMod's IsStuck says so
+	local stalled
+	self.progress, stalled = Model.Progress(self.progress, bot:GetPos(), now, motion.followed)
+	if stalled and not Model.LooksAhead(true, self.stuckAt, now) then
+		bot:DebugStep("locomotion", "stalled")
+		self.stuckAt = now
+	end
 	motion.followed = now
 	if not path:IsValid() then return goal == final and "reached" or "moving" end
 	if bot.loco:IsStuck() then

@@ -124,6 +124,24 @@ function LooksAhead (climbs, stuckAt, now)
 	return climbs and stuckAt ~= nil and now - stuckAt < LOOK_AHEAD
 end
 
+-- GMod's IsStuck takes about ten seconds to say so: a body following its path that gets no
+-- STALL_DISTANCE across the ground for STALL_TIME has stalled, and looks ahead from then.
+STALL_TIME = 0.5
+STALL_DISTANCE = 8
+
+-- Its headway along its path, a mark { x, y, at } (nil: none yet) where it stood when it was last
+-- counted from, at `pos` now, its path last followed at `previous` (nil: not before): the mark to
+-- keep, and whether it has stalled. Rising in place is no headway; the time it was not following
+-- its path (a climb, a taunt) is not counted; once stalled it is counted again from there.
+function Progress (mark, pos, now, previous)
+	local fresh = { x = pos.x, y = pos.y, at = now }
+	if mark == nil or previous == nil or now - previous > STALL_TIME then return fresh, false end
+	local dx, dy = pos.x - mark.x, pos.y - mark.y
+	if dx * dx + dy * dy >= STALL_DISTANCE * STALL_DISTANCE then return fresh, false end
+	if now - mark.at >= STALL_TIME then return fresh, true end
+	return mark, false
+end
+
 -- A hard landing: a body is held to IMPACT_SPEED for IMPACT_RECOVERY seconds.
 IMPACT_SPEED = 100
 IMPACT_RECOVERY = 0.45
@@ -473,7 +491,8 @@ function Steerer:Stands (q)
 			maxs = Vector (maxs.x, maxs.y, SWEEP_HEIGHT),
 			mask = self.world.mask,
 			filter = self.ent
-		}).Hit then
+		}
+	).Hit then
 		return false
 	end
 	return util.TraceLine ({ start = at + self.footingAbove, endpos = at - self.footingBelow, mask = self.world.mask, filter = self.ent }).Hit
@@ -487,7 +506,8 @@ function Steerer:Reaches (p, q)
 			endpos = self:Vector (q) + self.lift,
 			mask = self.world.mask,
 			filter = self.ent
-		}).Hit
+		}
+	).Hit
 end
 
 -- The route with each point its body cannot stand on moved to where it can (StandPoints).
@@ -539,7 +559,8 @@ function Steerer:Steer (pos, point)
 				maxs = feelerMaxs,
 				mask = mask,
 				filter = ent
-			}).Hit
+			}
+		).Hit
 	end), false
 end
 
