@@ -565,12 +565,12 @@ function ENT:ClimbPathLadder(path)
 	local ladder, area = move.ladder, move.area
 	local down, halfWidth = move.type == Ladder.DOWN, math.max(maxs.x, maxs.y)
 	local landing = area:GetLandingNear(down and ladder:GetBottom() or ladder:GetTop(), halfWidth)
-	local climb = Ladder.Climb(ladder:GetClimbPoints(self:GetPos(), halfWidth, landing, down, Ladder.LIP))
+	local climb, duration = Ladder.Climb(ladder:GetClimbPoints(self:GetPos(), halfWidth, landing, down, Ladder.LIP))
 	local act, rate = self.state.body:LadderAnimation(down)
 	self:DebugStep("locomotion", "ladder", down and "down" or "up")
 	self:SetAngles(Angle(0, (-ladder:GetNormal()):Angle().y, 0))
 	self:StartClimb({
-		duration = climb.duration,
+		duration = duration,
 		curve = climb,
 		act = act,
 		rate = rate,

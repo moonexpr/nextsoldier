@@ -28,14 +28,13 @@ function CanMount (from, waypoint, height)
 	return dz > -height and dz < height
 end
 
--- Its climb along the points: a math.curve by share of their length, with its
--- duration at SPEED.
+-- Its climb along the points: a math.curve by share of their length, and its
+-- duration at SPEED (beside it: on a server the curve is a native userdata,
+-- which takes no fields of ours).
 function Climb (points)
 	local line = Polyline.New (points)
 	local length = line:Length ()
-	local climb = Curve.New (function (t) return line:PointAt (length * t) end)
-	climb.duration = length / SPEED
-	return climb
+	return Curve.New (function (t) return line:PointAt (length * t) end), length / SPEED
 end
 
 return _M
