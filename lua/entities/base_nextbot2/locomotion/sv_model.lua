@@ -38,12 +38,23 @@ end
 -- the walker goes round on the side its hull clears (PassBeside), to the floor beyond.
 BESIDE_TOP = 64
 
+-- Whether an area is a plateau: joined to some area, and every one it joins more than a jump
+-- below it (a pillar's top; not a scrap of a walkway, joined to the walkway at its level).
+local function Plateau (area, jumpHeight)
+	if #area.around == 0 then return false end
+	for _, z in ipairs (area.around) do
+		if area.z - z <= jumpHeight then return false end
+	end
+	return true
+end
+
 -- The tops gone round, id -> the way round's length past the link's: across the top's mean
--- side and out the walker's radius either side. areas: { id, sizeX, sizeY }s.
-function BesideTops (areas, radius)
+-- side and out the walker's radius either side. The small plateaus: areas: { id, sizeX, sizeY,
+-- z, around (the heights of the areas it joins) }s.
+function BesideTops (areas, radius, jumpHeight)
 	local tops = {}
 	for _, area in ipairs (areas) do
-		if area.sizeX <= BESIDE_TOP and area.sizeY <= BESIDE_TOP then
+		if area.sizeX <= BESIDE_TOP and area.sizeY <= BESIDE_TOP and Plateau (area, jumpHeight) then
 			tops [area.id] = (area.sizeX + area.sizeY) / 2 + 2 * radius
 		end
 	end

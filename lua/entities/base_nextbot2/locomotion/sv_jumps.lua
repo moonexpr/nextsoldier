@@ -173,14 +173,26 @@ end
 -- changes; a mesh's, shared by every bot.
 local tops, topsKey
 
-local function MeshTops(radius)
-	local key = navmesh.GetNavAreaCount() .. ":" .. radius
+local function MeshTops(radius, jumpHeight)
+	local key = navmesh.GetNavAreaCount() .. ":" .. radius .. ":" .. jumpHeight
 	if topsKey ~= key then
 		local areas = {}
 		for i, area in ipairs(navmesh.GetAllNavAreas()) do
-			areas[i] = { id = area:GetID(), sizeX = area:GetSizeX(), sizeY = area:GetSizeY() }
+			local around, seen = {}, {}
+			for _, list in ipairs({ area:GetAdjacentAreas(), area:GetIncomingConnections() }) do
+				for _, other in ipairs(list) do
+					if not seen[other] then
+						seen[other] = true
+						around[#around + 1] = other:GetCenter().z
+					end
+				end
+			end
+			areas[i] = {
+				id = area:GetID(), sizeX = area:GetSizeX(), sizeY = area:GetSizeY(),
+				z = area:GetCenter().z, around = around,
+			}
 		end
-		tops, topsKey = Model.BesideTops(areas, radius), key
+		tops, topsKey = Model.BesideTops(areas, radius, jumpHeight), key
 	end
 	return tops
 end
@@ -195,7 +207,7 @@ end
 function ENT:BesideTops()
 	if not self.LocomotionDefaults.PassBeside then return nil end
 	local jumps = self.state.jumps
-	local all = MeshTops(Radius(self))
+	local all = MeshTops(Radius(self), self.loco:GetJumpHeight())
 	if next(jumps.besideRefused) == nil then return all end
 	if jumps.besideToldKey ~= topsKey then
 		local told = {}
