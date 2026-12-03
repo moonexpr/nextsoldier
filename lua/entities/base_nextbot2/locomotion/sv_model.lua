@@ -32,6 +32,34 @@ function DetourBeside (from, to, center, extent, radius)
 	return { a, b }
 end
 
+-- An obstacle's top passed beside: where the mesh joins two floors only over a pillar's top (the
+-- generator's grid missed the floor beside it), a link up past the jump onto a top no wider
+-- than BESIDE_TOP either way is priced as the way round it (path cost's spec.passBeside), and
+-- the walker goes round on the side its hull clears (PassBeside), to the floor beyond.
+BESIDE_TOP = 64
+
+-- The tops gone round, id -> the way round's length past the link's: across the top's mean
+-- side and out the walker's radius either side. areas: { id, sizeX, sizeY }s.
+function BesideTops (areas, radius)
+	local tops = {}
+	for _, area in ipairs (areas) do
+		if area.sizeX <= BESIDE_TOP and area.sizeY <= BESIDE_TOP then
+			tops [area.id] = (area.sizeX + area.sizeY) / 2 + 2 * radius
+		end
+	end
+	return tops
+end
+
+-- The way round a top from `from` to `land`, the floor beyond: { from, beside, land }, beside
+-- it on the side nearer land that clear(a, b) (the walker's hull swept from a to b) passes,
+-- else the other; nil where neither does. top: { center, extent }; radius: the walker's.
+function PassBeside (from, land, top, radius, clear)
+	for _, side in ipairs (DetourBeside (from, land, top.center, top.extent, radius)) do
+		if clear (from, side) and clear (side, land) then return { from, side, land } end
+	end
+	return nil
+end
+
 -- Rappelling: a soldier falls as a player falls, but goes down a drop that
 -- would kill a player (one it would land from faster than
 -- nextbot2.body.noise's FATAL_FALL_SPEED, HL2's) no faster than
@@ -299,6 +327,8 @@ function PricedInLua (spec)
 	local limits = { jumpHeight = spec.jumpHeight, deathDropHeight = spec.deathDropHeight }
 	local bound, clearance, cost, sprints = spec.bound, spec.clearance, spec.cost, spec.sprints
 	local sprintJump, sprintTold, extra = spec.sprintJump, spec.sprintTold, spec.extra
+	-- the obstacles' tops it goes round, not over: the way round's length past the link's
+	local beside = spec.passBeside
 	-- what the annotations binding the bot say (info_annotator's For): the base rule's alone
 	local annotations = spec.annotations
 	if annotations and cost then
@@ -336,7 +366,14 @@ function PricedInLua (spec)
 		end
 		if cost then return cost (area, fromArea, ladder, elevator, length, fits) end
 		if fits == false then return -1 end
-		if not climbs and not Walkable (fromArea:ComputeAdjacentConnectionHeightChange (area), limits) then return -1 end
+		local round = 0
+		if not climbs then
+			local rise = fromArea:ComputeAdjacentConnectionHeightChange (area)
+			if not Walkable (rise, limits) then
+				round = rise > 0 and beside and beside [area:GetID ()]
+				if not round then return -1 end
+			end
+		end
 		if sprints then
 			local fromId, toId = fromArea:GetID (), area:GetID ()
 			local laid = sprints [fromId]
@@ -352,7 +389,7 @@ function PricedInLua (spec)
 		if more ~= nil and more < 0 then return -1 end
 		local link = climbs and ladder:GetLength ()
 			or length and length > 0 and length or area:GetCenter ():Distance (fromArea:GetCenter ())
-		return soFar + (link + (more or 0)) * factor
+		return soFar + (link + round + (more or 0)) * factor
 	end
 end
 

@@ -25,6 +25,20 @@ impl Limits {
     }
 }
 
+/// What a link's rise adds to its length: nothing for a rise it walks; for a rise past its jump
+/// onto an obstacle's top it goes round instead (`beside`: the way round's length past the
+/// link's, the spec's `passBeside[id]`), that; None where the rise refuses it. A drop past death
+/// is never gone round: it is no top.
+pub fn rise_extra(rise: f64, limits: &Limits, beside: Option<f64>) -> Option<f64> {
+    if limits.walkable(rise) {
+        return Some(0.0);
+    }
+    match beside {
+        Some(detour) if rise > 0.0 => Some(detour),
+        _ => None,
+    }
+}
+
 /// Whether a move whose search has spent `so_far` is past the search's `bound`: the cost
 /// refuses a route dearer than it (TF2's maxPathLength, made relative: Pursuit.SearchBound).
 pub fn past_bound(so_far: f64, bound: f64) -> bool {
@@ -74,6 +88,31 @@ mod tests {
     }
 
     #[test]
+    fn test_rise_extra_goes_round_a_named_top_and_nothing_else() {
+        assert_eq!(rise_extra(10.0, &LIMITS, None), Some(0.0), "walked");
+        assert_eq!(
+            rise_extra(10.0, &LIMITS, Some(30.0)),
+            Some(0.0),
+            "walked: no way round"
+        );
+        assert_eq!(
+            rise_extra(128.0, &LIMITS, None),
+            None,
+            "too high, no top named"
+        );
+        assert_eq!(
+            rise_extra(128.0, &LIMITS, Some(30.0)),
+            Some(30.0),
+            "gone round"
+        );
+        assert_eq!(
+            rise_extra(-250.0, &LIMITS, Some(30.0)),
+            None,
+            "a deadly drop is no top"
+        );
+    }
+
+    #[test]
     fn test_past_bound_refuses_only_beyond_it() {
         assert!(!past_bound(4096.0, 4096.0));
         assert!(past_bound(4096.5, 4096.0));
@@ -92,8 +131,16 @@ mod tests {
     fn test_base_price_scales_the_step_not_what_was_spent() {
         assert_eq!(base_price(100.0, 50.0, None, 2.0), 200.0, "avoided");
         assert_eq!(base_price(100.0, 50.0, None, 0.5), 125.0, "preferred");
-        assert_eq!(base_price(100.0, 50.0, Some(25.0), 2.0), 250.0, "the extra too");
-        assert_eq!(base_price(100.0, 50.0, Some(-1.0), 0.5), IMPASSABLE, "a refusal stays one");
+        assert_eq!(
+            base_price(100.0, 50.0, Some(25.0), 2.0),
+            250.0,
+            "the extra too"
+        );
+        assert_eq!(
+            base_price(100.0, 50.0, Some(-1.0), 0.5),
+            IMPASSABLE,
+            "a refusal stays one"
+        );
     }
 
     #[test]

@@ -26,6 +26,9 @@
 //!   annotations      what the annotations binding the bot say (`info_annotator`'s For):
 //!                    `closed[id]` refuses the area, `factors[id]` scales a step into it; read
 //!                    raw. The base rule's alone: a spec with `cost` prices its own (nil: none)
+//!   passBeside       the obstacles' tops the walker goes round, not over: `passBeside[id]` the
+//!                    way round's length past the link's, for a rise past its jump into that
+//!                    area; read raw. The base rule's (nil: none)
 //!
 //! An area is read one of two ways. Direct, where the binding read GMod's NavArea layout at bind
 //! (`area_layout`, win64's): GMod's own getter gives the CNavArea at the stack index, its id,
@@ -36,7 +39,9 @@
 //! native only Direct.
 
 use crate::memory::area_layout::AreaLayout;
-use crate::nb_locomotion::path_cost::{base_price, link_length, past_bound, Limits, IMPASSABLE};
+use crate::nb_locomotion::path_cost::{
+    base_price, link_length, past_bound, rise_extra, Limits, IMPASSABLE,
+};
 use foundation::lua::{
     api, push_str, raise_where, CFunction, GLOBALSINDEX, L, TBOOLEAN, TFUNCTION, TNIL, TNUMBER,
     TTABLE,
@@ -101,6 +106,7 @@ struct Spec {
     sprint_jump: bool,
     extra: bool,
     annotations: bool,
+    pass_beside: bool,
 }
 
 /// The cost function's upvalues: its Spec, the spec table, the sprint jumps it has been told.
@@ -180,6 +186,7 @@ unsafe extern "C-unwind" fn new(l: L) -> c_int {
         sprint_jump: spec_given(l, c"sprintJump", TFUNCTION, "a function"),
         extra: spec_given(l, c"extra", TFUNCTION, "a function"),
         annotations: spec_given(l, c"annotations", TTABLE, "a table"),
+        pass_beside: spec_given(l, c"passBeside", TTABLE, "a table"),
     };
     if spec.cost && spec.annotations {
         raise_where(
@@ -473,7 +480,11 @@ unsafe extern "C-unwind" fn price(l: L) -> c_int {
         return answer(l, IMPASSABLE);
     }
     let ladder = valid(l, LADDER);
-    let ids = if spec.clearance || spec.annotations || (spec.sprints && spec.cost.eq(&false)) {
+    let ids = if spec.clearance
+        || spec.annotations
+        || spec.pass_beside
+        || (spec.sprints && spec.cost.eq(&false))
+    {
         Some(areas.ids(l))
     } else {
         None
@@ -507,9 +518,18 @@ unsafe extern "C-unwind" fn price(l: L) -> c_int {
     let Some(limits) = spec.limits else {
         return answer(l, IMPASSABLE);
     };
-    if !ladder && !limits.walkable(areas.rise(l)) {
-        return answer(l, IMPASSABLE);
-    }
+    let rise = if ladder {
+        0.0
+    } else {
+        let beside = match (spec.pass_beside, ids) {
+            (true, Some((_, to))) => beside(l, to),
+            _ => None,
+        };
+        match rise_extra(areas.rise(l), &limits, beside) {
+            Some(rise) => rise,
+            None => return answer(l, IMPASSABLE),
+        }
+    };
     if let (true, Some(ids)) = (spec.sprints, ids) {
         if !sprint_allowed(l, &spec, ids) {
             return answer(l, IMPASSABLE);
@@ -545,7 +565,20 @@ unsafe extern "C-unwind" fn price(l: L) -> c_int {
     };
     let length = ((api.type_of)(l, LENGTH) == TNUMBER).then(|| (api.tonumber)(l, LENGTH));
     let link = link_length(ladder_length, length, || areas.centres(l));
-    answer(l, base_price(so_far, link, extra, factor))
+    answer(l, base_price(so_far, link + rise, extra, factor))
+}
+
+/// The way round the top `to` past the link (spec.passBeside), or None where it names none.
+/// Read raw.
+unsafe fn beside(l: L, to: f64) -> Option<f64> {
+    let api = api();
+    let top = (api.gettop)(l);
+    (api.getfield)(l, TABLE, c"passBeside".as_ptr());
+    (api.pushnumber)(l, to);
+    (api.rawget)(l, -2);
+    let detour = ((api.type_of)(l, -1) == TNUMBER).then(|| (api.tonumber)(l, -1));
+    (api.settop)(l, top);
+    detour
 }
 
 /// What the annotations say of the area a move enters.

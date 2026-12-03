@@ -136,11 +136,13 @@ function Loco:Hold(seconds, now) self.cooldowns:Extend(STILL, seconds) end
 function Loco:Traits(path)
 	local traits, born = self.traits, CurTime() - path:GetAge()
 	if traits and traits.path == path and math.abs(traits.born - born) < 0.001 then return traits end
-	traits = { path = path, born = born, ladder = false, climb = false, sprint = false }
+	traits = { path = path, born = born, ladder = false, climb = false, sprint = false, beside = false }
+	local bot = self.bot
 	local sprints, prior = navmesh.GetSprintLinks(), nil
 	for _, segment in ipairs(path:GetAllSegments() or {}) do
 		if IsValid(segment.ladder) then traits.ladder = true end
 		if segment.type == CLIMB_UP or segment.type == JUMP_OVER_GAP then traits.climb = true end
+		if segment.type == CLIMB_UP and bot:GoesRound(segment.area) then traits.beside = true end
 		local area = segment.area
 		if IsValid(area) then
 			local laid = prior and sprints[prior:GetID()]
@@ -391,6 +393,7 @@ function Loco:Move(mode, goal, tolerance, now)
 		bot:AttendAs("path", path:GetPositionOnPath(mode.lookahead) + LOOK_HEIGHT)
 	end
 	local traits = self:Traits(path)
+	if traits.beside and bot:PassBesidePathGoal(path) then return "moving" end
 	if traits.sprint and bot:SprintPathGoal(path) or traits.climb and bot:ClimbPathGoal(path) then
 		return "moving"
 	end
@@ -612,6 +615,8 @@ function ENT:PathCostSpec(cost, bound, links)
 		sprints = navmesh.GetSprintLinks(),
 		sprintJump = sprintJumps and function(fromId, toId) return self:SprintJumpOf(fromId, toId) ~= nil end or nil,
 		sprintTold = sprintJumps and self:SprintTold() or nil,
+		-- the small tops it goes round, not over (PassBeside)
+		passBeside = self:BesideTops(),
 		extra = self.OnComputePath ~= DEFAULT_ON_COMPUTE_PATH
 			and function(from, to, ladder) return self:OnComputePath(from, to, ladder) end or nil,
 		-- the base rule's alone: a mode's strategy prices its own steps

@@ -5,6 +5,8 @@
 -- (Jumps.New, a life's).
 
 local Leap = include("sv_leap.lua")
+local Model = include("sv_model.lua")
+local Polyline = math.polyline
 local Host = nextbot2.host
 local Cooldowns = timer.cooldowns
 
@@ -32,6 +34,8 @@ local HOP_SPEED = 200
 
 -- A model's point (x, y, z) as an engine Vector.
 local function V(p) return Vector(p.x, p.y, p.z) end
+-- An engine Vector as a model's point.
+local function Point(v) return { x = v.x, y = v.y, z = v.z } end
 
 local Jumps = {}
 
@@ -46,6 +50,10 @@ function Jumps.New()
 		-- its sprint verdicts (SprintTold), and what they were told for
 		sprintToldKey = nil,
 		sprintTold = nil,
+		-- the tops it found no way round (PassBesidePathGoal), its paths' passBeside without them
+		besideRefused = {},
+		besideTold = nil,
+		besideToldKey = nil,
 	}
 end
 
@@ -158,6 +166,93 @@ function ENT:ClimbPathGoal(path)
 	local height = onto.z - pos.z
 	if height > locomotion.ClimbLedgesMaxHeight or not self:OnStartClimbing(onto, height, false) then return false end
 	self:CustomClimbing(onto)
+	return self:IsClimbing()
+end
+
+-- The mesh's small tops, id -> the way round (sv_model's BesideTops), made again when the mesh
+-- changes; a mesh's, shared by every bot.
+local tops, topsKey
+
+local function MeshTops(radius)
+	local key = navmesh.GetNavAreaCount() .. ":" .. radius
+	if topsKey ~= key then
+		local areas = {}
+		for i, area in ipairs(navmesh.GetAllNavAreas()) do
+			areas[i] = { id = area:GetID(), sizeX = area:GetSizeX(), sizeY = area:GetSizeY() }
+		end
+		tops, topsKey = Model.BesideTops(areas, radius), key
+	end
+	return tops
+end
+
+local function Radius(bot)
+	local mins, maxs = bot:GetCollisionBounds()
+	return math.max(maxs.x - mins.x, maxs.y - mins.y) / 2
+end
+
+-- The tops its path goes round (its path cost's spec.passBeside): the mesh's, less those it
+-- found no way round; nil when its class goes round none (PassBeside).
+function ENT:BesideTops()
+	if not self.LocomotionDefaults.PassBeside then return nil end
+	local jumps = self.state.jumps
+	local all = MeshTops(Radius(self))
+	if next(jumps.besideRefused) == nil then return all end
+	if jumps.besideToldKey ~= topsKey then
+		local told = {}
+		for id, detour in pairs(all) do
+			if not jumps.besideRefused[id] then told[id] = detour end
+		end
+		jumps.besideTold, jumps.besideToldKey = told, topsKey
+	end
+	return jumps.besideTold
+end
+
+-- Whether the area is a top it goes round.
+function ENT:GoesRound(area)
+	local tops = self:BesideTops()
+	return tops ~= nil and IsValid(area) and tops[area:GetID()] ~= nil
+end
+
+-- A top its path's next goal climbs onto, gone round instead (PassBeside): from where it
+-- stands, beside the top on the side its hull clears, to the floor beyond, walked as a
+-- motion; its path planned again from there. Neither side clear, the top is refused it, and
+-- its path planned again without it. Whether it began.
+function ENT:PassBesidePathGoal(path)
+	local goal = path:GetCurrentGoal()
+	if not goal or goal.type ~= CLIMB_UP or not self:GoesRound(goal.area) then return false end
+	local pos = self:GetPos()
+	if (pos - goal.pos):Length2D() > CLIMB_REACH then return false end
+	local onTop = path:NextSegment(goal)
+	local beyond = onTop and path:NextSegment(onTop)
+	if not (beyond and IsValid(beyond.area)) then return false end
+	local top = goal.area
+	local center = top:GetCenter()
+	local land = beyond.area:GetClosestPointOnArea(center)
+	local hull = InsetHull(self)
+	local function Clear(a, b)
+		hull.start = V(a) + Vector(0, 0, 1)
+		return not self:_TraceHull(V(b) - V(a), hull).Hit
+	end
+	local extent = math.max(top:GetSizeX(), top:GetSizeY()) / 2
+	local around = { center = Point(center), extent = extent }
+	local route = Model.PassBeside(Point(pos), Point(land), around, Radius(self), Clear)
+	if not route then
+		self.state.jumps.besideRefused[top:GetID()] = true
+		self.state.jumps.besideToldKey = nil
+		self:DebugStep("locomotion", "beside", "no way round a top")
+		self:Repath()
+		return false
+	end
+	local line = Polyline.New(route)
+	local length = line:Length()
+	self:DebugStep("locomotion", "beside", "round a top")
+	self:FaceTowards(V(route[2]))
+	self:StartClimb({
+		duration = length / self.LocomotionDefaults.WalkSpeed,
+		at = function(t) return V(line:PointAt(t * length)) end,
+		jumps = false,
+		done = function() self:Repath() end,
+	})
 	return self:IsClimbing()
 end
 

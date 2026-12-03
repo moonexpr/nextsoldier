@@ -18,7 +18,9 @@ use crate::engine::{binding, entity_at};
 use crate::memory::hook::guard;
 use crate::memory::layout::{INEXTBOT_OFFSET, PLAYER_INEXTBOT_OFFSET};
 use crate::nb_locomotion::path_compute::ComputeLayout;
-use crate::nb_locomotion::path_cost::{base_price, link_length, past_bound, Limits, IMPASSABLE};
+use crate::nb_locomotion::path_cost::{
+    base_price, link_length, past_bound, rise_extra, Limits, IMPASSABLE,
+};
 use crate::nb_locomotion::path_cost_bind::{direct, Direct};
 use foundation::lua::{
     api, push_str, raise_where, GLOBALSINDEX, L, TBOOLEAN, TFUNCTION, TNIL, TNUMBER, TTABLE,
@@ -91,6 +93,8 @@ struct NativeCost {
     /// The annotations binding the bot (spec.annotations): its closed areas and its factors.
     closed: c_int,
     factors: c_int,
+    /// The obstacles' tops the walker goes round, not over (spec.passBeside): the way round.
+    beside: c_int,
     sprint_jump: bool,
     /// This search's own: whether the hull fits an area (by id: 0 unasked, 1 fits, 2 not), and
     /// whether an area leaves by any laid sprint jump (0 unasked, 1 none, 2 some).
@@ -310,13 +314,19 @@ unsafe fn price(
             return IMPASSABLE;
         }
     }
-    if ladder.is_null()
-        && !cost
-            .limits
-            .walkable(f64::from((cost.direct.height_change)(from, area)))
-    {
-        return IMPASSABLE;
-    }
+    let rise = if ladder.is_null() {
+        let beside = (cost.beside != 0).then(|| detour(l, cost, to_id)).flatten();
+        match rise_extra(
+            f64::from((cost.direct.height_change)(from, area)),
+            &cost.limits,
+            beside,
+        ) {
+            Some(rise) => rise,
+            None => return IMPASSABLE,
+        }
+    } else {
+        0.0
+    };
     if cost.sprints != 0 && sprint_allowed(l, cost, from_id, to_id) != Some(true) {
         return IMPASSABLE;
     }
@@ -332,7 +342,17 @@ unsafe fn price(
         let d = [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
         f64::from(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt()
     });
-    base_price(so_far, link, None, factor)
+    base_price(so_far, link + rise, None, factor)
+}
+
+/// The way round the top `to` (spec.passBeside), or None where it names none. Read raw.
+unsafe fn detour(l: L, cost: &NativeCost, to: u32) -> Option<f64> {
+    let api = api();
+    let top = (api.gettop)(l);
+    raw_number(l, cost.beside, f64::from(to));
+    let detour = ((api.type_of)(l, -1) == TNUMBER).then(|| (api.tonumber)(l, -1));
+    (api.settop)(l, top);
+    detour
 }
 
 /// The annotations' word on the area `to`: its factor (1: none), or None where it is closed.
@@ -440,15 +460,17 @@ unsafe extern "C-unwind" fn compute_path(l: L) -> c_int {
     let sprints = spec_kind(l, 4, c"sprints");
     let sprint_jump = spec_kind(l, 4, c"sprintJump");
     let annotated = spec_kind(l, 4, c"annotations");
+    let beside = spec_kind(l, 4, c"passBeside");
     if !matches!(clearance, TNIL | TTABLE)
         || !matches!(sprints, TNIL | TTABLE)
         || !matches!(annotated, TNIL | TTABLE)
+        || !matches!(beside, TNIL | TTABLE)
         || !matches!(sprint_jump, TNIL | TFUNCTION)
     {
         raise_where(
             l,
-            "ComputePath: spec.clearance, spec.sprints and spec.annotations are tables, \
-             spec.sprintJump a function"
+            "ComputePath: spec.clearance, spec.sprints, spec.annotations and spec.passBeside \
+             are tables, spec.sprintJump a function"
                 .into(),
         );
     }
@@ -486,6 +508,8 @@ unsafe extern "C-unwind" fn compute_path(l: L) -> c_int {
         (api.pushnil)(l);
     }
     (api.remove)(l, annotations);
+    // 12: the tops gone round (nil where absent)
+    raw_string(l, 4, c"passBeside");
     let slot = |index: c_int| {
         if (api.type_of)(l, index) == TTABLE {
             index
@@ -509,6 +533,7 @@ unsafe extern "C-unwind" fn compute_path(l: L) -> c_int {
         sprints: slot(9),
         closed: slot(10),
         factors: slot(11),
+        beside: slot(12),
         sprint_jump: sprint_jump == TFUNCTION,
         area_fits: Vec::new(),
         sprint_from: Vec::new(),
