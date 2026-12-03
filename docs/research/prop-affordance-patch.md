@@ -385,10 +385,7 @@ without which nothing can be thrown at it, caught, blocked or crushed.
 0. **Phase 1: does a punt hurt?** Whether a prop punted or thrown by the stock gravity gun damages
    a NextBot, how much at 700-1500 force, and by what damage type; and GMod's gravity gun
    constants and `GravGun*` hooks, read live. Then the physgun's question below, for phase 2.
-0. **Does the hammer hurt?** Whether a physgun-held prop pressed or swung into a NextBot deals
-   damage (crush, impact), how much at what speed, and whether pinning it against the world
-   kills it. If it does not, the player has no win, and the whole design waits on making it.
-   Then the hammer's lag: how far the held prop trails `e + d·aim` at given turning speeds, and
+0. **The hammer's lag** (phase 2; damage from held props is out of scope, §7): how far the held prop trails `e + d·aim` at given turning speeds, and
    how far the server's prop trails what the holder's client draws (`hit_audit`'s question, for
    props): the NPC dodges the server's hammer, the player aims the client's.
 4. **The grip.** Whether a NextBot can hold a `prop_physics` steadily at a pose by
@@ -429,8 +426,11 @@ server.
     where the player's hand goes, so the flight tracker's ballistic prediction is wrong for it.
     The tracker must mark held props (the pickup hooks say which) and the NPC answer them by
     position, not prediction: step clear, scale onto it, or shield.
-  - Crushing must hurt it: whether a NextBot takes `DMG_CRUSH` from a prop pressed on it by a
-    physgun, and how much, is unchecked.
+  - **Damage from held props is out of scope** (the operator, 2026-12-03: "Ignore held prop
+    damage"). Source's impact damage can refuse damage from a prop a player holds
+    (`FVPHYSICS_PLAYER_HELD` in `CalculatePhysicsImpactDamage`); whether it does for a NextBot,
+    and whether a held prop should hurt, are left open. The design does not wait on them: the
+    held prop is a threat to dodge and a surface to use, and damage comes from props in flight.
 - The NPC **cannot be frozen**: the gamemode refuses the physgun's freeze on it (GMod's
   `OnPhysgunFreeze`, from memory, unchecked).
 
