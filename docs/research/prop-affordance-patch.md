@@ -378,14 +378,13 @@ the way an NPC makes its own, `PhysicsInitShadow (true, false)` with its mass se
 175 health at 600, 1200 and 2000 u/s, against 5, 60 and 170), as `DMG_CRUSH` with the prop as
 attacker, with no damage computed in Lua. A shadow made with `(false, false)` (50000 kg) collides
 but takes none; one at the model's own 12.8 kg is struck repeatedly and takes ten times as much.
-**But the shove probe overturned the recipe:** any physics object on a stock NextBot (every shadow
-kind tried, its solid kept a box, its shadow synced each tick or not) makes it fall through the
-floor within seconds; the damage above came from a shadow left where the body had been placed,
-not one on the body. Nothing keeps a NextBot's shadow on it (an NPC's is synced by
-`CAI_BaseNPC`). So the physics body cannot simply be the NextBot's own physics object: either the
-fall is found and fixed in NextBot2's engine binding, or the shadow is carried by a **companion
-entity** (its own shadow at a body's mass, moved onto the NextBot every tick, its impact damage
-and collisions passed on), which leaves the NextBot's locomotion untouched.
+**And the shove probe:** the shadow does not move the body (a drum at 1200 u/s moves a shadowed
+NextBot no more than a plain one, 2 units), and nothing keeps it on the body: walking, it is left
+behind (214 units in 2 s) unless the NextBot moves it each tick (`UpdateShadow`, within 12.8 units
+at 120 u/s), as `CAI_BaseNPC` does for NPCs. A physics object does not make a NextBot fall; an
+earlier report that it did was the probe's own error, targets set in the air past the edge of
+`gm_flatgrass`'s spawn platform. So the recipe stands: an NPC's kind of shadow
+(`PhysicsInitShadow (true, false)`) at a body's mass, moved onto the body every tick.
 
 So the first piece of the NPC is not the patch: it is **a body the physics engine sees**, for
 every NextBot2 (a shadow kept on the hull, and impact damage reckoned from its contacts),
