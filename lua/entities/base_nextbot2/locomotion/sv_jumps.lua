@@ -170,13 +170,19 @@ function ENT:ClimbPathGoal(path)
 end
 
 -- The mesh's small tops, id -> the way round (sv_model's BesideTops), made again when the mesh
--- changes; a mesh's, shared by every bot.
-local tops, topsKey
+-- changes; a mesh's, shared by every bot. A mesh changed keeps its count where as many areas
+-- were made as removed, so the highest id is kept too: the engine gives a new area the next id.
+local tops, topsKey, topsHigh, topsMade
+
+local function MeshChanged(key)
+	if topsKey ~= key then return true end
+	return not IsValid(navmesh.GetNavAreaByID(topsHigh)) or IsValid(navmesh.GetNavAreaByID(topsHigh + 1))
+end
 
 local function MeshTops(radius, jumpHeight)
 	local key = navmesh.GetNavAreaCount() .. ":" .. radius .. ":" .. jumpHeight
-	if topsKey ~= key then
-		local areas = {}
+	if MeshChanged(key) then
+		local areas, high = {}, 0
 		for i, area in ipairs(navmesh.GetAllNavAreas()) do
 			local around, seen = {}, {}
 			for _, list in ipairs({ area:GetAdjacentAreas(), area:GetIncomingConnections() }) do
@@ -191,8 +197,12 @@ local function MeshTops(radius, jumpHeight)
 				id = area:GetID(), sizeX = area:GetSizeX(), sizeY = area:GetSizeY(),
 				z = area:GetCenter().z, around = around,
 			}
+			high = math.max(high, area:GetID())
 		end
-		tops, topsKey = Model.BesideTops(areas, radius, jumpHeight), key
+		-- a key of its own each time made, so a bot's tops less those refused are made again too
+		tops, topsHigh = Model.BesideTops(areas, radius, jumpHeight), high
+		topsKey = key
+		topsMade = (topsMade or 0) + 1
 	end
 	return tops
 end
@@ -209,14 +219,33 @@ function ENT:BesideTops()
 	local jumps = self.state.jumps
 	local all = MeshTops(Radius(self), self.loco:GetJumpHeight())
 	if next(jumps.besideRefused) == nil then return all end
-	if jumps.besideToldKey ~= topsKey then
+	if jumps.besideToldKey ~= topsMade then
 		local told = {}
 		for id, detour in pairs(all) do
 			if not jumps.besideRefused[id] then told[id] = detour end
 		end
-		jumps.besideTold, jumps.besideToldKey = told, topsKey
+		jumps.besideTold, jumps.besideToldKey = told, topsMade
 	end
 	return jumps.besideTold
+end
+
+-- The top a path's climb segment goes onto, and the area beyond it: in the path's segments,
+-- the climb's (its type and place), the area of the segment after it, then the first after
+-- that not the top. Nil where the path ends on the top.
+local function TopBeyond(segments, climb)
+	for i, segment in ipairs(segments) do
+		if segment.type == CLIMB_UP and segment.pos == climb.pos then
+			local onTop = segments[i + 1]
+			local top = onTop and onTop.area
+			if not IsValid(top) then return nil end
+			for j = i + 2, #segments do
+				local area = segments[j].area
+				if IsValid(area) and area ~= top then return top, area end
+			end
+			return nil
+		end
+	end
+	return nil
 end
 
 -- Whether the area is a top it goes round.
@@ -230,22 +259,25 @@ end
 -- motion; its path planned again from there. Neither side clear, the top is refused it, and
 -- its path planned again without it. Whether it began.
 function ENT:PassBesidePathGoal(path)
-	-- a climb's segment names the area climbed from; the top is the next segment's
+	-- a climb's segment names the area climbed from; the top is the next segment's, and the
+	-- floor beyond the first area after it that is not the top
 	local goal = path:GetCurrentGoal()
 	if not goal or goal.type ~= CLIMB_UP then return false end
-	local onTop = path:NextSegment(goal)
-	if not (onTop and self:GoesRound(onTop.area)) then return false end
 	local pos = self:GetPos()
 	if (pos - goal.pos):Length2D() > CLIMB_REACH then return false end
-	local beyond = path:NextSegment(onTop)
-	if not (beyond and IsValid(beyond.area)) then return false end
-	local top = onTop.area
+	local top, beyond = TopBeyond(path:GetAllSegments() or {}, goal)
+	if not (top and self:GoesRound(top) and beyond) then return false end
 	local center = top:GetCenter()
-	local land = beyond.area:GetClosestPointOnArea(center)
-	local hull = InsetHull(self)
+	local land = beyond:GetClosestPointOnArea(center)
+	local hull, swept = InsetHull(self), self.DebugTraced and {} or nil
 	local function Clear(a, b)
 		hull.start = V(a) + Vector(0, 0, 1)
-		return not self:_TraceHull(V(b) - V(a), hull).Hit
+		local tr = self:_TraceHull(V(b) - V(a), hull)
+		if swept then
+			swept[#swept + 1] = ("%.0f %.0f %.0f > %.0f %.0f %.0f%s"):format(a.x, a.y, a.z, b.x, b.y, b.z,
+				tr.Hit and (" hit %.0f %.0f %.0f"):format(tr.HitPos.x, tr.HitPos.y, tr.HitPos.z) or "")
+		end
+		return not tr.Hit
 	end
 	local extent = math.max(top:GetSizeX(), top:GetSizeY()) / 2
 	local around = { center = Point(center), extent = extent }
@@ -253,7 +285,7 @@ function ENT:PassBesidePathGoal(path)
 	if not route then
 		self.state.jumps.besideRefused[top:GetID()] = true
 		self.state.jumps.besideToldKey = nil
-		self:DebugStep("locomotion", "beside", "no way round a top")
+		if swept then self:DebugStep("locomotion", "beside", "no way round a top: " .. table.concat(swept, "; ")) end
 		self:Repath()
 		return false
 	end

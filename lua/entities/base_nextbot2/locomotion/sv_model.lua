@@ -61,12 +61,18 @@ function BesideTops (areas, radius, jumpHeight)
 	return tops
 end
 
--- The way round a top from `from` to `land`, the floor beyond: { from, beside, land }, beside
--- it on the side nearer land that clear(a, b) (the walker's hull swept from a to b) passes,
--- else the other; nil where neither does. top: { center, extent }; radius: the walker's.
+-- The way round a top from `from` to `land`, the floor beyond: { from, near, far, land }, beside
+-- it on the side nearer land that clear(a, b) (the walker's hull swept from a to b) passes, else
+-- the other, near and far level with its faces and out past them by the walker's radius, so no
+-- leg cuts a corner however close it starts; nil where neither side does. top: { center,
+-- extent }; radius: the walker's.
 function PassBeside (from, land, top, radius, clear)
+	local way = Geometry.Normalize ({ x = land.x - from.x, y = land.y - from.y, z = 0 })
+	if not way then return nil end
+	local along = Geometry.Scale (way, top.extent + radius)
 	for _, side in ipairs (DetourBeside (from, land, top.center, top.extent, radius)) do
-		if clear (from, side) and clear (side, land) then return { from, side, land } end
+		local near, far = Geometry.Sub (side, along), Geometry.Add (side, along)
+		if clear (from, near) and clear (near, far) and clear (far, land) then return { from, near, far, land } end
 	end
 	return nil
 end
