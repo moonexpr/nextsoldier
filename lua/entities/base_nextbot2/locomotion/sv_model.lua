@@ -114,6 +114,16 @@ function RappelAnchor (pos, leftGround, height)
 	return { x = pos.x, y = pos.y, z = pos.z + height }
 end
 
+-- After it sticks against what its nav mesh does not know (an entity enabled after the mesh was
+-- made), a body that climbs (ClimbLedges) looks ahead for a way over it for LOOK_AHEAD seconds,
+-- as TF2's PathFollower::Climbing looks each update; walking free, it traces nothing ahead.
+LOOK_AHEAD = 3
+
+-- Whether a body looks ahead now: it climbs, and it stuck at stuckAt (nil: not), within LOOK_AHEAD.
+function LooksAhead (climbs, stuckAt, now)
+	return climbs and stuckAt ~= nil and now - stuckAt < LOOK_AHEAD
+end
+
 -- A hard landing: a body is held to IMPACT_SPEED for IMPACT_RECOVERY seconds.
 IMPACT_SPEED = 100
 IMPACT_RECOVERY = 0.45

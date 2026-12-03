@@ -80,6 +80,9 @@ function Loco.New(bot)
 		end),
 		-- what it waits out (FAIL, STILL, IMPACT)
 		cooldowns = Cooldowns.New(CLOCK),
+		-- when it last stuck against what its mesh does not know, or nil: it looks ahead for a
+		-- way over for a while after (sv_model's LooksAhead)
+		stuckAt = nil,
 	}, Loco)
 	-- the engine its motion moves it through (sv_motion_engine), checked against its port
 	loco.engine = Motion.ENGINE:Check(MotionEngine.New(bot, loco))
@@ -404,6 +407,11 @@ function Loco:Move(mode, goal, tolerance, now)
 	if self.cooldowns:Active(STILL) then return "moving" end
 	motion.followedAt = now
 	if traits.ladder and bot:ClimbPathLadder(path) then return "moving" end
+	-- stuck a moment ago against what its mesh does not know: a way over it, looked for ahead
+	if Model.LooksAhead(bot.LocomotionDefaults.ClimbLedges, self.stuckAt, now) and bot:Vault() then
+		self.stuckAt = nil
+		return "moving"
+	end
 	path:Update(bot)
 	motion.followed = now
 	if not path:IsValid() then return goal == final and "reached" or "moving" end
@@ -413,6 +421,7 @@ function Loco:Move(mode, goal, tolerance, now)
 		-- until told otherwise, as TF2's ClearStuckStatus
 		bot.loco:ClearStuck()
 		bot:DebugStep("locomotion", "obstacle")
+		self.stuckAt = now
 		self:Repath()
 		return "obstacle"
 	end
