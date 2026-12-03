@@ -230,14 +230,16 @@ end
 -- motion; its path planned again from there. Neither side clear, the top is refused it, and
 -- its path planned again without it. Whether it began.
 function ENT:PassBesidePathGoal(path)
+	-- a climb's segment names the area climbed from; the top is the next segment's
 	local goal = path:GetCurrentGoal()
-	if not goal or goal.type ~= CLIMB_UP or not self:GoesRound(goal.area) then return false end
+	if not goal or goal.type ~= CLIMB_UP then return false end
+	local onTop = path:NextSegment(goal)
+	if not (onTop and self:GoesRound(onTop.area)) then return false end
 	local pos = self:GetPos()
 	if (pos - goal.pos):Length2D() > CLIMB_REACH then return false end
-	local onTop = path:NextSegment(goal)
-	local beyond = onTop and path:NextSegment(onTop)
+	local beyond = path:NextSegment(onTop)
 	if not (beyond and IsValid(beyond.area)) then return false end
-	local top = goal.area
+	local top = onTop.area
 	local center = top:GetCenter()
 	local land = beyond.area:GetClosestPointOnArea(center)
 	local hull = InsetHull(self)

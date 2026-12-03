@@ -139,10 +139,13 @@ function Loco:Traits(path)
 	traits = { path = path, born = born, ladder = false, climb = false, sprint = false, beside = false }
 	local bot = self.bot
 	local sprints, prior = navmesh.GetSprintLinks(), nil
+	local climbed = false
 	for _, segment in ipairs(path:GetAllSegments() or {}) do
 		if IsValid(segment.ladder) then traits.ladder = true end
 		if segment.type == CLIMB_UP or segment.type == JUMP_OVER_GAP then traits.climb = true end
-		if segment.type == CLIMB_UP and bot:GoesRound(segment.area) then traits.beside = true end
+		-- a climb's segment names the area climbed from; the one after it, the top
+		if climbed and bot:GoesRound(segment.area) then traits.beside = true end
+		climbed = segment.type == CLIMB_UP
 		local area = segment.area
 		if IsValid(area) then
 			local laid = prior and sprints[prior:GetID()]
