@@ -58,9 +58,6 @@ Load("nextbot2/world.lua")
 Load("nextbot2/world/doors.lua")
 Load("nextbot2/world/portal.lua")
 LoadServer("nextbot2/world/annotations.lua")
-LoadServer("nextbot2/world/nav_ladders.lua")
--- the map's func_simpleladders made nav ladders once its mesh has loaded (GMod's generator makes none)
-if SERVER then nextbot2.world.nav_ladders.Install(hook, timer) end
 
 -- What a head attends to: native where the binary put it at its global (it keeps
 -- the twin's contract), else its Lua twin, on the server alone: no client reads it.
