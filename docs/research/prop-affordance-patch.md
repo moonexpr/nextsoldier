@@ -363,6 +363,19 @@ gamemode's leave, and what `loco` does while it is held, must be read from the l
 
 ## 6. What to measure before a plan
 
+**Measured (2026-12-03, moonexpr/jaycemod's `.workbench/experiments/gravgun-probe`, stock GMod
+2026.09.17):** thrown props pass straight through a plain NextBot and hurt it at no speed (the
+operator's suspicion, confirmed: its body is a box for traces, which VPhysics does not see). A
+VPhysics shadow the size of its hull stops every drum dead, but still no damage reaches
+`OnInjured`: collision needs a shadow, and damage from props needs the NextBot to compute it
+itself. The gravity gun cannot hold a NextBot (nothing to grab); punting one deals 1 damage,
+`DMG_PHYSGUN | DMG_CRUSH`. GMod's gravity gun constants match the SDK's. `GravGunPickupAllowed`
+is polled every tick and `GravGunPunt` fires once a punt; pickup and drop are not yet observed.
+
+So the first piece of the NPC is not the patch: it is **a body the physics engine sees**, for
+every NextBot2 (a shadow kept on the hull, and impact damage reckoned from its contacts),
+without which nothing can be thrown at it, caught, blocked or crushed.
+
 1. **Cost of a world layer.** Down-traces per cell for a nav area's footprint at `c` = 8 and 16
    on the dev maps: traces per area, milliseconds per area in Lua and natively, total per map.
 2. **Prop density.** Props per 256-unit window along bots' routes on the maps played, asleep and
