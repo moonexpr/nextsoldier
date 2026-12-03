@@ -68,7 +68,7 @@ end
 -- What binds bot, as one told { version, closed, factors, must }.
 function ENT:For (bot)
 	local host = nextbot2.host and nextbot2.host.current
-	local team = host and host.TeamOf (bot) or bot:Team ()
+	local team = host and host:TeamOf (bot) or bot:Team ()
 	return self.set:For ({ class = bot:GetClass (), ent = bot, player = bot:IsPlayer (), team = team })
 end
 
