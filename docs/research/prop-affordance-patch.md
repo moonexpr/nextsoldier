@@ -372,6 +372,15 @@ itself. The gravity gun cannot hold a NextBot (nothing to grab); punting one dea
 `DMG_PHYSGUN | DMG_CRUSH`. GMod's gravity gun constants match the SDK's. `GravGunPickupAllowed`
 is polled every tick and `GravGunPunt` fires once a punt; pickup and drop are not yet observed.
 
+**And measured again, the shadow (same experiment, `shadow_probe.lua`):** a NextBot given a shadow
+the way an NPC makes its own, `PhysicsInitShadow (true, false)` with its mass set to a body's
+(85 kg), takes Source's own impact damage from thrown props, matching an `npc_citizen` (5, 25 and
+175 health at 600, 1200 and 2000 u/s, against 5, 60 and 170), as `DMG_CRUSH` with the prop as
+attacker, with no damage computed in Lua. A shadow made with `(false, false)` (50000 kg) collides
+but takes none; one at the model's own 12.8 kg is struck repeatedly and takes ten times as much.
+Left open: two shadowed variants were found 110-267 units from where they were set; whether the
+shadow shoves the body is the next question.
+
 So the first piece of the NPC is not the patch: it is **a body the physics engine sees**, for
 every NextBot2 (a shadow kept on the hull, and impact damage reckoned from its contacts),
 without which nothing can be thrown at it, caught, blocked or crushed.
