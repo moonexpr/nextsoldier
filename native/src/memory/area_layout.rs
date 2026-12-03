@@ -33,12 +33,25 @@ pub struct AreaLayout {
     pub center: usize,
 }
 
-/// `mov ecx, imm32` then `call rel32`: the getter asked for the area at stack index `index`.
-/// The call's target, and where the code after it begins.
+/// The getter asked for the area at stack index `index`: `mov ecx, imm32` then `call rel32`, or
+/// (2026.12.03's build) the index put in another register first, `mov r32, imm32; mov ecx, r32;
+/// call rel32`. The call's target, and where the code after it begins.
 fn getter_call(code: &[u8], rva: usize, index: u8) -> Option<(usize, usize)> {
-    let wanted = [0xB9, index, 0, 0, 0, 0xE8];
-    let at = code.windows(wanted.len()).position(|w| w == wanted)?;
-    let call = at + 5;
+    let imm = [index, 0, 0, 0];
+    let call = (0..code.len()).find_map(|at| {
+        let op = *code.get(at)?;
+        if op == 0xB9 && code.get(at + 1..at + 5)? == imm && *code.get(at + 5)? == 0xE8 {
+            return Some(at + 5);
+        }
+        // mov r32, imm32 (not ecx), then mov ecx, r32 as 8B C8+r or 89 C1+8r
+        if !(0xB8..=0xBF).contains(&op) || op == 0xB9 || code.get(at + 1..at + 5)? != imm {
+            return None;
+        }
+        let reg = op - 0xB8;
+        let moves = [[0x8B, 0xC8 | reg], [0x89, 0xC1 | (reg << 3)]];
+        let pair = code.get(at + 5..at + 7)?;
+        (moves.iter().any(|m| m == pair) && *code.get(at + 7)? == 0xE8).then_some(at + 7)
+    })?;
     let rel = i32::from_le_bytes(code.get(call + 1..call + 5)?.try_into().ok()?);
     let after = call + 5;
     Some(((rva + after).wrapping_add_signed(rel as isize), after))
@@ -91,6 +104,23 @@ fn area_method<'a>(
         .ok_or_else(|| format!("no NavArea:{name} calling the area getter"))
 }
 
+/// The 64-bit register `mov r64, rax` at `at` puts the getter's answer in (0 to 15), or none.
+fn held_in(code: &[u8], at: usize) -> Option<u8> {
+    let rex = *code.get(at)?;
+    let modrm = *code.get(at + 2)?;
+    if !matches!(rex, 0x48 | 0x4C) || *code.get(at + 1)? != 0x8B || modrm & 0xC7 != 0xC0 {
+        return None;
+    }
+    let reg = (modrm >> 3) & 7;
+    Some(if rex == 0x4C { reg + 8 } else { reg })
+}
+
+/// `mov rcx, r64`: the register `reg` (0 to 15) made a call's `this`.
+fn as_this(reg: u8) -> [u8; 3] {
+    let rex = if reg >= 8 { 0x49 } else { 0x48 };
+    [rex, 0x8B, 0xC8 | (reg & 7)]
+}
+
 /// The layout as the binary has it, or what it no longer holds.
 pub fn read(image: &Image) -> Result<AreaLayout, String> {
     let cost = image
@@ -123,8 +153,13 @@ pub fn read(image: &Image) -> Result<AreaLayout, String> {
             "ComputeAdjacentConnectionHeightChange's second area is another getter's".into(),
         );
     }
-    // mov rcx, rsi (the first area as this), then within a few instructions call rel32
-    let this = [0x48, 0x8B, 0xCE];
+    // the first area kept in a register (`mov rsi, rax`, or rbp in 2026.12.03's build), then
+    // `mov rcx, that register` (the first area as this), then within a few instructions call rel32
+    let (_, first) = getter_call(code, rise_rva, 1)
+        .ok_or("ComputeAdjacentConnectionHeightChange asks no first area")?;
+    let kept = held_in(code, first)
+        .ok_or("ComputeAdjacentConnectionHeightChange keeps its first area in no register")?;
+    let this = as_this(kept);
     let at = code[after..]
         .windows(this.len())
         .position(|w| w == this)
@@ -210,6 +245,35 @@ mod tests {
         );
     }
 
+    /// GetCostSoFar's bytes from server.dll (2026.12.03, x86-64), at 0x15CEF0: the index put in
+    /// ebx and moved to ecx before the call.
+    const COST_SO_FAR_2026_12: [u8; 123] = [
+        0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0x59, 0x78, 0x48, 0x8B, 0xD1, 0x48, 0x8B,
+        0xCB, 0x48, 0x8B, 0x03, 0xFF, 0x90, 0x90, 0x01, 0x00, 0x00, 0x48, 0x8B, 0x03, 0x48, 0x8B,
+        0xCB, 0xFF, 0x90, 0xD0, 0x01, 0x00, 0x00, 0x48, 0x85, 0xC0, 0x75, 0x06, 0x48, 0x83, 0xC4,
+        0x20, 0x5B, 0xC3, 0xBB, 0x01, 0x00, 0x00, 0x00, 0x8B, 0xCB, 0xE8, 0xE4, 0x4E, 0x00, 0x00,
+        0x48, 0x8B, 0x0D, 0xFD, 0xD8, 0xC4, 0x00, 0x48, 0x85, 0xC0, 0x75, 0x1A, 0x48, 0x8B, 0x01,
+        0x48, 0x8D, 0x15, 0x1E, 0xD6, 0x76, 0x00, 0xFF, 0x90, 0xF0, 0x02, 0x00, 0x00, 0x33, 0xDB,
+        0x8B, 0xC3, 0x48, 0x83, 0xC4, 0x20, 0x5B, 0xC3, 0xF3, 0x0F, 0x10, 0x48, 0x48, 0x48, 0x8B,
+        0x11, 0x0F, 0x5A, 0xC9, 0xFF, 0x92, 0xF0, 0x00, 0x00, 0x00, 0x8B, 0xC3, 0x48, 0x83, 0xC4,
+        0x20, 0x5B, 0xC3,
+    ];
+
+    #[test]
+    fn test_getter_call_reads_an_index_moved_through_another_register() {
+        let (target, after) = getter_call(&COST_SO_FAR_2026_12, 0x15CEF0, 1).unwrap();
+        assert_eq!(target, 0x161E10);
+        assert_eq!(after, 0x3C);
+        assert_eq!(
+            first_rax_operand(&COST_SO_FAR_2026_12, after, &[0xF3, 0x0F, 0x10]),
+            Some(0x48)
+        );
+        assert_eq!(getter_call(&COST_SO_FAR_2026_12, 0x15CEF0, 2), None);
+        let mut other = COST_SO_FAR_2026_12;
+        other[0x36] = 0xCA; // mov ecx, edx: not the register given the index
+        assert_eq!(getter_call(&other, 0x15CEF0, 1), None);
+    }
+
     #[test]
     fn test_the_cost_so_far_is_the_float_read_after_the_getter() {
         let (_, after) = getter_call(&COST_SO_FAR, 0x158DD0, 1).unwrap();
@@ -225,6 +289,34 @@ mod tests {
         assert_eq!(rax_displacement(&[0x90, 0xC0, 0, 0, 0], 0), Some((0xC0, 5)));
         assert_eq!(rax_displacement(&[0x08], 0), None, "no displacement");
         assert_eq!(rax_displacement(&[0x49, 0x30], 0), None, "rcx, not rax");
+    }
+
+    #[test]
+    fn test_held_in_reads_the_register_given_the_getters_answer() {
+        assert_eq!(
+            held_in(&[0x48, 0x8B, 0xF0], 0),
+            Some(6),
+            "mov rsi, rax (2026.04.29)"
+        );
+        assert_eq!(
+            held_in(&[0x48, 0x8B, 0xE8], 0),
+            Some(5),
+            "mov rbp, rax (2026.12.03)"
+        );
+        assert_eq!(held_in(&[0x4C, 0x8B, 0xF0], 0), Some(14), "mov r14, rax");
+        assert_eq!(
+            held_in(&[0x48, 0x8B, 0xF1], 0),
+            None,
+            "mov rsi, rcx: not the answer"
+        );
+        assert_eq!(held_in(&[0x48, 0x85, 0xC0], 0), None, "test rax, rax");
+    }
+
+    #[test]
+    fn test_as_this_moves_the_register_into_rcx() {
+        assert_eq!(as_this(6), [0x48, 0x8B, 0xCE], "mov rcx, rsi");
+        assert_eq!(as_this(5), [0x48, 0x8B, 0xCD], "mov rcx, rbp");
+        assert_eq!(as_this(14), [0x49, 0x8B, 0xCE], "mov rcx, r14");
     }
 
     #[test]
@@ -264,7 +356,7 @@ mod tests {
         assert_eq!(layout.id, 0xC0);
         assert_eq!(layout.cost_so_far, 0x48);
         assert_eq!(layout.center, 0x30);
-        assert_eq!(layout.get_area, 0x15D550);
-        assert_eq!(layout.height_change, 0x91B20);
+        assert_eq!(layout.get_area, 0x161E10);
+        assert_eq!(layout.height_change, 0x92D20);
     }
 }

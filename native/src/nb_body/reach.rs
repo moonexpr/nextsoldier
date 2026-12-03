@@ -121,7 +121,24 @@ fn nth_call(code: &[u8], from: usize, nth: usize) -> Option<usize> {
     Some((from as i64 + at as i64 + 5 + relative as i64) as usize)
 }
 
-const GLUE_BYTES: usize = 200;
+/// Whether one of code's relative calls lands on `getter`'s exact bytes. Every 0xE8 is taken
+/// for a call, as `nth_call` does, so a displacement holding one (2026.12.03's Team has
+/// `mov rdx, [rip + 0xbdb5e8]` before its getter's call) only adds a candidate, which must
+/// still land on the getter itself.
+fn calls_getter<'a>(
+    code: &[u8],
+    from: usize,
+    code_at: impl Fn(usize) -> Option<&'a [u8]>,
+    getter: &[u8],
+) -> bool {
+    (0..)
+        .map_while(|nth| nth_call(code, from, nth))
+        .any(|target| code_at(target) == Some(getter))
+}
+
+/// How much of a glue method is read: 2026.12.03's GetVelocity reads the velocity at +0xC7, its
+/// instruction ending at +0xCF, past the 200 bytes that held 2026.04.29's.
+const GLUE_BYTES: usize = 0x100;
 /// What the field's getter is: `mov eax, dword ptr [rcx + field]; ret`.
 const GET_TEAM: [u8; 7] = x86::returns_dword_at(ENTITY_TEAM);
 
@@ -136,8 +153,12 @@ pub fn read(image: &Image) -> Result<Reach, String> {
         .lua_method("Team")
         .ok_or("Team is not among server.dll's Lua methods")?;
     let team = method(image, "Team", GLUE_BYTES)?;
-    let getter = nth_call(&team, team_rva, 1).ok_or("Team calls nothing")?;
-    if image.code(getter, GET_TEAM.len()) != Some(&GET_TEAM[..]) {
+    if !calls_getter(
+        &team,
+        team_rva,
+        |rva| image.code(rva, GET_TEAM.len()),
+        &GET_TEAM,
+    ) {
         return Err(format!(
             "Team no longer reads its field at {ENTITY_TEAM:#x}"
         ));
@@ -212,7 +233,7 @@ mod tests {
         let image = Image::parse(&bytes, None).unwrap();
         let reach = read(&image).unwrap();
         assert_eq!(
-            reach.set_eye_angles, 0x3F_8390,
+            reach.set_eye_angles, 0x3F_4F40,
             "the build these were read from"
         );
         assert!(
@@ -225,46 +246,78 @@ mod tests {
             "CGMOD_Player and the bot player"
         );
         assert_eq!(
-            reach.calc_abs_velocity, 0x2D_AED0,
+            reach.calc_abs_velocity, 0x2D_D250,
             "CalcAbsoluteVelocity, as GetVelocity calls it in the build read"
         );
     }
 
-    /// GetVelocity's bytes in the build read (server.dll, 2026.04.29), from its eflags test to its
-    /// read of the velocity's x, at rva 0x18C5BE.
+    /// GetVelocity's bytes in the build read (server.dll, 2026.12.03, x86-64), from its eflags test
+    /// to its read of the velocity's x, at rva 0x1953E2.
     const GET_VELOCITY: [u8; 29] = [
-        0x8B, 0x83, 0x90, 0x01, 0x00, 0x00, 0xC1, 0xE8, 0x0C, 0xA8, 0x01, 0x74, 0x08, 0x48, 0x8B,
-        0xCB, 0xE8, 0xFD, 0xE8, 0x14, 0x00, 0xF3, 0x0F, 0x10, 0x83, 0xD4, 0x02, 0x00, 0x00,
+        0x8B, 0x83, 0x98, 0x01, 0x00, 0x00, 0xC1, 0xE8, 0x0C, 0xA8, 0x01, 0x74, 0x08, 0x48, 0x8B,
+        0xCB, 0xE8, 0x59, 0x7E, 0x14, 0x00, 0xF3, 0x0F, 0x10, 0x83, 0xDC, 0x02, 0x00, 0x00,
     ];
 
     #[test]
     fn test_calc_abs_velocity_call_lands_where_getvelocity_calls_it() {
         assert_eq!(
-            calc_abs_velocity_call(&GET_VELOCITY, 0x18_C5BE),
-            Some(0x2D_AED0)
+            calc_abs_velocity_call(&GET_VELOCITY, 0x19_53E2),
+            Some(0x2D_D250)
         );
         let mut other_field = GET_VELOCITY;
-        other_field[25] = 0xD8;
+        other_field[25] = 0xE0;
         assert_eq!(
-            calc_abs_velocity_call(&other_field, 0x18_C5BE),
+            calc_abs_velocity_call(&other_field, 0x19_53E2),
             None,
             "another velocity"
         );
         let mut no_test = GET_VELOCITY;
-        no_test[2] = 0x94;
+        no_test[2] = 0x90;
         assert_eq!(
-            calc_abs_velocity_call(&no_test, 0x18_C5BE),
+            calc_abs_velocity_call(&no_test, 0x19_53E2),
             None,
             "another flags field"
         );
     }
 
+    /// Team's bytes from server.dll (2026.12.03, x86-64), at 0x1CF1D0, to its getter's call:
+    /// its first call is the entity's, then a displacement holding 0xE8 (at +0x74), then the
+    /// getter's, at +0x7E to 0x2E28C0.
+    const TEAM_2026_12: [u8; 131] = [
+        0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0x59, 0x78, 0x48, 0x8B, 0xD1, 0x48, 0x8B,
+        0xCB, 0x48, 0x8B, 0x03, 0xFF, 0x90, 0x90, 0x01, 0x00, 0x00, 0x48, 0x8B, 0x03, 0x48, 0x8B,
+        0xCB, 0xFF, 0x90, 0xD0, 0x01, 0x00, 0x00, 0x48, 0x85, 0xC0, 0x75, 0x06, 0x48, 0x83, 0xC4,
+        0x20, 0x5B, 0xC3, 0x33, 0xD2, 0x48, 0x89, 0x7C, 0x24, 0x30, 0x8D, 0x4A, 0x01, 0xE8, 0x71,
+        0x55, 0xFD, 0xFF, 0x48, 0x8B, 0xF8, 0x48, 0x85, 0xC0, 0x74, 0x10, 0x48, 0x8B, 0x00, 0x48,
+        0x8B, 0xCF, 0xFF, 0x90, 0x88, 0x02, 0x00, 0x00, 0x84, 0xC0, 0x75, 0x1A, 0x48, 0x8B, 0x0D,
+        0x02, 0xB6, 0xBD, 0x00, 0x48, 0x8D, 0x15, 0xDB, 0x65, 0x70, 0x00, 0x4C, 0x8B, 0x01, 0x41,
+        0xFF, 0x90, 0xF0, 0x02, 0x00, 0x00, 0x33, 0xFF, 0x48, 0x8B, 0x15, 0xE8, 0xB5, 0xBD, 0x00,
+        0x48, 0x8B, 0xCF, 0x48, 0x8B, 0x1A, 0xE8, 0x6D, 0x36, 0x11, 0x00,
+    ];
+
+    #[test]
+    fn test_calls_getter_finds_the_getter_past_a_displacement_holding_e8() {
+        let getter = x86::returns_dword_at(0x2AC);
+        let at = |rva: usize| (rva == 0x2E28C0).then_some(&getter[..]);
+        assert!(calls_getter(&TEAM_2026_12, 0x1CF1D0, at, &getter));
+        assert_ne!(
+            nth_call(&TEAM_2026_12, 0x1CF1D0, 1),
+            Some(0x2E28C0),
+            "the second 0xE8 is the displacement's, not the getter's call"
+        );
+        let other = x86::returns_dword_at(0x2A4);
+        assert!(
+            !calls_getter(&TEAM_2026_12, 0x1CF1D0, at, &other),
+            "a getter of another field is not Team's"
+        );
+    }
+
     #[test]
     fn test_reads_on_ground_only_the_exact_read() {
-        let exact = [0x0F, 0xB6, 0x93, 0x94, 0x01, 0x00, 0x00, 0x80, 0xE2, 0x01];
+        let exact = [0x0F, 0xB6, 0x93, 0x9C, 0x01, 0x00, 0x00, 0x80, 0xE2, 0x01];
         assert!(reads_on_ground(&exact));
         let mut moved = exact;
-        moved[3] = 0x98;
+        moved[3] = 0x94;
         assert!(!reads_on_ground(&moved), "another field");
         let mut other_bit = exact;
         other_bit[9] = 0x02;
@@ -293,11 +346,11 @@ mod tests {
     #[test]
     fn test_alive_reads_field_only_the_exact_read() {
         let exact = [
-            0x80, 0xB9, 0x68, 0x01, 0x00, 0x00, 0x00, 0x0F, 0x94, 0xC0, 0xC3,
+            0x80, 0xB9, 0x70, 0x01, 0x00, 0x00, 0x00, 0x0F, 0x94, 0xC0, 0xC3,
         ];
         assert!(alive_reads_field(&exact));
         let mut moved = exact;
-        moved[2] = 0x70;
+        moved[2] = 0x68;
         assert!(!alive_reads_field(&moved), "another field");
         assert!(!alive_reads_field(&exact[..10]), "cut short");
     }

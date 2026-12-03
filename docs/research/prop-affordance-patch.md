@@ -386,6 +386,18 @@ earlier report that it did was the probe's own error, targets set in the air pas
 `gm_flatgrass`'s spawn platform. So the recipe stands: an NPC's kind of shadow
 (`PhysicsInitShadow (true, false)`) at a body's mass, moved onto the body every tick.
 
+**And on base_nextbot2 itself (`nb2_probe.lua`, GMod 2026.12.03 x86-64, the Windows server under
+Wine, the binding ported to that build):** the probes above ran on a stock `base_nextbot`;
+this one ran on `npc_pathfollower`, walking its path at 90 u/s on the native locomotion. A plain
+one is not there for props (drums at 600, 1200, 2000 u/s fly on 243, 516, 808 units; no damage).
+With the recipe (`PhysicsInitShadow (true, false)`, 85 kg, `UpdateShadow` each `Think`) it loses
+5, 55, 110 health at rest and the same 5, 55, 110 while walking, against `npc_citizen`'s 5, 55,
+155 at rest, all `DMG_CRUSH` from the prop; its shadow trails the walking body by at most 11
+units. The recipe holds for NextBot2's damage as it held for a stock NextBot. Not measured here:
+whether a struck NextBot2 strays from its path (the shove probe's question, asked of a stock
+NextBot only), a shadow kept on a body that runs, climbs, vaults or is moved by `SetPos`, and what
+a shadow does to the bot's own traces against props it walks into.
+
 So the first piece of the NPC is not the patch: it is **a body the physics engine sees**, for
 every NextBot2 (a shadow kept on the hull, and impact damage reckoned from its contacts),
 without which nothing can be thrown at it, caught, blocked or crushed.

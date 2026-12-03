@@ -51,7 +51,7 @@ NextSoldier has two kinds of soldier:
   `BehaveStart` or `BehaveUpdate` runs. `CLuaNextBot::Spawn` resets the
   intention before it calls Lua's `Initialize`, so the root holds for the
   bot's life (read from `server.dll`: slot 22 calls the base `Spawn`, whose
-  `INextBot::Reset` is `[rcx+0x2240]`'s slot 42, before `"Initialize"`). The
+  `INextBot::Reset` is `[rcx+0x2238]`'s slot 42, before `"Initialize"`). The
   legs, the second Behavior (`ENT.Legs`, `engine.InsertGroup`), give the
   intention a copy of its vtable whose `NextContainedResponder` answers them
   after the primary and whose `Update` runs GMod's own and then them: the
@@ -464,14 +464,14 @@ binary, not from headers ([layout.rs L1-L5](../native/src/memory/layout.rs#L1-L5
 
 | Object | Size | Fields we use | Source |
 |---|---|---|---|
-| `CLuaNextBot` | — | `INextBot` subobject at `+0x2240` | [layout.rs L49-L51](../native/src/memory/layout.rs#L49-L51) |
-| `NextBotPlayer<CGMOD_Player>` | — | `INextBot` at `+0x32C0` | [layout.rs L78](../native/src/memory/layout.rs#L78) |
+| `CLuaNextBot` | — | `INextBot` subobject at `+0x2238` (`+0x2240` before GMod 2026.12.03) | [layout.rs L49-L51](../native/src/memory/layout.rs#L49-L51) |
+| `NextBotPlayer<CGMOD_Player>` | — | `INextBot` at `+0x32F8` (`+0x32C0` before GMod 2026.12.03) | [layout.rs L78](../native/src/memory/layout.rs#L78) |
 | `CLuaNextBotIntention` | — | its `Behavior*` at `+0x28`; `IContextualQuery` vtable at `+0x20` | [layout.rs L53-L57, L85](../native/src/memory/layout.rs#L53-L57) |
 | `INextBotComponent` (and our shadow of it) | 6 words (`0x30`) | vtable `+0`, update interval `f32 +0x0C`, bot `+0x10`, query vtable `+0x20`, behavior `+0x28` | [layout.rs L72-L87](../native/src/memory/layout.rs#L72-L87) |
 | `Behavior<CLuaNextBot>` | 14 words (`0x70`) | two vtables (`+0`, `+8`), root action `+0x10`, last actor `+0x48` | [layout.rs L66-L70](../native/src/memory/layout.rs#L66-L70) |
 | `Action<CLuaNextBot>` | `0x68` | see below | [layout.rs L123-L137](../native/src/memory/layout.rs#L123-L137) |
 | `CGlobalEntityList` | — | `CEntInfo[]` at `+8`, `0x20` per entry, entity pointer first | [layout.rs L89-L93](../native/src/memory/layout.rs#L89-L93) |
-| `CBaseEntity` | — | `m_iTeamNum` at `+0x2A4`; virtual slots 66 (`IsAlive`), 81 (`IsPlayer`), 132 (`EyePosition`), 133 (`EyeAngles`) | [layout.rs L42-L47](../native/src/memory/layout.rs#L42-L47) |
+| `CBaseEntity` | — | `m_iTeamNum` at `+0x2AC` (`+0x2A4` before GMod 2026.12.03); virtual slots 66 (`IsAlive`), 81 (`IsPlayer`), 132 (`EyePosition`), 133 (`EyeAngles`) | [layout.rs L42-L47](../native/src/memory/layout.rs#L42-L47) |
 
 `Action<CLuaNextBot>` as `#[repr(C)]`
 ([layout.rs L123-L137](../native/src/memory/layout.rs#L123-L137)), with offsets
@@ -560,10 +560,26 @@ the virtual getters' code (`+0x28`, `+0x10`, `+0x20`, `+0x8`, `+0xC`,
 
 | | linux64 | win64 |
 |---|---|---|
-| `INextBot` in a `CLuaNextBot` | `+0x2250` | `+0x2240` |
-| `INextBot` in a `NextBotPlayer<CGMOD_Player>` | `+0x3310` | `+0x32C0` |
+| `INextBot` in a `CLuaNextBot` | `+0x2250` | `+0x2240` (2026.12.03: `+0x2238`) |
+| `INextBot` in a `NextBotPlayer<CGMOD_Player>` | `+0x3310` | `+0x32C0` (2026.12.03: `+0x32F8`) |
 | `IContextualQuery` in an `IIntention` | `+0x20` | `+0x20` |
 | `Action` and `IVision` slots | win64's + 1 past the destructor | as `layout.rs` |
+
+**GMod 2026.12.03 (x86-64, exe build Dec 2 2026).** The update moved the classes under the
+binding, and its checks refused the build. Read from the new `server.dll` (its RTTI, send tables
+and the Lua methods' code): `CBaseEntity`'s fields the binding reads all moved by +8
+(`m_lifeState` 0x170, `m_iEFlags` 0x198, `m_fFlags` 0x19C, `m_iTeamNum` 0x2AC,
+`m_vecAbsVelocity` 0x2DC); `CLuaNextBot`'s `INextBot` by -8 (0x2238); the bot player's `INextBot`
+to 0x32F8 and its `INextBotPlayerInput` to 0x3380. The slots, the NextBot classes' own fields,
+`CNavArea`'s (`m_id` 0xC0, `m_costSoFar` 0x48, `m_center` 0x30), the path's and the ladder's
+length (0x18) did not move. Four readers had matched the old build's register choices, not
+its meaning, and now read either: the area getter's index loaded through another register,
+the first area kept in `rbp` rather than `rsi`, the ladder in `rsi` rather than `rbp`, and
+`IVision`'s `TEAM_ANY` compare in `r15d` rather than `r14d`. `Team`'s check now looks for a
+call landing on its getter, since a displacement holding `0xE8` made the old count of calls
+pick the wrong one. The layout records (`native/layout/*.json`) still hold 2026.04.29's build:
+`nextbot_layout.py read` needs TF2's `server_srv.so` to name the linux64 slots, which this port
+did not fetch.
 
 **Compiled from the SDK.** The binaries are one witness; the compiler is
 another. jaycemod's `.workbench/bin/sdk_layout.py` compiles a probe of the
@@ -1174,7 +1190,7 @@ its page, is left out.
    binding's own fields sit after `size`. A file that does not fit (unaligned,
    overlapping, past the size) refuses the binding with its reason. The entity
    fields are held to the binary statically: `IsAlive` read as
-   `m_lifeState` (0x168) and `IsPlayer` as GMod's two player classes' vtables
+   `m_lifeState` (0x170; 0x168 before GMod 2026.12.03) and `IsPlayer` as GMod's two player classes' vtables
    where both check out at bind (`reach.rs`), and every SendProp of
    `m_lifeState`/`m_iTeamNum` puts them there (`Image::send_prop_offsets`).
    `ILocomotion`'s 103 slots are named in `layout.rs` and held to the binary

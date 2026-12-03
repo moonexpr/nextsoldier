@@ -16,10 +16,10 @@ use crate::memory::x86;
 use std::ffi::CString;
 
 /// Where `INextBotPlayerInput` sits in a NextBot player.
-pub const OFFSET: usize = 0x3348;
+pub const OFFSET: usize = 0x3380;
 /// Its vtable's slots, the SDK's but for `SpecialFire` (slot 24 `SetButtonScale`).
 pub const SLOTS: usize = 25;
-/// Where the pressed buttons' word sits in it (the player's `+0x3350`).
+/// Where the pressed buttons' word sits in it (the player's `+0x3388`).
 pub const BUTTONS: usize = 8;
 /// `IN_ATTACK`, the bit `PressFireButton` sets.
 pub const IN_ATTACK: u32 = 1;
@@ -208,7 +208,11 @@ mod tests {
     const INPUT: usize = 0x8000;
 
     fn tables() -> Vec<(usize, usize)> {
-        vec![(0x7000, 0), (0x7800, 0x32C0), (INPUT, OFFSET)]
+        vec![
+            (0x7000, 0),
+            (0x7800, crate::memory::layout::PLAYER_INEXTBOT_OFFSET),
+            (INPUT, OFFSET),
+        ]
     }
 
     /// Each slot's code at its own rva: 0x100 apart.
@@ -283,7 +287,7 @@ mod tests {
         let none = vec![(0x7000, 0)];
         assert!(check(&none, slots, code)
             .unwrap_err()
-            .contains("no vtable at +0x3348"));
+            .contains(&format!("no vtable at +{OFFSET:#x}")));
         let short = |_: usize| vec![at(0), at(1)];
         assert!(check(&tables(), short, code)
             .unwrap_err()

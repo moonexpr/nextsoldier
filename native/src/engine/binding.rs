@@ -2403,14 +2403,18 @@ unsafe fn bind(l: L) -> Result<Binding, String> {
     }
     let bots = tables(BOT_CLASS)?;
     if bots.get(1).map(|t| t.1) != Some(INEXTBOT_OFFSET) {
-        return Err("CLuaNextBot no longer holds its INextBot at +0x2240".into());
+        return Err(format!(
+            "CLuaNextBot no longer holds its INextBot at {INEXTBOT_OFFSET:#x}"
+        ));
     }
     let list_table = vtable(ENTITY_LIST_CLASS, 0)?;
     let list = image.pointer_to(list_table).ok_or("no CGlobalEntityList")?;
 
     let players = tables(PLAYER_CLASS)?;
     if !players.iter().any(|t| t.1 == PLAYER_INEXTBOT_OFFSET) {
-        return Err("NextBotPlayer no longer holds its INextBot at +0x32c0".into());
+        return Err(format!(
+            "NextBotPlayer no longer holds its INextBot at {PLAYER_INEXTBOT_OFFSET:#x}"
+        ));
     }
     let base_intention = tables(BASE_INTENTION_CLASS)?;
     let base_slots = image.slots(base_intention[0].0);

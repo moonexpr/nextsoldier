@@ -25,26 +25,26 @@ pub const IS_ALIVE: usize = 66;
 pub const IS_PLAYER: usize = 81;
 pub const EYE_POSITION: usize = 132;
 pub const EYE_ANGLES: usize = 133;
-pub const ENTITY_TEAM: usize = 0x2A4;
-// CBaseEntity::m_lifeState (a char, LIFE_ALIVE 0): what IsAlive reads (`cmp byte ptr [rcx+0x168],
+pub const ENTITY_TEAM: usize = 0x2AC;
+// CBaseEntity::m_lifeState (a char, LIFE_ALIVE 0): what IsAlive reads (`cmp byte ptr [rcx+0x170],
 // 0; sete al; ret` on CBaseEntity, CGMOD_Player and the bot player), and where every SendProp of
 // it puts it. reach.rs holds IsAlive to it before the roster reads it as a field.
-pub const ENTITY_LIFE_STATE: usize = 0x168;
-// CBaseEntity::m_fFlags, whose FL_ONGROUND bit IsOnGround reads (`movzx edx, byte ptr [rbx+0x194];
+pub const ENTITY_LIFE_STATE: usize = 0x170;
+// CBaseEntity::m_fFlags, whose FL_ONGROUND bit IsOnGround reads (`movzx edx, byte ptr [rbx+0x19c];
 // and dl, 1`); m_iEFlags, whose EFL_DIRTY_ABSVELOCITY GetVelocity tests before it has
 // CalcAbsoluteVelocity bring m_vecAbsVelocity up to date and reads it. reach.rs holds both methods
 // to them, and finds CalcAbsoluteVelocity by GetVelocity's call.
-pub const ENTITY_FLAGS: usize = 0x194;
+pub const ENTITY_FLAGS: usize = 0x19C;
 pub const FL_ONGROUND: u8 = 1;
-pub const ENTITY_EFLAGS: usize = 0x190;
+pub const ENTITY_EFLAGS: usize = 0x198;
 pub const EFL_DIRTY_ABSVELOCITY: u32 = 1 << 12;
-pub const ENTITY_ABS_VELOCITY: usize = 0x2D4;
+pub const ENTITY_ABS_VELOCITY: usize = 0x2DC;
 // GMod's player classes, whose IsPlayer answers `mov al, 1; ret`: a real player and a bot player.
 pub const GMOD_PLAYER_CLASS: &str = ".?AVCGMOD_Player@@";
 
 // INextBot, at INEXTBOT_OFFSET in a CLuaNextBot. Its component getters, each making
 // its component the first time it is asked on a player and a CLuaNextBot's vision.
-pub const INEXTBOT_OFFSET: usize = 0x2240;
+pub const INEXTBOT_OFFSET: usize = 0x2238;
 pub const GET_BODY: usize = 49;
 pub const GET_INTENTION: usize = 50;
 pub const GET_VISION: usize = 51;
@@ -157,7 +157,7 @@ pub const BEHAVIOR_ME: usize = 0x48;
 // run by CLuaNextBotIntention::Update on a shadow of the intention. That code takes
 // its actor from GetBot() - INEXTBOT_OFFSET and reaches it only at + INEXTBOT_OFFSET,
 // so it never sees that the actor is no CLuaNextBot.
-pub const PLAYER_INEXTBOT_OFFSET: usize = 0x32C0;
+pub const PLAYER_INEXTBOT_OFFSET: usize = 0x32F8;
 pub const INTENTION_SLOTS: usize = 46;
 pub const INTENTION_UPDATE: usize = 43;
 pub const INTENTION_UPKEEP: usize = 44;

@@ -69,6 +69,31 @@ fn body<'a>(image: &'a Image) -> Result<(usize, &'a [u8]), String> {
     Ok((target, code))
 }
 
+/// The register (0 to 7) `operator()` keeps its fourth argument in, the ladder: `mov r64, r9`
+/// as `49 8B /r` or `4C 89 /r`, in its prologue.
+fn ladder_register(code: &[u8]) -> Option<u8> {
+    code.get(..PROLOGUE.min(code.len()))?
+        .windows(3)
+        .find_map(|w| match w {
+            [0x49, 0x8B, modrm] if modrm & 0xC7 == 0xC1 => Some((modrm >> 3) & 7),
+            [0x4C, 0x89, modrm] if modrm & 0xF8 == 0xC8 => Some(modrm & 7),
+            _ => None,
+        })
+}
+
+/// How far into `operator()` its ladder register is looked for.
+const PROLOGUE: usize = 0x40;
+
+/// The ladder's length as `operator()` reads it: `movss xmm6, [ladder + disp8]`.
+fn ladder_length_read(code: &[u8]) -> Option<usize> {
+    let reg = ladder_register(code)?;
+    if reg == 4 {
+        return None; // rsp takes a SIB byte: never the ladder
+    }
+    let at = find(code, 0, &[0xF3, 0x0F, 0x10, 0x70 | reg])?;
+    code.get(at + 4).map(|&disp| disp as usize)
+}
+
 /// The layout as the binary has it, or what it no longer holds.
 pub fn read(image: &Image) -> Result<ComputeLayout, String> {
     let (rva, code) = body(image)?;
@@ -109,7 +134,8 @@ pub fn read(image: &Image) -> Result<ComputeLayout, String> {
     // ucomiss xmm6, [rdi + doomed]
     let at = find(code, at, &[0x0F, 0x2E, 0xB7]).ok_or("no deferred delete")?;
     let doomed = disp32(code, at + 3).ok_or("cut short")?;
-    // the IPathCost's operator(): movss xmm6, [rbp + ladder_length] (rbp: the ladder)
+    // the IPathCost's operator(): movss xmm6, [ladder + ladder_length], the ladder its fourth
+    // argument kept in a register (rbp in 2026.04.29's build, rsi in 2026.12.03's)
     let operator = *image
         .slots(cost_vtable)
         .first()
@@ -117,8 +143,7 @@ pub fn read(image: &Image) -> Result<ComputeLayout, String> {
     let code = image
         .code(operator, 0x180)
         .ok_or("its operator() is not code")?;
-    let at = find(code, 0, &[0xF3, 0x0F, 0x10, 0x75]).ok_or("no ladder length read")?;
-    let ladder_length = *code.get(at + 4).ok_or("cut short")? as usize;
+    let ladder_length = ladder_length_read(code).ok_or("no ladder length read")?;
     for (name, address) in [
         ("get_userdata", get_userdata),
         ("get_vector", get_vector),
@@ -156,16 +181,34 @@ mod tests {
     }
 
     #[test]
+    fn test_ladder_length_read_follows_the_register_the_ladder_is_kept_in() {
+        // 2026.04.29: mov rbp, r9; ...; movss xmm6, [rbp + 0x18]
+        let old = [0x49, 0x8B, 0xE9, 0x90, 0xF3, 0x0F, 0x10, 0x75, 0x18];
+        assert_eq!(ladder_length_read(&old), Some(0x18));
+        // 2026.12.03: mov rsi, r9; ...; movss xmm6, [rsi + 0x18]
+        let new = [0x49, 0x8B, 0xF1, 0x90, 0xF3, 0x0F, 0x10, 0x76, 0x18];
+        assert_eq!(ladder_length_read(&new), Some(0x18));
+        // the same, written mov rsi, r9 as 4C 89 CE
+        let other = [0x4C, 0x89, 0xCE, 0x90, 0xF3, 0x0F, 0x10, 0x76, 0x18];
+        assert_eq!(ladder_length_read(&other), Some(0x18));
+        // a read through another register is not the ladder's
+        let wrong = [0x49, 0x8B, 0xF1, 0x90, 0xF3, 0x0F, 0x10, 0x75, 0x18];
+        assert_eq!(ladder_length_read(&wrong), None);
+        // no ladder kept at all
+        assert_eq!(ladder_length_read(&[0xF3, 0x0F, 0x10, 0x76, 0x18]), None);
+    }
+
+    #[test]
     fn test_read_holds_the_running_binary() {
         let Some(bytes) = crate::memory::image::server_dll() else {
             return;
         };
         let image = Image::parse(&bytes, None).unwrap();
         let layout = read(&image).unwrap();
-        assert_eq!(layout.get_userdata, 0x13B0E0);
-        assert_eq!(layout.path_type, 0xDC1C60);
-        assert_eq!(layout.get_vector, 0x1C6E40);
-        assert_eq!(layout.compute, 0x1AE0C0);
+        assert_eq!(layout.get_userdata, 0x13D220);
+        assert_eq!(layout.path_type, 0xDD3DE0);
+        assert_eq!(layout.get_vector, 0x1D4C40);
+        assert_eq!(layout.compute, 0x1BA0D0);
         assert_eq!((layout.computing, layout.doomed), (0x5664, 0x5668));
         assert_eq!(layout.after, 0xD8);
         assert_eq!(layout.ladder_length, 0x18);

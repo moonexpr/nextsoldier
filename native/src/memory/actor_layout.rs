@@ -16,8 +16,15 @@ pub struct Components {
     pub lua_vision: usize,
 }
 
-/// `cmp r14d, -2`: slot 51 is the overload taking a team.
-const COMPARES_TEAM_ANY: [u8; 4] = [0x41, 0x83, 0xFE, 0xFE];
+/// `cmp r32, -2` (TEAM_ANY), in whichever register the team is kept: r14d in 2026.04.29's
+/// build, r15d in 2026.12.03's. Slot 51 is the overload taking a team.
+fn compares_team_any(code: &[u8]) -> bool {
+    code.windows(4)
+        .any(|w| w[0] == 0x41 && w[1] == 0x83 && w[2] & 0xF8 == 0xF8 && w[3] == 0xFE)
+        || code
+            .windows(3)
+            .any(|w| w[0] == 0x83 && w[1] & 0xF8 == 0xF8 && w[2] == 0xFE)
+}
 /// `and ecx, 0x3fff`, `shr edx, 14`: GetEntity's decoding of the handle.
 const HANDLE_MASK: [u8; 6] = [0x81, 0xE1, 0xFF, 0x3F, 0x00, 0x00];
 const HANDLE_SERIAL: [u8; 3] = [0xC1, 0xEA, HANDLE_INDEX_BITS as u8];
@@ -89,7 +96,7 @@ pub fn read(image: &Image) -> Result<Components, String> {
     holds(
         VISION_CLASS,
         VISION_CLOSEST_KNOWN,
-        contains(&v(VISION_CLOSEST_KNOWN), &COMPARES_TEAM_ANY),
+        compares_team_any(&v(VISION_CLOSEST_KNOWN)),
         "takes a team",
     )?;
     let entity = code(image, &known, KNOWN_ENTITY);
@@ -199,6 +206,27 @@ mod tests {
     }
 
     #[test]
+    fn test_compares_team_any_in_any_register() {
+        assert!(
+            compares_team_any(&[0x90, 0x41, 0x83, 0xFE, 0xFE]),
+            "cmp r14d, -2"
+        );
+        assert!(
+            compares_team_any(&[0x41, 0x83, 0xFF, 0xFE, 0x90]),
+            "cmp r15d, -2"
+        );
+        assert!(compares_team_any(&[0x83, 0xFB, 0xFE]), "cmp ebx, -2");
+        assert!(
+            !compares_team_any(&[0x41, 0x83, 0xFF, 0xFD]),
+            "cmp r15d, -3"
+        );
+        assert!(
+            !compares_team_any(&[0x41, 0x83, 0xC7, 0xFE]),
+            "add r15d, -2"
+        );
+    }
+
+    #[test]
     fn test_field_of_view_checks_unless_told_not_to() {
         assert_eq!(field_of_view(true), USE_FOV);
         assert_eq!(field_of_view(false), DISREGARD_FOV);
@@ -213,20 +241,14 @@ mod tests {
 
     #[test]
     fn test_read_the_servers_binary_has_the_components() {
-        let Ok(home) = std::env::var("HOME") else {
-            return;
-        };
-        let path = format!(
-            "{home}/Library/Application Support/CrossOver/Bottles/GModServer/drive_c/Steam/steamapps/common/GarrysModServer/garrysmod/bin/win64/server.dll"
-        );
-        let Ok(bytes) = std::fs::read(path) else {
+        let Some(bytes) = crate::memory::image::server_dll() else {
             return;
         };
         let image = Image::parse(&bytes, None).unwrap();
         assert_eq!(
             read(&image),
             Ok(Components {
-                lua_vision: 0x8C_B5B0
+                lua_vision: 0x8C_1DD8
             }),
             "the build these were read from"
         );
@@ -235,9 +257,6 @@ mod tests {
         let v = |slot| code(&image, &vision, slot);
         assert!(!calls_slot(&v(VISION_ABLE_TO_SEE_POINT), VISION_IN_FOV));
         assert!(!calls_slot(&v(VISION_LOOKING_AT_POINT), VISION_LOOKING_AT));
-        assert!(!contains(
-            &v(VISION_CLOSEST_KNOWN_FILTER),
-            &COMPARES_TEAM_ANY
-        ));
+        assert!(!compares_team_any(&v(VISION_CLOSEST_KNOWN_FILTER)));
     }
 }
