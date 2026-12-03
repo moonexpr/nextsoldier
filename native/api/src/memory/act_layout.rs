@@ -15,10 +15,11 @@ pub enum Slot {
 }
 
 /// How far Action's own event slots sit past INextBotEventResponder's: the responder's events
-/// start at 3 (after its destructor and two contained-responder accessors), Action's at
-/// `ON_LEAVE_GROUND` (51), both in the SDK's order, so an event's Action slot is its responder
-/// slot plus this. `RESPONDER_COMMAND_STRING` (34) and `ON_COMMAND_STRING` (82) hold it.
-pub const RESPONDER_TO_ACTION: usize = ON_LEAVE_GROUND - 3;
+/// start at `RESPONDER_FIRST_EVENT` (after its destructor slots and two contained-responder
+/// accessors), Action's at `ON_LEAVE_GROUND`, both in the SDK's order, so an event's Action slot
+/// is its responder slot plus this (48 on both ABIs). `RESPONDER_COMMAND_STRING` and
+/// `ON_COMMAND_STRING` hold it.
+pub const RESPONDER_TO_ACTION: usize = ON_LEAVE_GROUND - RESPONDER_FIRST_EVENT;
 
 /// Every hook, in `Hook`'s order.
 pub const HOOKS: [Hook; 27] = [

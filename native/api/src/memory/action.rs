@@ -1,51 +1,13 @@
-//! An Action<CLuaNextBot> as GMod's win64 server.dll lays it out, and what its hooks answer: the
-//! SDK's NextBotBehavior.h with Dota's #ifdef block out. What every binary on NextBot2's engine
-//! shares to implement an action's hooks; the engine reads the rest of the binary itself.
+//! An Action<CLuaNextBot> as GMod's server lays it out, and what its hooks answer: the SDK's
+//! NextBotBehavior.h with Dota's #ifdef block out. Its fields are the same on both ABIs
+//! (`layout/sdk2013.json`); its slots are each ABI's (`abi`), the host's re-exported here. What
+//! every binary on NextBot2's engine shares to implement an action's hooks; the engine reads the
+//! rest of the binary itself.
 
 use std::ffi::{c_char, c_void};
 
-/// INextBotEventResponder's 42, then Action's own.
-pub const ACTION_SLOTS: usize = 91;
-pub const QUERY_SLOTS: usize = 9;
-
-// Action's slots.
-pub const DESTRUCTOR: usize = 0;
-pub const GET_NAME: usize = 42;
-pub const ON_START: usize = 45;
-pub const UPDATE: usize = 46;
-pub const ON_END: usize = 47;
-pub const ON_SUSPEND: usize = 48;
-pub const ON_RESUME: usize = 49;
-pub const INITIAL_CONTAINED: usize = 50;
-// INextBotEventResponder's events on Action, in the SDK's order (NextBotBehavior.h): the twelve
-// CLuaBehaviour overrides (51, 52, 53, 56, 57, 62, 63, 64, 65, 66, 67, 71, which root.rs holds to
-// the binary) are GMod's NEXTBOT hooks, and fall where the SDK's order puts those events.
-pub const ON_LEAVE_GROUND: usize = 51;
-pub const ON_LAND_ON_GROUND: usize = 52;
-pub const ON_CONTACT: usize = 53;
-pub const ON_MOVE_TO_SUCCESS: usize = 54;
-pub const ON_MOVE_TO_FAILURE: usize = 55;
-pub const ON_STUCK: usize = 56;
-pub const ON_UNSTUCK: usize = 57;
-pub const ON_IGNITE: usize = 62;
-pub const ON_INJURED: usize = 63;
-pub const ON_KILLED: usize = 64;
-pub const ON_OTHER_KILLED: usize = 65;
-pub const ON_SIGHT: usize = 66;
-pub const ON_LOST_SIGHT: usize = 67;
-pub const ON_SOUND: usize = 68;
-pub const ON_WEAPON_FIRED: usize = 70;
-pub const ON_NAV_AREA_CHANGED: usize = 71;
-pub const ON_PICK_UP: usize = 73;
-pub const ON_DROP: usize = 74;
-pub const ON_COMMAND_STRING: usize = 82;
-
-// IContextualQuery's slots, in the vtable at +8.
-pub const SHOULD_HURRY: usize = 2;
-pub const SHOULD_RETREAT: usize = 3;
-
-// INextBotEventResponder's OnCommandString, on an INextBot: the event's way in.
-pub const RESPONDER_COMMAND_STRING: usize = 34;
+/// The slots of the server this build binds (`abi::host`): MSVC's on win64, Itanium's on Linux.
+pub use crate::memory::abi::host::*;
 
 // ActionResultType, EventResultPriorityType, QueryResultType
 pub const CONTINUE: i32 = 0;

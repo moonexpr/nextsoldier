@@ -2,9 +2,11 @@
 //! answered in must be the one the engine's own responder calls. Here, in the engine's crate,
 //! because reading the binary (`image`) is the engine's and not the interface's.
 
+use crate::memory::abi::msvc::{ACTION_SLOTS, ON_LEAVE_GROUND};
 use crate::memory::act_layout::{slot, Slot, HOOKS, RESPONDER_TO_ACTION};
 use crate::memory::image::{lea_targets, server_dll, Image};
-use crate::memory::layout::{ACTION_CLASS, ACTION_SLOTS, ON_LEAVE_GROUND};
+use crate::memory::layout::ACTION_CLASS;
+use crate::memory::rtti::{Msvc, Rtti};
 use crate::nb_intention::act::Hook;
 
 /// The engine's name for an event hook, as the SDK's PROCESS_EVENT stringizes it.
@@ -56,11 +58,18 @@ fn events() -> Vec<(Hook, usize)> {
 /// control; OnSound and OnWeaponFired, which no Lua hook takes, have no other check.
 #[test]
 fn test_slot_each_event_is_the_one_its_responder_calls_in_the_binary() {
+    // `act_layout` is the host's: on Linux it holds Itanium's slots, which server.dll has not
+    if cfg!(target_os = "linux") {
+        return;
+    }
     let Some(bytes) = server_dll() else {
         return;
     };
-    let image = Image::parse(&bytes, None).expect("server.dll parses");
-    let action = image.vtables(ACTION_CLASS).expect("Action<CLuaNextBot>")[0].0;
+    let image = crate::memory::pe::parse(&bytes, None).expect("server.dll parses");
+    let action = Msvc
+        .vtables(&image, ACTION_CLASS)
+        .expect("Action<CLuaNextBot>")[0]
+        .rva;
     let slots = image.slots(action);
     assert_eq!(slots.len(), ACTION_SLOTS);
     let events = events();

@@ -290,7 +290,7 @@ unsafe fn bot_at(l: L) -> (usize, usize) {
 /// The component the INextBot of the bot at `entity` hands out at `accessor`.
 unsafe fn component_of(entity: usize, accessor: usize) -> usize {
     let nextbot = entity + INEXTBOT_OFFSET;
-    let get: unsafe extern "win64" fn(usize) -> usize =
+    let get: unsafe extern "C" fn(usize) -> usize =
         std::mem::transmute(*(*(nextbot as *const *const usize)).add(accessor));
     get(nextbot)
 }

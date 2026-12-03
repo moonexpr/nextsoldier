@@ -160,7 +160,7 @@ mod tests {
         let Some(bytes) = crate::memory::image::server_dll() else {
             return;
         };
-        let image = Image::parse(&bytes, None).unwrap();
+        let image = crate::memory::pe::parse(&bytes, None).unwrap();
         let layout = read(&image).unwrap();
         assert_eq!(layout.get_userdata, 0x13B0E0);
         assert_eq!(layout.path_type, 0xDC1C60);

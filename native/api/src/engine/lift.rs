@@ -314,6 +314,7 @@ mod hooks {
     };
     use crate::nb_intention::act::{Decision, MoveFailure, Pack, Priority, Response, Why};
     use crate::nb_intention::outcome::Outcome;
+    use crate::sret_hook;
     use crate::utils::types::{ActionRef, Entity, Vector};
     use std::ffi::{c_char, c_void};
     use std::ptr::null_mut;
@@ -371,15 +372,14 @@ mod hooks {
 
     // The four shapes -----------------------------------------------------------------
 
-    /// An ActionResult hook: the act's decision over its state, written to `ret`.
+    /// An ActionResult hook: the act's decision over its state.
     unsafe fn act_result<B: Bind>(
         this: *mut LuaAction,
-        ret: *mut ActionResult,
         me: *mut u8,
         hook: &'static str,
         f: impl FnOnce(B::State, &mut B::Port) -> (B::State, Decision<B::Make>),
-    ) -> *mut ActionResult {
-        let result = guarded(
+    ) -> ActionResult {
+        guarded(
             Site(B::NAME, hook),
             || {
                 if ended(this) {
@@ -391,20 +391,17 @@ mod hooks {
                 outcome::<B>(this, decision).action_result()
             },
             || Outcome::Continue.action_result(),
-        );
-        ret.write(result);
-        ret
+        )
     }
 
-    /// An EventResult hook: the act's response over its state, written to `ret`.
+    /// An EventResult hook: the act's response over its state.
     unsafe fn event_result<B: Bind>(
         this: *mut LuaAction,
-        ret: *mut EventResult,
         me: *mut c_void,
         hook: &'static str,
         f: impl FnOnce(B::State, &mut B::Port) -> (B::State, Response<B::Make>),
-    ) -> *mut EventResult {
-        let result = guarded(
+    ) -> EventResult {
+        guarded(
             Site(B::NAME, hook),
             || {
                 if ended(this) {
@@ -416,9 +413,7 @@ mod hooks {
                 outcome::<B>(this, response.decision).event_result(priority(response.priority))
             },
             || Outcome::Continue.event_result(RESULT_TRY),
-        );
-        ret.write(result);
-        ret
+        )
     }
 
     /// The action an IContextualQuery's `this` (the action's query subobject) belongs to, and
@@ -451,7 +446,7 @@ mod hooks {
 
     // Action's own --------------------------------------------------------------------
 
-    unsafe extern "win64" fn initial_contained<B: Bind>(
+    unsafe extern "C" fn initial_contained<B: Bind>(
         this: *mut LuaAction,
         me: *mut c_void,
     ) -> *mut Action {
@@ -467,50 +462,48 @@ mod hooks {
         )
     }
 
-    unsafe extern "win64" fn on_start<B: Bind>(
-        this: *mut LuaAction,
-        ret: *mut ActionResult,
-        me: *mut u8,
-        prior: *mut Action,
-    ) -> *mut ActionResult {
-        let prior = ActionRef::from_raw(prior as usize);
-        act_result::<B>(this, ret, me, "OnStart", |s, p| B::on_start(s, p, prior))
+    sret_hook! {
+        unsafe fn on_start<B: Bind>(
+            this: *mut LuaAction,
+            me: *mut u8,
+            prior: *mut Action,
+        ) -> ActionResult {
+            let prior = ActionRef::from_raw(prior as usize);
+            act_result::<B>(this, me, "OnStart", |s, p| B::on_start(s, p, prior))
+        }
     }
 
-    unsafe extern "win64" fn update<B: Bind>(
-        this: *mut LuaAction,
-        ret: *mut ActionResult,
-        me: *mut u8,
-        interval: f32,
-    ) -> *mut ActionResult {
-        act_result::<B>(this, ret, me, "Update", |s, p| B::update(s, p, interval))
+    sret_hook! {
+        unsafe fn update<B: Bind>(this: *mut LuaAction, me: *mut u8, interval: f32) -> ActionResult {
+            act_result::<B>(this, me, "Update", |s, p| B::update(s, p, interval))
+        }
     }
 
-    unsafe extern "win64" fn on_suspend<B: Bind>(
-        this: *mut LuaAction,
-        ret: *mut ActionResult,
-        me: *mut u8,
-        interrupting: *mut Action,
-    ) -> *mut ActionResult {
-        let other = ActionRef::from_raw(interrupting as usize);
-        act_result::<B>(this, ret, me, "OnSuspend", |s, p| {
-            B::on_suspend(s, p, other)
-        })
+    sret_hook! {
+        unsafe fn on_suspend<B: Bind>(
+            this: *mut LuaAction,
+            me: *mut u8,
+            interrupting: *mut Action,
+        ) -> ActionResult {
+            let other = ActionRef::from_raw(interrupting as usize);
+            act_result::<B>(this, me, "OnSuspend", |s, p| B::on_suspend(s, p, other))
+        }
     }
 
-    unsafe extern "win64" fn on_resume<B: Bind>(
-        this: *mut LuaAction,
-        ret: *mut ActionResult,
-        me: *mut u8,
-        interrupting: *mut Action,
-    ) -> *mut ActionResult {
-        let other = ActionRef::from_raw(interrupting as usize);
-        act_result::<B>(this, ret, me, "OnResume", |s, p| B::on_resume(s, p, other))
+    sret_hook! {
+        unsafe fn on_resume<B: Bind>(
+            this: *mut LuaAction,
+            me: *mut u8,
+            interrupting: *mut Action,
+        ) -> ActionResult {
+            let other = ActionRef::from_raw(interrupting as usize);
+            act_result::<B>(this, me, "OnResume", |s, p| B::on_resume(s, p, other))
+        }
     }
 
     /// OnEnd, once: `engine.End` runs it through this slot early and marks the action ended,
     /// so the engine's own later call finds nothing to do.
-    unsafe extern "win64" fn on_end<B: Bind>(this: *mut LuaAction, me: *mut u8, next: *mut Action) {
+    unsafe extern "C" fn on_end<B: Bind>(this: *mut LuaAction, me: *mut u8, next: *mut Action) {
         if ended(this) {
             return;
         }
@@ -528,15 +521,17 @@ mod hooks {
     /// `me`, and what the act is told of it.
     macro_rules! responders {
         ($( $hook:ident $name:literal ( $($raw:ident : $rty:ty),* ) => [ $($arg:expr),* ]; )*) => {$(
-            // an argument the act is not told (a Path, a CTakeDamageInfo, a nav area) is unused
-            #[allow(unused_variables)]
-            unsafe extern "win64" fn $hook<B: Bind>(
-                this: *mut LuaAction,
-                ret: *mut EventResult,
-                me: *mut c_void,
-                $($raw: $rty),*
-            ) -> *mut EventResult {
-                event_result::<B>(this, ret, me, $name, |s, p| B::$hook(s, p, $($arg),*))
+            sret_hook! {
+                // an argument the act is not told (a Path, a CTakeDamageInfo, a nav area) is
+                // unused
+                #[allow(unused_variables)]
+                unsafe fn $hook<B: Bind>(
+                    this: *mut LuaAction,
+                    me: *mut c_void,
+                    $($raw: $rty),*
+                ) -> EventResult {
+                    event_result::<B>(this, me, $name, |s, p| B::$hook(s, p, $($arg),*))
+                }
             }
         )*};
     }
@@ -565,31 +560,31 @@ mod hooks {
         on_drop "OnDrop" (item: usize) => [Entity::from_raw(item)];
     }
 
-    /// A command sent to the bot. What `engine.Event` sends this way (a Lua event, its
-    /// arguments on Lua's stack) is no command: an act is not told of it.
-    unsafe extern "win64" fn on_command_string<B: Bind>(
-        this: *mut LuaAction,
-        ret: *mut EventResult,
-        me: *mut c_void,
-        command: *const c_char,
-    ) -> *mut EventResult {
-        let command = CStr::from_ptr(command);
-        if command == interface::EVENT_MARK {
-            ret.write(Outcome::Continue.event_result(RESULT_TRY));
-            return ret;
+    sret_hook! {
+        /// A command sent to the bot. What `engine.Event` sends this way (a Lua event, its
+        /// arguments on Lua's stack) is no command: an act is not told of it.
+        unsafe fn on_command_string<B: Bind>(
+            this: *mut LuaAction,
+            me: *mut c_void,
+            command: *const c_char,
+        ) -> EventResult {
+            let command = CStr::from_ptr(command);
+            if command == interface::EVENT_MARK {
+                return Outcome::Continue.event_result(RESULT_TRY);
+            }
+            event_result::<B>(this, me, "OnCommandString", |s, p| {
+                B::on_command_string(s, p, command)
+            })
         }
-        event_result::<B>(this, ret, me, "OnCommandString", |s, p| {
-            B::on_command_string(s, p, command)
-        })
     }
 
     // IContextualQuery's --------------------------------------------------------------
 
-    unsafe extern "win64" fn should_hurry<B: Bind>(this: *mut u8, _me: *const c_void) -> i32 {
+    unsafe extern "C" fn should_hurry<B: Bind>(this: *mut u8, _me: *const c_void) -> i32 {
         query::<B>(this, "ShouldHurry", B::should_hurry)
     }
 
-    unsafe extern "win64" fn should_retreat<B: Bind>(this: *mut u8, _me: *const c_void) -> i32 {
+    unsafe extern "C" fn should_retreat<B: Bind>(this: *mut u8, _me: *const c_void) -> i32 {
         query::<B>(this, "ShouldRetreat", B::should_retreat)
     }
 

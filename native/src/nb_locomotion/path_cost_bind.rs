@@ -54,8 +54,8 @@ use std::sync::OnceLock;
 /// stand-in elsewhere, where none is ever set.
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod abi {
-    pub type GetArea = unsafe extern "win64" fn(std::ffi::c_int) -> *const u8;
-    pub type HeightChange = unsafe extern "win64" fn(*const u8, *const u8) -> f32;
+    pub type GetArea = unsafe extern "C" fn(std::ffi::c_int) -> *const u8;
+    pub type HeightChange = unsafe extern "C" fn(*const u8, *const u8) -> f32;
 }
 #[cfg(not(all(windows, target_arch = "x86_64")))]
 mod abi {

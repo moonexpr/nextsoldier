@@ -16,6 +16,7 @@ use crate::engine::{
     with_soldier,
 };
 use crate::memory::layout::PLAYER_INEXTBOT_OFFSET;
+use crate::nb_body::reach::Reach;
 use crate::nb_intention::main_nextbotplayer::Soldier;
 use crate::nb_player::actors::Kind;
 use crate::nb_player::actors_bind::{adopt_player, player_component, unadopt};
@@ -253,7 +254,7 @@ fn v3(p: [f32; 3]) -> V3 {
 
 /// A driven soldier's tick: its command, made and pressed. The soldier at `intention` must be
 /// alive; one not driven is left as it is.
-pub(crate) unsafe fn upkeep(intention: usize, entity: usize) {
+pub(crate) unsafe fn upkeep(reach: &Reach, intention: usize, entity: usize) {
     let Some(mut driven) = with_soldier(intention, |s| s.drive.take()).flatten() else {
         return;
     };
@@ -261,7 +262,7 @@ pub(crate) unsafe fn upkeep(intention: usize, entity: usize) {
     driven.now += driven.interval;
     let eye = v3(eye_position(entity));
     let was = eye_angles(entity);
-    let velocity = v3(abs_velocity(entity));
+    let velocity = v3(abs_velocity(reach, entity));
     let mut sense = driven.orders.clone();
     sense.pos = eye;
     sense.eye_pos = eye;
@@ -292,15 +293,15 @@ pub(crate) unsafe fn upkeep(intention: usize, entity: usize) {
     driven.posture.set_crouched(keys.crouch);
     let turned = [cmd.pitch as f32, cmd.yaw as f32, 0.0];
     if turned[0] != was.pitch || turned[1] != was.yaw {
-        let set: unsafe extern "win64" fn(usize, *const [f32; 3]) =
-            std::mem::transmute(b.set_eye_angles);
+        let set: unsafe extern "C" fn(usize, *const [f32; 3]) =
+            std::mem::transmute(reach.set_eye_angles);
         set(entity, &turned);
     }
     if let Ok(vtable) = b.player_input {
         let input = (entity + OFFSET) as *mut u8;
         if *(input as *const usize) == vtable {
             let slot = |n: usize| *(*(input as *const *const usize)).add(n);
-            let scale: unsafe extern "win64" fn(*mut u8, f32, f32) =
+            let scale: unsafe extern "C" fn(*mut u8, f32, f32) =
                 std::mem::transmute(slot(SET_BUTTON_SCALE));
             scale(input, keys.forward as f32, keys.right as f32);
             for (name, wanted) in [
@@ -314,11 +315,11 @@ pub(crate) unsafe fn upkeep(intention: usize, entity: usize) {
                     continue;
                 };
                 if wanted {
-                    let press: unsafe extern "win64" fn(*mut u8, f32) =
+                    let press: unsafe extern "C" fn(*mut u8, f32) =
                         std::mem::transmute(slot(button.press));
                     press(input, -1.0);
                 } else {
-                    let release: unsafe extern "win64" fn(*mut u8) =
+                    let release: unsafe extern "C" fn(*mut u8) =
                         std::mem::transmute(slot(button.release));
                     release(input);
                 }

@@ -15,21 +15,18 @@
 use crate::engine::binding;
 use crate::engine::component_world::{Body, Pvs, World};
 use crate::engine::trace::{Ray, Trace, MASK_SHOT};
-use crate::memory::image::Image;
+use crate::memory::pe;
+use crate::memory::rtti::{Class, Msvc, Rtti};
 use crate::nb_player::component::{Entity, Vector};
+use crate::sys::windows;
 use std::cell::Cell;
 use std::ffi::{c_char, c_int, c_void, CStr};
 use std::rc::Rc;
 
-extern "system" {
-    fn GetModuleHandleA(name: *const c_char) -> *mut c_void;
-    fn GetProcAddress(module: *mut c_void, name: *const c_char) -> *mut c_void;
-}
-
 const TRACE_VERSION: &CStr = c"EngineTraceServer003";
 const SERVER_VERSION: &CStr = c"VEngineServer021";
-const TRACE_CLASS: &str = ".?AVCEngineTraceServer@@";
-const SERVER_CLASS: &str = ".?AVCVEngineServer@@";
+const TRACE_CLASS: Class = Class::EngineTraceServer;
+const SERVER_CLASS: Class = Class::VEngineServer;
 
 /// `IEngineTrace`'s slots, in the SDK's order: `TraceRay` is the fifth (after `GetPointContents`,
 /// `GetPointContents_Collideable`, `ClipRayToEntity` and `ClipRayToCollideable`). GMod's class
@@ -51,27 +48,12 @@ pub(crate) struct Engine {
     server: usize,
 }
 
-/// `engine.dll`'s mapped bytes and base.
-unsafe fn engine_bytes<'a>(module: *mut c_void) -> Option<(&'a [u8], u64)> {
-    let base = module.cast::<u8>();
-    let pe = *base.add(0x3C).cast::<u32>() as usize;
-    let size = *base.add(pe + 24 + 56).cast::<u32>() as usize;
-    Some((std::slice::from_raw_parts(base, size), base as u64))
-}
-
 /// Takes the interfaces and holds them to the engine's own classes; the reason when it
 /// cannot.
 pub(crate) unsafe fn open() -> Result<Engine, String> {
-    let module = GetModuleHandleA(c"engine.dll".as_ptr());
-    if module.is_null() {
-        return Err("engine.dll is not loaded".into());
-    }
-    let create = GetProcAddress(module, c"CreateInterface".as_ptr());
-    if create.is_null() {
-        return Err("engine.dll has no CreateInterface".into());
-    }
-    let create: unsafe extern "win64" fn(*const c_char, *mut c_int) -> usize =
-        std::mem::transmute(create);
+    let create = windows::symbol(c"engine.dll", c"CreateInterface").map_err(|e| e.to_string())?;
+    let create: unsafe extern "C" fn(*const c_char, *mut c_int) -> usize =
+        std::mem::transmute(create as *const c_void);
     let trace = create(TRACE_VERSION.as_ptr(), std::ptr::null_mut());
     let server = create(SERVER_VERSION.as_ptr(), std::ptr::null_mut());
     if trace == 0 || server == 0 {
@@ -81,25 +63,27 @@ pub(crate) unsafe fn open() -> Result<Engine, String> {
             SERVER_VERSION.to_string_lossy()
         ));
     }
-    let (bytes, base) = engine_bytes(module).ok_or("engine.dll is not mapped")?;
-    let image = Image::parse(bytes, Some(base)).map_err(|e| format!("engine.dll: {e:?}"))?;
+    let module = windows::loaded(c"engine.dll").map_err(|e| e.to_string())?;
+    let base = module.base;
+    let image = pe::parse(module.bytes, Some(base)).map_err(|e| format!("engine.dll: {e:?}"))?;
     let checks = [
         (TRACE_CLASS, trace, TRACE_SLOTS_AT_LEAST, false),
         (SERVER_CLASS, server, SERVER_SLOTS, true),
     ];
     for (class, object, slots, exactly) in checks {
-        let table = image
-            .vtables(class)
-            .map_err(|_| format!("{class} is not in engine.dll"))?
+        let class_name = Msvc.name(class);
+        let table = Msvc
+            .vtables(&image, class)
+            .map_err(|_| format!("{class_name} is not in engine.dll"))?
             .first()
-            .map(|t| t.0)
-            .ok_or_else(|| format!("{class} has no vtable"))?;
+            .map(|t| t.rva)
+            .ok_or_else(|| format!("{class_name} has no vtable"))?;
         if *(object as *const usize) != base as usize + table {
-            return Err(format!("the interface is not a {class}"));
+            return Err(format!("the interface is not a {class_name}"));
         }
         let have = image.slots(table).len();
         if (exactly && have != slots) || have < slots {
-            return Err(format!("{class} has {have} slots, not {slots}"));
+            return Err(format!("{class_name} has {have} slots, not {slots}"));
         }
     }
     Ok(Engine { trace, server })
@@ -142,21 +126,21 @@ static FILTER: FilterTable = FilterTable([
 
 /// The filter's third virtual, which `TraceRay` turns into a flag (`or ebx, 8`) for what the
 /// engine traces against: yes, for what a bullet is stopped by includes the static props.
-unsafe extern "win64" fn answers_yes(_this: *const Filter) -> usize {
+unsafe extern "C" fn answers_yes(_this: *const Filter) -> usize {
     1
 }
 
 /// What a virtual of the filter that the SDK does not name is answered: no, and nothing done.
-unsafe extern "win64" fn answers_no(_this: *const Filter) -> usize {
+unsafe extern "C" fn answers_no(_this: *const Filter) -> usize {
     0
 }
 
-unsafe extern "win64" fn should_hit(this: *const Filter, entity: usize, _mask: i32) -> bool {
+unsafe extern "C" fn should_hit(this: *const Filter, entity: usize, _mask: i32) -> bool {
     entity != (*this).pass
 }
 
 /// `TRACE_EVERYTHING`.
-unsafe extern "win64" fn trace_type(_this: *const Filter) -> i32 {
+unsafe extern "C" fn trace_type(_this: *const Filter) -> i32 {
     0
 }
 
@@ -193,7 +177,7 @@ impl Engine {
             pass,
         };
         let mut trace = Trace::default();
-        let trace_ray: unsafe extern "win64" fn(usize, *const Ray, u32, *mut Filter, *mut Trace) =
+        let trace_ray: unsafe extern "C" fn(usize, *const Ray, u32, *mut Filter, *mut Trace) =
             slot(self.trace, TRACE_RAY);
         trace_ray(self.trace, &ray, mask, &mut filter, &mut trace);
         trace
@@ -204,7 +188,7 @@ impl Engine {
     /// # Safety
     /// As `trace_line`.
     pub(crate) unsafe fn cluster_of(&self, at: [f32; 3]) -> i32 {
-        let cluster: unsafe extern "win64" fn(usize, *const [f32; 3]) -> i32 =
+        let cluster: unsafe extern "C" fn(usize, *const [f32; 3]) -> i32 =
             slot(self.server, CLUSTER_FOR_ORIGIN);
         cluster(self.server, &at)
     }
@@ -215,14 +199,14 @@ impl Engine {
     /// # Safety
     /// As `trace_line`.
     pub(crate) unsafe fn pvs_of(&self, cluster: i32) -> Option<Pvs> {
-        let count: unsafe extern "win64" fn(usize) -> i32 = slot(self.server, CLUSTER_COUNT);
+        let count: unsafe extern "C" fn(usize) -> i32 = slot(self.server, CLUSTER_COUNT);
         let clusters = usize::try_from(count(self.server)).ok()?;
         let bytes = clusters.div_ceil(8);
         if cluster < 0 || bytes == 0 || bytes > PVS_BYTES_MOST {
             return None;
         }
         let mut pvs = vec![0u8; bytes];
-        let fill: unsafe extern "win64" fn(usize, i32, i32, *mut u8) -> i32 =
+        let fill: unsafe extern "C" fn(usize, i32, i32, *mut u8) -> i32 =
             slot(self.server, PVS_FOR_CLUSTER);
         fill(self.server, cluster, bytes as i32, pvs.as_mut_ptr());
         Some(Pvs(pvs))

@@ -2,10 +2,22 @@
 //! `actor.intention` reach (`actor_bind`). Each slot they call was read from the code of
 //! GMod's win64 server.dll (`dt source/vtable-dis`), not from the SDK's headers,
 //! whose overloads MSVC reorders; `read` checks the running binary still has them, and a
-//! binary that does not is refused at bind with the reason.
+//! binary that does not is refused at bind with the reason. A reader of MSVC's code: its slots
+//! are win64's (`abi::msvc`), whatever the host.
 
+use crate::memory::abi::msvc::{
+    BODY_HEAD_STEADY, BODY_SLOTS, KNOWN_ENTITY, KNOWN_POSITION, KNOWN_SLOTS, LUA_VISION_SLOTS,
+    VISION_ABLE_TO_SEE, VISION_ABLE_TO_SEE_POINT, VISION_CLOSEST_KNOWN, VISION_IN_FOV,
+    VISION_IN_FOV_POINT, VISION_LOOKING_AT, VISION_LOOKING_AT_POINT, VISION_MAX_RANGE,
+    VISION_SET_MAX_RANGE, VISION_SLOTS,
+};
+use crate::memory::abi::Abi;
 use crate::memory::image::Image;
-use crate::memory::layout::*;
+use crate::memory::layout::{
+    BODY_CLASS, DISREGARD_FOV, HANDLE_INDEX_BITS, KNOWN_CLASS, KNOWN_LAST_POSITION, LUA_BODY_CLASS,
+    LUA_VISION_CLASS, USE_FOV, VISION_CLASS, VISION_RANGE,
+};
+use crate::memory::rtti::{Class, Msvc, Rtti};
 use crate::memory::x86;
 use crate::nb_body::reach::calls_slot;
 
@@ -22,10 +34,10 @@ const COMPARES_TEAM_ANY: [u8; 4] = [0x41, 0x83, 0xFE, 0xFE];
 const HANDLE_MASK: [u8; 6] = [0x81, 0xE1, 0xFF, 0x3F, 0x00, 0x00];
 const HANDLE_SERIAL: [u8; 3] = [0xC1, 0xEA, HANDLE_INDEX_BITS as u8];
 /// `lea rax, [rcx + 0xc]; ret`: the last known position, a field.
-const RETURNS_POSITION: [u8; 5] = x86::returns_address_of(KNOWN_LAST_POSITION);
+const RETURNS_POSITION: [u8; 5] = x86::returns_address_of(Abi::Msvc, KNOWN_LAST_POSITION);
 /// `movss xmm0, [rcx + 0x260]; ret` and `movss [rcx + 0x260], xmm1; ret`.
-const GETS_RANGE: [u8; 9] = x86::returns_float_at(VISION_RANGE);
-const SETS_RANGE: [u8; 9] = x86::stores_float_at(VISION_RANGE, x86::XMM1);
+const GETS_RANGE: [u8; 9] = x86::returns_float_at(Abi::Msvc, VISION_RANGE);
+const SETS_RANGE: [u8; 9] = x86::stores_float_at(Abi::Msvc, VISION_RANGE, x86::XMM1);
 /// `mov al, 1; ret`: IBody's head is always steady, as it never turns.
 const ALWAYS_YES: [u8; 3] = [0xB0, 0x01, 0xC3];
 const CODE_BYTES: usize = 400;
@@ -35,11 +47,12 @@ fn contains(code: &[u8], wanted: &[u8]) -> bool {
 }
 
 /// The slots of a class's first vtable, as RVAs, held to their count.
-fn slots_of(image: &Image, name: &str, count: usize) -> Result<Vec<usize>, String> {
-    let tables = image
-        .vtables(name)
+fn slots_of(image: &Image, class: Class, count: usize) -> Result<Vec<usize>, String> {
+    let name = Msvc.name(class);
+    let tables = Msvc
+        .vtables(image, class)
         .map_err(|_| format!("{name} is not in server.dll"))?;
-    let slots = image.slots(tables[0].0);
+    let slots = image.slots(tables[0].rva);
     if slots.len() != count {
         return Err(format!("{name} has {} slots, not {count}", slots.len()));
     }
@@ -54,11 +67,11 @@ fn code(image: &Image, slots: &[usize], slot: usize) -> Vec<u8> {
 }
 
 /// What slot `slot` of `class` must do, or the refusal naming it.
-fn holds(class: &str, slot: usize, ok: bool, what: &str) -> Result<(), String> {
+fn holds(class: Class, slot: usize, ok: bool, what: &str) -> Result<(), String> {
     if ok {
         Ok(())
     } else {
-        Err(format!("{class} slot {slot} no longer {what}"))
+        Err(format!("{} slot {slot} no longer {what}", Msvc.name(class)))
     }
 }
 
@@ -124,10 +137,10 @@ pub fn read(image: &Image) -> Result<Components, String> {
         image.code(body[BODY_HEAD_STEADY], ALWAYS_YES.len()) == Some(&ALWAYS_YES[..]),
         "is a stub: the head is ours",
     )?;
-    let lua_vision = image
-        .vtables(LUA_VISION_CLASS)
+    let lua_vision = Msvc
+        .vtables(image, LUA_VISION_CLASS)
         .map_err(|e| format!("{e:?}"))?[0]
-        .0;
+        .rva;
     Ok(Components { lua_vision })
 }
 
@@ -163,6 +176,7 @@ pub fn sees_from(kind: Option<std::ffi::c_int>, truthy: bool) -> Result<bool, St
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::memory::abi::msvc::VISION_CLOSEST_KNOWN_FILTER;
     use foundation::lua::{TBOOLEAN, TNIL, TSTRING};
 
     #[test]
@@ -206,7 +220,7 @@ mod tests {
 
     #[test]
     fn test_read_refuses_an_image_without_the_classes_by_name() {
-        let image = Image::new(&[], 0x1_8000_0000, vec![]);
+        let image = Image::new(0x1_8000_0000, vec![]);
         let why = read(&image).unwrap_err();
         assert!(why.contains("IVision"), "{why}");
     }
@@ -222,7 +236,7 @@ mod tests {
         let Ok(bytes) = std::fs::read(path) else {
             return;
         };
-        let image = Image::parse(&bytes, None).unwrap();
+        let image = crate::memory::pe::parse(&bytes, None).unwrap();
         assert_eq!(
             read(&image),
             Ok(Components {

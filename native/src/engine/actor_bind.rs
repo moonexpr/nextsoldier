@@ -81,7 +81,7 @@ impl Actor {
     /// Its component, from INextBot's getter, which makes it the first time it is asked.
     unsafe fn component(self, l: L, getter: usize) -> usize {
         let nextbot = self.nextbot(l);
-        let get: unsafe extern "win64" fn(usize) -> usize =
+        let get: unsafe extern "C" fn(usize) -> usize =
             std::mem::transmute(virtual_at(nextbot, getter));
         get(nextbot)
     }
@@ -186,7 +186,7 @@ unsafe fn bool_or(l: L, index: c_int, default: bool) -> bool {
 macro_rules! call {
     ($this:expr, $slot:expr, fn($($arg:ty),*) -> $ret:ty $(, $value:expr)*) => {{
         let this: usize = $this;
-        let f: unsafe extern "win64" fn(usize $(, $arg)*) -> $ret =
+        let f: unsafe extern "C" fn(usize $(, $arg)*) -> $ret =
             std::mem::transmute(virtual_at(this, $slot));
         f(this $(, $value)*)
     }};
@@ -315,7 +315,7 @@ struct Collect {
     found: Vec<usize>,
 }
 
-unsafe extern "win64" fn collect_inspect(this: *mut Collect, known: usize) -> bool {
+unsafe extern "C" fn collect_inspect(this: *mut Collect, known: usize) -> bool {
     crate::memory::hook::guard(
         "IForEachKnownEntity Inspect",
         || {
@@ -330,8 +330,7 @@ unsafe extern "win64" fn collect_inspect(this: *mut Collect, known: usize) -> bo
     )
 }
 
-static COLLECT_VTABLE: [unsafe extern "win64" fn(*mut Collect, usize) -> bool; 1] =
-    [collect_inspect];
+static COLLECT_VTABLE: [unsafe extern "C" fn(*mut Collect, usize) -> bool; 1] = [collect_inspect];
 
 /// vision:GetKnownEntities() -> the entities it has recognized, as a list.
 unsafe extern "C-unwind" fn vision_known_entities(l: L) -> c_int {

@@ -18,6 +18,9 @@
 //! the SDK's 102; root.rs's test). A kind not yet read would be refused ([`Kind::unverified`]).
 //! The binding refuses a kind whose slot count is not [`Kind::slots`] in the running binary.
 
+use crate::memory::abi::msvc;
+use crate::memory::rtti::{Class, Msvc, Rtti};
+
 /// A component a Lua table can actor.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Kind {
@@ -49,27 +52,29 @@ impl Kind {
             .find(|kind| kind.name().as_bytes() == name)
     }
 
-    /// Its class's MSVC RTTI name in `server.dll`.
-    pub fn class(self) -> &'static str {
+    /// Its class: the component's interface, whose vtable a bot player's keeps.
+    pub fn class(self) -> Class {
         match self {
-            Kind::Locomotion => ".?AVILocomotion@@",
-            Kind::Body => ".?AVIBody@@",
-            Kind::Vision => ".?AVIVision@@",
+            Kind::Locomotion => Class::Locomotion,
+            Kind::Body => Class::Body,
+            Kind::Vision => Class::Vision,
         }
+    }
+
+    /// Its class's MSVC RTTI name in `server.dll`, the binding's messages name it by.
+    pub fn rtti(self) -> &'static str {
+        Msvc.name(self.class())
     }
 
     /// A CLuaNextBot's class for this kind and how many slots its vtable has: none for
     /// locomotion, which only a bot player's is read.
-    pub fn npc(self) -> Option<(&'static str, usize)> {
+    pub fn npc(self) -> Option<(Class, usize)> {
         match self {
             Kind::Locomotion => None,
-            Kind::Body => Some((
-                crate::memory::layout::LUA_BODY_CLASS,
-                crate::memory::layout::BODY_SLOTS,
-            )),
+            Kind::Body => Some((crate::memory::layout::LUA_BODY_CLASS, msvc::BODY_SLOTS)),
             Kind::Vision => Some((
                 crate::memory::layout::LUA_VISION_CLASS,
-                crate::memory::layout::LUA_VISION_SLOTS,
+                msvc::LUA_VISION_SLOTS,
             )),
         }
     }
@@ -87,8 +92,8 @@ impl Kind {
     pub fn slots(self) -> usize {
         match self {
             Kind::Locomotion => 103,
-            Kind::Body => crate::memory::layout::BODY_SLOTS,
-            Kind::Vision => crate::memory::layout::VISION_SLOTS,
+            Kind::Body => msvc::BODY_SLOTS,
+            Kind::Vision => msvc::VISION_SLOTS,
         }
     }
 
@@ -104,9 +109,9 @@ impl Kind {
     /// vision's are `layout`'s; locomotion's, just before them, is inferred.
     pub fn accessor(self) -> usize {
         match self {
-            Kind::Locomotion => crate::memory::layout::GET_BODY - 1,
-            Kind::Body => crate::memory::layout::GET_BODY,
-            Kind::Vision => crate::memory::layout::GET_VISION,
+            Kind::Locomotion => msvc::GET_BODY - 1,
+            Kind::Body => msvc::GET_BODY,
+            Kind::Vision => msvc::GET_VISION,
         }
     }
 
@@ -278,18 +283,15 @@ mod tests {
 
     #[test]
     fn test_kind_accessors_sit_about_get_intention() {
-        assert_eq!(
-            Locomotion.accessor() + 2,
-            crate::memory::layout::GET_INTENTION
-        );
-        assert_eq!(Body.accessor() + 1, crate::memory::layout::GET_INTENTION);
-        assert_eq!(Vision.accessor() - 1, crate::memory::layout::GET_INTENTION);
+        assert_eq!(Locomotion.accessor() + 2, msvc::GET_INTENTION);
+        assert_eq!(Body.accessor() + 1, msvc::GET_INTENTION);
+        assert_eq!(Vision.accessor() - 1, msvc::GET_INTENTION);
     }
 
     /// The body's and vision's slots are where the binary has them (`layout`, read by actor.rs).
     #[test]
     fn test_slots_body_and_vision_are_the_binarys() {
-        use crate::memory::layout::*;
+        use crate::memory::abi::msvc::*;
         let held = [
             (Body, BODY_AIM_HEAD, "AimHeadTowardsEntity"),
             (Body, BODY_HEAD_ON_TARGET, "IsHeadAimingOnTarget"),
@@ -333,11 +335,10 @@ mod tests {
     #[test]
     fn test_slots_locomotion_is_the_binarys() {
         let mut held = 0;
-        let own =
-            |s: &&Slot| s.kind == Locomotion && s.index >= crate::memory::layout::LOCOMOTION_FIRST;
+        let own = |s: &&Slot| s.kind == Locomotion && s.index >= msvc::LOCOMOTION_FIRST;
         for slot in SLOTS.iter().filter(own) {
             assert_eq!(
-                crate::memory::layout::locomotion_slot(slot.name),
+                msvc::locomotion_slot(slot.name),
                 Some(slot.index),
                 "{} at {}",
                 slot.name,
@@ -363,8 +364,8 @@ mod tests {
         let Some(bytes) = crate::memory::image::server_dll() else {
             return;
         };
-        let image = crate::memory::image::Image::parse(&bytes, None).unwrap();
-        let table = image.vtables(crate::memory::layout::BODY_CLASS).unwrap()[0].0;
+        let image = crate::memory::pe::parse(&bytes, None).unwrap();
+        let table = Msvc.vtables(&image, Class::Body).unwrap()[0].rva;
         let slot = image.slots(table)[68];
         assert_eq!(
             image.code(slot, 3),
@@ -430,11 +431,11 @@ mod tests {
         let Some(bytes) = crate::memory::image::server_dll() else {
             return;
         };
-        let image = crate::memory::image::Image::parse(&bytes, None).unwrap();
+        let image = crate::memory::pe::parse(&bytes, None).unwrap();
         for kind in KINDS {
-            let tables = image.vtables(kind.class()).unwrap();
+            let tables = Msvc.vtables(&image, kind.class()).unwrap();
             assert_eq!(
-                image.slots(tables[0].0).len(),
+                image.slots(tables[0].rva).len(),
                 kind.slots(),
                 "{}",
                 kind.name()
@@ -466,14 +467,8 @@ mod tests {
     #[test]
     fn test_npc_a_nextbots_body_and_vision_have_their_own_classes_and_locomotion_none() {
         assert_eq!(Locomotion.npc(), None);
-        assert_eq!(
-            Body.npc().map(|c| c.1),
-            Some(crate::memory::layout::BODY_SLOTS)
-        );
-        assert_eq!(
-            Vision.npc().map(|c| c.1),
-            Some(crate::memory::layout::LUA_VISION_SLOTS)
-        );
+        assert_eq!(Body.npc().map(|c| c.1), Some(msvc::BODY_SLOTS));
+        assert_eq!(Vision.npc().map(|c| c.1), Some(msvc::LUA_VISION_SLOTS));
         assert_ne!(
             Vision.npc().map(|c| c.1),
             Some(Vision.slots()),

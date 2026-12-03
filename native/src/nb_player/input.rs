@@ -10,8 +10,9 @@
 //! `engine.Release<X>Button` and `engine.SetButtonScale` (`engine.rs`), refused where `check`
 //! was.
 
+use crate::memory::abi::Abi;
 use crate::memory::image::Image;
-use crate::memory::layout::PLAYER_CLASS;
+use crate::memory::rtti::{Class, Msvc, Rtti};
 use crate::memory::x86;
 use std::ffi::CString;
 
@@ -109,12 +110,12 @@ const PRESS_AT: usize = 6;
 
 /// `or dword ptr [rcx+BUTTONS], bit`: a press setting its button's bit.
 fn or_bits(bit: u32) -> Vec<u8> {
-    x86::or_dword(BUTTONS, bit)
+    x86::or_dword(Abi::Msvc, BUTTONS, bit)
 }
 
 /// `and dword ptr [rcx+BUTTONS], !bit`: a release clearing its button's bit.
 fn and_not_bits(bit: u32) -> Vec<u8> {
-    x86::and_dword(BUTTONS, !bit)
+    x86::and_dword(Abi::Msvc, BUTTONS, !bit)
 }
 
 /// Where SetButtonScale keeps its forward scale.
@@ -125,8 +126,8 @@ const RIGHT_SCALE: usize = 0x78;
 /// SetButtonScale keeping its `(this, forward, right)` arguments: `movss [rcx+0x74], xmm1` and
 /// `movss [rcx+0x78], xmm2`.
 const SCALE_STORES: [[u8; 5]; 2] = [
-    x86::store_float(FORWARD_SCALE, x86::XMM1),
-    x86::store_float(RIGHT_SCALE, x86::XMM2),
+    x86::store_float(Abi::Msvc, FORWARD_SCALE, x86::XMM1),
+    x86::store_float(Abi::Msvc, RIGHT_SCALE, x86::XMM2),
 ];
 
 /// How far into SetButtonScale its stores are looked for.
@@ -137,7 +138,7 @@ fn contains(code: &[u8], part: &[u8]) -> bool {
 }
 
 /// The rva of the input's vtable among a NextBot player's `tables` ((rva, offset) pairs, as
-/// `Image::vtables` gives them), held to what the binding presses: at `OFFSET`, `SLOTS` long,
+/// `Rtti::vtables` gives them), held to what the binding presses: at `OFFSET`, `SLOTS` long,
 /// each button's press setting its bit in the word at `BUTTONS` and its release clearing it,
 /// AltFire's passing on to Melee's, and SetButtonScale keeping its two scales. Or why not.
 pub fn check(
@@ -175,13 +176,15 @@ pub fn check(
             ));
         }
     }
-    if !holds(ALT_FIRE.press, 0, &x86::jump_through_vtable(MELEE.press))
-        || !holds(
-            ALT_FIRE.release,
-            0,
-            &x86::jump_through_vtable(MELEE.release),
-        )
-    {
+    if !holds(
+        ALT_FIRE.press,
+        0,
+        &x86::jump_through_vtable(Abi::Msvc, MELEE.press),
+    ) || !holds(
+        ALT_FIRE.release,
+        0,
+        &x86::jump_through_vtable(Abi::Msvc, MELEE.release),
+    ) {
         return Err("AltFire's slots no longer pass on to Melee's".into());
     }
     let scale = code(found[SET_BUTTON_SCALE], SCALE_SPAN).unwrap_or_default();
@@ -193,7 +196,12 @@ pub fn check(
 
 /// `check` over the binary.
 pub fn read(image: &Image) -> Result<usize, String> {
-    let tables = image.vtables(PLAYER_CLASS).map_err(|e| format!("{e:?}"))?;
+    let tables: Vec<(usize, usize)> = Msvc
+        .vtables(image, Class::NextBotPlayer)
+        .map_err(|e| e.to_string())?
+        .iter()
+        .map(|table| (table.rva, table.offset))
+        .collect();
     check(
         &tables,
         |rva| image.slots(rva),
@@ -234,8 +242,8 @@ mod tests {
             return [and_not_bits(b.bit), vec![0xC7, 0x41]].concat();
         }
         match slot {
-            2 => x86::jump_through_vtable(4).to_vec(),
-            3 => x86::jump_through_vtable(5).to_vec(),
+            2 => x86::jump_through_vtable(Abi::Msvc, 4).to_vec(),
+            3 => x86::jump_through_vtable(Abi::Msvc, 5).to_vec(),
             SET_BUTTON_SCALE => [
                 &[0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8D, 0x59, 0x68][..],
                 &SCALE_STORES[0],
@@ -408,7 +416,7 @@ mod tests {
         let Some(bytes) = crate::memory::image::server_dll() else {
             return;
         };
-        let image = Image::parse(&bytes, None).unwrap();
+        let image = crate::memory::pe::parse(&bytes, None).unwrap();
         let rva = read(&image).unwrap();
         assert_eq!(image.slots(rva).len(), SLOTS);
     }

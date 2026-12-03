@@ -23,6 +23,7 @@
 //! engine         the binding to server.dll and Lua: what Lua calls, the engine's world
 //! utils          library values: the roster, the handles the engine passes
 //! debug          the probe
+//! sys            the platform's calls: a loaded module's bytes and exports
 //! ```
 
 pub mod debug;
@@ -34,6 +35,7 @@ pub mod nb_intention;
 pub mod nb_locomotion;
 pub mod nb_player;
 pub mod nb_vision;
+pub mod sys;
 pub mod utils;
 
 /// Stock Lua's entry point (`package.loadlib`), for the LuaJIT tests: the module's

@@ -1,15 +1,21 @@
 //! What a soldier's head reaches in the engine with no Lua in between, read from the Lua
 //! methods' own C functions, which are the binary's answer to where each thing is. The
 //! virtual slots and the field are checked against their calls; the function behind
-//! SetEyeAngles, which no vtable holds, is read from its.
+//! SetEyeAngles, which no vtable holds, is read from its. A reader of MSVC's code: its slots and
+//! fields are win64's (`abi::msvc`), whatever the host.
 
-use crate::memory::image::Image;
-use crate::memory::layout::{
+use crate::memory::abi::msvc::{
     ENTITY_ABS_VELOCITY, ENTITY_EFLAGS, ENTITY_FLAGS, ENTITY_LIFE_STATE, ENTITY_TEAM, EYE_ANGLES,
-    EYE_POSITION, GMOD_PLAYER_CLASS, IS_ALIVE, IS_PLAYER, PLAYER_CLASS,
+    EYE_POSITION, IS_ALIVE, IS_PLAYER,
 };
+use crate::memory::abi::Abi;
+use crate::memory::image::Image;
+use crate::memory::layout::{GMOD_PLAYER_CLASS, PLAYER_CLASS};
+use crate::memory::rtti::{Class, Msvc, Rtti};
 use crate::memory::x86;
 
+/// What a soldier's head reaches in the engine, as read from the binary: RVAs from `read`,
+/// absolute once the binding adds the base.
 #[derive(Debug, PartialEq)]
 pub struct Reach {
     /// CBasePlayer's, as an RVA: (this, const QAngle*).
@@ -70,7 +76,7 @@ fn calc_abs_velocity_call(code: &[u8], from: usize) -> Option<usize> {
 
 /// IsAlive as the field: `cmp byte ptr [rcx + ENTITY_LIFE_STATE], 0; sete al; ret`.
 fn alive_reads_field(code: &[u8]) -> bool {
-    code.starts_with(&x86::returns_byte_is_zero(ENTITY_LIFE_STATE))
+    code.starts_with(&x86::returns_byte_is_zero(Abi::Msvc, ENTITY_LIFE_STATE))
 }
 
 /// IsPlayer's `mov al, 1; ret`.
@@ -79,11 +85,11 @@ const IS_A_PLAYER: [u8; 3] = [0xB0, 0x01, 0xC3];
 /// The primary vtable of each class, and the code of its slot.
 fn slot_code<'a>(
     image: &'a Image,
-    class: &str,
+    class: Class,
     slot: usize,
     len: usize,
 ) -> Option<(usize, &'a [u8])> {
-    let table = image.vtables(class).ok()?.first()?.0;
+    let table = Msvc.vtables(image, class).ok()?.first()?.rva;
     let function = *image.slots(table).get(slot)?;
     Some((table, image.code(function, len)?))
 }
@@ -123,7 +129,7 @@ fn nth_call(code: &[u8], from: usize, nth: usize) -> Option<usize> {
 
 const GLUE_BYTES: usize = 200;
 /// What the field's getter is: `mov eax, dword ptr [rcx + field]; ret`.
-const GET_TEAM: [u8; 7] = x86::returns_dword_at(ENTITY_TEAM);
+const GET_TEAM: [u8; 7] = x86::returns_dword_at(Abi::Msvc, ENTITY_TEAM);
 
 pub fn read(image: &Image) -> Result<Reach, String> {
     let eye_pos = method(image, "EyePos", GLUE_BYTES)?;
@@ -169,14 +175,14 @@ pub fn read(image: &Image) -> Result<Reach, String> {
         return Err("GetVelocity's CalcAbsoluteVelocity lands outside code".into());
     }
     let players = [GMOD_PLAYER_CLASS, PLAYER_CLASS];
-    let alive_is_field = [".?AVCBaseEntity@@", GMOD_PLAYER_CLASS, PLAYER_CLASS]
+    let alive_is_field = [Class::BaseEntity, GMOD_PLAYER_CLASS, PLAYER_CLASS]
         .iter()
         .all(|class| {
-            slot_code(image, class, IS_ALIVE, 11).is_some_and(|(_, code)| alive_reads_field(code))
+            slot_code(image, *class, IS_ALIVE, 11).is_some_and(|(_, code)| alive_reads_field(code))
         });
     let player_vtables: Vec<usize> = players
         .iter()
-        .filter_map(|class| slot_code(image, class, IS_PLAYER, IS_A_PLAYER.len()))
+        .filter_map(|class| slot_code(image, *class, IS_PLAYER, IS_A_PLAYER.len()))
         .filter(|(_, code)| *code == IS_A_PLAYER)
         .map(|(table, _)| table)
         .collect();
@@ -199,7 +205,7 @@ mod tests {
 
     #[test]
     fn an_image_without_the_methods_is_refused_by_name() {
-        let image = Image::new(&[], 0x1_8000_0000, vec![]);
+        let image = Image::new(0x1_8000_0000, vec![]);
         let why = read(&image).unwrap_err();
         assert!(why.contains("EyePos"), "{why}");
     }
@@ -209,7 +215,7 @@ mod tests {
         let Some(bytes) = crate::memory::image::server_dll() else {
             return;
         };
-        let image = Image::parse(&bytes, None).unwrap();
+        let image = crate::memory::pe::parse(&bytes, None).unwrap();
         let reach = read(&image).unwrap();
         assert_eq!(
             reach.set_eye_angles, 0x3F_8390,
@@ -279,7 +285,7 @@ mod tests {
         let Some(bytes) = crate::memory::image::server_dll() else {
             return;
         };
-        let image = Image::parse(&bytes, None).unwrap();
+        let image = crate::memory::pe::parse(&bytes, None).unwrap();
         let life = image.send_prop_offsets("m_lifeState");
         assert!(!life.is_empty(), "m_lifeState is sent");
         assert!(

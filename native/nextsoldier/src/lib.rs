@@ -8,7 +8,9 @@
 //! ```text
 //! nb_intention  the soldier's acts: its monitors and NextLegs
 //! engine        their Binds, GMod's entry and exit points, the engine's DLL held loaded
+//! sys           the platform's calls: the engine's binary held
 //! ```
 
 pub mod engine;
 pub mod nb_intention;
+pub mod sys;

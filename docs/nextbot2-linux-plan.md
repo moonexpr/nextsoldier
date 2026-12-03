@@ -1,6 +1,6 @@
 # NextBot2 on Linux: the engine binding for `server.so` (plan, for approval)
 
-Status: **plan, not approved.** No code is written until the operator approves it. The
+Status: **approved** (J1–J8 as written). **Slice 0 done**: the seam, held by its tests and live on the Linux server. The
 programmer implements slice by slice; each slice ends with its acceptance check passing on the
 live Linux dev server, and the next does not start before that.
 
