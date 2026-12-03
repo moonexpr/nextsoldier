@@ -22,6 +22,14 @@ function Arc (from, ledge)
 	return Curve.Arc (from, ledge, CLEARANCE, OVER)
 end
 
+-- Where a vault crosses a top: its crest, the last point on it before the floor beyond, `step`
+-- back along dir (flat, of unit length) from `beyond`, where a scan of that step found the floor
+-- lower, at the top's height topZ. Over a thick top (a block, not a rail) a vault crossing at its
+-- near edge comes down into its far half.
+function Crest (beyond, dir, step, topZ)
+	return { x = beyond.x - dir.x * step, y = beyond.y - dir.y * step, z = topZ }
+end
+
 -- Its vault over an obstacle (its top at `top`) onto the floor at `land`: a math.curve.
 function Vault (from, top, land)
 	return Curve.Vault (from, top, land, CLEARANCE, OVER, VAULT_RISE, VAULT_CROSS)

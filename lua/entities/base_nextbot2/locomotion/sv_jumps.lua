@@ -383,13 +383,15 @@ function ENT:VaultPlan(dir)
 	local function Down(p)
 		return Line(Vector(p.x, p.y, top.z + Leap.CLEARANCE), Vector(p.x, p.y, from.z - drop - 1))
 	end
-	local land
+	local land, crest
 	for d = VAULT_SCAN_STEP, VAULT_SCAN, VAULT_SCAN_STEP do
 		local p = face + dir * d
 		local floor = Down(p)
 		if floor.Hit and not floor.StartSolid and floor.HitPos.z < top.z - 1 then
 			local under = Down(p + dir * (maxs.x + VAULT_LAND_IN))
 			if under.Hit and not under.StartSolid then land = under.HitPos end
+			-- it crosses at the top's far edge: over a block, not only a rail, it comes down past it
+			crest = V(Leap.Crest(p, dir, VAULT_SCAN_STEP, top.z))
 			break
 		end
 	end
@@ -397,14 +399,14 @@ function ENT:VaultPlan(dir)
 	if not Leap.VaultFits({ from = from, top = top, land = land, maxHeight = reach, maxDrop = drop }) then return nil, "too high or too far down" end
 	if not IsValid(navmesh.GetNearestNavArea(land, false, VAULT_SCAN, true, true)) then return nil, "beyond is off the nav mesh" end
 	local apex = Vector(from.x, from.y, top.z + Leap.CLEARANCE)
-	local over = V(Leap.Vault(from, top, land):At(Leap.VAULT_CROSS))
+	local over = V(Leap.Vault(from, crest, land):At(Leap.VAULT_CROSS))
 	local up, across, down = Hits(from, apex), Hits(apex, over), Hits(over, land)
 	if up then return nil, string.format("%s in the way up (%d above)", up, top.z + Leap.CLEARANCE - from.z) end
 	if across then return nil, string.format("%s in the way across", across) end
 	if down then return nil, string.format("%s in the way down (%d below)", down, from.z - land.z) end
 	return {
 		from = from,
-		top = top,
+		top = crest,
 		land = land,
 	}
 end
