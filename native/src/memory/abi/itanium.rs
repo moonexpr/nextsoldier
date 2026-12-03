@@ -16,6 +16,10 @@ pub use nextbot2_api::memory::abi::itanium::*;
 /// IHandleEntity::GetRefEHandle's slot: after IHandleEntity's two destructors.
 pub const ENTITY_REF_EHANDLE: usize = 3;
 
+/// INextBot's slots: a CLuaNextBot's or a NextBotPlayer's INextBot table is the secondary one of as
+/// many (`engine::server`), whose offset the binding reads rather than compiles.
+pub const NEXTBOT_SLOTS: usize = 81;
+
 /// INextBot::GetBodyInterface.
 pub const GET_BODY: usize = 50;
 /// INextBot::GetIntentionInterface.
@@ -301,6 +305,22 @@ pub(crate) mod tests {
             assert_eq!(*value as i64, wanted, "{name}");
         }
         assert_eq!(recorded.keys().count(), ours.len(), "every count named");
+        Ok(())
+    }
+
+    /// INextBot's slot count is its table's in the record: what tells a class's INextBot table
+    /// from its other secondary ones (`engine::server`).
+    #[test]
+    fn test_itanium_nextbot_slots_match_linux64_record() -> Result<(), Box<dyn Error>> {
+        let json = record::read("linux64.json")?;
+        let recorded = json
+            .get("classes")
+            .and_then(|classes| classes.get("INextBot"))
+            .and_then(|class| class.get("tables"))
+            .and_then(|tables| tables.items().first().and_then(|t| t.get("slots")))
+            .and_then(record::Json::number)
+            .ok_or("linux64.json records no INextBot table")?;
+        assert_eq!(NEXTBOT_SLOTS as i64, recorded);
         Ok(())
     }
 

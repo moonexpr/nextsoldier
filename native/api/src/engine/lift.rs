@@ -304,9 +304,12 @@ pub unsafe fn guarded<R>(
     }
 }
 
-/// The hooks themselves: functions the engine calls through a vtable, so only the win64
-/// binding has them; other builds take `answer` as no function.
-#[cfg(all(windows, target_arch = "x86_64"))]
+/// The hooks themselves: functions the engine calls through a vtable, so only the bound builds
+/// (win64, linux64) have them; other builds take `answer` as no function.
+#[cfg(any(
+    all(windows, target_arch = "x86_64"),
+    all(target_os = "linux", target_arch = "x86_64")
+))]
 mod hooks {
     use super::*;
     use crate::memory::action::{
@@ -623,11 +626,14 @@ mod hooks {
 }
 
 /// Other builds have no engine to call a hook: no function answers.
-#[cfg(not(all(windows, target_arch = "x86_64")))]
+#[cfg(not(any(
+    all(windows, target_arch = "x86_64"),
+    all(target_os = "linux", target_arch = "x86_64")
+)))]
 mod hooks {
     use super::*;
 
-    // the win64 twin's signature, which names a hook of `B`'s
+    // the bound twin's signature, which names a hook of `B`'s
     #[allow(clippy::extra_unused_type_parameters)]
     pub(super) fn answer<B: Bind>(_hook: Hook) -> usize {
         0

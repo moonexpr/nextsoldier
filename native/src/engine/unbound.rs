@@ -1,24 +1,15 @@
-//! GMod's entry point where the engine binding cannot read the server: every
-//! build but win64's, whose `engine` reads `server.dll`'s MSVC classes and
-//! vtables. Linux's `server.so` lays NextBot out by another ABI (Itanium's
-//! vtables and type info), which `memory::rtti::Itanium` reads but no binding binds yet. The module still loads,
-//! as GMod's Linux server in a container loads it (srcds.py --runtime docker):
-//! `nextbot2.engine` is published refused, saying why, as `engine` publishes
-//! a binding a GMod update broke, and the native attention as on any server.
+//! GMod's entry point where the engine binding cannot read the server: every build but the two
+//! bound ones, win64's (`server.dll`'s MSVC classes and vtables) and linux64's (`server.so`'s
+//! Itanium ones). The module still loads: `nextbot2.engine` is published refused, saying why, as
+//! `engine` publishes a binding a GMod update broke, and the native attention as on any server.
 
 use foundation::lua::{api, push_str, L};
 use std::ffi::c_int;
 
-/// Why `nextbot2.engine` is not bound on this build: on Linux, the binding to `server.so` is the
-/// work under way (`addons/nextsoldier/docs/nextbot2-linux-plan.md`), not one that cannot be.
-#[cfg(target_os = "linux")]
-pub const REFUSAL: &str = "nextbot2.engine binds only win64's server.dll so far: \
-     the Linux binding is not built yet (server.so's Itanium classes are read, not bound)";
 /// Why `nextbot2.engine` is not bound on this build.
-#[cfg(not(target_os = "linux"))]
 pub const REFUSAL: &str =
-    "nextbot2.engine binds only win64's server.dll (its MSVC classes and vtables); \
-     this build has no binding for the server it runs in";
+    "nextbot2.engine binds only win64's server.dll and linux64's server.so (their classes and \
+     vtables); this build has no binding for the server it runs in";
 
 /// GMod's entry point: `nextbot2.engine` refused, and
 /// `nextbot2.body.attention`.
@@ -53,15 +44,10 @@ pub unsafe extern "C-unwind" fn gmod13_close(_l: L) -> c_int {
 mod tests {
     use super::*;
 
-    /// Lua holds the refusal to naming win64 (`tests/nextbot2_native_open_test.lua`); on Linux it
-    /// says the binding there is the work still to come, not that none can be.
+    /// Lua holds the refusal to naming win64 (`tests/nextbot2_native_open_test.lua`).
     #[test]
-    fn test_refusal_names_win64_and_on_linux_the_binding_not_built_yet() {
+    fn test_refusal_names_the_bound_builds() {
         assert!(REFUSAL.contains("win64"), "{REFUSAL}");
-        assert_eq!(
-            REFUSAL.contains("the Linux binding is not built yet"),
-            cfg!(target_os = "linux"),
-            "{REFUSAL}"
-        );
+        assert!(REFUSAL.contains("linux64"), "{REFUSAL}");
     }
 }

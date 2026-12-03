@@ -79,7 +79,13 @@ static DIRECT: OnceLock<Result<Direct, String>> = OnceLock::new();
 ///
 /// # Safety
 /// `base` is server.dll's load address, the layout read from that same image.
-#[cfg_attr(not(all(windows, target_arch = "x86_64")), allow(dead_code))]
+#[cfg_attr(
+    not(any(
+        all(windows, target_arch = "x86_64"),
+        all(target_os = "linux", target_arch = "x86_64")
+    )),
+    allow(dead_code)
+)]
 pub(crate) unsafe fn set_direct(base: usize, layout: Result<AreaLayout, String>) {
     let direct = layout.map(|layout| Direct {
         get_area: std::mem::transmute::<usize, abi::GetArea>(base + layout.get_area),

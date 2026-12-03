@@ -13,8 +13,14 @@ pub mod actor_layout;
 pub mod area_layout;
 pub mod elf;
 pub mod error;
-// only the win64 binding hooks the engine; other builds compile it for its tests
-#[cfg_attr(not(all(windows, target_arch = "x86_64")), allow(dead_code))]
+// only the bound builds (win64, linux64) hook the engine; others compile it for its tests
+#[cfg_attr(
+    not(any(
+        all(windows, target_arch = "x86_64"),
+        all(target_os = "linux", target_arch = "x86_64")
+    )),
+    allow(dead_code)
+)]
 pub(crate) mod hook;
 pub mod image;
 pub mod layout;

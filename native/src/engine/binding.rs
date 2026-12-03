@@ -1,7 +1,7 @@
-//! The binding: finds the classes in the running server.dll, clones
-//! Action<CLuaNextBot>'s vtable with hooks that call Lua, and links Actions under a
-//! bot's CLuaBehaviour, or puts one of ours in its place (`engine.Adopt`, `root`). No engine
-//! code or shared vtable is written: what changes is one link on a NextBot, one
+//! The binding: finds the classes in the running server (win64's server.dll, linux64's
+//! server.so), clones Action<CLuaNextBot>'s vtable with hooks that call Lua, and links Actions
+//! under a bot's CLuaBehaviour, or puts one of ours in its place (`engine.Adopt`, `root`). No
+//! engine code or shared vtable is written: what changes is one link on a NextBot, one
 //! intention's vtable pointer on a NextSoldier, and an actor's component's vtable pointer on
 //! a bot player (`engine.Actor`, `actors_bind`).
 //!
@@ -12,23 +12,31 @@
 //! what changes is behind a `Cell` or `RefCell`, borrowed only between calls into Lua or the
 //! engine, never across one: a hook that re-enters the binding (a Lua hook calling
 //! engine.Event) finds nothing held.
+//!
+//! This file is the core both ABIs bind: an action's hooks, the engine's stacks, the root a
+//! NextBot adopts, the natives' interface. What only win64 binds yet (bot players, legs, the
+//! components, the head, the world) is `win64`'s; Linux publishes each such part refused
+//! instead, naming the slice that binds it (`linux`, `docs/nextbot2-linux-plan.md`).
 
-use crate::memory::abi::{self, Abi, Destructors, HostRtti, Teardown};
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+use linux as parts;
+#[cfg(windows)]
+mod win64;
+#[cfg(windows)]
+use win64 as parts;
+#[cfg(windows)]
+pub(crate) use win64::*;
+
+use crate::engine::server::{self, Server};
+use crate::memory::abi::{self, Abi, Destructors, Teardown};
 use crate::memory::action_layout::ActionLayout;
-use crate::memory::hook::{guard, Swap};
+use crate::memory::hook::guard;
 use crate::memory::layout::*;
-use crate::memory::pe;
-use crate::memory::rtti::{Class, Rtti, Table};
-use crate::nb_body::look::{Angles, Kind as SourceKind, Look, Point, Priority, Source, Tuning};
-use crate::nb_body::reach::Reach;
 use crate::nb_intention::kinds::{self, Kinds};
-use crate::nb_intention::main_nextbot::{self, Legs};
-use crate::nb_intention::main_nextbotplayer::{
-    self, create_next_bot2, release_soldier, Head, Soldier,
-};
 use crate::nb_intention::outcome::{Made, Outcome, Reason};
 use crate::nb_locomotion::group;
-use crate::sys;
 use foundation::lua::{
     api, push_str, set_function, string_at, CFunction, GLOBALSINDEX, L, TFUNCTION, TTABLE,
 };
@@ -65,15 +73,11 @@ pub(crate) struct Binding {
     /// Action<CLuaNextBot>'s own destructors, which ours end by.
     original_destructor: Destructors,
     pub(crate) bot_vtable: usize,
+    /// Where a CLuaNextBot holds its INextBot: win64's compiled offset, checked; linux64's read
+    /// from the binary (`engine::server`).
+    pub(crate) nextbot_offset: usize,
     root_vtable: usize,
     pub(crate) intention_vtable: usize,
-    /// CLuaNextBotVision's vtable, the one vision with a range to set; or why the
-    /// components' slots did not check out, which refuses only engine.Components.
-    pub(crate) components: Result<usize, String>,
-    /// A NextBot player's INextBotPlayerInput vtable, absolute, held to the binary at bind
-    /// (`player_input::check`); or why not, which refuses only engine.PressFireButton and
-    /// engine.ReleaseFireButton.
-    pub(crate) player_input: Result<usize, String>,
     entity_list: usize,
     next_id: Cell<u32>,
     free_ids: RefCell<Vec<u32>>,
@@ -82,69 +86,82 @@ pub(crate) struct Binding {
     /// Whether engine.Observe holds a function: the hooks call nothing into Lua unless so.
     observing: Cell<bool>,
     pub(crate) player_vtable: usize,
+    /// Where a NextBotPlayer<CGMOD_Player> holds its INextBot, as `nextbot_offset` is read.
+    pub(crate) player_nextbot_offset: usize,
+    /// CLuaNextBotIntention::Reset, which builds a Behavior over a fresh CLuaBehaviour.
+    intention_reset: usize,
+    /// The CLuaNextBots whose root is one of ours (`engine.Adopt`), by address, until removed:
+    /// what unloading gives a CLuaBehaviour back.
+    adopted: RefCell<HashSet<usize>>,
+    event: RefCell<Option<EventCall>>,
+    /// Where an Action's fields are: compiled, or as a gamedata file moves them (action_layout).
+    pub(crate) action: ActionLayout,
+    // What only win64 binds yet (`win64`) --------------------------------------------------
+    /// CLuaNextBotVision's vtable, the one vision with a range to set; or why the
+    /// components' slots did not check out, which refuses only engine.Components.
+    #[cfg(windows)]
+    pub(crate) components: Result<usize, String>,
+    /// A NextBot player's INextBotPlayerInput vtable, absolute, held to the binary at bind
+    /// (`player_input::check`); or why not, which refuses only engine.PressFireButton and
+    /// engine.ReleaseFireButton.
+    #[cfg(windows)]
+    pub(crate) player_input: Result<usize, String>,
+    #[cfg(windows)]
     pub(crate) base_intention_vtable: usize,
+    #[cfg(windows)]
     pub(crate) base_intention_destructor: Destructors,
+    #[cfg(windows)]
     pub(crate) player_intention: Box<[usize]>,
+    #[cfg(windows)]
     pub(crate) intention_update: usize,
     /// What a soldier's head reaches in the engine (`nb_body::reach`), its addresses absolute;
     /// or why not, published as `ReachRefused`, its functions (`REACH_FUNCTIONS`,
     /// `player.CreateNextBot2`) left unset. A part of the binding that refuses alone.
-    pub(crate) reach: Result<Reach, String>,
+    #[cfg(windows)]
+    pub(crate) reach: Result<crate::nb_body::reach::Reach, String>,
+    #[cfg(windows)]
     intention_query_vtable: usize,
-    /// CLuaNextBotIntention::Reset, which builds a Behavior over a fresh CLuaBehaviour.
-    intention_reset: usize,
+    #[cfg(windows)]
     behavior_vtables: (usize, usize),
-    /// The CLuaNextBots whose root is one of ours (`engine.Adopt`), by address, until removed:
-    /// what unloading gives a CLuaBehaviour back.
-    adopted: RefCell<HashSet<usize>>,
     /// The live players of this tick, read once for every soldier (`teammates`).
+    #[cfg(windows)]
     pub(crate) roster: RefCell<crate::utils::roster::Roster>,
-    pub(crate) soldiers: RefCell<HashMap<usize, Soldier>>,
+    #[cfg(windows)]
+    pub(crate) soldiers: RefCell<HashMap<usize, crate::nb_intention::main_nextbotplayer::Soldier>>,
     /// A CLuaNextBot's legs, the tree beside its main one, by its intention's address: its
     /// intention runs them (main_nextbot), released by engine.EndGroup or its removal.
-    pub(crate) npc_legs: RefCell<HashMap<usize, Legs>>,
+    #[cfg(windows)]
+    pub(crate) npc_legs: RefCell<HashMap<usize, crate::nb_intention::main_nextbot::Legs>>,
     /// CLuaNextBotIntention's slots with the legs' over them (main_nextbot::install).
+    #[cfg(windows)]
     npc_intention: Box<[usize]>,
     /// CLuaNextBotIntention's own destructor, which a bot with legs ends by.
+    #[cfg(windows)]
     pub(crate) intention_destructor: Destructors,
-    event: RefCell<Option<EventCall>>,
-    /// Where an Action's fields are: compiled, or as a gamedata file moves them (action_layout).
-    pub(crate) action: ActionLayout,
     /// A bot player's components answering from Lua (`engine.Actor`).
+    #[cfg(windows)]
     pub(crate) actors: RefCell<crate::nb_player::actors_bind::Actors>,
     /// A CLuaNextBot's vision and body in Rust (`engine.NextBotVision`, `engine.NextBotBody`),
     /// by its address, until it is removed.
+    #[cfg(windows)]
     pub(crate) npc_parts: RefCell<HashMap<usize, crate::engine::nextbot_bind::Parts>>,
     /// The factions each entity is in, every vision's one book (`engine.SetFactions`, a
     /// vision's `Join` and `Leave`), each forgotten as it is removed.
+    #[cfg(windows)]
     pub(crate) factions: std::rc::Rc<RefCell<crate::nb_vision::relations::Factions>>,
     /// Whether every bot's looks may cull by the PVS (`engine.SetCullByPVS`); true until said.
+    #[cfg(windows)]
     pub(crate) cull_by_pvs: Cell<bool>,
     /// The engine's own trace and PVS for a bot's sight (`engine_world`); or why not, which
     /// refuses engine.NextBotVision.
+    #[cfg(windows)]
     pub(crate) world: Result<crate::engine::world::Engine, String>,
     /// The bodies of this game time, shared by every bot that looks in it.
+    #[cfg(windows)]
     pub(crate) snapshot: RefCell<crate::engine::world::Snapshot>,
     /// The bodies any bot may look at, as Lua keeps them (`engine.SightKeep`, `SightLeave`).
+    #[cfg(windows)]
     pub(crate) sight: RefCell<crate::nb_vision::bodies::Roster>,
-}
-
-impl Binding {
-    /// A bot player's plain IIntention vtable, and a NextSoldier's over it.
-    pub(crate) fn player_swap(&self) -> Swap {
-        Swap {
-            original: self.base_intention_vtable,
-            ours: self.player_intention.as_ptr() as usize,
-        }
-    }
-
-    /// CLuaNextBotIntention's vtable, and a bot's with legs over it.
-    pub(crate) fn npc_swap(&self) -> Swap {
-        Swap {
-            original: self.intention_vtable,
-            ours: self.npc_intention.as_ptr() as usize,
-        }
-    }
 }
 
 /// An event from Lua on its way through the engine's OnCommandString, which carries its
@@ -153,29 +170,6 @@ struct EventCall {
     name: CString,
     first: c_int,
     last: c_int,
-}
-
-/// A tree beside its main one: a Behavior and the shadow it updates through.
-pub(crate) struct Tree {
-    pub(crate) behavior: *mut u64,
-    pub(crate) shadow: *mut u64,
-}
-
-/// A new Behavior for the INextBot at `nextbot`, and the shadow of its intention.
-pub(crate) unsafe fn new_tree(nextbot: usize) -> Tree {
-    let b = binding();
-    let behavior = Box::into_raw(vec![0u64; BEHAVIOR_WORDS].into_boxed_slice()).cast::<u64>();
-    *behavior = b.behavior_vtables.0 as u64;
-    *behavior.add(1) = b.behavior_vtables.1 as u64;
-    let shadow = Box::into_raw(vec![0u64; SHADOW_WORDS].into_boxed_slice()).cast::<u64>();
-    *shadow = b.intention_vtable as u64;
-    *shadow.cast::<u8>().add(COMPONENT_BOT).cast::<usize>() = nextbot;
-    *shadow.cast::<u8>().add(INTENTION_QUERY).cast::<usize>() = b.intention_query_vtable;
-    *shadow
-        .cast::<u8>()
-        .add(INTENTION_BEHAVIOR)
-        .cast::<*mut u64>() = behavior;
-    Tree { behavior, shadow }
 }
 
 static mut BINDING: Option<Binding> = None;
@@ -242,15 +236,6 @@ pub(crate) unsafe fn tail<'a>(action: *mut LuaAction) -> &'a mut Tail {
 /// An Action of ours in words: the engine's fields, then ours.
 fn action_words(layout: &ActionLayout) -> usize {
     (layout.tail() + std::mem::size_of::<Tail>()).div_ceil(8)
-}
-
-/// The NextSoldier whose intention is at `intention`, changed by `f` while nothing else
-/// holds the soldiers; None when it is no soldier. `f` must not call into Lua or the engine.
-pub(crate) unsafe fn with_soldier<R>(
-    intention: usize,
-    f: impl FnOnce(&mut Soldier) -> R,
-) -> Option<R> {
-    binding().soldiers.borrow_mut().get_mut(&intention).map(f)
 }
 
 /// Runs a hook's body under `hook::guard`, putting Lua's stack back as it was on a panic.
@@ -521,18 +506,6 @@ unsafe fn remember_reasons(owner: *mut LuaAction, outcome: Outcome) {
     }
 }
 
-/// An action's name as the engine's stack gives it: ours by its table's, any other the
-/// CLuaBehaviour it is.
-unsafe fn name_of(action: *mut Action) -> String {
-    if ours(action) {
-        CStr::from_ptr(get_name(action.cast()))
-            .to_string_lossy()
-            .into_owned()
-    } else {
-        "CLuaBehaviour".to_owned()
-    }
-}
-
 /// Tells engine.Observe's observer that `this` did `event` ("start", "end", "suspend",
 /// "resume"), why, and the other action of it (what it started from, ended for, was covered
 /// by, or was uncovered by), or nothing when no observer is set. An observer that fails is
@@ -549,7 +522,7 @@ unsafe fn observe(this: *mut LuaAction, event: &str, reason: Reason, other: *mut
     (api.getfield)(l, REGISTRY, OBSERVER.as_ptr());
     push_me(l, this);
     push_str(l, event);
-    push_str(l, &name_of(this.cast()));
+    push_str(l, &frame_name(this.cast()));
     match reason.text() {
         Some(text) => push_str(l, &text.to_string_lossy()),
         None => (api.pushnil)(l),
@@ -557,7 +530,7 @@ unsafe fn observe(this: *mut LuaAction, event: &str, reason: Reason, other: *mut
     if other.is_null() {
         (api.pushnil)(l);
     } else {
-        push_str(l, &name_of(other));
+        push_str(l, &frame_name(other));
     }
     if (api.pcall)(l, 5, 0, handler) != 0 {
         (api.getfield)(l, GLOBALSINDEX, c"ErrorNoHalt".as_ptr());
@@ -622,9 +595,62 @@ unsafe fn event_result(
 
 // The hooks, in the engine's calling convention ---------------------------------------
 
+/// MSVC's scalar deleting destructor: `flags` say whether to free.
 unsafe extern "C" fn destructor(this: *mut LuaAction, flags: u32) -> *mut LuaAction {
     let how = Teardown::from_flags(flags);
     guarded("Action destructor", || destroy_action(this, how), || this)
+}
+
+/// Itanium's complete destructor (D1): in place.
+unsafe extern "C" fn complete_destructor(this: *mut LuaAction) {
+    guarded(
+        "Action destructor",
+        || destroy_action(this, Teardown::InPlace),
+        || this,
+    );
+}
+
+/// Itanium's deleting destructor (D0): destroyed, then our memory freed, never by the engine's
+/// `operator delete`.
+unsafe extern "C" fn deleting_destructor(this: *mut LuaAction) {
+    guarded(
+        "Action destructor",
+        || destroy_action(this, Teardown::AndFree),
+        || this,
+    );
+}
+
+/// The complete destructor through the action's IContextualQuery (Itanium's thunk: `this` is the
+/// query subobject).
+unsafe extern "C" fn query_complete_destructor(query: *mut u8) {
+    complete_destructor(query.sub(binding().action.query).cast());
+}
+
+/// The deleting destructor through the action's IContextualQuery.
+unsafe extern "C" fn query_deleting_destructor(query: *mut u8) {
+    deleting_destructor(query.sub(binding().action.query).cast());
+}
+
+/// Our destructors over an action's primary table and, on Itanium, its IContextualQuery table's
+/// two thunks (J4: win64's query table keeps the engine's thunk, as before): every way the engine
+/// can destroy an action of ours leads to `destroy_action`. No query table for a primary whose
+/// objects share one made so already (an adopted root's).
+fn install_destructors(primary: &mut [usize], query: Option<&mut [usize]>) {
+    let hooks = Destructors {
+        in_place: complete_destructor as *const () as usize,
+        and_free: deleting_destructor as *const () as usize,
+    };
+    let thunks = Destructors {
+        in_place: query_complete_destructor as *const () as usize,
+        and_free: query_deleting_destructor as *const () as usize,
+    };
+    match (Abi::HOST, query) {
+        (Abi::Msvc, _) => abi::install_msvc_destructor(primary, destructor as *const () as usize),
+        (Abi::Itanium, Some(query)) => {
+            abi::install_itanium_destructors(primary, query, hooks, thunks)
+        }
+        (Abi::Itanium, None) => abi::install_itanium_primary_destructors(primary, hooks),
+    }
 }
 
 /// Destroys one of our actions: the engine's Action destructor in place, its Lua slot let go,
@@ -1001,7 +1027,7 @@ pub(crate) unsafe fn call_with_config(l: L, this: *mut LuaAction, config: c_int)
 /// main_nextbot), and takes the first that is not ANSWER_UNDEFINED, as L4D2's survivors' does.
 /// The legs speak only where the primary has no opinion.
 pub(crate) unsafe fn intention_answer(me: *mut u8, slot: usize) -> i32 {
-    let nextbot = me.add(INEXTBOT_OFFSET);
+    let nextbot = me.add(binding().nextbot_offset);
     let intention = intention_of(nextbot as usize);
     if intention == 0 {
         return ANSWER_UNDEFINED;
@@ -1032,46 +1058,6 @@ pub(crate) unsafe fn entity_by_index(entindex: usize) -> usize {
     *(info as *const usize)
 }
 
-/// The index of the entity at `entity` in the engine's entity list, found by its address; none
-/// for null or one not in it (so an entity removed is not found, and nothing at its address is
-/// read).
-pub(crate) unsafe fn index_of_entity(entity: usize) -> Option<usize> {
-    let list = binding().entity_list + ENTITY_LIST_ENTRIES;
-    (entity != 0)
-        .then(|| {
-            (0..MAX_EDICTS).find(|&i| *((list + i * ENTITY_INFO_SIZE) as *const usize) == entity)
-        })
-        .flatten()
-}
-
-/// Pushes the entity at `entity` as Lua has it (`Entity(index)`), found in the entity list by
-/// its address; nil for null or one not in it.
-pub(crate) unsafe fn push_entity(l: L, entity: usize) {
-    let api = api();
-    let found = index_of_entity(entity);
-    let Some(index) = found else {
-        (api.pushnil)(l);
-        return;
-    };
-    (api.getfield)(l, GLOBALSINDEX, c"Entity".as_ptr());
-    (api.pushnumber)(l, index as f64);
-    (api.call)(l, 1, 1);
-}
-
-/// Pushes the Vector at `at` as Lua has it (`Vector(x, y, z)`); nil for null.
-pub(crate) unsafe fn push_vector(l: L, at: *const [f32; 3]) {
-    let api = api();
-    if at.is_null() {
-        (api.pushnil)(l);
-        return;
-    }
-    (api.getfield)(l, GLOBALSINDEX, c"Vector".as_ptr());
-    for axis in *at {
-        (api.pushnumber)(l, axis as f64);
-    }
-    (api.call)(l, 3, 1);
-}
-
 /// The INextBot at `nextbot`'s intention.
 pub(crate) unsafe fn intention_of(nextbot: usize) -> usize {
     let table = *(nextbot as *const *const usize);
@@ -1090,7 +1076,7 @@ unsafe fn behavior_of(l: L, index: c_int) -> (*mut u8, bool) {
         *(entity as *const usize)
     };
     if vtable == b.bot_vtable {
-        let intention = intention_of(entity + INEXTBOT_OFFSET);
+        let intention = intention_of(entity + b.nextbot_offset);
         if intention == 0 || !is_bot_intention(intention) {
             foundation::lua::raise_where(
                 l,
@@ -1100,13 +1086,8 @@ unsafe fn behavior_of(l: L, index: c_int) -> (*mut u8, bool) {
         return (*((intention + INTENTION_BEHAVIOR) as *const *mut u8), true);
     }
     if vtable == b.player_vtable {
-        let intention = intention_of(entity + PLAYER_INEXTBOT_OFFSET);
-        let behavior = b
-            .soldiers
-            .borrow()
-            .get(&intention)
-            .map(|soldier| soldier.behavior);
-        if let Some(behavior) = behavior {
+        let intention = intention_of(entity + b.player_nextbot_offset);
+        if let Some(behavior) = parts::soldier_behavior(b, intention) {
             return (behavior.cast(), false);
         }
         foundation::lua::raise_where(
@@ -1125,166 +1106,26 @@ unsafe fn behavior_of(l: L, index: c_int) -> (*mut u8, bool) {
 unsafe fn is_bot_intention(intention: usize) -> bool {
     let b = binding();
     let vtable = *(intention as *const usize);
-    vtable == b.intention_vtable || vtable == b.npc_intention.as_ptr() as usize
+    vtable == b.intention_vtable || parts::is_legged_intention(b, vtable)
 }
 
-// A NextSoldier: a player bot's intention, with a Behavior ----------------------------
-
+/// The slot `slot` of the vtable of the object at `entity`.
 pub(crate) unsafe fn virtual_at(entity: usize, slot: usize) -> usize {
     *(*(entity as *const *const usize)).add(slot)
 }
 
-pub(crate) unsafe fn eye_position(entity: usize) -> Point {
-    let get: unsafe extern "C" fn(usize, *mut Point) -> *mut Point =
-        std::mem::transmute(virtual_at(entity, EYE_POSITION));
-    let mut at = [0.0; 3];
-    get(entity, &mut at);
-    at
-}
-
-/// m_fFlags' FL_NOTARGET (GMod's, `1 << 16`): nothing may target it.
-const FL_NOTARGET: u32 = 1 << 16;
-
-/// What the engine says of a body this tick, for every bot's sight: its eye position and eye
-/// angles; none while it may not be looked at (dead, or not to be targeted), and none where the
-/// entity's fields and eyes were not held to the binary (`reach` refused).
-pub(crate) unsafe fn read_body(entity: usize) -> Option<crate::nb_vision::bodies::Reading> {
-    binding().reach.as_ref().ok()?;
-    if !is_alive(entity) || *((entity + ENTITY_FLAGS) as *const u32) & FL_NOTARGET != 0 {
-        return None;
-    }
-    let angles = eye_angles(entity);
-    Some(crate::nb_vision::bodies::Reading {
-        eye: eye_position(entity),
-        pitch: angles.pitch,
-        yaw: angles.yaw,
-    })
-}
-
-/// Whether the entity stands on something: m_fFlags' FL_ONGROUND, as IsOnGround reads it.
-pub(crate) unsafe fn on_ground(entity: usize) -> bool {
-    *((entity + ENTITY_FLAGS) as *const u8) & FL_ONGROUND != 0
-}
-
-/// The entity's velocity in the world, as GetVelocity reads it: m_vecAbsVelocity, brought up to
-/// date first when m_iEFlags says it is dirty.
-pub(crate) unsafe fn abs_velocity(reach: &Reach, entity: usize) -> Point {
-    if *((entity + ENTITY_EFLAGS) as *const u32) & EFL_DIRTY_ABSVELOCITY != 0 {
-        let calc: unsafe extern "C" fn(usize) = std::mem::transmute(reach.calc_abs_velocity);
-        calc(entity);
-    }
-    *((entity + ENTITY_ABS_VELOCITY) as *const Point)
-}
-
-pub(crate) unsafe fn eye_angles(entity: usize) -> Angles {
-    let get: unsafe extern "C" fn(usize) -> *const [f32; 3] =
-        std::mem::transmute(virtual_at(entity, EYE_ANGLES));
-    let angles = *get(entity);
-    Angles {
-        pitch: angles[0],
-        yaw: angles[1],
-    }
-}
-
-/// Whether the entity lives: m_lifeState read as a field where IsAlive was checked to be that
-/// read at bind (reach.rs), else the virtual (PERFORMANCE §2.2 #8).
-pub(crate) unsafe fn is_alive(entity: usize) -> bool {
-    if binding().reach.as_ref().is_ok_and(|r| r.alive_is_field) {
-        return *((entity + ENTITY_LIFE_STATE) as *const u8) == 0;
-    }
-    let get: unsafe extern "C" fn(usize) -> bool =
-        std::mem::transmute(virtual_at(entity, IS_ALIVE));
-    get(entity)
-}
-
-/// Whether the entity is a player: its vtable one of GMod's player classes' where they checked
-/// out at bind, else the virtual.
-unsafe fn is_player(entity: usize) -> bool {
-    if let Ok(reach) = &binding().reach {
-        if !reach.player_vtables.is_empty() {
-            return reach.player_vtables.contains(&*(entity as *const usize));
-        }
-    }
-    let get: unsafe extern "C" fn(usize) -> bool =
-        std::mem::transmute(virtual_at(entity, IS_PLAYER));
-    get(entity)
-}
-
-unsafe fn team_of(entity: usize) -> i32 {
-    *((entity + ENTITY_TEAM) as *const i32)
-}
-
-/// Where the eyes of the other live players of `me`'s team are: from this tick's roster, read
-/// the first time a tick asks (`roster.rs`), one walk of the player slots for every soldier.
-pub(crate) unsafe fn teammates(me: usize) -> Vec<Point> {
-    let b = binding();
-    if b.roster.borrow().stale() {
-        let list = b.entity_list + ENTITY_LIST_ENTRIES;
-        let members = (1..=MAX_PLAYERS)
-            .map(|index| *((list + index * ENTITY_INFO_SIZE) as *const usize))
-            .filter(|&other| other != 0 && is_player(other) && is_alive(other))
-            .map(|other| crate::utils::roster::Member {
-                entity: other,
-                team: team_of(other),
-                eye: eye_position(other),
-            })
-            .collect::<Vec<_>>();
-        b.roster.borrow_mut().fill(members);
-    }
-    let team = team_of(me);
-    b.roster.borrow().teammates(me, team)
-}
-
-pub(crate) unsafe fn release_tree(tree: Tree) {
-    let table = *(tree.behavior as *const *const [usize; 2]);
-    let own = Destructors::read(Abi::HOST, *table);
-    abi::destroy(Abi::HOST, tree.behavior as usize, own, Teardown::InPlace);
-    drop(Box::from_raw(std::ptr::slice_from_raw_parts_mut(
-        tree.behavior,
-        BEHAVIOR_WORDS,
-    )));
-    drop(Box::from_raw(std::ptr::slice_from_raw_parts_mut(
-        tree.shadow,
-        SHADOW_WORDS,
-    )));
-}
-
-/// EntityRemoved: a NextSoldier's actions end while the player is still whole.
+/// EntityRemoved: an adopted bot's root forgotten, and what the parts keep of it let go while the
+/// entity is still whole (a NextSoldier's actions end, its components are its own again).
 unsafe extern "C-unwind" fn entity_removed(l: L) -> c_int {
     let b = binding();
-    if b.soldiers.borrow().is_empty()
-        && b.npc_legs.borrow().is_empty()
-        && b.adopted.borrow().is_empty()
-        && b.actors.borrow().is_empty()
-        && b.npc_parts.borrow().is_empty()
-        && b.factions.borrow().is_empty()
-    {
+    if b.adopted.borrow().is_empty() && !parts::holds_any(b) {
         return 0;
     }
     let (entity, _) = entity_at(l, 1);
-    crate::engine::nextbot_bind::entity_removed(b, entity);
-    // its components are their own again before ~INextBot deletes them
-    crate::nb_player::actors_bind::entity_removed(b, entity);
     // its root goes with it, by the engine's own destructors; a bot made later at the same
     // address is not taken for it
     b.adopted.borrow_mut().remove(&entity);
-    // a CLuaNextBot's legs, while it is whole, whatever its Lua did as it went
-    if entity != 0 && *(entity as *const usize) == b.bot_vtable {
-        let intention = intention_of(entity + INEXTBOT_OFFSET);
-        if intention != 0 {
-            main_nextbot::detach(intention);
-        }
-        return 0;
-    }
-    if entity == 0 || *(entity as *const usize) != b.player_vtable {
-        return 0;
-    }
-    let intention = intention_of(entity + PLAYER_INEXTBOT_OFFSET);
-    let soldier = b.soldiers.borrow_mut().remove(&intention);
-    if let Some(soldier) = soldier {
-        b.player_swap().restore(intention);
-        release_soldier(soldier);
-    }
+    parts::entity_removed(b, entity);
     0
 }
 
@@ -1449,17 +1290,35 @@ unsafe fn mark_ended(action: *mut Action) {
     }
 }
 
+/// An action's name in engine.Stack and engine.Observe: ours by its table's; the engine's own
+/// (GMod's root) on win64 as it always was, "CLuaBehaviour", and on Itanium by its own GetName,
+/// called through its vtable's GET_NAME slot (GMod's says "LuaBotBehaviour"): what proves that
+/// slot live on linux64.
+unsafe fn frame_name(action: *mut Action) -> String {
+    let name = if ours(action) {
+        get_name(action.cast())
+    } else {
+        match Abi::HOST {
+            Abi::Msvc => return "CLuaBehaviour".to_owned(),
+            Abi::Itanium => {
+                let own: unsafe extern "C" fn(*mut Action) -> *const c_char =
+                    std::mem::transmute(virtual_at(action as usize, GET_NAME));
+                own(action)
+            }
+        }
+    };
+    if name.is_null() {
+        return String::new();
+    }
+    CStr::from_ptr(name).to_string_lossy().into_owned()
+}
+
 unsafe fn push_frames(l: L, action: *mut Action, depth: f64, frames: c_int, count: &mut c_int) {
     let api = api();
     let mut at = action;
     while !at.is_null() {
         (api.createtable)(l, 0, 5);
-        if ours(at) {
-            let get: unsafe extern "C" fn(*mut LuaAction) -> *const c_char = get_name;
-            push_str(l, &CStr::from_ptr(get(at.cast())).to_string_lossy());
-        } else {
-            push_str(l, "CLuaBehaviour");
-        }
+        push_str(l, &frame_name(at));
         (api.setfield)(l, -2, c"name".as_ptr());
         (api.pushnumber)(l, depth);
         (api.setfield)(l, -2, c"depth".as_ptr());
@@ -1561,9 +1420,9 @@ unsafe fn send_command(l: L, bot: c_int, command: *const c_char) {
     let b = binding();
     let (entity, _) = entity_at(l, bot);
     let offset = if *(entity as *const usize) == b.bot_vtable {
-        INEXTBOT_OFFSET
+        b.nextbot_offset
     } else {
-        PLAYER_INEXTBOT_OFFSET
+        b.player_nextbot_offset
     };
     let nextbot = entity + offset;
     let table = *(nextbot as *const *const usize);
@@ -1583,9 +1442,9 @@ pub(crate) unsafe extern "C-unwind" fn probe_responder(l: L) -> c_int {
     let b = binding();
     let (entity, _) = entity_at(l, 1);
     let offset = if *(entity as *const usize) == b.bot_vtable {
-        INEXTBOT_OFFSET
+        b.nextbot_offset
     } else {
-        PLAYER_INEXTBOT_OFFSET
+        b.player_nextbot_offset
     };
     let nextbot = entity + offset;
     let table = *(nextbot as *const *const usize);
@@ -1707,106 +1566,6 @@ pub(crate) unsafe extern "C-unwind" fn end(l: L) -> c_int {
     0
 }
 
-// A bot player's buttons --------------------------------------------------------------
-
-/// The INextBotPlayerInput of the bot player at 1: a NextBot player whose subobject at
-/// `player_input::OFFSET` has the vtable read at bind; else a Lua error saying which is not so.
-unsafe fn player_input_at(l: L) -> *mut u8 {
-    let b = binding();
-    let vtable = match &b.player_input {
-        Ok(vtable) => *vtable,
-        Err(why) => {
-            foundation::lua::raise_where(l, format!("a bot player's buttons are not bound: {why}"))
-        }
-    };
-    let (entity, entindex) = entity_at(l, 1);
-    if entity == 0 || *(entity as *const usize) != b.player_vtable {
-        foundation::lua::raise_where(l, format!("entity {entindex} is not a NextBot player"));
-    }
-    let input = (entity + crate::nb_player::input::OFFSET) as *mut u8;
-    if *(input as *const usize) != vtable {
-        foundation::lua::raise_where(
-            l,
-            format!("player {entindex}'s INextBotPlayerInput is not the binary's"),
-        );
-    }
-    input
-}
-
-/// The input's slot `slot`, through its own vtable.
-unsafe fn input_slot(input: *mut u8, slot: usize) -> usize {
-    *(*(input as *const *const usize)).add(slot)
-}
-
-/// Pushes the buttons the input holds pressed, its word at `player_input::BUTTONS`.
-unsafe fn push_buttons(l: L, input: *mut u8) -> c_int {
-    let word = *(input.add(crate::nb_player::input::BUTTONS) as *const u32);
-    (api().pushnumber)(l, word as f64);
-    1
-}
-
-/// Presses the input's button whose press is `slot`, held `seconds` (argument 2; -1, the SDK's
-/// default, when none: one tick), and pushes the buttons it holds after.
-unsafe fn press_button(l: L, slot: usize) -> c_int {
-    let api = api();
-    let seconds = if (api.type_of)(l, 2) == foundation::lua::TNIL {
-        -1.0
-    } else {
-        (api.tonumber)(l, 2) as f32
-    };
-    let input = player_input_at(l);
-    let press: unsafe extern "C" fn(*mut u8, f32) = std::mem::transmute(input_slot(input, slot));
-    press(input, seconds);
-    push_buttons(l, input)
-}
-
-/// Releases the input's button whose release is `slot`: its bit cleared, its timer stopped;
-/// pushes the buttons it holds after.
-unsafe fn release_button(l: L, slot: usize) -> c_int {
-    let input = player_input_at(l);
-    let release: unsafe extern "C" fn(*mut u8) = std::mem::transmute(input_slot(input, slot));
-    release(input);
-    push_buttons(l, input)
-}
-
-/// engine.Press<X>Button(ply[, seconds]) and engine.Release<X>Button(ply) -> the buttons it
-/// holds after: the bot player's own INextBotPlayerInput slots (`player_input::BUTTONS_PRESSED`,
-/// and AltFire's), held `seconds` (-1, the SDK's default: until its next command). Its
-/// PhysicsSimulate presses the button's bit into the command it runs while held.
-unsafe extern "C-unwind" fn press_bound<const I: usize>(l: L) -> c_int {
-    press_button(l, crate::nb_player::input::BOUND_BUTTONS[I].press)
-}
-
-unsafe extern "C-unwind" fn release_bound<const I: usize>(l: L) -> c_int {
-    release_button(l, crate::nb_player::input::BOUND_BUTTONS[I].release)
-}
-
-/// `[(press, release), ...]` for each index into `BOUND_BUTTONS`: a Lua function can carry no
-/// slot of its own, so each is its own instance of `press_bound`/`release_bound`.
-macro_rules! button_functions {
-    ($($i:literal),* $(,)?) => {
-        [$((press_bound::<$i> as CFunction, release_bound::<$i> as CFunction)),*]
-    };
-}
-
-/// Each bound button's press and release, by its place in `BOUND_BUTTONS`. The array's length is
-/// the list's, so a button added there does not compile until its index is added here.
-const BUTTON_FUNCTIONS: [(CFunction, CFunction); crate::nb_player::input::BOUND_BUTTONS.len()] =
-    button_functions![0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
-
-/// engine.SetButtonScale(ply, forward, right): how far its move buttons push it, each -1 to 1,
-/// for the next 0.01 s (slot 24): a mover sets it every tick.
-pub(crate) unsafe extern "C-unwind" fn set_button_scale(l: L) -> c_int {
-    let api = api();
-    let forward = (api.checknumber)(l, 2) as f32;
-    let right = (api.checknumber)(l, 3) as f32;
-    let input = player_input_at(l);
-    let scale: unsafe extern "C" fn(*mut u8, f32, f32) =
-        std::mem::transmute(input_slot(input, crate::nb_player::input::SET_BUTTON_SCALE));
-    scale(input, forward, right);
-    0
-}
-
 /// engine.Query(bot, name, ...) -> the first answer from the innermost action out, or nil.
 pub(crate) unsafe extern "C-unwind" fn query(l: L) -> c_int {
     let api = api();
@@ -1818,114 +1577,6 @@ pub(crate) unsafe extern "C-unwind" fn query(l: L) -> c_int {
         return 1;
     }
     0
-}
-
-/// engine.Pace(soldier): its main tree runs when engine.Update says, as its mode allows, and
-/// not on the engine's own turn. Its group's tree stays on the engine's.
-pub(crate) unsafe extern "C-unwind" fn pace(l: L) -> c_int {
-    let intention = soldier_at(l, 1);
-    with_soldier(intention, |soldier| soldier.paced = true);
-    0
-}
-
-/// engine.Update(soldier, interval): its main tree, now, as the engine's own update would.
-pub(crate) unsafe extern "C-unwind" fn update_now(l: L) -> c_int {
-    let interval = (api().tonumber)(l, 2) as f32;
-    let intention = soldier_at(l, 1);
-    let Some(shadow) = with_soldier(intention, |soldier| soldier.shadow) else {
-        return 0;
-    };
-    *(shadow.cast::<u8>().add(COMPONENT_INTERVAL).cast::<f32>()) = interval;
-    let run: unsafe extern "C" fn(*mut u64) = std::mem::transmute(binding().intention_update);
-    run(shadow);
-    0
-}
-
-/// engine.InsertGroup(soldier, action[, me]): its legs, the tree beside its main one, as its
-/// next update: the engine starts it, and runs it on the bot's own turn after its main tree,
-/// hearing the engine's events after it (L4D2's survivors' legs). A CLuaNextBot's intention
-/// takes main_nextbot's vtable for it. Refused on a soldier that has one.
-pub(crate) unsafe extern "C-unwind" fn insert_group(l: L) -> c_int {
-    let api = api();
-    (api.settop)(l, 3);
-    (api.checktype)(l, 2, TTABLE);
-    let me = if (api.type_of)(l, 3) == foundation::lua::TNIL {
-        1
-    } else {
-        3
-    };
-    let (entity, _) = entity_at(l, 1);
-    if entity != 0 && *(entity as *const usize) == binding().bot_vtable {
-        behavior_of(l, 1);
-        let intention = intention_of(entity + INEXTBOT_OFFSET);
-        if binding().npc_legs.borrow().contains_key(&intention) {
-            foundation::lua::raise_where(l, "the bot already runs its legs".into());
-        }
-        let tree = new_tree(entity + INEXTBOT_OFFSET);
-        let action = new_action(l, 2, me).cast::<Action>();
-        *(tree.behavior.cast::<u8>().add(BEHAVIOR_ACTION) as *mut *mut Action) = action;
-        let b = binding();
-        if !b.npc_swap().install(intention) {
-            release_tree(tree);
-            foundation::lua::raise_where(
-                l,
-                "the bot's intention is not GMod's own: something else hooks it".into(),
-            );
-        }
-        b.npc_legs.borrow_mut().insert(intention, Legs { tree });
-        return 0;
-    }
-    let intention = soldier_at(l, 1);
-    if with_soldier(intention, |soldier| soldier.group.is_some()) == Some(true) {
-        foundation::lua::raise_where(l, "the soldier already runs a group's tree".into());
-    }
-    let tree = new_tree(entity + PLAYER_INEXTBOT_OFFSET);
-    let action = new_action(l, 2, me).cast::<Action>();
-    *(tree.behavior.cast::<u8>().add(BEHAVIOR_ACTION) as *mut *mut Action) = action;
-    with_soldier(intention, |soldier| soldier.group = Some(tree));
-    0
-}
-
-/// engine.EndGroup(bot): the tree beside a bot's main one ended, while the bot is whole, and
-/// let go: a CLuaNextBot's legs, its intention GMod's again, or a NextSoldier's group tree, so
-/// InsertGroup may give it another (a soldier's next life); nothing for a bot without one.
-/// Never from inside that tree's own hooks: they run on the tree this deletes.
-pub(crate) unsafe extern "C-unwind" fn end_group(l: L) -> c_int {
-    let (entity, _) = entity_at(l, 1);
-    if entity == 0 {
-        return 0;
-    }
-    let vtable = *(entity as *const usize);
-    if vtable == binding().bot_vtable {
-        let intention = intention_of(entity + INEXTBOT_OFFSET);
-        if intention != 0 {
-            main_nextbot::detach(intention);
-        }
-    } else if vtable == binding().player_vtable {
-        let intention = intention_of(entity + PLAYER_INEXTBOT_OFFSET);
-        // taken out first: its actions' OnEnd may ask of the soldier
-        if let Some(tree) = with_soldier(intention, |s| s.group.take()).flatten() {
-            release_tree(tree);
-        }
-    }
-    0
-}
-
-/// engine.GroupPush(bot) -> x, y: which way its group pushes it, from 0 to 1 long; none on a
-/// bot without a group's tree.
-pub(crate) unsafe extern "C-unwind" fn group_push(l: L) -> c_int {
-    let api = api();
-    let (entity, _) = entity_at(l, 1);
-    let mut push = [0.0, 0.0];
-    if entity != 0 && *(entity as *const usize) == binding().player_vtable {
-        let intention = intention_of(entity + PLAYER_INEXTBOT_OFFSET);
-        if let Some(pushed) = with_soldier(intention, |soldier| soldier.push) {
-            push = pushed;
-        }
-    }
-    (api.pushnumber)(l, push[0] as f64);
-    (api.pushnumber)(l, push[1] as f64);
-    2
 }
 
 /// engine.GroupSpacing() -> how near a teammate pushes.
@@ -1966,53 +1617,6 @@ unsafe extern "C-unwind" fn separation(l: L) -> c_int {
     2
 }
 
-/// engine.GroupStack(bot) -> the actions of the tree beside its main one; none on a bot
-/// without one, so the debug layer may ask of any it shows.
-pub(crate) unsafe extern "C-unwind" fn group_stack(l: L) -> c_int {
-    let api = api();
-    (api.settop)(l, 1);
-    let (entity, _) = entity_at(l, 1);
-    (api.createtable)(l, 0, 0);
-    // its Behavior's address, copied out: pushing frames calls into Lua
-    let behavior = if entity == 0 {
-        None
-    } else if *(entity as *const usize) == binding().player_vtable {
-        let intention = intention_of(entity + PLAYER_INEXTBOT_OFFSET);
-        with_soldier(intention, |s| s.group.as_ref().map(|tree| tree.behavior)).flatten()
-    } else if *(entity as *const usize) == binding().bot_vtable {
-        let intention = intention_of(entity + INEXTBOT_OFFSET);
-        binding()
-            .npc_legs
-            .borrow()
-            .get(&intention)
-            .map(|legs| legs.tree.behavior)
-    } else {
-        None
-    };
-    let Some(behavior) = behavior else {
-        return 1;
-    };
-    let frames = (api.gettop)(l);
-    let mut count = 0;
-    push_frames(l, root_of(behavior.cast()), 1.0, frames, &mut count);
-    1
-}
-
-/// The intention of the soldier the player at `index` is (what `with_soldier` takes), or a
-/// Lua error.
-unsafe fn soldier_at(l: L, index: c_int) -> usize {
-    let (entity, entindex) = entity_at(l, index);
-    let intention = if entity != 0 && *(entity as *const usize) == binding().player_vtable {
-        intention_of(entity + PLAYER_INEXTBOT_OFFSET)
-    } else {
-        0
-    };
-    if !binding().soldiers.borrow().contains_key(&intention) {
-        foundation::lua::raise_where(l, format!("entity {entindex} is no NextSoldier"));
-    }
-    intention
-}
-
 unsafe fn number_field(l: L, table: c_int, name: &CStr) -> f32 {
     let api = api();
     (api.getfield)(l, table, name.as_ptr());
@@ -2024,140 +1628,10 @@ unsafe fn number_field(l: L, table: c_int, name: &CStr) -> f32 {
     value
 }
 
-unsafe fn text_field(l: L, table: c_int, name: &CStr) -> String {
-    let api = api();
-    (api.getfield)(l, table, name.as_ptr());
-    let Some(text) = foundation::lua::string_at(l, -1) else {
-        foundation::lua::raise_where(l, format!("Look needs {} a string", name.to_string_lossy()));
-    };
-    let text = String::from_utf8_lossy(text).into_owned();
-    (api.settop)(l, -2);
-    text
-}
-
-/// One of a config's sources, the table on the stack's top. Anything else is refused,
-/// so what the model holds is valid.
-unsafe fn read_source(l: L) -> Source {
-    let table = (api().gettop)(l);
-    let priority = text_field(l, table, c"priority");
-    let Some(priority) = Priority::parse(&priority) else {
-        foundation::lua::raise_where(l, format!("Look has no priority {priority}"));
-    };
-    let kind = text_field(l, table, c"kind");
-    let kind = match kind.as_str() {
-        "BodyFacing" => SourceKind::BodyFacing,
-        "Friend" => SourceKind::Friend {
-            range: number_field(l, table, c"range"),
-            every: number_field(l, table, c"every"),
-        },
-        "Asked" => SourceKind::Asked,
-        other => foundation::lua::raise_where(l, format!("Look has no source kind {other}")),
-    };
-    Source {
-        reason: text_field(l, table, c"reason"),
-        priority,
-        seconds: number_field(l, table, c"seconds"),
-        kind,
-    }
-}
-
-/// engine.Look(soldier, { settle, steady_rate, turn_rate, interval, sources = { { kind,
-/// priority, reason, seconds[, range, every] }, ... } }): from now its head is Rust's.
-/// Lua configures it here, once, and is asked nothing after.
-unsafe extern "C-unwind" fn look_config(l: L) -> c_int {
-    let api = api();
-    (api.settop)(l, 2);
-    (api.checktype)(l, 2, TTABLE);
-    let tuning = Tuning {
-        settle: number_field(l, 2, c"settle"),
-        steady_rate: number_field(l, 2, c"steady_rate"),
-        turn_rate: number_field(l, 2, c"turn_rate"),
-    };
-    let interval = number_field(l, 2, c"interval");
-    (api.getfield)(l, 2, c"sources".as_ptr());
-    (api.checktype)(l, 3, TTABLE);
-    let mut sources = Vec::new();
-    loop {
-        (api.rawgeti)(l, 3, sources.len() as c_int + 1);
-        if (api.type_of)(l, -1) != TTABLE {
-            break;
-        }
-        sources.push(read_source(l));
-        (api.settop)(l, 3);
-    }
-    let intention = soldier_at(l, 1);
-    with_soldier(intention, |soldier| {
-        let mut look = Look::new(sources, tuning);
-        // its first look round phased by its address, one of eight shares of its interval
-        look.phase_friend(((soldier.entity >> 4) % 8) as f32 / 8.0);
-        soldier.head = Some(Head {
-            look,
-            now: 0.0,
-            interval,
-        })
-    });
-    0
-}
-
-/// `f` on the head of the soldier at `index` (which must not call into Lua or the engine),
-/// or a Lua error, raised once nothing is held.
-unsafe fn with_head<R>(l: L, index: c_int, f: impl FnOnce(&mut Head) -> R) -> R {
-    let intention = soldier_at(l, index);
-    match with_soldier(intention, |soldier| soldier.head.as_mut().map(f)).flatten() {
-        Some(value) => value,
-        None => foundation::lua::raise_where(l, "this soldier's head has no config".into()),
-    }
-}
-
-/// engine.LookWatch(soldier, on): whether its head logs, for the LOOK_AT layer.
-unsafe extern "C-unwind" fn look_watch(l: L) -> c_int {
-    let on = (api().toboolean)(l, 2) != 0;
-    with_head(l, 1, |head| head.look.watch(on));
-    0
-}
-
-/// engine.LookClock(soldier) -> the head's own clock, as far as its ticks have taken it.
-unsafe extern "C-unwind" fn look_clock(l: L) -> c_int {
-    let now = with_head(l, 1, |head| head.now);
-    (api().pushnumber)(l, now as f64);
-    1
-}
-
-/// engine.LookLines(soldier, name, now) -> the LOOK_AT layer's lines, in the game's time.
-unsafe extern "C-unwind" fn look_lines(l: L) -> c_int {
-    let api = api();
-    let name = foundation::lua::string_at(l, 2)
-        .map(|text| String::from_utf8_lossy(text).into_owned())
-        .unwrap_or_default();
-    let game_now = (api.tonumber)(l, 3) as f32;
-    let lines = with_head(l, 1, |head| head.look.lines(&name, game_now - head.now));
-    (api.createtable)(l, lines.len() as c_int, 0);
-    for (place, line) in lines.iter().enumerate() {
-        foundation::lua::push_str(l, line);
-        (api.rawseti)(l, -2, place as c_int + 1);
-    }
-    1
-}
-
-/// What `reach` must have read: unset, with `ReachRefused` saying why, where it did not.
-const REACH_FUNCTIONS: &[(&CStr, CFunction)] = &[
-    (c"Drive", crate::nb_player::drive_bind::drive),
-    (c"Undrive", crate::nb_player::drive_bind::undrive),
-];
-
+/// What both ABIs bind; `parts::FUNCTIONS` adds what only win64 does yet.
 const FUNCTIONS: &[(&CStr, CFunction)] = &[
-    (c"Pace", pace),
-    (c"Update", update_now),
-    (c"InsertGroup", insert_group),
-    (c"EndGroup", end_group),
-    (c"GroupStack", group_stack),
-    (c"GroupPush", group_push),
     (c"GroupSpacing", group_spacing),
     (c"Separation", separation),
-    (c"Look", look_config),
-    (c"LookWatch", look_watch),
-    (c"LookClock", look_clock),
-    (c"LookLines", look_lines),
     (c"Insert", insert),
     (c"Adopt", adopt),
     (c"Adopted", adopted),
@@ -2171,21 +1645,6 @@ const FUNCTIONS: &[(&CStr, CFunction)] = &[
     (c"Panics", panics),
     (c"Defaults", defaults),
     (c"Observe", observe_with),
-    (c"Actor", crate::nb_player::actors_bind::actor),
-    (c"Unactor", crate::nb_player::actors_bind::unactor),
-    (c"NextBotVision", crate::engine::nextbot_bind::vision),
-    (c"NextBotBody", crate::engine::nextbot_bind::body),
-    (c"SetFactions", crate::engine::nextbot_bind::set_factions),
-    (
-        c"SetCullByPVS",
-        crate::engine::nextbot_bind::set_cull_by_pvs,
-    ),
-    (c"SightKeep", crate::engine::nextbot_bind::sight_keep),
-    (c"SightLeave", crate::engine::nextbot_bind::sight_leave),
-    (c"TraceLine", crate::engine::nextbot_bind::trace_line),
-    (c"InPVS", crate::engine::nextbot_bind::in_pvs),
-    (c"Actors", crate::nb_player::actors_bind::actors),
-    (c"SetButtonScale", set_button_scale),
     #[cfg(feature = "probe")]
     (c"ProbeResponder", probe_responder),
 ];
@@ -2324,118 +1783,29 @@ unsafe fn action_layout(l: L) -> Result<ActionLayout, String> {
     }
 }
 
-/// Reads and checks the running binary: the classes, their shapes.
+/// Reads and checks the running binary: the classes, their shapes (`engine::server`), then
+/// what only win64 binds yet (`parts::read`).
 unsafe fn bind(l: L) -> Result<Binding, String> {
     let fields = action_layout(l)?;
-    let module = sys::windows::loaded(c"server.dll").map_err(|e| e.to_string())?;
-    let base = module.base;
-    let image = pe::parse(module.bytes, Some(base)).map_err(|e| format!("{e:?}"))?;
-    let classes = HostRtti
-        .classes(
-            &image,
-            &[
-                ACTION_CLASS,
-                ROOT_CLASS,
-                BOT_CLASS,
-                INTENTION_CLASS,
-                ENTITY_LIST_CLASS,
-                PLAYER_CLASS,
-                BASE_INTENTION_CLASS,
-                BEHAVIOR_CLASS,
-            ],
-        )
-        .map_err(|e| e.to_string())?;
-    let tables = |class: Class| -> Result<&Vec<Table>, String> {
-        classes
-            .get(&class)
-            .ok_or_else(|| format!("{} is not in server.dll", HostRtti.name(class)))
-    };
-    let vtable = |class: Class, at: usize| -> Result<usize, String> {
-        tables(class)?
-            .get(at)
-            .map(|t| t.rva)
-            .ok_or_else(|| format!("{} has no vtable {at}", HostRtti.name(class)))
-    };
-    let action = tables(ACTION_CLASS)?;
-    if action.len() != 2 || action[1].offset != 8 {
-        return Err("Action<CLuaNextBot> is not an event responder and a query at +8".into());
-    }
-    let primary = image.slots(action[0].rva);
-    let query = image.slots(action[1].rva);
-    if primary.len() != ACTION_SLOTS || query.len() != QUERY_SLOTS {
-        return Err(format!(
-            "Action<CLuaNextBot> has {} and {} slots",
-            primary.len(),
-            query.len()
-        ));
-    }
-    let root_rva = vtable(ROOT_CLASS, 0)?;
-    let root_slots = image.slots(root_rva);
-    crate::nb_intention::root::check(&primary, &root_slots)?;
-    let intention = vtable(INTENTION_CLASS, 0)?;
-    let reset = image.slots(intention)[INTENTION_RESET];
-    if !image.loads_address(reset, RESET_SCAN, root_rva) {
-        return Err("CLuaNextBotIntention's Reset no longer builds a CLuaBehaviour".into());
-    }
-    let first = image.slots(intention)[FIRST_CONTAINED];
-    if image.code(first, RETURNS_BEHAVIOR.len()) != Some(&RETURNS_BEHAVIOR[..]) {
-        return Err("CLuaNextBotIntention no longer holds its Behavior at +0x28".into());
-    }
-    let bots = tables(BOT_CLASS)?;
-    if bots.get(1).map(|t| t.offset) != Some(INEXTBOT_OFFSET) {
-        return Err("CLuaNextBot no longer holds its INextBot at +0x2240".into());
-    }
-    let list_table = vtable(ENTITY_LIST_CLASS, 0)?;
-    let list = image.pointer_to(list_table).ok_or("no CGlobalEntityList")?;
-
-    let players = tables(PLAYER_CLASS)?;
-    if !players.iter().any(|t| t.offset == PLAYER_INEXTBOT_OFFSET) {
-        return Err("NextBotPlayer no longer holds its INextBot at +0x32c0".into());
-    }
-    let base_intention = tables(BASE_INTENTION_CLASS)?;
-    let base_slots = image.slots(base_intention[0].rva);
-    if base_slots.len() != INTENTION_SLOTS
-        || image.code(base_slots[COMPONENT_GET_BOT], RETURNS_BOT.len()) != Some(&RETURNS_BOT[..])
-    {
-        return Err("IIntention is not as it was read".into());
-    }
-    let intention_tables = tables(INTENTION_CLASS)?;
-    if intention_tables.get(1).map(|t| t.offset) != Some(INTENTION_QUERY) {
-        return Err("CLuaNextBotIntention no longer holds its query at +0x20".into());
-    }
-    let behaviors = tables(BEHAVIOR_CLASS)?;
-    if behaviors.len() != 2 || behaviors[1].offset != 8 {
-        return Err("Behavior<CLuaNextBot> is not an event responder and a query at +8".into());
-    }
-    let intention_update = base as usize + image.slots(intention)[INTENTION_UPDATE];
-    let mut npc_intention: Box<[usize]> = image
-        .slots(intention)
-        .iter()
-        .map(|rva| base as usize + rva)
-        .collect();
-    if npc_intention.len() != INTENTION_SLOTS {
-        return Err(format!(
-            "CLuaNextBotIntention has {} slots, not {INTENTION_SLOTS}",
-            npc_intention.len()
-        ));
-    }
-    let intention_destructor =
-        Destructors::host(&npc_intention).ok_or("CLuaNextBotIntention has no destructor")?;
-    main_nextbot::install(&mut npc_intention);
-
+    let image = parts::server_image()?;
+    let base = image.base as usize;
+    let server: Server = server::read(&image)?;
+    let list =
+        server::entity_list(&image, server.entity_list_table).ok_or("no CGlobalEntityList")?;
     let absolute_slots =
-        |slots: &[usize]| -> Box<[usize]> { slots.iter().map(|rva| base as usize + rva).collect() };
-    let mut primary = absolute_slots(&primary);
-    let mut query = absolute_slots(&query);
+        |slots: &[usize]| -> Box<[usize]> { slots.iter().map(|rva| base + rva).collect() };
+    let mut primary = absolute_slots(&server.action);
+    let mut query = absolute_slots(&server.query);
     let original_destructor =
         Destructors::host(&primary).ok_or("Action<CLuaNextBot> has no destructor")?;
     // each native kind's start from the base Action's, our destructor and name in them, and
     // the engine's own queries, not the Lua ones: a native kind's config has no hooks
     let mut native_primary = primary.clone();
-    abi::install_msvc_destructor(&mut native_primary, destructor as *const () as usize);
+    let mut native_query = query.clone();
+    install_destructors(&mut native_primary, Some(&mut native_query));
     native_primary[GET_NAME] = get_name as *const () as usize;
-    let natives = RefCell::new(Kinds::new(native_primary, query.clone()));
-    abi::install_msvc_destructor(&mut primary, destructor as *const () as usize);
+    let natives = RefCell::new(Kinds::new(native_primary, native_query));
+    install_destructors(&mut primary, Some(&mut query));
     primary[GET_NAME] = get_name as *const () as usize;
     primary[ON_START] = on_start as *const () as usize;
     primary[UPDATE] = update as *const () as usize;
@@ -2455,10 +1825,10 @@ unsafe fn bind(l: L) -> Result<Binding, String> {
     primary[ON_INJURED] = on_injured as *const () as usize;
     primary[ON_COMMAND_STRING] = on_command_string as *const () as usize;
     primary[GET_NAME] = get_name as *const () as usize;
-    let root_primary = crate::nb_intention::root::compose(
-        &absolute_slots(&root_slots),
+    // an adopted root's IContextualQuery table is its actions' (`new_action` gives it `query`)
+    let mut root_primary = crate::nb_intention::root::compose(
+        &absolute_slots(&server.root_slots),
         &[
-            (DESTRUCTOR, destructor as *const () as usize),
             (GET_NAME, get_name as *const () as usize),
             (ON_START, on_start as *const () as usize),
             (UPDATE, update as *const () as usize),
@@ -2469,35 +1839,13 @@ unsafe fn bind(l: L) -> Result<Binding, String> {
             (ON_COMMAND_STRING, on_command_string as *const () as usize),
         ],
     );
+    install_destructors(&mut root_primary, None);
     query[SHOULD_HURRY] = should_hurry as *const () as usize;
     query[SHOULD_RETREAT] = should_retreat as *const () as usize;
-    let mut player_intention = absolute_slots(&base_slots);
-    let base_intention_destructor =
-        Destructors::host(&player_intention).ok_or("IIntention has no destructor")?;
-    main_nextbotplayer::install(&mut player_intention);
-    let reach = crate::nb_body::reach::read(&image).map(|reach| Reach {
-        set_eye_angles: base as usize + reach.set_eye_angles,
-        alive_is_field: reach.alive_is_field,
-        player_vtables: reach
-            .player_vtables
-            .iter()
-            .map(|table| base as usize + table)
-            .collect(),
-        calc_abs_velocity: base as usize + reach.calc_abs_velocity,
-    });
-    let components =
-        crate::memory::actor_layout::read(&image).map(|c| base as usize + c.lua_vision);
-    let actors = crate::nb_player::actors_bind::read(&image, base);
-    let player_input = crate::nb_player::input::read(&image).map(|rva| base as usize + rva);
-    // a path's native cost reads the engine's areas directly where their layout is as read
-    crate::nb_locomotion::path_cost_bind::set_direct(
-        base as usize,
-        crate::memory::area_layout::read(&image),
-    );
-    crate::nb_locomotion::path_compute_bind::set_layout(
-        base as usize,
-        crate::nb_locomotion::path_compute::read(&image),
-    );
+    #[cfg(windows)]
+    let won = win64::read(&image, &server)?;
+    #[cfg(target_os = "linux")]
+    linux::read();
     Ok(Binding {
         lua: l,
         primary,
@@ -2505,45 +1853,65 @@ unsafe fn bind(l: L) -> Result<Binding, String> {
         root_primary,
         natives,
         original_destructor,
-        bot_vtable: base as usize + bots[0].rva,
-        root_vtable: base as usize + root_rva,
-        intention_vtable: base as usize + intention,
-        components,
-        player_input,
-        entity_list: base as usize + list,
+        bot_vtable: base + server.bot,
+        nextbot_offset: server.nextbot_offset,
+        root_vtable: base + server.root,
+        intention_vtable: base + server.intention,
+        entity_list: base + list,
         next_id: Cell::new(0),
         free_ids: RefCell::new(Vec::new()),
         live: RefCell::new(HashSet::new()),
         reasons: RefCell::new(HashMap::new()),
         observing: Cell::new(false),
-        player_vtable: base as usize + players[0].rva,
-        base_intention_vtable: base as usize + base_intention[0].rva,
-        base_intention_destructor,
-        player_intention,
-        intention_update,
-        reach,
-        intention_query_vtable: base as usize + intention_tables[1].rva,
-        intention_reset: base as usize + reset,
-        behavior_vtables: (
-            base as usize + behaviors[0].rva,
-            base as usize + behaviors[1].rva,
-        ),
-        soldiers: RefCell::new(HashMap::new()),
-        npc_legs: RefCell::new(HashMap::new()),
-        npc_intention,
-        intention_destructor,
+        player_vtable: base + server.player,
+        player_nextbot_offset: server.player_nextbot_offset,
+        intention_reset: base + server.intention_reset(),
         adopted: RefCell::new(HashSet::new()),
-        roster: RefCell::new(crate::utils::roster::Roster::default()),
         event: RefCell::new(None),
         action: fields,
-        actors: RefCell::new(actors),
+        #[cfg(windows)]
+        components: won.components,
+        #[cfg(windows)]
+        player_input: won.player_input,
+        #[cfg(windows)]
+        base_intention_vtable: base + server.base_intention,
+        #[cfg(windows)]
+        base_intention_destructor: won.base_intention_destructor,
+        #[cfg(windows)]
+        player_intention: won.player_intention,
+        #[cfg(windows)]
+        intention_update: won.intention_update,
+        #[cfg(windows)]
+        reach: won.reach,
+        #[cfg(windows)]
+        intention_query_vtable: base + server.intention_query,
+        #[cfg(windows)]
+        behavior_vtables: (base + server.behavior.0, base + server.behavior.1),
+        #[cfg(windows)]
+        roster: RefCell::new(crate::utils::roster::Roster::default()),
+        #[cfg(windows)]
+        soldiers: RefCell::new(HashMap::new()),
+        #[cfg(windows)]
+        npc_legs: RefCell::new(HashMap::new()),
+        #[cfg(windows)]
+        npc_intention: won.npc_intention,
+        #[cfg(windows)]
+        intention_destructor: won.intention_destructor,
+        #[cfg(windows)]
+        actors: RefCell::new(won.actors),
+        #[cfg(windows)]
         npc_parts: RefCell::new(HashMap::new()),
+        #[cfg(windows)]
         factions: std::rc::Rc::new(RefCell::new(
             crate::nb_vision::relations::Factions::default(),
         )),
+        #[cfg(windows)]
         cull_by_pvs: Cell::new(true),
+        #[cfg(windows)]
         world: crate::engine::world::open(),
+        #[cfg(windows)]
         snapshot: RefCell::new(crate::engine::world::Snapshot::empty()),
+        #[cfg(windows)]
         sight: RefCell::new(crate::nb_vision::bodies::Roster::new()),
     })
 }
@@ -2557,11 +1925,7 @@ pub unsafe extern "C-unwind" fn gmod13_open(l: L) -> c_int {
     }
     let api = api();
     let bound = bind(l);
-    (api.createtable)(
-        l,
-        0,
-        (FUNCTIONS.len() + 2 * BUTTON_FUNCTIONS.len()) as c_int,
-    );
+    (api.createtable)(l, 0, (FUNCTIONS.len() + parts::PUBLISHED) as c_int);
     match bound {
         Ok(binding) => {
             BINDING = Some(binding);
@@ -2572,45 +1936,16 @@ pub unsafe extern "C-unwind" fn gmod13_open(l: L) -> c_int {
             (api.getfield)(l, -1, c"traceback".as_ptr());
             (api.setfield)(l, REGISTRY, TRACEBACK.as_ptr());
             (api.settop)(l, -2);
-            crate::nb_player::actors_bind::open(l);
-            crate::nb_player::actors_bind::publish_refusal(
-                l,
-                &crate::engine::binding().actors.borrow(),
-            );
             for (name, function) in FUNCTIONS {
                 set_function(l, name, *function);
-            }
-            let reached = crate::engine::binding().reach.as_ref().err().cloned();
-            match &reached {
-                None => {
-                    for (name, function) in REACH_FUNCTIONS {
-                        set_function(l, name, *function);
-                    }
-                }
-                Some(why) => {
-                    push_str(l, why);
-                    (api.setfield)(l, -2, c"ReachRefused".as_ptr());
-                }
-            }
-            let bound = crate::nb_player::input::BOUND_BUTTONS
-                .iter()
-                .zip(BUTTON_FUNCTIONS);
-            for (button, (press, release)) in bound {
-                set_function(l, &button.press_name(), press);
-                set_function(l, &button.release_name(), release);
             }
             #[cfg(feature = "probe")]
             if let Err(why) = crate::debug::probe_bind::register(l, (api.gettop)(l)) {
                 push_str(l, &why);
                 (api.setfield)(l, -2, c"refused".as_ptr());
             }
-            crate::engine::actor_bind::provide(l);
-            crate::nb_locomotion::path_compute_bind::provide(l);
-            if reached.is_none() {
-                (api.getfield)(l, GLOBALSINDEX, c"player".as_ptr());
-                set_function(l, c"CreateNextBot2", create_next_bot2);
-                (api.settop)(l, -2);
-            }
+            // what only win64 binds yet, or on Linux each such part refused, saying why
+            parts::publish(l);
             (api.getfield)(l, GLOBALSINDEX, c"hook".as_ptr());
             (api.getfield)(l, -1, c"Add".as_ptr());
             push_str(l, "EntityRemoved");
@@ -2643,29 +1978,8 @@ pub unsafe extern "C-unwind" fn gmod13_close(_l: L) -> c_int {
 /// Every swap put back and every action of ours deleted, while their code is loaded.
 unsafe fn unbind() {
     let b = binding();
-    crate::engine::nextbot_bind::close(b);
-    crate::nb_player::actors_bind::close(b);
-    let intentions: Vec<usize> = b.soldiers.borrow().keys().copied().collect();
-    for intention in intentions {
-        let soldier = b.soldiers.borrow_mut().remove(&intention);
-        if let Some(soldier) = soldier {
-            release_soldier(soldier);
-        }
-        b.player_swap().restore(intention);
-    }
-    // every CLuaNextBot's legs, its intention GMod's again, while the code they point at is here
-    let legged: Vec<usize> = b.npc_legs.borrow().keys().copied().collect();
-    for intention in legged {
-        let behavior = b
-            .npc_legs
-            .borrow()
-            .get(&intention)
-            .map(|legs| legs.tree.behavior);
-        if let Some(behavior) = behavior {
-            mark_ended(root_of(behavior.cast()));
-        }
-        main_nextbot::detach(intention);
-    }
+    // what the parts hold: components their own again, soldiers' and legs' trees let go
+    parts::unbind(b);
     // an adopted root has no parent for the loop below to find it by; Reset deletes the
     // Behavior through the destructors still loaded and builds its own with the engine's
     // allocator, which is the only one a CLuaBehaviour may come from
@@ -2675,7 +1989,7 @@ unsafe fn unbind() {
         if *(entity as *const usize) != b.bot_vtable {
             continue;
         }
-        let intention = intention_of(entity + INEXTBOT_OFFSET);
+        let intention = intention_of(entity + b.nextbot_offset);
         if intention == 0 || *(intention as *const usize) != b.intention_vtable {
             continue;
         }

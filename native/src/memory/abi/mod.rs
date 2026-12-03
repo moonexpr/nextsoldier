@@ -150,10 +150,16 @@ pub fn install_itanium_destructors(
     hooks: Destructors,
     thunks: Destructors,
 ) {
-    primary[itanium::COMPLETE_DESTRUCTOR] = hooks.in_place;
-    primary[itanium::DELETING_DESTRUCTOR] = hooks.and_free;
+    install_itanium_primary_destructors(primary, hooks);
     query[0] = thunks.in_place;
     query[1] = thunks.and_free;
+}
+
+/// Puts Itanium's D1 and D0 hooks over a primary table alone: one whose objects' IContextualQuery
+/// table is one `install_itanium_destructors` made already (an adopted root shares its actions').
+pub fn install_itanium_primary_destructors(primary: &mut [usize], hooks: Destructors) {
+    primary[itanium::COMPLETE_DESTRUCTOR] = hooks.in_place;
+    primary[itanium::DELETING_DESTRUCTOR] = hooks.and_free;
 }
 
 /// Answers IIntention's IContextualQuery answer `answer` (0 for ShouldPickUp, the first) with
@@ -265,6 +271,19 @@ mod tests {
             },
         );
         assert_eq!((primary, query), ([1, 2, 0, 0], [3, 4, 0, 0]));
+        let mut primary = [0usize; 3];
+        install_itanium_primary_destructors(
+            &mut primary,
+            Destructors {
+                in_place: 5,
+                and_free: 6,
+            },
+        );
+        assert_eq!(
+            primary,
+            [5, 6, 0],
+            "a table whose query table is ours already"
+        );
         let mut primary = [0usize; 2];
         install_msvc_destructor(&mut primary, 9);
         assert_eq!(primary, [9, 0]);
