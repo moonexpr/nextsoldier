@@ -1,24 +1,15 @@
--- nextbot_cscanner on the server (shared.lua says what it is): its locomotion, FlightLocomotor,
--- and the port its actions (behavior.lua) drive it by.
---   its locomotion  ENT.Components.locomotion, nextbot2.components' interface: HL2's physics flyer
---                   (CAI_BasePhysicsFlyingBot, air_traversal.flight), a physics box
---                   (VPhysicsInitNormal (SOLID_BBOX, FSOLID_NOT_STANDABLE)) pushed toward the
---                   velocity it wants by Simulate and ClampMotorForces' push. GMod runs no Lua
---                   motion controller for a nextbot-type entity (PhysicsSimulate is never called:
---                   the Wine smoke run's), so the locomotion's Update, which the base calls each
---                   tick while it lives, applies that push over the tick itself; and at HL2's NPC
---                   think its flight movement update steers that velocity toward its goal,
---                   HOVER_HEIGHT over the ground beneath it (SCANNER_NOSPOTLIGHT_FLY_HEIGHT), off
---                   what is near, with its bob, held to FLY_SPEED (SCANNER_MAX_SPEED;
---                   MoveExecute_Alive). Its ground locomotion (NextBotGroundLocomotion), which would
---                   move the body each tick, is adopted by the binary's CLuaNextBotFlight
---                   (nextbot2.engine.AdoptFlight) as the locomotion is made: it moves nothing and is
---                   never on the ground, so the physics object alone moves it, and what the engine
---                   asks to steer it (Approach, DriveTo, FaceTowards) it keeps for this flight to
---                   fly by. A binary that cannot adopt it has its spawn refused, saying why
+-- nextbot_cscanner on the server (shared.lua says what it is): its locomotion and the port its
+-- actions (behavior.lua) drive it by. The test subject of NextBot2's aerial locomotion and
+-- routes.
+--   its locomotion  ENT.Components.locomotion, nextbot2.locomotion.flight: HL2's physics flyer,
+--                   whole in the binary (nextbot2.engine.AdoptFlight), a physics box pushed toward
+--                   the velocity it wants, HOVER_HEIGHT over the ground beneath its goal
+--                   (SCANNER_NOSPOTLIGHT_FLY_HEIGHT), held to FLY_SPEED (SCANNER_MAX_SPEED),
+--                   facing its enemy, else whom it inspects. A binary that cannot adopt it has its
+--                   spawn refused, saying why
 --   its routes      over the map's air nodes (maps/graphs/<map>.ain, read once a map: the nodegraph
---                   feature's or a mapper's), by the links its hull flies (air_traversal.airways);
---                   straight at its goal where it can fly there, or where the map has none
+--                   feature's or a mapper's), by the links the tiny centred hull flies; straight at
+--                   its goal where it can fly there, or where the map has none
 --   whom            HL2's relationships (hl2_gamerules.cpp): it hates players and rebels and is
 --                   neutral to the rest; it inspects the nearest player or passive citizen it sees
 --                   within INSPECT_RANGE that it neither likes nor fights
@@ -29,15 +20,10 @@
 AddCSLuaFile ("cl_init.lua")
 AddCSLuaFile ("shared.lua")
 include ("shared.lua")
-include ("includes/air_traversal/flight.lua")
-include ("includes/air_traversal/airways.lua")
 local Scanner = include ("behavior.lua")
 DEFINE_BASECLASS ("base_nextbot2")
 
-local Flight   = air_traversal.flight
-local Airways  = air_traversal.airways
-local Pursuit  = nextbot2.extensions.pursuit
-local Geometry = math.geometry
+local Flight = nextbot2.locomotion.flight
 
 local HULL_MINS, HULL_MAXS = ENT.HULL_MINS, ENT.HULL_MAXS
 -- How high over the ground beneath its goal it hovers (and the least height it keeps:
@@ -48,256 +34,37 @@ local INSPECT_RANGE = 1500
 -- Its flash: how far off a player's eyes must face it (dot), how bright it whites them out at most
 -- (SCANNER_FLASH_MAX_VALUE, scaled by that dot), for how long, and held how long.
 local FLASH_FACING, FLASH_MAX, FLASH_FADE, FLASH_HOLD = 0.5, 240, 3, 0.5
--- Its intention's three ways to move, by base_nextbot2's tolerances (nextbot2.extensions.pursuit).
-local CHASE, FOLLOW, PRECISE = Pursuit.Mode ("chase"), Pursuit.Mode ("follow"), Pursuit.Mode ("precise")
-
--- By map: its air nodes' airways for the scanner's hull, or false where it has no graph to read.
-local airwaysOf = {}
-
-local function MapAirways ()
-	local map = game.GetMap ()
-	if airwaysOf [map] == nil then
-		local data = file.Read ("maps/graphs/" .. map .. ".ain", "GAME")
-		local graph = data and nodegraph.Decode (data)
-		airwaysOf [map] = graph and Airways.New (graph, HULL_TINY_CENTERED) or false
-	end
-	return airwaysOf [map] or nil
-end
-
-local function ToVector (p) return Vector (p.x, p.y, p.z) end
-
--- A goal given as a point, or as an entity where it stands.
-local function PointOf (goal) return goal.GetPos and goal:GetPos () or goal end
 
 -------------------------------------------------------------------------------
--- Its locomotion: HL2's physics flyer, as nextbot2.components' locomotion interface
+-- Its locomotion: NextBot2's physics flyer, by its measures
 
-local FlightLocomotor = {}
-FlightLocomotor.__index = FlightLocomotor
-
--- Its physics body and controller (CAI_BasePhysicsFlyingBot::CreateVPhysics), its ground
--- locomotion adopted by the binary's flight so it moves the body no more, and what its flight
--- keeps, by what each is about:
---   operator       the bot it flies
---   engine_flight  the binary's CLuaNextBotFlight, which keeps what the engine asks to steer it
---   route_goal     where it was ordered to fly (Cmd_FlyTo), or nil
---   route_holdAt   where it was ordered to hold (Cmd_Hover), or nil
---   route_course   its course over the air nodes toward its goal
---   motor_desiredVelocity  the velocity its controller pushes the body toward (HL2's
---                  m_vCurrentVelocity, worked out each think)
---   motor_bobRates its bob's rate on each axis (CNPC_BaseScanner::Spawn's noise mod)
---   motor_banking  how far it leans into its turns
---   motor_headYaw  the yaw its controller turns it to face
---   think_lastAt   when it last worked out the velocity it wants
---   think_nextAt   when it works it out next
--- Made each life (the base's Reset); an error where it cannot fly, which refuses the spawn.
-function FlightLocomotor.New (bot)
-	local flight = nextbot2.engine.AdoptFlight (bot)
-	bot:PhysicsInitBox (HULL_MINS, HULL_MAXS)
-	bot:SetMoveType (MOVETYPE_VPHYSICS)
-	bot:SetSolid (SOLID_BBOX)
-	bot:AddSolidFlags (FSOLID_NOT_STANDABLE)
-	local phys = bot:GetPhysicsObject ()
-	if not IsValid (phys) then error ("no physics object for its hull", 2) end
-	phys:Wake ()
-	local now = CurTime ()
-	return setmetatable (
-		{
-			operator              = bot,
-			engine_flight         = flight,
-			route_goal            = nil,
-			route_holdAt          = bot:GetPos (),
-			route_course          = Airways.Course (MapAirways ()),
-			motor_desiredVelocity = Vector (0, 0, 0),
-			motor_bobRates        = Flight.NoiseMod (math.random),
-			motor_banking         = Vector (0, 0, 0),
-			motor_headYaw         = bot:GetAngles ().y,
-			think_lastAt          = now,
-			think_nextAt          = now
-		},
-		FlightLocomotor
-	)
-end
-
--- The velocity it wants at HL2's NPC think; its push toward it every tick.
-function FlightLocomotor:Update (now)
-	if now >= self.think_nextAt then
-		self.think_nextAt = now + Flight.THINK_INTERVAL
-		self:FlightMovementUpdate (now)
-	end
-	local phys, dt = self.operator:GetPhysicsObject (), FrameTime ()
-	if IsValid (phys) and dt > 0 then self:Push (phys, dt) end
-end
-
--- Its orders: fly to p (HOVER_HEIGHT over the ground beneath it), or hold where it is.
-function FlightLocomotor:Cmd_FlyTo (p)
-	self.route_goal   = Vector (p.x, p.y, p.z or 0)
-	self.route_holdAt = nil
-end
-
-function FlightLocomotor:Cmd_Hover ()
-	self.route_goal   = nil
-	self.route_holdAt = self.route_holdAt or self.operator:GetPos ()
-end
-
--- Where it flies over goal: HOVER_HEIGHT over the ground beneath it.
-function FlightLocomotor:FlightPoint (goal)
-	local from = Vector (goal.x, goal.y, math.max (goal.z, self.operator:GetPos ().z) + HOVER_HEIGHT)
-	local ground = util.TraceLine ({ start = from, endpos = from - Vector (0, 0, 4096), mask = MASK_SOLID_BRUSHONLY })
-	return Vector (goal.x, goal.y, ground.HitPos.z + HOVER_HEIGHT)
-end
-
--- What VelocityToAvoidObstacles traces: its hull along the velocity it wants this think (the
--- normal of what it meets, or nil), and down its least height (the fraction at which it meets the
--- ground, or nil).
-function FlightLocomotor:Traces (velocity, interval)
-	local bot = self.operator
-	local pos = bot:GetPos ()
-	local ahead = util.TraceEntity (
-		{
-			start  = pos,
-			endpos = pos + velocity * interval,
-			mask   = bit.bor (MASK_NPCSOLID, CONTENTS_WATER),
-			filter = bot
-		},
-		bot
-	)
-	if ahead.Hit then return ahead.HitNormal, nil end
-	local down = util.TraceLine (
-		{
-			start  = pos,
-			endpos = pos - Vector (0, 0, HOVER_HEIGHT),
-			mask   = bit.bor (MASK_NPCSOLID_BRUSHONLY, CONTENTS_WATER),
-			filter = bot
-		}
-	)
-	if down.Hit then return nil, down.Fraction end
-	return nil, nil
-end
-
--- Whether its hull flies straight from a to b, nothing in the way.
-function FlightLocomotor:Reaches (a, b)
-	local trace = util.TraceHull (
-		{
-			start  = ToVector (a),
-			endpos = ToVector (b),
-			mins   = HULL_MINS,
-			maxs   = HULL_MAXS,
-			mask   = MASK_NPCSOLID,
-			filter = self.operator
-		}
-	)
-	return not trace.Hit
-end
-
--- Where it steers this think: where the engine asked it to fly (its CLuaNextBotFlight's steering:
--- a PathFollower's, a Lua loco:Approach's), which routes it itself, straight there; else its
--- order's goal or hold, along its course over the air nodes.
-function FlightLocomotor:Heading (pos, now)
-	local toward = self.engine_flight:Steering ()
-	if toward then return self:FlightPoint (toward) end
-	local point = self:FlightPoint (self.route_goal or self.route_holdAt or pos)
-	return self.route_course:Toward (pos, point, now, function (a, b) return self:Reaches (a, b) end)
-end
-
--- Where its head faces, steering toward `toward`: where the engine asked it to face, else its
--- enemy, else whom it inspects, else its way.
-function FlightLocomotor:LookAt (toward)
-	local _, face = self.engine_flight:Steering ()
-	if face then return face end
-	local bot = self.operator
+-- Where it faces when the engine says nothing: its enemy, else whom it inspects.
+local function Look (bot)
 	local facing = bot:Enemy () or bot:Target ()
-	return facing and facing:GetPos () or ToVector (toward)
+	return facing and facing:GetPos ()
 end
 
--- Each think, the velocity it wants (MoveToTarget, then MoveExecute_Alive's avoiding, bob and
--- limits), and where its head faces (LookAt).
-function FlightLocomotor:FlightMovementUpdate (now)
-	local bot = self.operator
-	local interval = now - self.think_lastAt
-	self.think_lastAt = now
-	if interval <= 0 then return end
-	local enemy = bot:Enemy ()
-	local pos = bot:GetPos ()
-	local toward = self:Heading (pos, now)
-	local velocity, dir = Flight.Steer (self.motor_desiredVelocity, pos, toward, interval)
-	velocity = ToVector (velocity)
-	self.motor_banking = ToVector (Flight.Banking (dir, bot:GetRight (), velocity:Length (), FLY_SPEED))
-	velocity = velocity + ToVector (Flight.Avoid (velocity, self:Traces (velocity, interval)))
-	velocity = Flight.Noise (velocity, self.motor_bobRates, now, Flight.NOISE_SCALE)
-	local limits = Flight.Limits (FLY_SPEED, enemy ~= nil)
-	self.motor_desiredVelocity = ToVector (Flight.Limit (velocity, limits.speed, limits.fall))
-	self.motor_headYaw = (self:LookAt (toward) - pos):Angle ().y
-	local phys = bot:GetPhysicsObject ()
-	if IsValid (phys) then phys:Wake () end
-end
+local function Alarmed (bot) return bot:Enemy () ~= nil end
 
--- Its controller's push toward the velocity it wants (Simulate, ClampMotorForces), applied to its
--- physics object over dt: the linear push as world velocity, the angular as its own.
-function FlightLocomotor:Push (phys, dt)
-	local angles = phys:GetAngles ()
-	local linear, angular = Flight.Thrust (
+local function MakeLocomotion (bot)
+	return Flight.New (
+		bot,
 		{
-			want            = self.motor_desiredVelocity,
-			velocity        = phys:GetVelocity (),
-			angles          = { p = angles.p, y = angles.y, r = angles.r },
-			angularVelocity = phys:GetAngleVelocity (),
-			banking         = self.motor_banking,
-			headYaw         = self.motor_headYaw
-		},
-		dt
+			speed   = FLY_SPEED,
+			hover   = HOVER_HEIGHT,
+			mins    = HULL_MINS,
+			maxs    = HULL_MAXS,
+			hull    = HULL_TINY_CENTERED,
+			random  = math.random,
+			look    = Look,
+			alarmed = Alarmed
+		}
 	)
-	phys:AddVelocity (ToVector (linear) * dt)
-	phys:AddAngleVelocity (ToVector (angular) * dt)
 end
-
--- Its intention's three ways to move, as base_nextbot2's answer them ("reached" once it is over
--- its goal within the tolerance, else "moving"), flown: it flies to its goal along its course over
--- the air nodes, and follows no nav path. A chased target is led as TF2's ChasePath leads it
--- (PredictSubjectPosition: where it will be by the time the scanner gets there, at most
--- Pursuit.LEAD_MAX ahead, at its top speed), and reached once the scanner is over the target itself.
-function FlightLocomotor:Pursue (goal, tolerance)
-	self:Cmd_FlyTo (goal)
-	return self:Arrived (goal, tolerance) and "reached" or "moving"
-end
-
-function FlightLocomotor:Follow (goal, tolerance, now)
-	return self:Pursue (PointOf (goal), tolerance or FOLLOW.tolerance)
-end
-
-function FlightLocomotor:Precise (goal, now) return self:Pursue (PointOf (goal), PRECISE.tolerance) end
-
-function FlightLocomotor:Chase (target, now)
-	local at = target:GetPos ()
-	local lead = Pursuit.Lead (at, target:GetVelocity (), Geometry.Distance (self.operator:GetPos (), at), FLY_SPEED)
-	self:Cmd_FlyTo (lead)
-	return self:Arrived (at, CHASE.tolerance) and "reached" or "moving"
-end
-
--- Its route is planned as it flies, over air nodes rather than the nav mesh: it plans no nav path
--- ahead and has none to give (nil), and Repath plans its course again at its next think.
-function FlightLocomotor:PlanFollow (goal, tolerance, now) return nil end
-function FlightLocomotor:Path () return nil end
-function FlightLocomotor:Repath () self.route_course:Replan () end
-
--- Whether it is over goal: within `within` of it across the ground, as it hovers above.
-function FlightLocomotor:Arrived (goal, within)
-	return Geometry.Distance2D (self.operator:GetPos (), goal) <= within
-end
-
--- It climbs nothing (CanClimb), so no climb is begun on it: one asked of it is its caller's
--- mistake.
-function FlightLocomotor:Climb () return nil end
-function FlightLocomotor:CanClimb () return false end
-function FlightLocomotor:Begin (climb) error ("nextbot_cscanner flies: it climbs nothing", 2) end
-function FlightLocomotor:EndClimb () end
-function FlightLocomotor:Pace (speed, now) self.operator.loco:SetDesiredSpeed (speed) end
-function FlightLocomotor:Land (now) end
-function FlightLocomotor:Hold (seconds, now) end
 
 ENT.Components =
 {
-	locomotion = { make = FlightLocomotor.New }
+	locomotion = { make = MakeLocomotion }
 }
 
 -------------------------------------------------------------------------------

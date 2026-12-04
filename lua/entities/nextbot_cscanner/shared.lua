@@ -1,12 +1,13 @@
 -- nextbot_cscanner: HL2's city scanner (npc_cscanner) on base_nextbot2, from source-sdk-2013's
 -- hl2/npc_scanner.cpp and npc_basescanner.cpp. Its parts:
 --   shared.lua    what it is, on both realms: its name, model and hull
---   init.lua      the server's: its locomotion (FlightLocomotor, HL2's physics flyer over the
---                 ground locomotion the binary takes over), whom it inspects and fights, its flash
+--   init.lua      the server's: its measures for NextBot2's physics flyer
+--                 (nextbot2.locomotion.flight, whose flight and air routes are the binary's),
+--                 whom it inspects and fights, its flash
 --   behavior.lua  what it does: its monitor over a patrol, and the family's follow, attack and
 --                 evacuate (the engine's own actions), whose port init.lua's ENT implements
--- Its flight's maths and routes are a library of their own, includes/air_traversal (flight,
--- airways). Dying, HL2's scanner dive-bombs and breaks into gibs; this one bursts.
+-- It is the test subject of NextBot2's aerial locomotion and routes. Dying, HL2's scanner
+-- dive-bombs and breaks into gibs; this one bursts.
 ENT.Base      = "base_nextbot2"
 ENT.Type      = "nextbot"
 ENT.PrintName = "City Scanner"

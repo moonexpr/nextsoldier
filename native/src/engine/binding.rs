@@ -125,6 +125,9 @@ pub(crate) struct Binding {
     /// The engine's own trace and PVS for a bot's sight (`engine_world`); or why not, which
     /// refuses engine.NextBotVision.
     pub(crate) world: Result<crate::engine::world::Engine, String>,
+    /// `vphysics.dll`, which a physics flyer's push calls (`flight_bind`); or why not, which
+    /// refuses a flight's `Update`.
+    pub(crate) physics: Result<crate::engine::physics::Physics, String>,
     /// The bodies of this game time, shared by every bot that looks in it.
     pub(crate) snapshot: RefCell<crate::engine::world::Snapshot>,
     /// The bodies any bot may look at, as Lua keeps them (`engine.SightKeep`, `SightLeave`).
@@ -2190,6 +2193,7 @@ const FUNCTIONS: &[(&CStr, CFunction)] = &[
     (c"NextBotVision", crate::engine::nextbot_bind::vision),
     (c"NextBotBody", crate::engine::nextbot_bind::body),
     (c"AdoptFlight", crate::engine::nextbot_bind::adopt_flight),
+    (c"NodeRoutes", crate::engine::flight_bind::node_routes),
     (c"SetFactions", crate::engine::nextbot_bind::set_factions),
     (
         c"SetCullByPVS",
@@ -2559,6 +2563,7 @@ unsafe fn bind(l: L) -> Result<Binding, String> {
         )),
         cull_by_pvs: Cell::new(true),
         world: crate::engine::world::open(),
+        physics: crate::engine::physics::open(),
         snapshot: RefCell::new(crate::engine::world::Snapshot::empty()),
         sight: RefCell::new(crate::nb_vision::bodies::Roster::new()),
     })

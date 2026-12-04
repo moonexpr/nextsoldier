@@ -81,6 +81,8 @@ LoadServer("nextbot2/extensions/nav_area.lua")
 LoadServer("nextbot2/extensions/navmesh.lua")
 Load("nextbot2/extensions/pursuit.lua")
 LoadServer("nextbot2/extensions/path.lua")
+-- A physics flyer's locomotion, the binary's flight on its physics box, on pursuit's modes
+LoadServer("nextbot2/locomotion/flight.lua")
 
 Load("nextbot2/senses.lua")
 LoadServer("nextbot2/senses/sight.lua")

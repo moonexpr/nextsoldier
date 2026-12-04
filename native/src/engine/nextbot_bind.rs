@@ -537,17 +537,19 @@ pub(crate) unsafe extern "C-unwind" fn body(l: L) -> c_int {
     1
 }
 
-/// engine.AdoptFlight(bot) -> flight: the bot's `ILocomotion` is adopted by `CLuaNextBotFlight`,
-/// which leaves its body to its physics object (a physics flyer's: `nextbot_cscanner`), its
-/// ground locomotion moving it no more, and keeps what the engine asks to steer it; `flight` is
-/// its handle, through which the class's own flight reads that steering. Refused, saying why,
-/// where the binary has not read the class's locomotion.
+/// engine.AdoptFlight(bot, config) -> flight: the bot's `ILocomotion` is adopted by
+/// `CLuaNextBotFlight`, which leaves its body to its physics object (a physics flyer's:
+/// `nextbot_cscanner`'s), its ground locomotion moving it no more, and keeps what the engine asks
+/// to steer it; `flight` is its handle, which flies the body by it (`flight_bind`), its measures
+/// the config's. Refused, saying why, where the binary has not read the class's locomotion or the
+/// config is wrong.
 pub(crate) unsafe extern "C-unwind" fn adopt_flight(l: L) -> c_int {
-    l.settop(1);
+    l.settop(2);
     let b = binding();
     let (entity, _) = bot_at(l);
     let own = component_of(entity, Kind::Locomotion.accessor());
     let flight = Rc::new(CLuaNextBotFlight::default());
+    let handle = crate::engine::flight_bind::new_flight(l, 2, entity, flight.clone());
     taken(
         l,
         crate::nb_player::actors_bind::adopt(
@@ -555,10 +557,10 @@ pub(crate) unsafe extern "C-unwind" fn adopt_flight(l: L) -> c_int {
             entity,
             Kind::Locomotion,
             own,
-            Actor::Locomotion(flight.clone()),
+            Actor::Locomotion(flight),
         ),
     );
-    userdata::push(l, NextBotFlight(flight));
+    userdata::push(l, handle);
     1
 }
 
@@ -1108,28 +1110,6 @@ impl Native for NextBotBody {
         (c"Focus", body_focus),
         (c"Forget", body_forget),
     ];
-}
-
-/// A flyer's locomotion, as `engine.AdoptFlight` returns it.
-pub(crate) struct NextBotFlight(Rc<CLuaNextBotFlight>);
-
-/// flight:Steering() -> toward, face: where the engine asked it to fly toward and where to face
-/// over the tick before its last `Update` (a `PathFollower`'s, a Lua `loco:Approach`'s), each a
-/// Vector, or nil when nobody asked.
-unsafe extern "C-unwind" fn flight_steering(l: L) -> c_int {
-    let steering = userdata::get::<NextBotFlight>(l, 1).0.steering();
-    for point in [steering.toward, steering.face] {
-        match point {
-            Some(at) => push_vector(l, &at.0),
-            None => l.pushnil(),
-        }
-    }
-    2
-}
-
-impl Native for NextBotFlight {
-    const NAME: &'static CStr = c"CLuaNextBotFlight";
-    const METHODS: &'static [(&'static CStr, CFunction)] = &[(c"Steering", flight_steering)];
 }
 
 // Lifetime -----------------------------------------------------------------------------

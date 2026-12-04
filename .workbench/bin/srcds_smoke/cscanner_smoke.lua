@@ -11,7 +11,9 @@
 --
 -- data/cscanner_smoke_variant.txt, if any, names one variant: "plain" spawns a bare
 -- base_nextbot2; "noloco" leaves the scanner's ground locomotion its own; "nophys" makes it no
--- physics object; "noaction" gives it no behaviour; "trace" logs the first calls into and out of
+-- physics object; "noaction" gives it no behaviour; "readonly" flies nothing, so the binary only
+-- reads its physics object (each watch's "read" line holds the binary's reads of it to GMod's own
+-- PhysObj methods, before any push is trusted); "trace" logs the first calls into and out of
 -- its methods, its base's, its root's, its vision's world and GMod's body functions, so a call
 -- that never returns is the last one entered.
 
@@ -27,7 +29,17 @@ local function Try (what, f, ...)
 	return ok, err
 end
 
-hook.Add ("OnLuaError", "cscanner_smoke", function (err) Say ("LUAERROR", tostring (err)) end)
+-- An error and where it was raised: its stack's frames, innermost first.
+local function Where (stack)
+	local frames = {}
+	for i, frame in ipairs (stack or {}) do
+		if i > 4 then break end
+		frames [#frames + 1] = tostring (frame.File) .. ":" .. tostring (frame.Line)
+	end
+	return table.concat (frames, " < ")
+end
+
+hook.Add ("OnLuaError", "cscanner_smoke", function (err, realm, stack) Say ("LUAERROR", tostring (err), Where (stack)) end)
 
 -------------------------------------------------------------------------------
 -- The loader: foundation's require for its module(...) files, as WS.require is, and its indexes
@@ -117,9 +129,9 @@ local BODY_FUNCTIONS =
 local VARIANTS = {}
 
 function VARIANTS.trace (class)
-	TraceAll (class, "")
+	TraceAll (class,                                       "")
 	TraceAll (scripted_ents.GetStored ("base_nextbot2").t, "base.")
-	TraceAll (nextbot2.senses.sight.World, "World.")
+	TraceAll (nextbot2.senses.sight.World,                 "World.")
 	local root = action_registry.Get ("NextBot2")
 	for _, name in ipairs ({ "Update", "OnStart", "InitialContainedAction", "ShouldRetreat" }) do
 		if rawget (root, name) then Trace (root, name, "NextBot2." .. name) end
@@ -132,7 +144,12 @@ function VARIANTS.trace (class)
 	end
 end
 
-function VARIANTS.noloco () nextbot2.engine.AdoptFlight = function () return { Steering = function () end } end end
+-- A flight that answers every method and does nothing.
+local function Inert () return function () end end
+
+function VARIANTS.noloco ()
+	nextbot2.engine.AdoptFlight = function () return setmetatable ({}, { __index = Inert }) end
+end
 
 function VARIANTS.nophys (class)
 	class.PhysicsInitBox = function () end
@@ -159,18 +176,33 @@ end
 -- Its locomotion, the flight locomotor (nextbot_cscanner's ENT.Components.locomotion), or nil.
 local function Locomotor (bot) return bot.state and bot.state.loco end
 
+-- The binary's reads of its physics object against GMod's own PhysObj methods: the largest
+-- difference of each, position, angles, velocity and angular velocity.
+local function Reads (flight, phys)
+	if not (flight and flight.Read and IsValid (phys)) then return "-" end
+	local pos, angles, velocity, spin = flight:Read (phys)
+	local ours = phys:GetAngles ()
+	local function Off (a, b) return math.max (math.abs (a.x - b.x), math.abs (a.y - b.y), math.abs (a.z - b.z)) end
+	return string.format ("%.3f %.3f %.3f %.3f", Off (pos, phys:GetPos ()), Off (angles, Vector (ours.p, ours.y, ours.r)),
+		Off (velocity, phys:GetVelocity ()), Off (spin, phys:GetAngleVelocity ()))
+end
+
 local function Watch (bot, label)
 	if not IsValid (bot) then return Say ("gone", label) end
 	local pos, phys, flyer = bot:GetPos (), bot:GetPhysicsObject (), Locomotor (bot)
+	local flight = flyer and flyer.engine_flight
+	local order, point = "-", nil
+	if flight and flight.Order then order, point = flight:Order () end
 	Say ("watch", label,
 		"height", string.format ("%.1f", pos.z - Floor (pos)),
 		"pos", Format (pos),
 		"phys", tostring (IsValid (phys)),
 		"physvel", Format (IsValid (phys) and phys:GetVelocity () or nil),
-		"want", Format (flyer and flyer.motor_desiredVelocity),
+		"want", Format (flight and flight.Desired and flight:Desired () or nil),
+		"read", Reads (flight, phys),
 		"movetype", tostring (bot:GetMoveType ()),
 		"onground", tostring (bot.loco and bot.loco:IsOnGround ()),
-		"goal", flyer and flyer.route_goal and Format (flyer.route_goal) or "hold",
+		"order", order, Format (point),
 		"doing", Doing (bot))
 end
 
@@ -189,8 +221,10 @@ local function Run ()
 	bot:Spawn ()
 	if not IsValid (bot) then return Say ("FAIL", "removed as it spawned") end
 	local flyer = Locomotor (bot)
-	Say ("spawned", tostring (bot), "flight", tostring (flyer and flyer.motor_desiredVelocity ~= nil),
-		"course", tostring (flyer and flyer.course ~= nil),
+	if variant == "readonly" and flyer then flyer.Update = function () end end
+	local routes = nextbot2.locomotion.flight.Routes (HULL_TINY_CENTERED)
+	Say ("spawned", tostring (bot), "flight", tostring (flyer and flyer.engine_flight ~= nil),
+		"routes", routes and tostring (routes:Count ()) or "none",
 		"doing", Doing (bot))
 	for i = 1, 32 do timer.Simple (i * 0.5, function () Watch (bot, tostring (i * 0.5)) end) end
 end
