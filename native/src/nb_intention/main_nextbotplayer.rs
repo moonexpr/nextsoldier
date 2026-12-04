@@ -3,12 +3,17 @@
 //! the main tree, and runs the tree beside it (NextLegs,
 //! `main_nextlegs`) after it on each update; its Upkeep turns the head
 //! (`crate::nb_body`). `player.CreateNextBot2` installs it.
+//!
+//! Both ABIs: the copy is the plain IIntention's primary table, with MSVC's one destructor slot or
+//! Itanium's two (D1, D0) the soldier's; Itanium's 8 primary entries for IContextualQuery's
+//! answers, and the query table at +0x20, stay GMod's, whose answers walk the contained
+//! responders through the primary vptr, so they reach the soldier's trees.
 
 use crate::engine::{
     binding, entity_at, eye_angles, eye_position, intention_of, is_alive, new_tree, release_tree,
     teammates, with_soldier, Tree,
 };
-use crate::memory::abi::{self, Abi, Teardown};
+use crate::memory::abi::{self, itanium, msvc, Abi, Destructors, Teardown};
 use crate::memory::hook::guard;
 use crate::memory::layout::*;
 use crate::nb_body::look::{Look, View};
@@ -18,13 +23,38 @@ use foundation::lua::{api, GLOBALSINDEX, L};
 use std::ffi::c_int;
 use std::ptr::null_mut;
 
-/// What it answers of the player's IIntention, over the base's own table.
-pub(crate) fn install(intention: &mut [usize]) {
-    abi::install_msvc_destructor(intention, soldier_destructor as *const () as usize);
-    intention[FIRST_CONTAINED] = soldier_first_contained as *const () as usize;
-    intention[NEXT_CONTAINED] = soldier_next_contained as *const () as usize;
-    intention[INTENTION_UPDATE] = soldier_update as *const () as usize;
-    intention[INTENTION_UPKEEP] = soldier_upkeep as *const () as usize;
+/// What it answers of the player's IIntention, over the base's own table laid out by `abi`.
+pub(crate) fn install(abi: Abi, intention: &mut [usize]) {
+    let (first, next, update, upkeep) = match abi {
+        Abi::Msvc => {
+            abi::install_msvc_destructor(intention, soldier_destructor as *const () as usize);
+            (
+                msvc::FIRST_CONTAINED,
+                msvc::NEXT_CONTAINED,
+                msvc::INTENTION_UPDATE,
+                msvc::INTENTION_UPKEEP,
+            )
+        }
+        Abi::Itanium => {
+            abi::install_itanium_primary_destructors(
+                intention,
+                Destructors {
+                    in_place: soldier_complete_destructor as *const () as usize,
+                    and_free: soldier_deleting_destructor as *const () as usize,
+                },
+            );
+            (
+                itanium::FIRST_CONTAINED,
+                itanium::NEXT_CONTAINED,
+                itanium::INTENTION_UPDATE,
+                itanium::INTENTION_UPKEEP,
+            )
+        }
+    };
+    intention[first] = soldier_first_contained as *const () as usize;
+    intention[next] = soldier_next_contained as *const () as usize;
+    intention[update] = soldier_update as *const () as usize;
+    intention[upkeep] = soldier_upkeep as *const () as usize;
 }
 
 /// What a player bot has that a plain NextBotPlayer has not: a Behavior, and the
@@ -204,10 +234,26 @@ pub(crate) unsafe fn release_soldier(soldier: Soldier) {
     });
 }
 
+/// MSVC's scalar deleting destructor: `flags` say whether to free.
+unsafe extern "C" fn soldier_destructor(this: usize, flags: u32) -> usize {
+    soldier_teardown(this, Teardown::from_flags(flags))
+}
+
+/// Itanium's complete destructor (D1): in place.
+unsafe extern "C" fn soldier_complete_destructor(this: usize) {
+    soldier_teardown(this, Teardown::InPlace);
+}
+
+/// Itanium's deleting destructor (D0): destroyed, then freed by the engine's own D0.
+unsafe extern "C" fn soldier_deleting_destructor(this: usize) {
+    soldier_teardown(this, Teardown::AndFree);
+}
+
 /// The player is being destroyed without EntityRemoved having told us: inside
 /// ~INextBot, GetEntity is pure, and InvokeOnEnd reaches it logging. With no actor
-/// set, ~Behavior deletes the actions without ending them.
-unsafe extern "C" fn soldier_destructor(this: usize, flags: u32) -> usize {
+/// set, ~Behavior deletes the actions without ending them. Then the plain IIntention's own
+/// destructor, as `how` asks.
+unsafe fn soldier_teardown(this: usize, how: Teardown) -> usize {
     let b = binding();
     let original = b.base_intention_destructor;
     // ours is let go whatever happens in it; the player's own destructor runs after regardless
@@ -227,7 +273,7 @@ unsafe extern "C" fn soldier_destructor(this: usize, flags: u32) -> usize {
         || (),
     );
     b.player_swap().restore(this);
-    abi::destroy(Abi::HOST, this, original, Teardown::from_flags(flags))
+    abi::destroy(Abi::HOST, this, original, how)
 }
 
 /// player.CreateNextBot2(botName) -> a bot player whose intention runs the
@@ -253,7 +299,7 @@ pub(crate) unsafe extern "C-unwind" fn create_next_bot2(l: L) -> c_int {
             format!("player.CreateNextBot gave entity {entindex}, not a NextBotPlayer"),
         );
     }
-    let nextbot = entity + PLAYER_INEXTBOT_OFFSET;
+    let nextbot = entity + b.player_nextbot_offset;
     let intention = intention_of(nextbot);
     if intention == 0 || *(intention as *const usize) != b.player_swap().original {
         foundation::lua::raise_where(
@@ -281,4 +327,55 @@ pub(crate) unsafe extern "C-unwind" fn create_next_bot2(l: L) -> c_int {
         crate::engine::actor_bind::attach(l, player, true);
     }
     1
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::memory::abi::{itanium, msvc};
+
+    /// The slots `install` writes in a table of `count` zeroes, for `abi`.
+    fn hooked(abi: Abi, count: usize) -> Vec<usize> {
+        let mut table = vec![0usize; count];
+        install(abi, &mut table);
+        let written = table.iter().enumerate().filter(|(_, slot)| **slot != 0);
+        written.map(|(at, _)| at).collect()
+    }
+
+    /// A soldier's intention is the plain IIntention's slots with its own: both of Itanium's
+    /// destructors (D1 in place, D0 freeing) or MSVC's one, its contained responders, Update and
+    /// Upkeep; IIntention's 8 primary query entries (Itanium's 47..55) stay GMod's.
+    #[test]
+    fn test_install_hooks_each_abis_destructors_and_the_soldiers_slots() {
+        assert_eq!(
+            hooked(Abi::Itanium, itanium::INTENTION_SLOTS),
+            [
+                itanium::COMPLETE_DESTRUCTOR,
+                itanium::DELETING_DESTRUCTOR,
+                itanium::FIRST_CONTAINED,
+                itanium::NEXT_CONTAINED,
+                itanium::INTENTION_UPDATE,
+                itanium::INTENTION_UPKEEP
+            ]
+        );
+        assert_eq!(
+            hooked(Abi::Msvc, msvc::INTENTION_SLOTS),
+            [
+                msvc::DESTRUCTOR,
+                msvc::FIRST_CONTAINED,
+                msvc::NEXT_CONTAINED,
+                msvc::INTENTION_UPDATE,
+                msvc::INTENTION_UPKEEP
+            ]
+        );
+        let mut table = vec![0usize; itanium::INTENTION_SLOTS];
+        install(Abi::Itanium, &mut table);
+        assert_ne!(
+            table[itanium::COMPLETE_DESTRUCTOR],
+            table[itanium::DELETING_DESTRUCTOR],
+            "D1 and D0 are told apart"
+        );
+        let answers = itanium::INTENTION_PRIMARY_ANSWERS.unwrap_or(0..0);
+        assert!(answers.clone().all(|slot| table[slot] == 0), "{answers:?}");
+    }
 }

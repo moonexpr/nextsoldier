@@ -1,23 +1,49 @@
 //! A bot player's `INextBotPlayerInput`: the buttons NextBotPlayer<CGMOD_Player> presses for
-//! itself, a subobject of the player at `OFFSET` (docs/gmod-player-bot.md). Its slots are the
+//! itself, a subobject of the player at `OFFSET` on win64 and where its RTTI and thunks put it on
+//! linux64 (`read_itanium`; docs/gmod-player-bot.md). Its slots are the
 //! SDK's, but for `SpecialFire`, which GMod's has not; each button's press ORs the button's bit
 //! into a word at the subobject's `+BUTTONS` and starts its timer, which the player's
 //! `PhysicsSimulate` reads back each tick into the command it runs. `SetButtonScale` (slot 24)
 //! scales the moves for 0.01 s, so a mover sets it every tick.
 //!
+//! On linux64 the input's slots are thunks (`sub rdi, offset; jmp`) to the player's own bodies,
+//! which read the player's fields (`[rdi + offset + BUTTONS]`), and AltFire's pass on through
+//! the player's primary vtable: `check_itanium` holds each, the offset read from the RTTI and
+//! held to every thunk's.
+//!
 //! Nothing here calls the engine: what the binary must hold for the binding to press each
-//! button (`check`), read at bind; the binding's calls are `engine.Press<X>Button`,
+//! button (`check`, `check_itanium`), read at bind; the binding's calls are `engine.Press<X>Button`,
 //! `engine.Release<X>Button` and `engine.SetButtonScale` (`engine.rs`), refused where `check`
 //! was.
 
 use crate::memory::abi::Abi;
 use crate::memory::image::Image;
-use crate::memory::rtti::{Class, Msvc, Rtti};
+use crate::memory::rtti::{Class, Itanium, Msvc, Rtti};
 use crate::memory::x86;
 use std::ffi::CString;
 
-/// Where `INextBotPlayerInput` sits in a NextBot player.
+/// Where `INextBotPlayerInput` sits in a NextBot player on win64.
 pub const OFFSET: usize = 0x3348;
+
+/// A bot player's input as the binding presses it: its vtable (an RVA as read, absolute once
+/// bound) and where it sits in the player.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Input {
+    /// `INextBotPlayerInput`'s vtable in a NextBot player.
+    pub vtable: usize,
+    /// Where the subobject sits in the player.
+    pub offset: usize,
+}
+
+impl Input {
+    /// The same, its vtable absolute in an image at `base`.
+    pub fn moved(self, base: usize) -> Input {
+        Input {
+            vtable: base + self.vtable,
+            ..self
+        }
+    }
+}
 /// Its vtable's slots, the SDK's but for `SpecialFire` (slot 24 `SetButtonScale`).
 pub const SLOTS: usize = 25;
 /// Where the pressed buttons' word sits in it (the player's `+0x3350`).
@@ -118,6 +144,8 @@ fn and_not_bits(bit: u32) -> Vec<u8> {
     x86::and_dword(Abi::Msvc, BUTTONS, !bit)
 }
 
+/// Where SetButtonScale keeps its scales' timer: GCC's body addresses the scales from it.
+const SCALE_TIMER: usize = 0x68;
 /// Where SetButtonScale keeps its forward scale.
 const FORWARD_SCALE: usize = 0x74;
 /// Where SetButtonScale keeps its right scale.
@@ -145,7 +173,7 @@ pub fn check(
     tables: &[(usize, usize)],
     slots: impl Fn(usize) -> Vec<usize>,
     code: impl Fn(usize, usize) -> Option<Vec<u8>>,
-) -> Result<usize, String> {
+) -> Result<Input, String> {
     let (rva, _) = tables
         .iter()
         .find(|table| table.1 == OFFSET)
@@ -191,11 +219,14 @@ pub fn check(
     if !SCALE_STORES.iter().all(|store| contains(&scale, store)) {
         return Err("SetButtonScale no longer keeps its scales at +0x74 and +0x78".into());
     }
-    Ok(rva)
+    Ok(Input {
+        vtable: rva,
+        offset: OFFSET,
+    })
 }
 
 /// `check` over the binary.
-pub fn read(image: &Image) -> Result<usize, String> {
+pub fn read(image: &Image) -> Result<Input, String> {
     let tables: Vec<(usize, usize)> = Msvc
         .vtables(image, Class::NextBotPlayer)
         .map_err(|e| e.to_string())?
@@ -204,6 +235,141 @@ pub fn read(image: &Image) -> Result<usize, String> {
         .collect();
     check(
         &tables,
+        |rva| image.slots(rva),
+        |rva, len| image.code(rva, len).map(<[u8]>::to_vec),
+    )
+}
+
+/// How much of a body or a thunk is read.
+const BODY_SPAN: usize = 0x60;
+
+/// The body a thunk at `rva` (`code`) jumps to and how far it moves `this`; None for any other
+/// code.
+fn thunk(code: &[u8], rva: usize) -> Option<(usize, usize)> {
+    let adjustment = x86::thunk_adjustment(code, rva)?;
+    let target = x86::decode(code, rva)?.last()?.target?;
+    Some((adjustment, target))
+}
+
+/// The primary slot a body passes its call on to, as GCC builds it: `mov rax, [rdi]`, `mov rax,
+/// [rax+slot*8]`, `jmp rax`, its frame between; None for any other body.
+fn passes_on_to(code: &[u8]) -> Option<usize> {
+    let body: Vec<Vec<u8>> = x86::decode(code, 0)?
+        .into_iter()
+        .filter(|i| !i.is_frame())
+        .map(|i| i.masked)
+        .collect();
+    let [load, slot, jump] = body.as_slice() else {
+        return None;
+    };
+    if load.as_slice() != [0x48, 0x8B, 0x07] || jump.as_slice() != [0xFF, 0xE0] {
+        return None;
+    }
+    let disp = match slot.as_slice() {
+        [0x48, 0x8B, 0x80, a, b, c, d] => u32::from_le_bytes([*a, *b, *c, *d]) as usize,
+        [0x48, 0x8B, 0x40, d] => *d as usize,
+        _ => return None,
+    };
+    (disp % 8 == 0).then_some(disp / 8)
+}
+
+/// linux64's input among a NextBot player's `tables` ((rva, offset) pairs, as `Rtti::vtables`
+/// gives them; `primary` the player's own slots), held to what the binding presses: the one
+/// table of `SLOTS` slots past the first whose every slot is a thunk moving `this` back by that
+/// table's offset, each to a body on the player; each button's press setting its bit in the
+/// player's word at `offset + BUTTONS` and its release clearing it; AltFire's passing on through
+/// the primary vtable to Melee's bodies; SetButtonScale keeping its two scales past its timer.
+/// Or why not.
+pub fn check_itanium(
+    tables: &[(usize, usize)],
+    primary: &[usize],
+    slots: impl Fn(usize) -> Vec<usize>,
+    code: impl Fn(usize, usize) -> Option<Vec<u8>>,
+) -> Result<Input, String> {
+    let read = |rva: usize| code(rva, BODY_SPAN);
+    let bodies_of = |rva: usize, offset: usize| -> Option<Vec<usize>> {
+        let found = slots(rva);
+        if found.len() != SLOTS {
+            return None;
+        }
+        found
+            .iter()
+            .map(|&slot| {
+                thunk(&read(slot)?, slot)
+                    .filter(|(moved, _)| *moved == offset)
+                    .map(|(_, body)| body)
+            })
+            .collect()
+    };
+    let mut inputs = tables
+        .iter()
+        .filter(|(_, offset)| *offset != 0)
+        .filter_map(|&(rva, offset)| Some((rva, offset, bodies_of(rva, offset)?)));
+    let (rva, offset, bodies) = match (inputs.next(), inputs.next()) {
+        (Some(input), None) => input,
+        _ => {
+            return Err(format!(
+                "NextBotPlayer has not one INextBotPlayerInput of {SLOTS} thunks to its offset"
+            ))
+        }
+    };
+    let field = offset + BUTTONS;
+    let holds =
+        |slot: usize, part: &[u8]| read(bodies[slot]).is_some_and(|body| contains(&body, part));
+    for b in BUTTONS_PRESSED {
+        if !holds(b.press, &x86::or_dword(Abi::Itanium, field, b.bit)) {
+            return Err(format!(
+                "Press{}Button no longer sets {:#x} at +{field:#x}",
+                b.name, b.bit
+            ));
+        }
+        if !holds(b.release, &x86::and_dword(Abi::Itanium, field, !b.bit)) {
+            return Err(format!(
+                "Release{}Button no longer clears {:#x} at +{field:#x}",
+                b.name, b.bit
+            ));
+        }
+    }
+    let reaches = |alt: usize, melee: usize| {
+        read(bodies[alt])
+            .and_then(|body| passes_on_to(&body))
+            .and_then(|slot| primary.get(slot))
+            == Some(&bodies[melee])
+    };
+    if !reaches(ALT_FIRE.press, MELEE.press) || !reaches(ALT_FIRE.release, MELEE.release) {
+        return Err("AltFire's slots no longer pass on to Melee's".into());
+    }
+    let timer = offset + SCALE_TIMER;
+    let stores = [
+        x86::lea_this(Abi::Itanium, timer).to_vec(),
+        x86::store_float(Abi::Itanium, FORWARD_SCALE - SCALE_TIMER, x86::XMM0).to_vec(),
+        x86::store_float(Abi::Itanium, RIGHT_SCALE - SCALE_TIMER, x86::XMM1).to_vec(),
+    ];
+    if !stores.iter().all(|part| holds(SET_BUTTON_SCALE, part)) {
+        return Err(format!(
+            "SetButtonScale no longer keeps its scales at +{:#x} and +{:#x}",
+            offset + FORWARD_SCALE,
+            offset + RIGHT_SCALE
+        ));
+    }
+    Ok(Input {
+        vtable: rva,
+        offset,
+    })
+}
+
+/// `check_itanium` over the binary.
+pub fn read_itanium(image: &Image) -> Result<Input, String> {
+    let tables: Vec<(usize, usize)> = Itanium
+        .vtables(image, Class::NextBotPlayer)
+        .map_err(|e| e.to_string())?
+        .iter()
+        .map(|table| (table.rva, table.offset))
+        .collect();
+    let primary = tables.first().map(|t| image.slots(t.0)).unwrap_or_default();
+    check_itanium(
+        &tables,
+        &primary,
         |rva| image.slots(rva),
         |rva, len| image.code(rva, len).map(<[u8]>::to_vec),
     )
@@ -263,7 +429,13 @@ mod tests {
 
     #[test]
     fn test_check_finds_the_input_vtable_at_its_offset() {
-        assert_eq!(check(&tables(), slots, code), Ok(INPUT));
+        assert_eq!(
+            check(&tables(), slots, code),
+            Ok(Input {
+                vtable: INPUT,
+                offset: OFFSET
+            })
+        );
     }
 
     #[test]
@@ -417,7 +589,178 @@ mod tests {
             return;
         };
         let image = crate::memory::pe::parse(&bytes, None).unwrap();
-        let rva = read(&image).unwrap();
-        assert_eq!(image.slots(rva).len(), SLOTS);
+        let input = read(&image).unwrap();
+        assert_eq!(image.slots(input.vtable).len(), SLOTS);
+    }
+
+    // GCC's, as GMod's server.so lays it out ----------------------------------------------
+
+    /// The Itanium fixture: the input at `LINUX` in the player, each slot a thunk (`sub rdi,
+    /// LINUX; jmp body`) to the player's own body, which reads the player's fields.
+    const LINUX: usize = 0x33A0;
+    /// Where AltFire's bodies find Melee's in the player's primary vtable.
+    const MELEE_PRIMARY: usize = 588;
+
+    fn thunk_at(slot: usize) -> usize {
+        0x1_0000 + 0x40 * slot
+    }
+
+    fn body_at(slot: usize) -> usize {
+        0x2_0000 + 0x100 * slot
+    }
+
+    fn itanium_tables() -> Vec<(usize, usize)> {
+        vec![(0x7000, 0), (0x7800, 0x3318), (INPUT, LINUX)]
+    }
+
+    fn itanium_slots(rva: usize) -> Vec<usize> {
+        if rva != INPUT {
+            return vec![];
+        }
+        (0..SLOTS).map(thunk_at).collect()
+    }
+
+    fn primary() -> Vec<usize> {
+        let mut table = vec![0xDEAD; 613];
+        table[MELEE_PRIMARY] = body_at(MELEE.press);
+        table[MELEE_PRIMARY + 1] = body_at(MELEE.release);
+        table
+    }
+
+    /// A body as GCC built it: a press's frame, its OR on the player's word, a release's AND
+    /// first; AltFire's loads through the primary vtable; SetButtonScale's lea then stores.
+    fn itanium_body(slot: usize) -> Vec<u8> {
+        const FRAME: [u8; 9] = [0x55, 0x48, 0x89, 0xE5, 0x53, 0x48, 0x89, 0xFB, 0x90];
+        let field = LINUX + BUTTONS;
+        if let Some(b) = BUTTONS_PRESSED.iter().find(|b| b.press == slot) {
+            return [
+                &FRAME[..],
+                &x86::or_dword(Abi::Itanium, field, b.bit),
+                &[0xC3],
+            ]
+            .concat();
+        }
+        if let Some(b) = BUTTONS_PRESSED.iter().find(|b| b.release == slot) {
+            return [
+                &[0x55][..],
+                &x86::and_dword(Abi::Itanium, field, !b.bit),
+                &[0x5D, 0xC3],
+            ]
+            .concat();
+        }
+        let through = |primary: usize| {
+            let disp = ((primary * 8) as u32).to_le_bytes();
+            [
+                &[
+                    0x48, 0x8B, 0x07, 0x55, 0x48, 0x89, 0xE5, 0x5D, 0x48, 0x8B, 0x80,
+                ][..],
+                &disp,
+                &[0xFF, 0xE0],
+            ]
+            .concat()
+        };
+        match slot {
+            2 => through(MELEE_PRIMARY),
+            3 => through(MELEE_PRIMARY + 1),
+            SET_BUTTON_SCALE => [
+                &FRAME[..],
+                &x86::lea_this(Abi::Itanium, LINUX + SCALE_TIMER),
+                &[
+                    0xF3, 0x0F, 0x11, 0x4F, 0x10, 0xF3, 0x0F, 0x11, 0x47, 0x0C, 0xC3,
+                ],
+            ]
+            .concat(),
+            _ => vec![0xCC; 16],
+        }
+    }
+
+    fn itanium_code(rva: usize, len: usize) -> Option<Vec<u8>> {
+        let mut bytes = if rva >= 0x2_0000 {
+            itanium_body((rva - 0x2_0000) / 0x100)
+        } else {
+            let slot = (rva.checked_sub(0x1_0000)?) / 0x40;
+            let jump = body_at(slot) as i64 - (rva as i64 + 12);
+            [
+                &[0x48, 0x81, 0xEF][..],
+                &(LINUX as u32).to_le_bytes(),
+                &[0xE9],
+                &(jump as i32).to_le_bytes(),
+            ]
+            .concat()
+        };
+        bytes.resize(bytes.len().max(len), 0xCC);
+        Some(bytes[..len].to_vec())
+    }
+
+    #[test]
+    fn test_check_itanium_finds_the_input_by_its_thunks() {
+        assert_eq!(
+            check_itanium(&itanium_tables(), &primary(), itanium_slots, itanium_code),
+            Ok(Input {
+                vtable: INPUT,
+                offset: LINUX
+            })
+        );
+    }
+
+    #[test]
+    fn test_check_itanium_refuses_thunks_disagreeing_with_their_table() {
+        let moved = vec![(0x7000, 0), (INPUT, LINUX + 8)];
+        let why = check_itanium(&moved, &primary(), itanium_slots, itanium_code).unwrap_err();
+        assert!(why.contains("INextBotPlayerInput"), "{why}");
+    }
+
+    #[test]
+    fn test_check_itanium_refuses_a_button_whose_bit_moved() {
+        let jump = button_named("Jump").expect("jump");
+        let moved = |rva: usize, len: usize| {
+            if rva == body_at(jump.press) {
+                let field = LINUX + BUTTONS;
+                let mut bytes = x86::or_dword(Abi::Itanium, field, 0x40);
+                bytes.resize(len, 0xC3);
+                Some(bytes)
+            } else {
+                itanium_code(rva, len)
+            }
+        };
+        let why = check_itanium(&itanium_tables(), &primary(), itanium_slots, moved).unwrap_err();
+        assert!(why.contains("PressJumpButton"), "{why}");
+    }
+
+    #[test]
+    fn test_check_itanium_refuses_alt_fire_not_reaching_melee() {
+        let mut elsewhere = primary();
+        elsewhere[MELEE_PRIMARY] = body_at(USE.press);
+        let why =
+            check_itanium(&itanium_tables(), &elsewhere, itanium_slots, itanium_code).unwrap_err();
+        assert!(why.contains("AltFire"), "{why}");
+    }
+
+    #[test]
+    fn test_check_itanium_refuses_a_scale_not_kept() {
+        let unscaled = |rva: usize, len: usize| {
+            if rva == body_at(SET_BUTTON_SCALE) {
+                Some(vec![0xC3; len])
+            } else {
+                itanium_code(rva, len)
+            }
+        };
+        let why =
+            check_itanium(&itanium_tables(), &primary(), itanium_slots, unscaled).unwrap_err();
+        assert!(why.contains("SetButtonScale"), "{why}");
+    }
+
+    /// GMod's linux64 server.so, when NEXTSOLDIER_SERVER_SO names it: the input at +0x33a0 (win64's
+    /// +0x3348), its 25 slots each a thunk to the player's own body.
+    #[test]
+    fn test_read_itanium_holds_the_servers_binary() -> Result<(), Box<dyn std::error::Error>> {
+        let Some(file) = crate::memory::image::server_so() else {
+            return Ok(());
+        };
+        let image = crate::memory::elf::parse_file(&file)?;
+        let input = read_itanium(&image)?;
+        assert_eq!(input.offset, 0x33A0);
+        assert_eq!(image.slots(input.vtable).len(), SLOTS);
+        Ok(())
     }
 }

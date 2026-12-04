@@ -10,7 +10,10 @@ pub mod actors;
 pub(crate) mod actors_bind;
 pub mod component;
 pub mod drive;
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(any(
+    all(windows, target_arch = "x86_64"),
+    all(target_os = "linux", target_arch = "x86_64")
+))]
 pub(crate) mod drive_bind;
 pub mod input;
 pub mod locomotion;

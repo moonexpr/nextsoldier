@@ -41,9 +41,9 @@ pub const MSVC_FIELDS: Fields = Fields {
 };
 
 /// What a soldier's head reaches in the engine, as read from the binary: RVAs from `read`,
-/// absolute once the binding adds the base (`moved`). `H` is what only one ABI's reader reads:
-/// win64's CBasePlayer::SetEyeAngles (`usize`), nothing on linux64 yet (`()`: bot players are
-/// slice 5 of `docs/nextbot2-linux-plan.md`).
+/// absolute once the binding adds the base (`moved`). `H` is CBasePlayer's setter of the eyes,
+/// an RVA (`usize`) where it is read, nothing (`()`) where only the binary's file was
+/// (`reach_itanium::read_binary`: the Lua methods it is found by are the process's).
 #[derive(Debug, PartialEq)]
 pub struct Reach<H> {
     /// CBasePlayer's, as an RVA: (this, const QAngle*).

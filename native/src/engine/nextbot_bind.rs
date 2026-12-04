@@ -45,7 +45,6 @@ pub(crate) struct Parts {
 }
 
 /// The vision `engine.NextBotVision` made for the entity at `entity`, while it lives.
-#[cfg(windows)]
 pub(crate) fn vision_of(b: &Binding, entity: usize) -> Option<Rc<CLuaNextBotVision>> {
     b.npc_parts
         .borrow()

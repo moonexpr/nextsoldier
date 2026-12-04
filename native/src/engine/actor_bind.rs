@@ -11,7 +11,6 @@
 //! stub and `body::look` turns; the intention runs `engine.*` with the actor as itself.
 //! The slots are `crate::memory::layout`'s, checked against the binary by `crate::memory::actor_layout::read`.
 
-#[cfg(windows)]
 use crate::engine::intention_of;
 use crate::engine::{self, binding, entity_at, eye_position, virtual_at};
 use crate::memory::actor_layout::{field_of_view, handle_index};
@@ -579,7 +578,6 @@ unsafe fn body_at(l: L) -> (Actor, usize) {
 
 /// `f` on the head a NextSoldier is given by engine.Look; None for any other actor, or one
 /// with no head. `f` must not call into Lua or the engine.
-#[cfg(windows)]
 unsafe fn with_head_of<R>(
     l: L,
     actor: Actor,
@@ -596,7 +594,6 @@ unsafe fn with_head_of<R>(
 }
 
 /// Its head aimed at `target` for `reason`: None with no head, Some(None) with no such source.
-#[cfg(windows)]
 unsafe fn head_aim(l: L, actor: Actor, reason: &str, target: Point) -> Option<Option<bool>> {
     with_head_of(l, actor, |head| {
         head.look
@@ -606,38 +603,15 @@ unsafe fn head_aim(l: L, actor: Actor, reason: &str, target: Point) -> Option<Op
 }
 
 /// Whether its head has come to rest, None with no head.
-#[cfg(windows)]
 unsafe fn head_steady(l: L, actor: Actor) -> Option<bool> {
     with_head_of(l, actor, |head| head.look.is_steady())
 }
 
 /// Whether its head has a target and has come to rest on it, None with no head.
-#[cfg(windows)]
 unsafe fn head_on_target(l: L, actor: Actor) -> Option<bool> {
     with_head_of(l, actor, |head| {
         head.look.target().is_some() && head.look.is_steady()
     })
-}
-
-/// No head on Linux yet: a NextSoldier bot player's is slice 5's, and a CLuaNextBot has none.
-#[cfg(not(windows))]
-unsafe fn head_aim(l: L, actor: Actor, _: &str, _: Point) -> Option<Option<bool>> {
-    actor.nextbot(l);
-    None
-}
-
-/// No head on Linux yet (`head_aim`): the engine's IBody answers.
-#[cfg(not(windows))]
-unsafe fn head_steady(l: L, actor: Actor) -> Option<bool> {
-    actor.nextbot(l);
-    None
-}
-
-/// No head on Linux yet (`head_aim`): the engine's IBody answers.
-#[cfg(not(windows))]
-unsafe fn head_on_target(l: L, actor: Actor) -> Option<bool> {
-    actor.nextbot(l);
-    None
 }
 
 /// body:AimHeadTowards(entity or Vector, reason) -> whether the head took it: reason names
@@ -870,9 +844,7 @@ forward!(intention_end, engine::end);
 forward!(intention_stack, engine::stack);
 forward!(intention_command, engine::command);
 forward!(intention_should_hurry, engine::query_hurry);
-#[cfg(windows)]
 forward!(intention_pace, engine::pace);
-#[cfg(windows)]
 forward!(intention_update, engine::update_now);
 forward!(intention_insert_group, engine::insert_group);
 forward!(intention_end_group, engine::end_group);
@@ -896,9 +868,7 @@ impl Native for CLuaIntention {
         (c"Stack", intention_stack),
         (c"Command", intention_command),
         (c"ShouldHurry", intention_should_hurry),
-        #[cfg(windows)]
         (c"Pace", intention_pace),
-        #[cfg(windows)]
         (c"Update", intention_update),
         (c"InsertGroup", intention_insert_group),
         (c"EndGroup", intention_end_group),

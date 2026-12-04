@@ -18,7 +18,7 @@
 //! the SDK's 102; root.rs's test). A kind not yet read would be refused ([`Kind::unverified`]).
 //! The binding refuses a kind whose slot count is not [`Kind::slots`] in the running binary.
 
-use crate::memory::abi::{host, msvc, Abi};
+use crate::memory::abi::{host, itanium, msvc, Abi};
 use crate::memory::rtti::{Class, Msvc, Rtti};
 
 /// A component a Lua table can actor.
@@ -88,12 +88,20 @@ impl Kind {
         }
     }
 
-    /// How many slots its primary vtable has in GMod's binary.
+    /// How many slots its primary vtable has in the host's GMod binary.
     pub fn slots(self) -> usize {
-        match self {
-            Kind::Locomotion => 103,
-            Kind::Body => msvc::BODY_SLOTS,
-            Kind::Vision => msvc::VISION_SLOTS,
+        self.slots_for(Abi::HOST)
+    }
+
+    /// How many slots its primary vtable has in GMod's binary built for `abi`.
+    pub fn slots_for(self, abi: Abi) -> usize {
+        match (abi, self) {
+            (Abi::Msvc, Kind::Locomotion) => msvc::LOCOMOTION_SLOTS,
+            (Abi::Msvc, Kind::Body) => msvc::BODY_SLOTS,
+            (Abi::Msvc, Kind::Vision) => msvc::VISION_SLOTS,
+            (Abi::Itanium, Kind::Locomotion) => itanium::LOCOMOTION_SLOTS,
+            (Abi::Itanium, Kind::Body) => itanium::BODY_SLOTS,
+            (Abi::Itanium, Kind::Vision) => itanium::VISION_SLOTS,
         }
     }
 
@@ -105,13 +113,22 @@ impl Kind {
         }
     }
 
-    /// `INextBot`'s slot that hands it out: `Get{Locomotion,Body,Vision}Interface`. Body's and
-    /// vision's are `layout`'s; locomotion's, just before them, is inferred.
+    /// `INextBot`'s slot that hands it out in the host's binary.
     pub fn accessor(self) -> usize {
+        self.accessor_for(Abi::HOST)
+    }
+
+    /// `INextBot`'s slot that hands it out under `abi`: `Get{Locomotion,Body,Vision}Interface`.
+    /// Body's and vision's are `layout`'s; locomotion's, just before them, is inferred.
+    pub fn accessor_for(self, abi: Abi) -> usize {
+        let (body, vision) = match abi {
+            Abi::Msvc => (msvc::GET_BODY, msvc::GET_VISION),
+            Abi::Itanium => (itanium::GET_BODY, itanium::GET_VISION),
+        };
         match self {
-            Kind::Locomotion => msvc::GET_BODY - 1,
-            Kind::Body => msvc::GET_BODY,
-            Kind::Vision => msvc::GET_VISION,
+            Kind::Locomotion => body - 1,
+            Kind::Body => body,
+            Kind::Vision => vision,
         }
     }
 
@@ -190,20 +207,18 @@ pub fn destructors_for(abi: Abi) -> &'static [usize] {
 }
 
 /// Where `slot` (its `index` MSVC's, which names it in `SLOTS` and its dispatch) is in its class's
-/// vtable under `abi`. On Itanium a body's and a vision's are one further on (the second
-/// destructor), but IBody's AimHeadTowards pair, which MSVC reverses and Itanium keeps in
-/// declaration order (the point's, then the entity's); none for locomotion, whose Itanium slots
-/// no slice has read yet (bot players, slice 5 of `docs/nextbot2-linux-plan.md`).
+/// vtable under `abi`. On Itanium every slot is one further on (the second destructor), but
+/// IBody's AimHeadTowards pair, which MSVC reverses and Itanium keeps in declaration order (the
+/// point's, then the entity's).
 pub fn index_for(abi: Abi, slot: &Slot) -> Option<usize> {
     match (abi, slot.kind) {
         (Abi::Msvc, _) => Some(slot.index),
-        (Abi::Itanium, Kind::Locomotion) => None,
         (Abi::Itanium, Kind::Body) => Some(match slot.shape {
             Shape::AimEntity => slot.index + 2,
             Shape::AimVector => slot.index,
             _ => slot.index + 1,
         }),
-        (Abi::Itanium, Kind::Vision) => Some(slot.index + 1),
+        (Abi::Itanium, Kind::Locomotion | Kind::Vision) => Some(slot.index + 1),
     }
 }
 
@@ -268,7 +283,12 @@ mod tests {
     fn test_slots_each_kind_lies_within_its_vtable_once() {
         let mut seen = HashSet::new();
         for s in SLOTS {
-            assert!(s.index < s.kind.slots(), "{} {}", s.kind.name(), s.name);
+            assert!(
+                s.index < s.kind.slots_for(Abi::Msvc),
+                "{} {}",
+                s.kind.name(),
+                s.name
+            );
             assert!(
                 s.index >= 42,
                 "{}: an actor takes no event responder",
@@ -313,9 +333,33 @@ mod tests {
 
     #[test]
     fn test_kind_accessors_sit_about_get_intention() {
-        assert_eq!(Locomotion.accessor() + 2, msvc::GET_INTENTION);
-        assert_eq!(Body.accessor() + 1, msvc::GET_INTENTION);
-        assert_eq!(Vision.accessor() - 1, msvc::GET_INTENTION);
+        use crate::memory::abi::itanium;
+        for (abi, get_intention) in [
+            (Abi::Msvc, msvc::GET_INTENTION),
+            (Abi::Itanium, itanium::GET_INTENTION),
+        ] {
+            assert_eq!(Locomotion.accessor_for(abi) + 2, get_intention);
+            assert_eq!(Body.accessor_for(abi) + 1, get_intention);
+            assert_eq!(Vision.accessor_for(abi) - 1, get_intention);
+        }
+        assert_eq!(Body.accessor_for(Abi::Itanium), itanium::GET_BODY);
+        assert_eq!(Vision.accessor_for(Abi::Itanium), itanium::GET_VISION);
+    }
+
+    /// Each kind's slot count under each ABI: Itanium's second destructor adds one.
+    #[test]
+    fn test_kind_slots_for_each_abi() {
+        use crate::memory::abi::itanium;
+        assert_eq!(Locomotion.slots_for(Abi::Msvc), msvc::LOCOMOTION_SLOTS);
+        assert_eq!(
+            Locomotion.slots_for(Abi::Itanium),
+            itanium::LOCOMOTION_SLOTS
+        );
+        assert_eq!(itanium::LOCOMOTION_SLOTS, msvc::LOCOMOTION_SLOTS + 1);
+        assert_eq!(Body.slots_for(Abi::Itanium), itanium::BODY_SLOTS);
+        assert_eq!(Vision.slots_for(Abi::Itanium), itanium::VISION_SLOTS);
+        assert_eq!(Body.slots_for(Abi::Msvc), msvc::BODY_SLOTS);
+        assert_eq!(Vision.slots_for(Abi::Msvc), msvc::VISION_SLOTS);
     }
 
     /// The body's and vision's slots are where the binary has them (`layout`, read by actor.rs).
@@ -404,9 +448,10 @@ mod tests {
         );
     }
 
-    /// Each body and vision slot an actor may take is, at its Itanium index, the same method clang
-    /// put at its MSVC one (`layout/sdk2013.json`): one further on for the second destructor,
-    /// and IBody's AimHeadTowards in declaration order, where MSVC reverses the pair.
+    /// Each slot an actor may take is, at its Itanium index, the same method clang put at its MSVC
+    /// one (`layout/sdk2013.json`): one further on for the second destructor, and IBody's
+    /// AimHeadTowards in declaration order, where MSVC reverses the pair. ILocomotion's are all
+    /// below GMod's extra virtual (MSVC's 100), so the SDK's dump holds them.
     #[test]
     fn test_index_for_itanium_is_the_same_method_in_the_sdks_dump(
     ) -> Result<(), Box<dyn std::error::Error>> {
@@ -425,7 +470,11 @@ mod tests {
                 .collect())
         };
         let mut held = 0;
-        for (kind, class) in [(Body, "IBody"), (Vision, "IVision")] {
+        for (kind, class) in [
+            (Locomotion, "ILocomotion"),
+            (Body, "IBody"),
+            (Vision, "IVision"),
+        ] {
             let (msvc, itanium) = (table("msvc", class)?, table("itanium", class)?);
             for slot in SLOTS.iter().filter(|s| s.kind == kind) {
                 let at = index_for(Abi::Itanium, slot).ok_or(slot.name)?;
@@ -439,12 +488,7 @@ mod tests {
                 held += 1;
             }
         }
-        assert!(held > 30, "{held} slots held");
-        assert_eq!(
-            index_for(Abi::Itanium, &SLOTS[0]),
-            None,
-            "locomotion: slice 5"
-        );
+        assert!(held > 60, "{held} slots held");
         Ok(())
     }
 
@@ -525,7 +569,7 @@ mod tests {
             let tables = Msvc.vtables(&image, kind.class()).unwrap();
             assert_eq!(
                 image.slots(tables[0].rva).len(),
-                kind.slots(),
+                kind.slots_for(Abi::Msvc),
                 "{}",
                 kind.name()
             );
@@ -561,5 +605,27 @@ mod tests {
             Some(crate::memory::abi::host::VISION_SLOTS + 1),
             "CLuaNextBotVision adds one"
         );
+    }
+
+    /// GMod's linux64 server.so, when NEXTSOLDIER_SERVER_SO names it: each plain component class
+    /// has the Itanium count, so the binding actors a bot player's.
+    #[test]
+    fn test_kind_slots_hold_against_the_server_so() -> Result<(), Box<dyn std::error::Error>> {
+        use crate::memory::rtti::Itanium;
+        let Some(file) = crate::memory::image::server_so() else {
+            return Ok(());
+        };
+        let image = crate::memory::elf::parse_file(&file)?;
+        for kind in KINDS {
+            let tables = Itanium.vtables(&image, kind.class())?;
+            let rva = tables.first().ok_or("no vtable")?.rva;
+            assert_eq!(
+                image.slots(rva).len(),
+                kind.slots_for(Abi::Itanium),
+                "{}",
+                kind.name()
+            );
+        }
+        Ok(())
     }
 }

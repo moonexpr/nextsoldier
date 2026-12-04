@@ -37,7 +37,38 @@ the world and with an ignored entity, and over 7,840 rays grazing them; sight ke
 `engine.TraceLine` alone is refused (`TraceLineRefused`) and sight and `InPVS` bind as before
 (`.workbench/experiments/nextbot-trace-hitboxes`). win64's
 binding is unchanged: its `util.TraceLine` in server.dll is unread, and would need the same
-two (the mask, and its own UTIL_ClipTraceToPlayers) if it does the same. The
+two (the mask, and its own UTIL_ClipTraceToPlayers) if it does the same. **Slice 5 done**:
+bot players on Linux, live (`.workbench/experiments/nextbot-linux-players`). Working live:
+- `player.CreateNextBot2`, its stacks, `Pace`, `Update`, `Actor`, `Look`, `Drive` and `Undrive`.
+- The buttons.
+- `InsertGroup` and native `NextLegs` in a bot player's legs, with real `GroupPush` values.
+- Kicks and `changelevel`.
+
+`PlayerRefused` and `ActorRefused` are gone. Only `ComputePathRefused` (slice 6) is still
+published: path_cost's `Direct` is refused until then, and `TraceLineRefused` only where its
+clip is not found. The player half of the binding moved out of `win64.rs` into a shared
+`engine/binding/players.rs`; `TraceLine` stays in each ABI's parts.
+
+Found against the plan:
+- **The input subobject.** INextBotPlayerInput sits at `0x33A0` (win64 `0x3348`). Its 25 slots
+  are non-virtual thunks to bodies on the player. `AltFire` passes on through primary slot 588
+  to the melee press, so `nb_player::input::read_itanium` checks it by its thunks.
+- **The eye setter.** CBasePlayer's eye setter has no name or slot. It is found live as the third
+  call of the Lua method `SetEyeAngles`, after the player getter (whose body calls `IsPlayer`,
+  slot 82), and checked by its shape (`reach_itanium::setter_of`, `snaps_eye_angles`).
+- **ILocomotion.** It has 104 slots on Itanium (103 on MSVC). Its kinds' slots are the MSVC ones
+  + 1, as Vision's are; Body's are not.
+- **Destructors.** `main_nextbotplayer` hooks Itanium's two primary destructors (D1, D0), where it
+  hooks MSVC's one.
+- **The button hold.** It changes only on NextBot update ticks (about every 7 ticks):
+  `NextBotPlayer::PhysicsSimulate` checks its timers only then and holds the last buttons
+  between. body.Update still runs every tick; locomotion and vision run at the NextBot rate.
+- **Interference from the mode.** Wetsands' `ws_weapon_balance` `StartCommand` hook strips
+  `IN_ATTACK` between shots, so the fire check ran with the weapons stripped. The base IBody
+  answers `IsActualPosture` true, so `IN_DUCK` always reads down; the press check used `IN_USE`
+  instead.
+
+win64 builds, checks and lints clean, but no `server.dll` was at hand to run it against. The
 programmer implements slice by slice; each slice ends with its acceptance check passing on the
 live Linux dev server, and the next does not start before that.
 

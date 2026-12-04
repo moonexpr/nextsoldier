@@ -1,0 +1,459 @@
+//! Bot players on both ABIs (slice 5 of `docs/nextbot2-linux-plan.md` brought them to linux64):
+//! NextSoldiers (`player.CreateNextBot2`, a bot player's intention given a Behavior,
+//! `main_nextbotplayer`), their head (`engine.Look`), their pace (`engine.Pace`, `Update`), their
+//! group's tree, their buttons (`engine.Press<X>Button`, `SetButtonScale`, `nb_player::input`),
+//! their components answering from Lua (`engine.Actor`, `actors_bind`) and their drive
+//! (`engine.Drive`, `drive_bind`). Each read from the server beside the core (`read`), by the
+//! host's ABI where the two differ, and published with it (`publish`).
+
+use super::*;
+use crate::memory::hook::Swap;
+use crate::memory::image::Image;
+use crate::nb_body::look::{Kind as SourceKind, Look, Priority, Source, Tuning};
+use crate::nb_intention::main_nextbotplayer::{
+    self, create_next_bot2, release_soldier, Head, Soldier,
+};
+use crate::nb_player::input::Input;
+
+/// What `read` finds for bot players, absolute.
+pub(super) struct Players {
+    pub(super) player_input: Result<Input, String>,
+    pub(super) base_intention_destructor: Destructors,
+    pub(super) player_intention: Box<[usize]>,
+}
+
+/// Reads what a bot player's soldier is made of from the running binary, beside what `server`
+/// checked: the plain IIntention's slots with the soldier's over them, and its input, which
+/// refuses only the buttons.
+pub(super) fn read(image: &Image, server: &Server) -> Result<Players, String> {
+    let base = image.base as usize;
+    let mut player_intention: Box<[usize]> = server
+        .base_intention_slots
+        .iter()
+        .map(|rva| base + rva)
+        .collect();
+    let base_intention_destructor =
+        Destructors::host(&player_intention).ok_or("IIntention has no destructor")?;
+    main_nextbotplayer::install(Abi::HOST, &mut player_intention);
+    let player_input = match Abi::HOST {
+        Abi::Msvc => crate::nb_player::input::read(image),
+        Abi::Itanium => crate::nb_player::input::read_itanium(image),
+    };
+    Ok(Players {
+        player_input: player_input.map(|input| input.moved(base)),
+        base_intention_destructor,
+        player_intention,
+    })
+}
+
+/// How many functions `publish` sets, for the engine table's size.
+pub(super) const PUBLISHED: usize =
+    FUNCTIONS.len() + REACH_FUNCTIONS.len() + 2 * BUTTON_FUNCTIONS.len() + 1;
+
+/// The bot players' functions on the engine table at the top of the stack; those that need the
+/// reach (`REACH_FUNCTIONS`, `player.CreateNextBot2`) unset where it did not read, the core
+/// publishing why (`ReachRefused`); a kind of component with no actor named in `actor_refused`.
+pub(super) unsafe fn publish(l: L) {
+    let api = api();
+    crate::nb_player::actors_bind::publish_refusal(l, &crate::engine::binding().actors.borrow());
+    for (name, function) in FUNCTIONS {
+        set_function(l, name, *function);
+    }
+    let bound = crate::nb_player::input::BOUND_BUTTONS
+        .iter()
+        .zip(BUTTON_FUNCTIONS);
+    for (button, (press, release)) in bound {
+        set_function(l, &button.press_name(), press);
+        set_function(l, &button.release_name(), release);
+    }
+    if crate::engine::binding().reach.is_err() {
+        return;
+    }
+    for (name, function) in REACH_FUNCTIONS {
+        set_function(l, name, *function);
+    }
+    (api.getfield)(l, GLOBALSINDEX, c"player".as_ptr());
+    set_function(l, c"CreateNextBot2", create_next_bot2);
+    (api.settop)(l, -2);
+}
+
+/// Whether bot players hold anything an entity's removal must let go.
+pub(super) fn holds_any(b: &Binding) -> bool {
+    !(b.soldiers.borrow().is_empty() && b.actors.borrow().is_empty())
+}
+
+/// What bot players hold of the entity at `entity`, let go as it is removed, while it is whole:
+/// its components are its own again, a NextSoldier's actions end.
+pub(super) unsafe fn entity_removed(b: &Binding, entity: usize) {
+    // its components are their own again before ~INextBot deletes them
+    crate::nb_player::actors_bind::entity_removed(b, entity);
+    if entity == 0 || *(entity as *const usize) != b.player_vtable {
+        return;
+    }
+    let intention = intention_of(entity + b.player_nextbot_offset);
+    let soldier = b.soldiers.borrow_mut().remove(&intention);
+    if let Some(soldier) = soldier {
+        b.player_swap().restore(intention);
+        release_soldier(soldier);
+    }
+}
+
+/// The Behavior of the NextSoldier whose intention is at `intention`, if it is one.
+pub(super) fn soldier_behavior(b: &Binding, intention: usize) -> Option<*mut u64> {
+    b.soldiers
+        .borrow()
+        .get(&intention)
+        .map(|soldier| soldier.behavior)
+}
+
+/// Every soldier's swap put back and trees let go, every component its own again, while their
+/// code is loaded.
+pub(super) unsafe fn unbind(b: &Binding) {
+    crate::nb_player::actors_bind::close(b);
+    let intentions: Vec<usize> = b.soldiers.borrow().keys().copied().collect();
+    for intention in intentions {
+        let soldier = b.soldiers.borrow_mut().remove(&intention);
+        if let Some(soldier) = soldier {
+            release_soldier(soldier);
+        }
+        b.player_swap().restore(intention);
+    }
+}
+
+/// What both ABIs bind for bot players whatever the reach.
+const FUNCTIONS: &[(&CStr, CFunction)] = &[
+    (c"Pace", pace),
+    (c"Update", update_now),
+    (c"Look", look_config),
+    (c"LookWatch", look_watch),
+    (c"LookClock", look_clock),
+    (c"LookLines", look_lines),
+    (c"Actor", crate::nb_player::actors_bind::actor),
+    (c"Unactor", crate::nb_player::actors_bind::unactor),
+    (c"Actors", crate::nb_player::actors_bind::actors),
+    (c"SetButtonScale", set_button_scale),
+];
+
+// A NextSoldier: a player bot's intention, with a Behavior ----------------------------
+
+impl Binding {
+    /// A bot player's plain IIntention vtable, and a NextSoldier's over it.
+    pub(crate) fn player_swap(&self) -> Swap {
+        Swap {
+            original: self.base_intention_vtable,
+            ours: self.player_intention.as_ptr() as usize,
+        }
+    }
+}
+
+/// The NextSoldier whose intention is at `intention`, changed by `f` while nothing else
+/// holds the soldiers; None when it is no soldier. `f` must not call into Lua or the engine.
+pub(crate) unsafe fn with_soldier<R>(
+    intention: usize,
+    f: impl FnOnce(&mut Soldier) -> R,
+) -> Option<R> {
+    binding().soldiers.borrow_mut().get_mut(&intention).map(f)
+}
+
+// A bot player's buttons --------------------------------------------------------------
+
+/// The INextBotPlayerInput of the bot player at 1: a NextBot player whose subobject where the
+/// input was read has the vtable read at bind; else a Lua error saying which is not so.
+unsafe fn player_input_at(l: L) -> *mut u8 {
+    let b = binding();
+    let found = match &b.player_input {
+        Ok(input) => *input,
+        Err(why) => {
+            foundation::lua::raise_where(l, format!("a bot player's buttons are not bound: {why}"))
+        }
+    };
+    let (entity, entindex) = entity_at(l, 1);
+    if entity == 0 || *(entity as *const usize) != b.player_vtable {
+        foundation::lua::raise_where(l, format!("entity {entindex} is not a NextBot player"));
+    }
+    let input = (entity + found.offset) as *mut u8;
+    if *(input as *const usize) != found.vtable {
+        foundation::lua::raise_where(
+            l,
+            format!("player {entindex}'s INextBotPlayerInput is not the binary's"),
+        );
+    }
+    input
+}
+
+/// The input's slot `slot`, through its own vtable.
+unsafe fn input_slot(input: *mut u8, slot: usize) -> usize {
+    *(*(input as *const *const usize)).add(slot)
+}
+
+/// Pushes the buttons the input holds pressed, its word at `player_input::BUTTONS`.
+unsafe fn push_buttons(l: L, input: *mut u8) -> c_int {
+    let word = *(input.add(crate::nb_player::input::BUTTONS) as *const u32);
+    (api().pushnumber)(l, word as f64);
+    1
+}
+
+/// Presses the input's button whose press is `slot`, held `seconds` (argument 2; -1, the SDK's
+/// default, when none: one tick), and pushes the buttons it holds after.
+unsafe fn press_button(l: L, slot: usize) -> c_int {
+    let api = api();
+    let seconds = if (api.type_of)(l, 2) == foundation::lua::TNIL {
+        -1.0
+    } else {
+        (api.tonumber)(l, 2) as f32
+    };
+    let input = player_input_at(l);
+    let press: unsafe extern "C" fn(*mut u8, f32) = std::mem::transmute(input_slot(input, slot));
+    press(input, seconds);
+    push_buttons(l, input)
+}
+
+/// Releases the input's button whose release is `slot`: its bit cleared, its timer stopped;
+/// pushes the buttons it holds after.
+unsafe fn release_button(l: L, slot: usize) -> c_int {
+    let input = player_input_at(l);
+    let release: unsafe extern "C" fn(*mut u8) = std::mem::transmute(input_slot(input, slot));
+    release(input);
+    push_buttons(l, input)
+}
+
+/// engine.Press<X>Button(ply[, seconds]) and engine.Release<X>Button(ply) -> the buttons it
+/// holds after: the bot player's own INextBotPlayerInput slots (`player_input::BUTTONS_PRESSED`,
+/// and AltFire's), held `seconds` (-1, the SDK's default: until its next command). Its
+/// PhysicsSimulate presses the button's bit into the command it runs while held.
+unsafe extern "C-unwind" fn press_bound<const I: usize>(l: L) -> c_int {
+    press_button(l, crate::nb_player::input::BOUND_BUTTONS[I].press)
+}
+
+unsafe extern "C-unwind" fn release_bound<const I: usize>(l: L) -> c_int {
+    release_button(l, crate::nb_player::input::BOUND_BUTTONS[I].release)
+}
+
+/// `[(press, release), ...]` for each index into `BOUND_BUTTONS`: a Lua function can carry no
+/// slot of its own, so each is its own instance of `press_bound`/`release_bound`.
+macro_rules! button_functions {
+    ($($i:literal),* $(,)?) => {
+        [$((press_bound::<$i> as CFunction, release_bound::<$i> as CFunction)),*]
+    };
+}
+
+/// Each bound button's press and release, by its place in `BOUND_BUTTONS`. The array's length is
+/// the list's, so a button added there does not compile until its index is added here.
+const BUTTON_FUNCTIONS: [(CFunction, CFunction); crate::nb_player::input::BOUND_BUTTONS.len()] =
+    button_functions![0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+
+/// engine.SetButtonScale(ply, forward, right): how far its move buttons push it, each -1 to 1,
+/// for the next 0.01 s (slot 24): a mover sets it every tick.
+unsafe extern "C-unwind" fn set_button_scale(l: L) -> c_int {
+    let api = api();
+    let forward = (api.checknumber)(l, 2) as f32;
+    let right = (api.checknumber)(l, 3) as f32;
+    let input = player_input_at(l);
+    let scale: unsafe extern "C" fn(*mut u8, f32, f32) =
+        std::mem::transmute(input_slot(input, crate::nb_player::input::SET_BUTTON_SCALE));
+    scale(input, forward, right);
+    0
+}
+
+/// engine.Pace(soldier): its main tree runs when engine.Update says, as its mode allows, and
+/// not on the engine's own turn. Its group's tree stays on the engine's.
+pub(crate) unsafe extern "C-unwind" fn pace(l: L) -> c_int {
+    let intention = soldier_at(l, 1);
+    with_soldier(intention, |soldier| soldier.paced = true);
+    0
+}
+
+/// engine.Update(soldier, interval): its main tree, now, as the engine's own update would.
+pub(crate) unsafe extern "C-unwind" fn update_now(l: L) -> c_int {
+    let interval = (api().tonumber)(l, 2) as f32;
+    let intention = soldier_at(l, 1);
+    let Some(shadow) = with_soldier(intention, |soldier| soldier.shadow) else {
+        return 0;
+    };
+    *(shadow.cast::<u8>().add(COMPONENT_INTERVAL).cast::<f32>()) = interval;
+    let run: unsafe extern "C" fn(*mut u64) = std::mem::transmute(binding().intention_update);
+    run(shadow);
+    0
+}
+
+/// engine.InsertGroup on a bot player: a NextSoldier's group tree, beside its main one, run
+/// with it (main_nextbotplayer). Refused on one that runs one, and on any other entity.
+pub(super) unsafe fn insert_soldier_group(l: L, entity: usize, me: c_int) -> c_int {
+    let intention = soldier_at(l, 1);
+    if with_soldier(intention, |soldier| soldier.group.is_some()) == Some(true) {
+        foundation::lua::raise_where(l, "the soldier already runs a group's tree".into());
+    }
+    let tree = new_tree(entity + binding().player_nextbot_offset);
+    let action = new_action(l, 2, me).cast::<Action>();
+    *(tree.behavior.cast::<u8>().add(BEHAVIOR_ACTION) as *mut *mut Action) = action;
+    with_soldier(intention, |soldier| soldier.group = Some(tree));
+    0
+}
+
+/// engine.EndGroup on a bot player: a NextSoldier's group tree ended and let go.
+pub(super) unsafe fn end_soldier_group(b: &Binding, entity: usize) {
+    if entity == 0 || *(entity as *const usize) != b.player_vtable {
+        return;
+    }
+    let intention = intention_of(entity + b.player_nextbot_offset);
+    // taken out first: its actions' OnEnd may ask of the soldier
+    if let Some(tree) = with_soldier(intention, |s| s.group.take()).flatten() {
+        release_tree(tree);
+    }
+}
+
+/// Which way a NextSoldier's group pushes it; None for any other entity.
+pub(super) unsafe fn soldier_push(b: &Binding, entity: usize) -> Option<[f32; 2]> {
+    if entity == 0 || *(entity as *const usize) != b.player_vtable {
+        return None;
+    }
+    with_soldier(intention_of(entity + b.player_nextbot_offset), |soldier| {
+        soldier.push
+    })
+}
+
+/// A NextSoldier's group tree's Behavior; None for any other entity or a soldier without one.
+pub(super) unsafe fn soldier_group(b: &Binding, entity: usize) -> Option<*mut u64> {
+    if entity == 0 || *(entity as *const usize) != b.player_vtable {
+        return None;
+    }
+    let intention = intention_of(entity + b.player_nextbot_offset);
+    with_soldier(intention, |s| s.group.as_ref().map(|tree| tree.behavior)).flatten()
+}
+
+/// The intention of the soldier the player at `index` is (what `with_soldier` takes), or a
+/// Lua error.
+unsafe fn soldier_at(l: L, index: c_int) -> usize {
+    let (entity, entindex) = entity_at(l, index);
+    let b = binding();
+    let intention = if entity != 0 && *(entity as *const usize) == b.player_vtable {
+        intention_of(entity + b.player_nextbot_offset)
+    } else {
+        0
+    };
+    if !b.soldiers.borrow().contains_key(&intention) {
+        foundation::lua::raise_where(l, format!("entity {entindex} is no NextSoldier"));
+    }
+    intention
+}
+
+unsafe fn text_field(l: L, table: c_int, name: &CStr) -> String {
+    let api = api();
+    (api.getfield)(l, table, name.as_ptr());
+    let Some(text) = foundation::lua::string_at(l, -1) else {
+        foundation::lua::raise_where(l, format!("Look needs {} a string", name.to_string_lossy()));
+    };
+    let text = String::from_utf8_lossy(text).into_owned();
+    (api.settop)(l, -2);
+    text
+}
+
+/// One of a config's sources, the table on the stack's top. Anything else is refused,
+/// so what the model holds is valid.
+unsafe fn read_source(l: L) -> Source {
+    let table = (api().gettop)(l);
+    let priority = text_field(l, table, c"priority");
+    let Some(priority) = Priority::parse(&priority) else {
+        foundation::lua::raise_where(l, format!("Look has no priority {priority}"));
+    };
+    let kind = text_field(l, table, c"kind");
+    let kind = match kind.as_str() {
+        "BodyFacing" => SourceKind::BodyFacing,
+        "Friend" => SourceKind::Friend {
+            range: number_field(l, table, c"range"),
+            every: number_field(l, table, c"every"),
+        },
+        "Asked" => SourceKind::Asked,
+        other => foundation::lua::raise_where(l, format!("Look has no source kind {other}")),
+    };
+    Source {
+        reason: text_field(l, table, c"reason"),
+        priority,
+        seconds: number_field(l, table, c"seconds"),
+        kind,
+    }
+}
+
+/// engine.Look(soldier, { settle, steady_rate, turn_rate, interval, sources = { { kind,
+/// priority, reason, seconds[, range, every] }, ... } }): from now its head is Rust's.
+/// Lua configures it here, once, and is asked nothing after.
+unsafe extern "C-unwind" fn look_config(l: L) -> c_int {
+    let api = api();
+    (api.settop)(l, 2);
+    (api.checktype)(l, 2, TTABLE);
+    let tuning = Tuning {
+        settle: number_field(l, 2, c"settle"),
+        steady_rate: number_field(l, 2, c"steady_rate"),
+        turn_rate: number_field(l, 2, c"turn_rate"),
+    };
+    let interval = number_field(l, 2, c"interval");
+    (api.getfield)(l, 2, c"sources".as_ptr());
+    (api.checktype)(l, 3, TTABLE);
+    let mut sources = Vec::new();
+    loop {
+        (api.rawgeti)(l, 3, sources.len() as c_int + 1);
+        if (api.type_of)(l, -1) != TTABLE {
+            break;
+        }
+        sources.push(read_source(l));
+        (api.settop)(l, 3);
+    }
+    let intention = soldier_at(l, 1);
+    with_soldier(intention, |soldier| {
+        let mut look = Look::new(sources, tuning);
+        // its first look round phased by its address, one of eight shares of its interval
+        look.phase_friend(((soldier.entity >> 4) % 8) as f32 / 8.0);
+        soldier.head = Some(Head {
+            look,
+            now: 0.0,
+            interval,
+        })
+    });
+    0
+}
+
+/// `f` on the head of the soldier at `index` (which must not call into Lua or the engine),
+/// or a Lua error, raised once nothing is held.
+unsafe fn with_head<R>(l: L, index: c_int, f: impl FnOnce(&mut Head) -> R) -> R {
+    let intention = soldier_at(l, index);
+    match with_soldier(intention, |soldier| soldier.head.as_mut().map(f)).flatten() {
+        Some(value) => value,
+        None => foundation::lua::raise_where(l, "this soldier's head has no config".into()),
+    }
+}
+
+/// engine.LookWatch(soldier, on): whether its head logs, for the LOOK_AT layer.
+unsafe extern "C-unwind" fn look_watch(l: L) -> c_int {
+    let on = (api().toboolean)(l, 2) != 0;
+    with_head(l, 1, |head| head.look.watch(on));
+    0
+}
+
+/// engine.LookClock(soldier) -> the head's own clock, as far as its ticks have taken it.
+unsafe extern "C-unwind" fn look_clock(l: L) -> c_int {
+    let now = with_head(l, 1, |head| head.now);
+    (api().pushnumber)(l, now as f64);
+    1
+}
+
+/// engine.LookLines(soldier, name, now) -> the LOOK_AT layer's lines, in the game's time.
+unsafe extern "C-unwind" fn look_lines(l: L) -> c_int {
+    let api = api();
+    let name = foundation::lua::string_at(l, 2)
+        .map(|text| String::from_utf8_lossy(text).into_owned())
+        .unwrap_or_default();
+    let game_now = (api.tonumber)(l, 3) as f32;
+    let lines = with_head(l, 1, |head| head.look.lines(&name, game_now - head.now));
+    (api.createtable)(l, lines.len() as c_int, 0);
+    for (place, line) in lines.iter().enumerate() {
+        foundation::lua::push_str(l, line);
+        (api.rawseti)(l, -2, place as c_int + 1);
+    }
+    1
+}
+
+/// What `reach` must have read: unset, with `ReachRefused` saying why, where it did not.
+const REACH_FUNCTIONS: &[(&CStr, CFunction)] = &[
+    (c"Drive", crate::nb_player::drive_bind::drive),
+    (c"Undrive", crate::nb_player::drive_bind::undrive),
+];

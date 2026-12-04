@@ -15,11 +15,11 @@
 //!
 //! This file is the core both ABIs bind: an action's hooks, the engine's stacks, the root a
 //! NextBot adopts, the natives' interface; with `groups`, a CLuaNextBot's legs; with `entities`,
-//! what it reads of an entity (`reach`), the roster and the factions; a CLuaNextBot's components
-//! (`actor_bind`, `nextbot_bind`) and the engine's world they see by (`world`) on both. What
-//! only win64 binds yet (bot players and their actors, the head, path costs) is `win64`'s; Linux
-//! publishes each such part refused instead, naming the slice that binds it (`linux`,
-//! `docs/nextbot2-linux-plan.md`).
+//! what it reads of an entity (`reach`), the roster and the factions; with `players`, bot players
+//! (NextSoldiers, their head, buttons, actors and drive); a CLuaNextBot's components
+//! (`actor_bind`, `nextbot_bind`) and the engine's world they see by (`world`) on both. What only
+//! win64 binds yet (path costs and compute) is `win64`'s; Linux publishes each such part refused
+//! instead, naming the slice that binds it (`linux`, `docs/nextbot2-linux-plan.md`).
 
 mod entities;
 mod groups;
@@ -27,18 +27,16 @@ mod groups;
 mod linux;
 #[cfg(target_os = "linux")]
 use linux as parts;
+mod players;
 #[cfg(windows)]
 mod win64;
-#[cfg(windows)]
-pub(crate) use groups::new_tree;
 pub(crate) use groups::{end_group, group_push, group_stack, insert_group};
 // what reads an entity, for the parts outside the binding (the components, a bot's sight)
 pub(crate) use entities::*;
-pub(crate) use groups::{release_tree, Tree};
+pub(crate) use groups::{new_tree, release_tree, Tree};
+pub(crate) use players::{pace, update_now, with_soldier};
 #[cfg(windows)]
 use win64 as parts;
-#[cfg(windows)]
-pub(crate) use win64::*;
 
 use crate::engine::server::{self, Server};
 use crate::memory::abi::{self, Abi, Destructors, Teardown};
@@ -122,7 +120,7 @@ pub(crate) struct Binding {
     /// (`nb_body::reach` on win64, `reach_itanium` on linux64), its addresses absolute; or why
     /// not, published as `ReachRefused`, its functions (win64's `REACH_FUNCTIONS`,
     /// `player.CreateNextBot2`) left unset. A part of the binding that refuses alone.
-    pub(crate) reach: Result<crate::nb_body::reach::Reach<parts::ReachHead>, String>,
+    pub(crate) reach: Result<crate::nb_body::reach::Reach<usize>, String>,
     /// The live players of this tick, read once for every soldier (`teammates`).
     pub(crate) roster: RefCell<crate::utils::roster::Roster>,
     /// The factions each entity is in, every vision's one book (`engine.SetFactions`, a
@@ -131,22 +129,20 @@ pub(crate) struct Binding {
     /// CLuaNextBotVision's vtable, the one vision with a range to set; or why the
     /// components' slots did not check out, which refuses only engine.Components.
     pub(crate) components: Result<usize, String>,
-    // What only win64 binds yet (`win64`) --------------------------------------------------
-    /// A NextBot player's INextBotPlayerInput vtable, absolute, held to the binary at bind
-    /// (`player_input::check`); or why not, which refuses only engine.PressFireButton and
-    /// engine.ReleaseFireButton.
-    #[cfg(windows)]
-    pub(crate) player_input: Result<usize, String>,
-    #[cfg(windows)]
+    // Bot players (`players`) ----------------------------------------------------------------
+    /// A NextBot player's INextBotPlayerInput, its vtable absolute, held to the binary at bind
+    /// (`input::check`, `input::check_itanium`); or why not, which refuses only the buttons.
+    pub(crate) player_input: Result<crate::nb_player::input::Input, String>,
+    /// The plain IIntention's vtable, a bot player's own.
     pub(crate) base_intention_vtable: usize,
-    #[cfg(windows)]
+    /// The plain IIntention's own destructors, which a soldier's intention ends by.
     pub(crate) base_intention_destructor: Destructors,
-    #[cfg(windows)]
+    /// The plain IIntention's slots with a soldier's over them (`main_nextbotplayer::install`).
     pub(crate) player_intention: Box<[usize]>,
-    /// CLuaNextBotIntention::Update, which runs a Behavior's tree: the legs' (main_nextbot) and,
-    /// on win64, a NextSoldier's main tree (`engine.Update`).
+    /// CLuaNextBotIntention::Update, which runs a Behavior's tree: the legs' (main_nextbot) and a
+    /// NextSoldier's main tree and group's (`main_nextbotplayer`, `engine.Update`).
     pub(crate) intention_update: usize,
-    #[cfg(windows)]
+    /// The NextSoldiers, by their intention's address.
     pub(crate) soldiers: RefCell<HashMap<usize, crate::nb_intention::main_nextbotplayer::Soldier>>,
     /// A bot player's components answering from Lua (`engine.Actor`).
     pub(crate) actors: RefCell<crate::nb_player::actors_bind::Actors>,
@@ -1090,7 +1086,7 @@ unsafe fn behavior_of(l: L, index: c_int) -> (*mut u8, bool) {
     }
     if vtable == b.player_vtable {
         let intention = intention_of(entity + b.player_nextbot_offset);
-        if let Some(behavior) = parts::soldier_behavior(b, intention) {
+        if let Some(behavior) = players::soldier_behavior(b, intention) {
             return (behavior.cast(), false);
         }
         foundation::lua::raise_where(
@@ -1123,7 +1119,8 @@ unsafe extern "C-unwind" fn entity_removed(l: L) -> c_int {
     let b = binding();
     if b.adopted.borrow().is_empty()
         && b.factions.borrow().is_empty()
-        && !parts::holds_any(b)
+        && !players::holds_any(b)
+        && b.npc_parts.borrow().is_empty()
         && !groups::holds_legs(b)
     {
         return 0;
@@ -1133,7 +1130,8 @@ unsafe extern "C-unwind" fn entity_removed(l: L) -> c_int {
     // address is not taken for it
     b.adopted.borrow_mut().remove(&entity);
     entities::forget_factions(b, entity);
-    parts::entity_removed(b, entity);
+    crate::engine::nextbot_bind::entity_removed(b, entity);
+    players::entity_removed(b, entity);
     groups::entity_removed(b, entity);
     0
 }
@@ -1637,8 +1635,18 @@ unsafe fn number_field(l: L, table: c_int, name: &CStr) -> f32 {
     value
 }
 
-/// What both ABIs bind; `parts::FUNCTIONS` adds what only win64 does yet.
+/// What both ABIs bind; `players::publish` adds bot players', `parts::publish` what only win64
+/// does yet or Linux refuses.
 const FUNCTIONS: &[(&CStr, CFunction)] = &[
+    (c"NextBotVision", crate::engine::nextbot_bind::vision),
+    (c"NextBotBody", crate::engine::nextbot_bind::body),
+    (
+        c"SetCullByPVS",
+        crate::engine::nextbot_bind::set_cull_by_pvs,
+    ),
+    (c"SightKeep", crate::engine::nextbot_bind::sight_keep),
+    (c"SightLeave", crate::engine::nextbot_bind::sight_leave),
+    (c"InPVS", crate::engine::nextbot_bind::in_pvs),
     (c"GroupSpacing", group_spacing),
     (c"Separation", separation),
     (c"Insert", insert),
@@ -1803,8 +1811,9 @@ unsafe fn action_layout(l: L) -> Result<ActionLayout, String> {
     }
 }
 
-/// Reads and checks the running binary: the classes, their shapes (`engine::server`), then
-/// what only win64 binds yet (`parts::read`).
+/// Reads and checks the running binary: the classes, their shapes (`engine::server`), then the
+/// parts that refuse alone (the reach, the components, bot players' input and actors) and what
+/// only win64 binds yet (`parts::read_paths`).
 unsafe fn bind(l: L) -> Result<Binding, String> {
     let fields = action_layout(l)?;
     let image = parts::server_image()?;
@@ -1868,18 +1877,11 @@ unsafe fn bind(l: L) -> Result<Binding, String> {
     let intention_destructor =
         Destructors::host(&npc_intention).ok_or("CLuaNextBotIntention has no destructor")?;
     crate::nb_intention::main_nextbot::install(Abi::HOST, &mut npc_intention);
-    #[cfg(windows)]
-    let won = win64::read(&image, &server)?;
-    #[cfg(windows)]
-    let (reach, components, actors) = (won.reach, won.components, won.actors);
-    #[cfg(target_os = "linux")]
-    let (reach, components, actors) = (
-        linux::read(&image),
-        linux::components(&image),
-        crate::nb_player::actors_bind::read(&image, image.base),
-    );
-    #[cfg(target_os = "linux")]
-    linux::refuse_direct();
+    let players = players::read(&image, &server)?;
+    let reach = parts::read(&image);
+    let components = parts::components(&image);
+    let actors = crate::nb_player::actors_bind::read(&image, image.base);
+    parts::read_paths(&image);
     Ok(Binding {
         lua: l,
         primary,
@@ -1915,15 +1917,10 @@ unsafe fn bind(l: L) -> Result<Binding, String> {
             crate::nb_vision::relations::Factions::default(),
         )),
         components,
-        #[cfg(windows)]
-        player_input: won.player_input,
-        #[cfg(windows)]
+        player_input: players.player_input,
         base_intention_vtable: base + server.base_intention,
-        #[cfg(windows)]
-        base_intention_destructor: won.base_intention_destructor,
-        #[cfg(windows)]
-        player_intention: won.player_intention,
-        #[cfg(windows)]
+        base_intention_destructor: players.base_intention_destructor,
+        player_intention: players.player_intention,
         soldiers: RefCell::new(HashMap::new()),
         actors: RefCell::new(actors),
         npc_parts: RefCell::new(HashMap::new()),
@@ -1947,7 +1944,11 @@ pub unsafe extern "C-unwind" fn gmod13_open(l: L) -> c_int {
     }
     let api = api();
     let bound = bind(l);
-    (api.createtable)(l, 0, (FUNCTIONS.len() + parts::PUBLISHED) as c_int);
+    (api.createtable)(
+        l,
+        0,
+        (FUNCTIONS.len() + players::PUBLISHED + parts::PUBLISHED + 1) as c_int,
+    );
     match bound {
         Ok(binding) => {
             BINDING = Some(binding);
@@ -1966,6 +1967,9 @@ pub unsafe extern "C-unwind" fn gmod13_open(l: L) -> c_int {
                 push_str(l, &why);
                 (api.setfield)(l, -2, c"refused".as_ptr());
             }
+            crate::nb_player::actors_bind::open(l);
+            crate::engine::actor_bind::provide(l);
+            players::publish(l);
             // what only win64 binds yet, or on Linux each such part refused, saying why
             parts::publish(l);
             (api.getfield)(l, GLOBALSINDEX, c"hook".as_ptr());
@@ -2001,7 +2005,8 @@ pub unsafe extern "C-unwind" fn gmod13_close(_l: L) -> c_int {
 unsafe fn unbind() {
     let b = binding();
     // what the parts hold: components their own again, soldiers' and legs' trees let go
-    parts::unbind(b);
+    crate::engine::nextbot_bind::close(b);
+    players::unbind(b);
     groups::unbind(b);
     *b.factions.borrow_mut() = crate::nb_vision::relations::Factions::default();
     // an adopted root has no parent for the loop below to find it by; Reset deletes the

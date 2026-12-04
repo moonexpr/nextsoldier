@@ -14,8 +14,14 @@ pub struct Entity(usize);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ActionRef(usize);
 
-// only the win64 binding makes and reads handles; other builds compile them for their tests
-#[cfg_attr(not(all(windows, target_arch = "x86_64")), allow(dead_code))]
+// only the bound builds (win64, linux64) make and read handles; others compile them for their tests
+#[cfg_attr(
+    not(any(
+        all(windows, target_arch = "x86_64"),
+        all(target_os = "linux", target_arch = "x86_64")
+    )),
+    allow(dead_code)
+)]
 impl Entity {
     /// The handle of the entity at `address`; none for null.
     pub fn from_raw(address: usize) -> Option<Self> {
@@ -28,7 +34,14 @@ impl Entity {
     }
 }
 
-#[cfg_attr(not(all(windows, target_arch = "x86_64")), allow(dead_code))]
+// as Entity's: only the bound builds make and read them
+#[cfg_attr(
+    not(any(
+        all(windows, target_arch = "x86_64"),
+        all(target_os = "linux", target_arch = "x86_64")
+    )),
+    allow(dead_code)
+)]
 impl ActionRef {
     /// The handle of the action at `address`; none for null.
     pub fn from_raw(address: usize) -> Option<Self> {

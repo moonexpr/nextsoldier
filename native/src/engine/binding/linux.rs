@@ -1,9 +1,9 @@
 //! linux64's parts beside the core: its reach (`nb_body::reach_itanium`), which the core's entity
-//! reads stand on; a CLuaNextBot's components and the engine's world (slice 4 of
-//! `docs/nextbot2-linux-plan.md`: `engine.Components`, `NextBotVision`, `NextBotBody`, the sight's
-//! roster, `TraceLine`, `InPVS`); and each part win64 binds (`win64`) that Linux does not yet,
-//! published refused as `<Part>Refused`, saying which slice binds it, its functions left unset, so
-//! Lua's `if engine.X then` falls back as it does where a GMod update broke a part.
+//! reads, a soldier's head and its drive stand on; the components' classes (slice 4 of
+//! `docs/nextbot2-linux-plan.md`); `engine.TraceLine`, bound where util.TraceLine's clip to the
+//! players is found; and each part win64 binds (`win64`) that Linux does not yet, published
+//! refused as `<Part>Refused`, saying which slice binds it, its functions left unset, so Lua's
+//! `if engine.X then` falls back as it does where a GMod update broke a part.
 
 use super::*;
 use crate::memory::image::Image;
@@ -17,14 +17,15 @@ pub(super) unsafe fn server_image() -> Result<Image<'static>, String> {
 /// The plan this binding is built to.
 const PLAN: &str = "addons/nextsoldier/docs/nextbot2-linux-plan.md";
 
-/// What only win64's reach reads, CBasePlayer::SetEyeAngles, linux64 does not yet (bot players,
-/// slice 5).
-pub(super) type ReachHead = ();
-
 /// linux64's reach, its addresses absolute in the running server: the entity's fields from the
-/// datamaps, held to the Lua methods' calls (`reach_itanium`); or why not (`ReachRefused`).
-pub(super) fn read(image: &Image) -> Result<crate::nb_body::reach::Reach<ReachHead>, String> {
-    crate::nb_body::reach_itanium::read(image).map(|reach| reach.moved(image.base as usize))
+/// datamaps, held to the Lua methods' calls, and the setter of a player's eyes SetEyeAngles
+/// reaches (`reach_itanium`); or why not (`ReachRefused`).
+pub(super) fn read(image: &Image) -> Result<crate::nb_body::reach::Reach<usize>, String> {
+    let base = image.base as usize;
+    crate::nb_body::reach_itanium::read(image).map(|reach| crate::nb_body::reach::Reach {
+        set_eye_angles: base + reach.set_eye_angles,
+        ..reach.moved(base)
+    })
 }
 
 /// The components' classes, held to their code (`actor_layout::read_itanium`): CLuaNextBotVision's
@@ -35,24 +36,11 @@ pub(super) fn components(image: &Image) -> Result<usize, String> {
 
 /// Each part not bound on Linux yet: the key it is refused under, what it leaves unset, and the
 /// slice of the plan that binds it.
-pub(super) const REFUSED: [(&CStr, &str, u8); 3] = [
-    (
-        c"ActorRefused",
-        "a bot player's actors (Actor, Unactor, Actors)",
-        5,
-    ),
-    (
-        c"PlayerRefused",
-        "bot players (player.CreateNextBot2, Pace, Update, Look, LookWatch, LookClock, \
-         LookLines, the Press and Release buttons, SetButtonScale)",
-        5,
-    ),
-    (
-        c"ComputePathRefused",
-        "the engine's own path compute (ComputePath)",
-        6,
-    ),
-];
+pub(super) const REFUSED: [(&CStr, &str, u8); 1] = [(
+    c"ComputePathRefused",
+    "the engine's own path compute (ComputePath)",
+    6,
+)];
 
 /// Why a part is refused, as Lua reads it.
 pub(super) fn refusal(what: &str, slice: u8) -> String {
@@ -61,30 +49,15 @@ pub(super) fn refusal(what: &str, slice: u8) -> String {
 
 /// The path cost's direct reads of the engine's areas: slice 6, so refused
 /// (`path_cost.DirectRefused`).
-pub(super) unsafe fn refuse_direct() {
+pub(super) unsafe fn read_paths(_: &Image) {
     crate::nb_locomotion::path_cost_bind::set_direct(
         0,
         Err(refusal("the engine's areas read directly", 6)),
     );
 }
 
-/// What Linux binds beside the core's `FUNCTIONS`: a CLuaNextBot's components in Rust and the
-/// engine's world (`Components` is published apart, by `actor_bind::provide`).
-const FUNCTIONS: &[(&CStr, CFunction)] = &[
-    (c"NextBotVision", crate::engine::nextbot_bind::vision),
-    (c"NextBotBody", crate::engine::nextbot_bind::body),
-    (
-        c"SetCullByPVS",
-        crate::engine::nextbot_bind::set_cull_by_pvs,
-    ),
-    (c"SightKeep", crate::engine::nextbot_bind::sight_keep),
-    (c"SightLeave", crate::engine::nextbot_bind::sight_leave),
-    (c"InPVS", crate::engine::nextbot_bind::in_pvs),
-];
-
-/// How many fields `publish` sets: its functions, `Components`, the refusals, `TraceLine` or its
-/// refusal, and the reach's.
-pub(super) const PUBLISHED: usize = FUNCTIONS.len() + REFUSED.len() + 3;
+/// How many fields `publish` sets: the refusals, `TraceLine` or its refusal, and the reach's.
+pub(super) const PUBLISHED: usize = REFUSED.len() + 2;
 
 /// The key `engine.TraceLine`'s refusal is published under.
 const TRACE_LINE_REFUSED: &CStr = c"TraceLineRefused";
@@ -109,14 +82,9 @@ pub(super) fn trace_line_part(
     }
 }
 
-/// The components and the world's functions on the engine table at the top of the stack, then
-/// every part not bound yet refused; and the reach, where it did not read.
+/// `engine.TraceLine` or why not, then every part not bound yet refused, on the engine table at
+/// the top of the stack; and the reach's refusal, where it did not read.
 pub(super) unsafe fn publish(l: L) {
-    crate::nb_player::actors_bind::open(l);
-    for (name, function) in FUNCTIONS {
-        set_function(l, name, *function);
-    }
-    crate::engine::actor_bind::provide(l);
     match trace_line_part(&crate::engine::binding().util_line) {
         TraceLinePart::Bound(function) => set_function(l, c"TraceLine", function),
         TraceLinePart::Refused(key, why) => {
@@ -132,55 +100,6 @@ pub(super) unsafe fn publish(l: L) {
         push_str(l, why);
         (api().setfield)(l, -2, c"ReachRefused".as_ptr());
     }
-}
-
-/// Whether the parts hold anything an entity's removal must let go: a CLuaNextBot's components.
-pub(super) fn holds_any(b: &Binding) -> bool {
-    !(b.actors.borrow().is_empty() && b.npc_parts.borrow().is_empty())
-}
-
-/// What the parts hold of the entity at `entity`, let go as it is removed, while it is whole:
-/// every vision forgets it, and its components are their own again before ~INextBot deletes them.
-pub(super) unsafe fn entity_removed(b: &Binding, entity: usize) {
-    crate::engine::nextbot_bind::entity_removed(b, entity);
-    crate::nb_player::actors_bind::entity_removed(b, entity);
-}
-
-/// No NextSoldier is made on Linux yet (`PlayerRefused`).
-pub(super) fn soldier_behavior(_: &Binding, _: usize) -> Option<*mut u64> {
-    None
-}
-
-/// engine.InsertGroup on anything but a CLuaNextBot: a NextSoldier's group tree is a bot
-/// player's (`PlayerRefused`), so refused, naming the slice that binds it.
-pub(super) unsafe fn insert_soldier_group(l: L, _entity: usize, _me: c_int) -> c_int {
-    let (_, entindex) = entity_at(l, 1);
-    foundation::lua::raise_where(
-        l,
-        format!(
-            "entity {entindex} is not a CLuaNextBot: {}",
-            refusal("a NextSoldier's group tree", 5)
-        ),
-    )
-}
-
-/// No NextSoldier's group tree to end (`PlayerRefused`).
-pub(super) unsafe fn end_soldier_group(_: &Binding, _: usize) {}
-
-/// No NextSoldier's group pushes it (`PlayerRefused`).
-pub(super) unsafe fn soldier_push(_: &Binding, _: usize) -> Option<[f32; 2]> {
-    None
-}
-
-/// No NextSoldier's group tree (`PlayerRefused`).
-pub(super) unsafe fn soldier_group(_: &Binding, _: usize) -> Option<*mut u64> {
-    None
-}
-
-/// Every component its own again and every vision let go, while their code is loaded.
-pub(super) unsafe fn unbind(b: &Binding) {
-    crate::engine::nextbot_bind::close(b);
-    crate::nb_player::actors_bind::close(b);
 }
 
 #[cfg(test)]
@@ -228,11 +147,12 @@ mod tests {
             .collect();
         assert_eq!(
             keys,
-            ["ActorRefused", "PlayerRefused", "ComputePathRefused"]
+            ["ComputePathRefused"],
+            "bot players are bound (slice 5)"
         );
-        let why = refusal("bot players (player.CreateNextBot2)", 5);
+        let why = refusal("the engine's own path compute (ComputePath)", 6);
         assert!(
-            why.contains("CreateNextBot2") && why.contains("slice 5"),
+            why.contains("ComputePath") && why.contains("slice 6"),
             "{why}"
         );
         assert!(why.contains("nextbot2-linux-plan.md"), "{why}");

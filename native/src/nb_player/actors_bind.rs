@@ -15,11 +15,9 @@
 //! actors are the binding's shared state's, borrowed only to clone one out, never across a
 //! call into it.
 //!
-//! On Linux only a CLuaNextBot's parts are taken yet (`adopt`, `engine.NextBotVision`,
-//! `engine.NextBotBody`: slice 4 of `docs/nextbot2-linux-plan.md`); `engine.Actor` and a bot
-//! player's components are slice 5's, refused until then (`ActorRefused`).
-// The Lua actors and the bot players' adoption are unread on Linux until slice 5 binds them.
-#![cfg_attr(target_os = "linux", allow(dead_code))]
+//! Both ABIs: each slot is at its host index (`actors::index_for`), each component class read
+//! by the host's type information with the host's slot count, and the destructor slots the host's
+//! (MSVC's one, Itanium's two).
 
 use crate::engine::{binding, entity_at, push_entity, push_vector, Binding};
 use crate::memory::abi::{self, Abi, Destructors, HostRtti, Teardown};
@@ -84,24 +82,14 @@ const SERVER: &str = "server.dll";
 #[cfg(not(windows))]
 const SERVER: &str = "server.so";
 
-/// Why a bot player's components have no actor on Linux yet: their slots are slice 5's.
-#[cfg(not(windows))]
-const PLAYERS_UNBOUND: &str = "a bot player's components: not bound on Linux yet (slice 5 of \
-     addons/nextsoldier/docs/nextbot2-linux-plan.md)";
-
 /// Reads each kind's class from the binary: a kind not yet read from it (`Kind::verified`), or
 /// whose slot count is not its kind's, is refused on its own, with the reason; the binding
-/// binds either way. On Linux a bot player's are refused (slice 5); a CLuaNextBot's body and
-/// vision are read by the host's type information as on win64.
+/// binds either way. A CLuaNextBot's body and vision are read the same way.
 pub(crate) fn read(image: &Image, base: u64) -> Actors {
     let mut vtable = [0; 3];
     let tables = KINDS.map(|kind| {
         if let Some(why) = kind.unverified() {
             return Err(why.to_string());
-        }
-        #[cfg(not(windows))]
-        if Abi::HOST == Abi::Itanium {
-            return Err(PLAYERS_UNBOUND.to_string());
         }
         let found = HostRtti
             .vtables(image, kind.class())
@@ -1105,11 +1093,11 @@ mod tests {
     use std::error::Error;
 
     /// GMod's linux64 server.so, when NEXTSOLDIER_SERVER_SO names it: a CLuaNextBot's body and
-    /// vision read by the host's type information, each with the host's slot count, and a bot
-    /// player's components refused, naming the slice that binds them.
+    /// vision, and a bot player's three plain components, each read by the host's type
+    /// information with the host's slot count.
     #[test]
-    fn test_read_server_so_reads_a_cluanextbots_parts_and_refuses_a_players(
-    ) -> Result<(), Box<dyn Error>> {
+    fn test_read_server_so_reads_a_cluanextbots_parts_and_a_players() -> Result<(), Box<dyn Error>>
+    {
         let Some(file) = crate::memory::image::server_so() else {
             return Ok(());
         };
@@ -1125,15 +1113,11 @@ mod tests {
         }
         assert!(actors.npc_tables[Kind::Locomotion.index()].is_err());
         for kind in KINDS {
-            assert_eq!(
-                actors.tables[kind.index()]
-                    .as_ref()
-                    .err()
-                    .map(String::as_str),
-                Some(PLAYERS_UNBOUND),
-                "{}",
-                kind.name()
-            );
+            let table = actors.tables[kind.index()]
+                .as_ref()
+                .map_err(String::as_str)?;
+            assert_eq!(table.len(), kind.slots(), "{}", kind.name());
+            assert_ne!(actors.vtable[kind.index()], 0, "{}", kind.name());
         }
         Ok(())
     }

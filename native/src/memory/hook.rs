@@ -86,9 +86,6 @@ pub(crate) fn take_panics() -> (Vec<String>, usize) {
 /// A vtable pointer of ours over an object's: `install` puts it there, `restore` puts the
 /// original back.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-// Only win64's bot players and legs swap a vtable yet; linux64 binds them in slices 2 and 5 of
-// `docs/nextbot2-linux-plan.md`.
-#[cfg_attr(target_os = "linux", allow(dead_code))]
 pub(crate) struct Swap {
     /// The vtable it expects to find, and puts back.
     pub(crate) original: usize,
@@ -96,7 +93,6 @@ pub(crate) struct Swap {
     pub(crate) ours: usize,
 }
 
-#[cfg_attr(target_os = "linux", allow(dead_code))]
 impl Swap {
     /// Installs ours over `object`'s vtable when it is the original; whether it did.
     ///

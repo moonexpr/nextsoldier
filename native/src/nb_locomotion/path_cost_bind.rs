@@ -64,6 +64,7 @@ mod abi {
 }
 
 /// The engine's areas as the binding read them: GMod's getter, the engine's rise, the fields.
+// read only on win64 until slice 6 of `docs/nextbot2-linux-plan.md` reads the areas on linux64
 #[cfg_attr(not(all(windows, target_arch = "x86_64")), allow(dead_code))]
 pub(crate) struct Direct {
     get_area: abi::GetArea,
@@ -79,6 +80,7 @@ static DIRECT: OnceLock<Result<Direct, String>> = OnceLock::new();
 ///
 /// # Safety
 /// `base` is server.dll's load address, the layout read from that same image.
+// only the bound builds (win64, linux64) set it; others compile it for its tests
 #[cfg_attr(
     not(any(
         all(windows, target_arch = "x86_64"),

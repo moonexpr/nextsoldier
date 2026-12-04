@@ -47,6 +47,9 @@ pub const LUA_VISION_SLOTS: usize = 75;
 pub const BODY_SLOTS: usize = 83;
 /// CKnownEntity's slots.
 pub const KNOWN_SLOTS: usize = 21;
+/// ILocomotion's slots: MSVC's and the second destructor (`actors`' test holds them to
+/// server.so; every slot an actor takes is MSVC's one further on, as `layout/sdk2013.json` has it).
+pub const LOCOMOTION_SLOTS: usize = 104;
 
 // IVision's slots, overloads in their declaration order (MSVC reverses each pair).
 /// IVision::ForEachKnownEntity.

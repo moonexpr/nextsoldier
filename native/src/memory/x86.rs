@@ -192,11 +192,16 @@ pub const fn returns_byte_is_zero(abi: Abi, field: usize) -> [u8; 11] {
     ]
 }
 
-/// `op dword ptr [this+field], imm`, as MSVC encodes it: the short `83` form whenever the
+/// `op dword ptr [this+field], imm`, as MSVC and GCC encode it: the short `83` form whenever the
 /// immediate survives sign-extension from a byte (as i32, within -128..=127), else `81`. For a
-/// mask of all ones but one bit, that is a mask of `0xFFFF_FF80` or more.
+/// mask of all ones but one bit, that is a mask of `0xFFFF_FF80` or more. The field is a disp8
+/// below `0x80`, else a disp32.
 fn alu_dword(abi: Abi, op: u8, field: usize, imm: u32) -> Vec<u8> {
-    let target = [modrm(DISP8, op, this_register(abi)), disp8(field)];
+    let target = if field < 0x80 {
+        vec![modrm(DISP8, op, this_register(abi)), disp8(field)]
+    } else {
+        [&[modrm(DISP32, op, this_register(abi))][..], &disp32(field)].concat()
+    };
     match i8::try_from(imm as i32) {
         Ok(byte) => [&[ALU_IMM8][..], &target, &[byte as u8]].concat(),
         Err(_) => [&[ALU_IMM32][..], &target, &imm.to_le_bytes()].concat(),
@@ -211,6 +216,21 @@ pub fn or_dword(abi: Abi, field: usize, bits: u32) -> Vec<u8> {
 /// `and dword ptr [this+field], mask`.
 pub fn and_dword(abi: Abi, field: usize, mask: u32) -> Vec<u8> {
     alu_dword(abi, AND, field, mask)
+}
+
+/// `lea this, [this+field]`: `this` moved onto a member, with a disp32.
+pub const fn lea_this(abi: Abi, field: usize) -> [u8; 7] {
+    let d = disp32(field);
+    let this = this_register(abi);
+    [
+        REX_W,
+        LEA,
+        modrm(DISP32, this, this),
+        d[0],
+        d[1],
+        d[2],
+        d[3],
+    ]
 }
 
 /// `mov rax, [this]; jmp qword ptr [rax+slot*8]`: a call passed on, as a tail call, to another
@@ -656,6 +676,39 @@ mod tests {
     }
 
     // GCC's, as GMod's server.so has them -------------------------------------------------
+
+    /// A bot player's input on Linux: its buttons' word at the player's +0x33a8, past a disp8.
+    #[test]
+    fn test_or_and_and_take_a_disp32_for_a_field_past_0x80() {
+        assert_eq!(
+            or_dword(Abi::Itanium, 0x33A8, 0x1),
+            [0x83, 0x8F, 0xA8, 0x33, 0x00, 0x00, 0x01],
+            "PressFireButton"
+        );
+        assert_eq!(
+            or_dword(Abi::Itanium, 0x33A8, 0x800),
+            [0x81, 0x8F, 0xA8, 0x33, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00],
+            "PressMeleeButton"
+        );
+        assert_eq!(
+            and_dword(Abi::Itanium, 0x33A8, !0x1),
+            [0x83, 0xA7, 0xA8, 0x33, 0x00, 0x00, 0xFE],
+            "ReleaseFireButton"
+        );
+    }
+
+    #[test]
+    fn test_lea_this_is_lea_this_disp32() {
+        assert_eq!(
+            lea_this(Abi::Itanium, 0x3408),
+            [0x48, 0x8D, 0xBF, 0x08, 0x34, 0x00, 0x00],
+            "SetButtonScale's timer"
+        );
+        assert_eq!(
+            lea_this(Abi::Msvc, 0x68),
+            [0x48, 0x8D, 0x89, 0x68, 0x00, 0x00, 0x00]
+        );
+    }
 
     #[test]
     fn test_x86_matches_skips_gcc_frame() {

@@ -3,9 +3,9 @@
 //! this tick (`teammates`, the roster); an entity by its address as Lua has it (`push_entity`);
 //! and the factions each entity is in (`engine.SetFactions`), every vision's one book.
 //!
-//! On Linux a bot's sight (slice 4 of `docs/nextbot2-linux-plan.md`) reads its body and the
-//! factions; the players' footing, velocity and roster are bot players' (slice 5), read until then
-//! only by the `probe` build, to check them live (`engine._ReadEntity`, `_Teammates`).
+//! A bot's sight reads its body and the factions; a bot player's soldier its footing, velocity
+//! and teammates (`main_nextbotplayer`, `drive_bind`); the `probe` build reads them all to check
+//! them live (`engine._ReadEntity`, `_Teammates`).
 
 use super::*;
 use crate::nb_body::look::{Angles, Point};
@@ -80,14 +80,12 @@ pub(crate) unsafe fn read_body(entity: usize) -> Option<crate::nb_vision::bodies
 }
 
 /// Whether the entity stands on something: m_fFlags' FL_ONGROUND, as IsOnGround reads it.
-#[cfg_attr(target_os = "linux", allow(dead_code))] // read on Linux from slice 5 (bot players)
 pub(crate) unsafe fn on_ground<H>(reach: &Reach<H>, entity: usize) -> bool {
     *((entity + reach.fields.flags) as *const u8) & FL_ONGROUND != 0
 }
 
 /// The entity's velocity in the world, as GetVelocity reads it: m_vecAbsVelocity, brought up to
 /// date first when m_iEFlags says it is dirty.
-#[cfg_attr(target_os = "linux", allow(dead_code))] // read on Linux from slice 5 (bot players)
 pub(crate) unsafe fn abs_velocity<H>(reach: &Reach<H>, entity: usize) -> Point {
     if *((entity + reach.fields.eflags) as *const u32) & EFL_DIRTY_ABSVELOCITY != 0 {
         let calc: unsafe extern "C" fn(usize) = std::mem::transmute(reach.calc_abs_velocity);
@@ -111,7 +109,6 @@ pub(crate) unsafe fn is_alive(entity: usize) -> bool {
 
 /// Whether the entity is a player: its vtable one of GMod's player classes' where they checked
 /// out at bind, else the virtual.
-#[cfg_attr(target_os = "linux", allow(dead_code))] // read on Linux from slice 5 (bot players)
 unsafe fn is_player(entity: usize) -> bool {
     if let Ok(reach) = &binding().reach {
         if !reach.player_vtables.is_empty() {
@@ -124,13 +121,11 @@ unsafe fn is_player(entity: usize) -> bool {
 }
 
 /// The entity's team, m_iTeamNum.
-#[cfg_attr(target_os = "linux", allow(dead_code))] // read on Linux from slice 5 (bot players)
 unsafe fn team_of<H>(reach: &Reach<H>, entity: usize) -> i32 {
     *((entity + reach.fields.team) as *const i32)
 }
 
 /// The live players in the engine's entity list now, each with its team and eyes.
-#[cfg_attr(target_os = "linux", allow(dead_code))] // read on Linux from slice 5 (bot players)
 unsafe fn read_members<H>(reach: &Reach<H>) -> Vec<crate::utils::roster::Member> {
     let list = binding().entity_list + ENTITY_LIST_ENTRIES;
     (1..=MAX_PLAYERS)
@@ -146,7 +141,6 @@ unsafe fn read_members<H>(reach: &Reach<H>) -> Vec<crate::utils::roster::Member>
 
 /// Where the eyes of the other live players of `me`'s team are: from this tick's roster, read
 /// the first time a tick asks (`roster.rs`), one walk of the player slots for every soldier.
-#[cfg_attr(target_os = "linux", allow(dead_code))] // read on Linux from slice 5 (bot players)
 pub(crate) unsafe fn teammates<H>(reach: &Reach<H>, me: usize) -> Vec<Point> {
     let b = binding();
     if b.roster.borrow().stale() {
@@ -271,7 +265,7 @@ pub(super) fn forget_factions(b: &Binding, entity: usize) {
 
 /// The reach the probe reads with, or a Lua error saying why there is none.
 #[cfg(feature = "probe")]
-unsafe fn probe_reach(l: L) -> &'static Reach<parts::ReachHead> {
+unsafe fn probe_reach(l: L) -> &'static Reach<usize> {
     match &binding().reach {
         Ok(reach) => reach,
         Err(why) => raise_where(l, format!("reach is not bound: {why}")),

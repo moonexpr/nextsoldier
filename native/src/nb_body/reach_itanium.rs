@@ -12,8 +12,9 @@
 //! In the running process (`read`): each Lua method the binding stands in for, found in the
 //! method tables static init has filled, must reach what was read: `EyePos`, `EyeAngles` and
 //! `Alive` call their slots, `Team` a getter of m_iTeamNum, `IsOnGround` reads m_fFlags,
-//! `GetVelocity` calls CalcAbsoluteVelocity. The server's file has no tables, so these are proven
-//! live only (J6).
+//! `GetVelocity` calls CalcAbsoluteVelocity; and `SetEyeAngles` gives CBasePlayer's setter of the
+//! eyes (a soldier's head and drive turn it by). The server's file has no tables, so these are
+//! proven live only (J6).
 
 use crate::memory::abi::itanium::{
     ENTITY_REF_EHANDLE, EYE_ANGLES, EYE_POSITION, IS_ALIVE, IS_PLAYER,
@@ -28,11 +29,30 @@ use crate::nb_body::reach::{Fields, Reach};
 /// The class whose datamap holds the fields, as the server names it.
 const ENTITY: &str = "CBaseEntity";
 
-/// linux64's reach: what the binary says (`read_binary`), held to the Lua methods' calls.
-pub fn read(image: &Image) -> Result<Reach<()>, String> {
+/// linux64's reach: what the binary says (`read_binary`), held to the Lua methods' calls, and
+/// CBasePlayer's setter of its eyes, which only the Lua method SetEyeAngles reaches (`setter_of`).
+pub fn read(image: &Image) -> Result<Reach<usize>, String> {
     let reach = read_binary(image)?;
     lua_witness(image, &reach)?;
-    Ok(reach)
+    let code = |rva: usize| image.code_upto(rva, BODY).map(<[u8]>::to_vec);
+    let mut setters: Vec<usize> = lua_methods(image, "SetEyeAngles")
+        .into_iter()
+        .filter_map(|method| setter_of(method, &code))
+        .collect();
+    setters.dedup();
+    let [set_eye_angles] = setters[..] else {
+        return Err(format!(
+            "SetEyeAngles reaches not one setter of a player's eyes ({} found)",
+            setters.len()
+        ));
+    };
+    Ok(Reach {
+        set_eye_angles,
+        fields: reach.fields,
+        alive_is_field: reach.alive_is_field,
+        player_vtables: reach.player_vtables,
+        calc_abs_velocity: reach.calc_abs_velocity,
+    })
 }
 
 /// What the binary itself says, as RVAs: the same in the server's file as in its process.
@@ -344,6 +364,56 @@ fn calc_abs_velocity(image: &Image, fields: &Fields) -> Option<usize> {
     }
 }
 
+/// CBasePlayer's setter of its eyes as GCC built it: the QAngle at rsi read a float at a time
+/// (`movss xmm0, [rsi]`, `[rsi+4]`, `[rsi+8]`), each stored into three consecutive floats of the
+/// player (`v_angle`), and one dword set to 1 (`fixangle`, FIXANGLE_ABSOLUTE), its frame between,
+/// then `ret`.
+fn snaps_eye_angles(code: &[u8]) -> bool {
+    let Some(body) = unframed(code) else {
+        return false;
+    };
+    let loads: Vec<u8> = body
+        .iter()
+        .filter_map(|i| match i.as_slice() {
+            [0xF3, 0x0F, 0x10, 0x06] => Some(0),
+            [0xF3, 0x0F, 0x10, 0x46, at] => Some(*at),
+            _ => None,
+        })
+        .collect();
+    let stores: Vec<usize> = body
+        .iter()
+        .filter(|i| i.len() == 8 && i[..4] == [0xF3, 0x0F, 0x11, 0x87])
+        .filter_map(|i| disp32_at(i, 4))
+        .collect();
+    let fixes = body
+        .iter()
+        .filter(|i| i.len() == 10 && i[..2] == [0xC7, 0x87] && i[6..] == [1, 0, 0, 0])
+        .count();
+    body.len() == 8
+        && body.last().map(Vec::as_slice) == Some(&[0xC3][..])
+        && loads == [0, 4, 8]
+        && fixes == 1
+        && matches!(stores[..], [a, b, c] if b == a + 4 && c == a + 8)
+}
+
+/// CBasePlayer's setter of its eyes (an RVA), from the body of the Lua method SetEyeAngles at
+/// `method` (`code` the bytes at an RVA): its own helpers' calls come first, the player (a getter
+/// that asks IsPlayer, slot `IS_PLAYER`), then the angle, then the setter (`snaps_eye_angles`).
+/// None when the body is not so.
+fn setter_of(method: usize, code: &impl Fn(usize) -> Option<Vec<u8>>) -> Option<usize> {
+    let calls: Vec<usize> = x86::decode(&code(method)?, method)?
+        .into_iter()
+        .filter(|i| i.flow == x86::Flow::Call)
+        .filter_map(|i| i.target)
+        .collect();
+    let [player, _, setter, ..] = calls[..] else {
+        return None;
+    };
+    let checks_player = code(player).is_some_and(|getter| calls_slot(&getter, IS_PLAYER));
+    let snaps = code(setter).is_some_and(|body| snaps_eye_angles(&body));
+    (checks_player && snaps).then_some(setter)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -427,5 +497,88 @@ mod tests {
             .ok_or("the file has no Lua method tables")?;
         assert!(why.contains("EyePos"), "{why}");
         Ok(())
+    }
+
+    /// CBasePlayer's setter of the eyes, as the server read has it: `v_angle` from the QAngle at
+    /// rsi, a float at a time, and `fixangle` set to FIXANGLE_ABSOLUTE.
+    const SNAP_EYE_ANGLES: [u8; 54] = [
+        0xF3, 0x0F, 0x10, 0x06, 0x55, 0x48, 0x89, 0xE5, 0xF3, 0x0F, 0x11, 0x87, 0xDC, 0x24, 0x00,
+        0x00, 0xF3, 0x0F, 0x10, 0x46, 0x04, 0xF3, 0x0F, 0x11, 0x87, 0xE0, 0x24, 0x00, 0x00, 0xF3,
+        0x0F, 0x10, 0x46, 0x08, 0xC7, 0x87, 0xF0, 0x24, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0xF3,
+        0x0F, 0x11, 0x87, 0xE4, 0x24, 0x00, 0x00, 0x5D, 0xC3,
+    ];
+
+    #[test]
+    fn test_snaps_eye_angles_takes_the_three_floats_and_fixes_the_angle() {
+        assert!(snaps_eye_angles(&SNAP_EYE_ANGLES));
+        let mut two = SNAP_EYE_ANGLES;
+        two[33] = 0x04; // the third float read from +4 again
+        assert!(!snaps_eye_angles(&two), "a float read twice");
+        let mut apart = SNAP_EYE_ANGLES;
+        apart[48] = 0x28; // the third stored elsewhere
+        assert!(!snaps_eye_angles(&apart), "the angle's floats not together");
+        assert!(!snaps_eye_angles(&IS_ALIVE_BODY));
+    }
+
+    /// The Lua method's body (the server read's, at 0xcc6ec0): its player (a getter calling
+    /// IsPlayer), its angle, then the setter, each a relative call; `setter_of` finds the setter.
+    #[test]
+    fn test_setter_of_is_the_third_call_after_a_player_check() {
+        const METHOD: usize = 0xCC_6EC0;
+        const PLAYER: usize = 0xCC_6860;
+        const ANGLE: usize = 0xCD_F800;
+        const SETTER: usize = 0xA8_C430;
+        let call = |from: usize, to: usize| {
+            [
+                &[0xE8][..],
+                &((to as i64 - (from as i64 + 5)) as i32).to_le_bytes(),
+            ]
+            .concat()
+        };
+        let method = [
+            &[
+                0x55, 0x31, 0xF6, 0xBF, 0x01, 0x00, 0x00, 0x00, 0x48, 0x89, 0xE5, 0x53,
+            ][..],
+            &call(METHOD + 12, PLAYER),
+            &[0xBF, 0x02, 0x00, 0x00, 0x00],
+            &call(METHOD + 22, ANGLE),
+            &[0x48, 0x89, 0xDF],
+            &call(METHOD + 30, SETTER),
+            &[0x5B, 0x5D, 0xC3],
+        ]
+        .concat();
+        // the player getter: `call qword ptr [rax + IS_PLAYER * 8]`
+        let player = [
+            &[0x55, 0x48, 0x8B, 0x00, 0xFF, 0x90][..],
+            &((IS_PLAYER * 8) as u32).to_le_bytes(),
+            &[0x5D, 0xC3],
+        ]
+        .concat();
+        let code = |rva: usize| -> Option<Vec<u8>> {
+            match rva {
+                METHOD => Some(method.clone()),
+                PLAYER => Some(player.clone()),
+                ANGLE => Some(vec![0xC3]),
+                SETTER => Some(SNAP_EYE_ANGLES.to_vec()),
+                _ => None,
+            }
+        };
+        assert_eq!(setter_of(METHOD, &code), Some(SETTER));
+        let unchecked = |rva: usize| {
+            if rva == PLAYER {
+                Some(vec![0xC3])
+            } else {
+                code(rva)
+            }
+        };
+        assert_eq!(setter_of(METHOD, &unchecked), None, "no IsPlayer");
+        let other = |rva: usize| {
+            if rva == SETTER {
+                Some(vec![0xC3])
+            } else {
+                code(rva)
+            }
+        };
+        assert_eq!(setter_of(METHOD, &other), None, "not the setter");
     }
 }

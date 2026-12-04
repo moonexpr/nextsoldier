@@ -1,7 +1,7 @@
 //! The tree beside a bot's main one, on both ABIs: a CLuaNextBot's legs (`main_nextbot`, its
 //! intention's vtable swapped for a copy that runs them) and what a tree is made of (`Tree`, a
 //! Behavior and the intention's shadow it updates through). A NextSoldier's group tree is the
-//! bot player's, which only win64 binds yet: each function asks `parts` for a bot player's.
+//! bot player's: each function asks `players` for a bot player's.
 
 use super::*;
 use crate::memory::hook::Swap;
@@ -118,7 +118,7 @@ pub(crate) unsafe extern "C-unwind" fn insert_group(l: L) -> c_int {
     let b = binding();
     let (entity, _) = entity_at(l, 1);
     let Some(intention) = bot_intention(b, entity) else {
-        return parts::insert_soldier_group(l, entity, me);
+        return players::insert_soldier_group(l, entity, me);
     };
     behavior_of(l, 1);
     if b.npc_legs.borrow().contains_key(&intention) {
@@ -149,7 +149,7 @@ pub(crate) unsafe extern "C-unwind" fn end_group(l: L) -> c_int {
         Some(intention) => {
             main_nextbot::detach(intention);
         }
-        None => parts::end_soldier_group(b, entity),
+        None => players::end_soldier_group(b, entity),
     }
     0
 }
@@ -159,7 +159,7 @@ pub(crate) unsafe extern "C-unwind" fn end_group(l: L) -> c_int {
 pub(crate) unsafe extern "C-unwind" fn group_push(l: L) -> c_int {
     let api = api();
     let (entity, _) = entity_at(l, 1);
-    let push = parts::soldier_push(binding(), entity).unwrap_or([0.0, 0.0]);
+    let push = players::soldier_push(binding(), entity).unwrap_or([0.0, 0.0]);
     (api.pushnumber)(l, push[0] as f64);
     (api.pushnumber)(l, push[1] as f64);
     2
@@ -180,7 +180,7 @@ pub(crate) unsafe extern "C-unwind" fn group_stack(l: L) -> c_int {
             .borrow()
             .get(&intention)
             .map(|legs| legs.tree.behavior),
-        None => parts::soldier_group(b, entity),
+        None => players::soldier_group(b, entity),
     };
     let Some(behavior) = behavior else {
         return 1;

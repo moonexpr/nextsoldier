@@ -15,14 +15,13 @@ use crate::engine::{
     abs_velocity, binding, entity_at, eye_angles, eye_position, intention_of, on_ground,
     with_soldier,
 };
-use crate::memory::layout::PLAYER_INEXTBOT_OFFSET;
 use crate::nb_body::reach::Reach;
 use crate::nb_intention::main_nextbotplayer::Soldier;
 use crate::nb_player::actors::Kind;
 use crate::nb_player::actors_bind::{adopt_player, player_component, unadopt};
 use crate::nb_player::component::Actor;
 use crate::nb_player::drive::{presses, Angles, Drive, Pan, Sense, Weapon, V3};
-use crate::nb_player::input::{button_named, OFFSET, SET_BUTTON_SCALE};
+use crate::nb_player::input::{button_named, SET_BUTTON_SCALE};
 use crate::nb_player::locomotion::PlayerLocomotion;
 use crate::nb_player::posture::PlayerPosture;
 use foundation::lua::{raise_where, L, TNIL, TNUMBER, TTABLE, TUSERDATA};
@@ -168,7 +167,7 @@ unsafe fn soldier_at(l: L) -> (usize, usize) {
     if entity == 0 || *(entity as *const usize) != b.player_vtable {
         raise_where(l, format!("entity {entindex} is not a NextBot player"));
     }
-    let intention = intention_of(entity + PLAYER_INEXTBOT_OFFSET);
+    let intention = intention_of(entity + b.player_nextbot_offset);
     if with_soldier(intention, |_| ()).is_none() {
         raise_where(
             l,
@@ -297,9 +296,9 @@ pub(crate) unsafe fn upkeep(reach: &Reach<usize>, intention: usize, entity: usiz
             std::mem::transmute(reach.set_eye_angles);
         set(entity, &turned);
     }
-    if let Ok(vtable) = b.player_input {
-        let input = (entity + OFFSET) as *mut u8;
-        if *(input as *const usize) == vtable {
+    if let Ok(found) = b.player_input {
+        let input = (entity + found.offset) as *mut u8;
+        if *(input as *const usize) == found.vtable {
             let slot = |n: usize| *(*(input as *const *const usize)).add(n);
             let scale: unsafe extern "C" fn(*mut u8, f32, f32) =
                 std::mem::transmute(slot(SET_BUTTON_SCALE));
