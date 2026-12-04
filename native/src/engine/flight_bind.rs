@@ -165,10 +165,11 @@ pub(crate) struct NextBotFlight {
 }
 
 /// The handle of `flight`, the locomotion adopted for the bot at `entity`, by the config table
-/// at `index` (absolute): `{ speed, hover, mins, maxs, draws, at, yaw, now, force?, turn? }`
-/// (`draws`: four numbers from 0 to 1, the draws its bob is made from: `flight::bob_rates`;
-/// `force`: what each axis of its push is held to, `FORCE_LIMIT` when absent; `turn`:
-/// `{ calm, inspecting, alarmed }`, how fast its head may turn, unheld when absent).
+/// at `index` (absolute): `{ speed, hover, mins, maxs, draws, at, yaw, now, gravity, force?,
+/// turn? }` (`draws`: four numbers from 0 to 1, the draws its bob is made from:
+/// `flight::bob_rates`; `gravity`: its physics environment's, downward; `force`: what each axis
+/// of its push is held to, `FORCE_LIMIT` when absent; `turn`: `{ calm, inspecting, alarmed }`,
+/// how fast its head may turn, unheld when absent).
 pub(crate) unsafe fn new_flight(
     l: L,
     index: c_int,
@@ -183,6 +184,7 @@ pub(crate) unsafe fn new_flight(
         hover: number_field(l, index, c"hover") as f32,
         force: foundation::lua::field_number(l, index, c"force").map_or(FORCE_LIMIT, |f| f as f32),
         turn: turn_rates(l, index),
+        gravity: number_field(l, index, c"gravity") as f32,
     };
     l.getfield(index, c"draws");
     let draws_at = l.gettop();

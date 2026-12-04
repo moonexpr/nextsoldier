@@ -5,8 +5,9 @@
 //! velocity it wants (`thrust`: `IMotionEvent::Simulate` and `ClampMotorForces`); each think it
 //! works that velocity out: `steer` toward where it goes (`MoveToTarget`, `MoveInDirection`),
 //! `avoid` what is near (`VelocityToAvoidObstacles`), `noise` so it is never bolted in place
-//! (`AddNoiseToVelocity`), and `limit` (`LimitSpeed`). The traces `avoid` reads and the draws
-//! `bob_rates` takes are the caller's.
+//! (`AddNoiseToVelocity`), and `limit` (`LimitSpeed`); then, not HL2's, `brake`, so that its
+//! motor can stop it short of where it goes. The traces `avoid` reads and the draws `bob_rates`
+//! takes are the caller's.
 
 use crate::nb_player::component::Vector;
 
@@ -199,6 +200,44 @@ pub fn limit(velocity: Vector, speed: f32, fall: f32) -> Vector {
     v
 }
 
+/// The velocity held, axis by axis, to what its motor can stop within the way left from `from`
+/// to `target` once it has flown it `interval`, until its next think: `v` where
+/// `v^2 = 2 a (d - v interval)`, `a` what its push (`thrust`, held to `force`) can take off that
+/// axis's speed. Across, its motor whole; up, its motor less what `WEIGHTLESS` leaves over
+/// `gravity`, and down, more. Not HL2's: under `CNPC_BaseScanner`'s 500 against sv_gravity's 600
+/// it slows a climb at 300 a second, and its velocity, wanted at its speed until its target,
+/// carried a climb some hundred units past it. An axis moving away, or that its motor cannot slow
+/// at all, is left.
+pub fn brake(
+    want: Vector,
+    from: Vector,
+    target: Vector,
+    interval: f32,
+    force: f32,
+    gravity: f32,
+) -> Vector {
+    let lift = WEIGHTLESS - gravity;
+    let mut v = want.0;
+    for (axis, speed) in v.iter_mut().enumerate() {
+        let left = target.0[axis] - from.0[axis];
+        if *speed * left <= 0.0 {
+            continue;
+        }
+        let stopping = match axis {
+            2 if *speed > 0.0 => force - lift,
+            2 => force + lift,
+            _ => force,
+        };
+        if stopping <= 0.0 {
+            continue;
+        }
+        let lag = stopping * interval;
+        let most = (lag * lag + 2.0 * stopping * left.abs()).sqrt() - lag;
+        *speed = speed.clamp(-most, most);
+    }
+    Vector(v)
+}
+
 /// What `MoveExecute_Alive` passes `LimitSpeed`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Limits {
@@ -309,6 +348,92 @@ mod tests {
                 "{what}: {actual:?} not {expected:?}"
             );
         }
+    }
+
+    #[test]
+    fn test_brake_holds_a_climb_to_what_its_motor_stops_within_the_way_left() {
+        // up: 500 less what weightlessness leaves over gravity (800 - 600): 300 to slow a climb
+        let held = brake(
+            v(0.0, 0.0, 250.0),
+            v(0.0, 0.0, 0.0),
+            v(0.0, 0.0, 24.0),
+            0.0,
+            500.0,
+            600.0,
+        );
+        near(held, v(0.0, 0.0, (2.0f32 * 300.0 * 24.0).sqrt()), "a climb");
+        // down: 500 and the 200 over gravity, 700 to slow a fall
+        let held = brake(
+            v(0.0, 0.0, -250.0),
+            v(0.0, 0.0, 24.0),
+            v(0.0, 0.0, 0.0),
+            0.0,
+            500.0,
+            600.0,
+        );
+        near(held, v(0.0, 0.0, -(2.0f32 * 700.0 * 24.0).sqrt()), "a fall");
+        // across: its motor whole
+        let held = brake(
+            v(-250.0, 0.0, 0.0),
+            v(0.0, 0.0, 0.0),
+            v(-10.0, 0.0, 0.0),
+            0.0,
+            500.0,
+            600.0,
+        );
+        near(held, v(-(2.0f32 * 500.0 * 10.0).sqrt(), 0.0, 0.0), "across");
+    }
+
+    #[test]
+    fn test_brake_stops_within_the_way_left_after_its_think() {
+        // 300 to slow a climb, 24 left, a tenth of a second at it before its next think
+        let held = brake(
+            v(0.0, 0.0, 250.0),
+            v(0.0, 0.0, 0.0),
+            v(0.0, 0.0, 24.0),
+            0.1,
+            500.0,
+            600.0,
+        );
+        let speed = held.0[2];
+        assert!(
+            (speed * speed - 2.0 * 300.0 * (24.0 - speed * 0.1)).abs() < 1e-2,
+            "{speed}: stopped in what is left after flying a think at it"
+        );
+    }
+
+    #[test]
+    fn test_brake_leaves_what_it_can_stop_and_what_moves_away() {
+        let slow = v(30.0, -20.0, 40.0);
+        near(
+            brake(
+                slow,
+                v(0.0, 0.0, 0.0),
+                v(500.0, -500.0, 500.0),
+                0.0,
+                500.0,
+                600.0,
+            ),
+            slow,
+            "far enough to stop",
+        );
+        let away = v(-250.0, 0.0, -250.0);
+        near(
+            brake(away, v(0.0, 0.0, 0.0), v(1.0, 0.0, 1.0), 0.0, 500.0, 600.0),
+            away,
+            "moving away from its point",
+        );
+    }
+
+    #[test]
+    fn test_brake_a_motor_that_cannot_slow_a_climb_leaves_it() {
+        // 100 less the 200 weightlessness leaves over gravity: nothing to slow a climb with
+        let climb = v(0.0, 0.0, 250.0);
+        near(
+            brake(climb, v(0.0, 0.0, 0.0), v(0.0, 0.0, 1.0), 0.0, 100.0, 600.0),
+            climb,
+            "unheld",
+        );
     }
 
     #[test]

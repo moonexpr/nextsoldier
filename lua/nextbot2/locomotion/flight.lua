@@ -5,10 +5,12 @@
 -- and gives the bot a physics box. Each tick its Update hands the binary the box: at HL2's NPC
 -- think (THINK_INTERVAL) it works out the velocity it wants (toward where the engine asked it to
 -- fly, a PathFollower's or a Lua loco:Approach's, else its order's goal along its course over the
--- map's air nodes, at least its hover height over the floor beneath, off what is near, with its bob, held
--- to its speed), and every tick it pushes the box toward it (Simulate and ClampMotorForces). GMod
--- runs no Lua motion controller for a nextbot-type entity, so the push is the binary's own, on the
--- engine's IPhysicsObject. A binary that cannot adopt it has the spawn refused, saying why.
+-- map's air nodes, at least its hover height over the floor beneath, off what is near, with its
+-- bob, held to its speed and to what its motor can stop from short of where it goes, against the
+-- physics environment's gravity as it was when made), and every tick it pushes the box toward it
+-- (Simulate and ClampMotorForces). GMod runs no Lua motion controller for a nextbot-type entity,
+-- so the push is the binary's own, on the engine's IPhysicsObject. A binary that cannot adopt it
+-- has the spawn refused, saying why.
 --
 --   New(bot, config) -> its locomotion; config: speed (its top), hover (its height over the floor
 --     beneath its goal, and the least it keeps), mins and maxs (its box), hull (HULL_*: the air
@@ -21,7 +23,7 @@
 --   its orders Cmd_FlyTo(p), Cmd_Hover(); its intention's ways to move Pursue, Follow, Precise,
 --     Chase, by base_nextbot2's tolerances (nextbot2.extensions.pursuit), a chased target led as
 --     TF2's ChasePath leads it; it plans no nav path (PlanFollow, Path nil) and climbs nothing
-local error, file, game, setmetatable                     = error, file, game, setmetatable
+local error, file, game, physenv, setmetatable            = error, file, game, physenv, setmetatable
 local CurTime, FrameTime, IsValid                         = CurTime, FrameTime, IsValid
 local FSOLID_NOT_STANDABLE, MOVETYPE_VPHYSICS, SOLID_BBOX = FSOLID_NOT_STANDABLE, MOVETYPE_VPHYSICS, SOLID_BBOX
 local NextBot2                                            = nextbot2
@@ -72,16 +74,17 @@ function New (bot, config)
 	local flight = Engine ().AdoptFlight (
 		bot,
 		{
-			speed = config.speed,
-			hover = config.hover,
-			mins  = config.mins,
-			maxs  = config.maxs,
-			draws = { random (), random (), random (), random () },
-			at    = bot:GetPos (),
-			yaw   = bot:GetAngles ().y,
-			now   = CurTime (),
-			force = config.force,
-			turn  = config.turn
+			speed   = config.speed,
+			hover   = config.hover,
+			mins    = config.mins,
+			maxs    = config.maxs,
+			draws   = { random (), random (), random (), random () },
+			at      = bot:GetPos (),
+			yaw     = bot:GetAngles ().y,
+			now     = CurTime (),
+			force   = config.force,
+			turn    = config.turn,
+			gravity = -physenv.GetGravity ().z
 		}
 	)
 	bot:PhysicsInitBox (config.mins, config.maxs)

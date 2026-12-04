@@ -1,7 +1,8 @@
 //! A physics flyer's movement, whole: what `CLuaNextBotFlight` flies a body by. Each
 //! `THINK_INTERVAL` it works out the velocity it wants (`CNPC_BaseScanner::MoveExecute_Alive`:
 //! `flight::steer` toward its heading, `flight::avoid` what its traces meet, `flight::noise`,
-//! `flight::limit`), and every tick the push its motion controller gives its physics object toward
+//! `flight::limit`; then `flight::brake`, held to what its motor can stop from short of its
+//! heading), and every tick the push its motion controller gives its physics object toward
 //! it (`flight::thrust`). Its heading, in order: where the engine asked it to fly (a
 //! `PathFollower`'s or a Lua `loco:Approach`'s steering, which routes it itself), straight there;
 //! else the point it holds (`hover`), straight there; else its order's goal (`fly_to`), along its
@@ -47,6 +48,9 @@ pub struct Config {
     pub force: f32,
     /// How fast its head may turn (the base flyer's unheld, the scanner's `GetHeadTurnRate`).
     pub turn: TurnRates,
+    /// Its physics environment's gravity, downward, which `flight::WEIGHTLESS` works against
+    /// and its braking (`flight::brake`) reckons with.
+    pub gravity: f32,
 }
 
 /// Its physics object as it is now.
@@ -258,7 +262,7 @@ impl Flyer {
     }
 
     /// The velocity it wants (`MoveToTarget`, then `MoveExecute_Alive`'s avoiding, bob and
-    /// limits), and the yaw its head faces.
+    /// limits, then braked short of its heading), and the yaw its head faces.
     fn think(
         &mut self,
         world: &dyn Surroundings,
@@ -286,7 +290,15 @@ impl Flyer {
         let velocity = add(velocity, flight::avoid(velocity, wall, ground));
         let velocity = flight::noise(velocity, self.rates, now as f32, NOISE_SCALE);
         let limits = flight::limits(self.config.speed, intent.alarmed);
-        self.desired = flight::limit(velocity, limits.speed, limits.fall);
+        let velocity = flight::limit(velocity, limits.speed, limits.fall);
+        self.desired = flight::brake(
+            velocity,
+            pos,
+            toward,
+            interval,
+            self.config.force,
+            self.config.gravity,
+        );
         let look = steering.face.or(intent.look).unwrap_or(toward);
         self.head_yaw = yaw_toward(pos, look);
     }
@@ -303,6 +315,7 @@ mod tests {
         hover: 72.0,
         force: flight::FORCE_LIMIT,
         turn: TurnRates::UNHELD,
+        gravity: 600.0,
     };
 
     /// An open world over a floor at 0: nothing ahead, the ground only within `ground_at`, clear
@@ -770,6 +783,132 @@ mod tests {
         assert!(
             (linear.0[0] / 0.1 + 500.0).abs() < 1e-3,
             "{linear:?}: its push held to 500"
+        );
+    }
+
+    /// A floor at 0 and nothing else: the ground its downward trace meets where the floor is.
+    struct Floor;
+
+    impl Surroundings for Floor {
+        fn ahead(&self, _from: Vector, _to: Vector) -> Option<Vector> {
+            None
+        }
+        fn ground(&self, from: Vector, to: Vector) -> Option<f32> {
+            let (a, b) = (from.0[2], to.0[2]);
+            (b < 0.0 && a >= 0.0).then(|| a / (a - b))
+        }
+        fn floor(&self, _from: Vector, _to: Vector) -> Option<f32> {
+            Some(0.0)
+        }
+        fn ceiling(&self, _from: Vector, to: Vector) -> f32 {
+            to.0[2]
+        }
+        fn clear(&self, _a: Vector, _b: Vector) -> bool {
+            true
+        }
+    }
+
+    /// The scanner's measures (HL2's motor), under sv_gravity's 600.
+    const SCANNER: Config = Config {
+        speed: 250.0,
+        hover: 72.0,
+        force: 500.0,
+        turn: TurnRates::UNHELD,
+        gravity: GRAVITY,
+    };
+    const GRAVITY: f32 = 600.0;
+    const TICK: f32 = 1.0 / 66.0;
+
+    /// Its physics object flown for `seconds` from `at`, at rest, toward its order: each tick its
+    /// push added, then gravity, then its velocity moving it (Euler, as the step goes). Its height
+    /// each tick.
+    fn flown(config: Config, rates: Vector, at: Vector, order: Order, seconds: f32) -> Vec<Vector> {
+        let mut flyer = Flyer::new(config, rates, at, 0.0, 0.0);
+        match order {
+            Order::FlyTo(p) => flyer.fly_to(p),
+            Order::Hold(p) => flyer.order = Order::Hold(p),
+        }
+        let mut motion = still(at);
+        let mut heights = Vec::new();
+        for tick in 1..=(seconds / TICK) as usize {
+            let now = tick as f64 * TICK as f64;
+            let (push, _) = flyer.update(
+                &Floor,
+                &motion,
+                Steering::default(),
+                Intent::default(),
+                now,
+                TICK,
+            );
+            let (linear, _) = push.expect("a push");
+            let mut vel = add(motion.velocity, linear);
+            vel.0[2] -= GRAVITY * TICK;
+            motion.velocity = vel;
+            motion.pos = add(motion.pos, scale(vel, TICK));
+            heights.push(motion.pos);
+        }
+        heights
+    }
+
+    /// Its bob, as `flight::bob_rates` might draw it.
+    const BOB: Vector = Vector([1.5, -1.0, 3.0]);
+    /// Ticks in its last two seconds.
+    const SETTLED: usize = 132;
+
+    fn heights(points: &[Vector]) -> (f32, f32) {
+        points.iter().fold((f32::MAX, f32::MIN), |(low, high), p| {
+            (low.min(p.0[2]), high.max(p.0[2]))
+        })
+    }
+
+    #[test]
+    fn test_update_a_takeoff_from_the_floor_settles_at_its_hover() {
+        let path = flown(
+            SCANNER,
+            BOB,
+            v(0.0, 0.0, 4.0),
+            Order::Hold(v(0.0, 0.0, 4.0)),
+            6.0,
+        );
+        let (_, peak) = heights(&path);
+        assert!(peak <= 80.0, "{peak}: past its hover of 72");
+        let (low, high) = heights(&path[path.len() - SETTLED..]);
+        assert!(
+            low >= 70.0 && high <= 78.0,
+            "{low}..{high}: not settled at its hover"
+        );
+    }
+
+    #[test]
+    fn test_update_a_climb_stops_at_its_goal() {
+        let order = Order::FlyTo(v(0.0, 0.0, 400.0));
+        let path = flown(SCANNER, BOB, v(0.0, 0.0, 72.0), order, 6.0);
+        let (_, peak) = heights(&path);
+        assert!(peak <= 412.0, "{peak}: past its goal at 400");
+        let (low, high) = heights(&path[path.len() - SETTLED..]);
+        assert!(low >= 396.0 && high <= 406.0, "{low}..{high}: not settled");
+    }
+
+    #[test]
+    fn test_update_a_descent_stops_at_its_goal() {
+        let order = Order::FlyTo(v(0.0, 0.0, 100.0));
+        let (low, _) = heights(&flown(SCANNER, BOB, v(0.0, 0.0, 400.0), order, 6.0));
+        assert!(low >= 95.0, "{low}: past its goal at 100");
+    }
+
+    #[test]
+    fn test_update_a_flight_across_stops_at_its_goal_as_soon() {
+        let order = Order::FlyTo(v(600.0, 0.0, 100.0));
+        let path = flown(SCANNER, BOB, v(0.0, 0.0, 100.0), order, 8.0);
+        let farthest = path.iter().map(|p| p.0[0]).fold(f32::MIN, f32::max);
+        assert!(farthest <= 610.0, "{farthest}: past its goal at 600");
+        let there = path
+            .iter()
+            .position(|p| p.0[0] > 590.0)
+            .map(|t| t as f32 * TICK);
+        assert!(
+            there.is_some_and(|t| t <= 4.8),
+            "{there:?}: slower than its unbraked flight's 4.64 s"
         );
     }
 
