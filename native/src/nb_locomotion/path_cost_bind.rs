@@ -31,7 +31,7 @@
 //!                    area; read raw. The base rule's (nil: none)
 //!
 //! An area is read one of two ways. Direct, where the binding read GMod's NavArea layout at bind
-//! (`area_layout`, win64's): GMod's own getter gives the CNavArea at the stack index, its id,
+//! (`area_layout`, win64's and linux64's): GMod's own getter gives the CNavArea at the stack index, its id,
 //! cost so far and centre are read as fields, and the rise is the engine's own
 //! `ComputeAdjacentConnectionHeightChange`. Else through the area's methods, as the Lua twin asks
 //! them: what every other build does, the tests' fake areas among them. Asked through the C API,
@@ -50,36 +50,35 @@ use foundation::module;
 use std::ffi::{c_int, CStr};
 use std::sync::OnceLock;
 
-/// The engine's functions as the binding calls them: win64's ABI where there is a binding; a
-/// stand-in elsewhere, where none is ever set.
-#[cfg(all(windows, target_arch = "x86_64"))]
-mod abi {
-    pub type GetArea = unsafe extern "C" fn(std::ffi::c_int) -> *const u8;
-    pub type HeightChange = unsafe extern "C" fn(*const u8, *const u8) -> f32;
-}
-#[cfg(not(all(windows, target_arch = "x86_64")))]
-mod abi {
-    pub type GetArea = unsafe extern "C" fn(std::ffi::c_int) -> *const u8;
-    pub type HeightChange = unsafe extern "C" fn(*const u8, *const u8) -> f32;
-}
+/// GMod's getter of the CNavArea at a Lua stack index (null for anything else), as both ABIs
+/// call it.
+type GetArea = unsafe extern "C" fn(c_int) -> *const u8;
+/// `float CNavArea::ComputeAdjacentConnectionHeightChange(const CNavArea*) const`.
+type HeightChange = unsafe extern "C" fn(*const u8, *const u8) -> f32;
 
 /// The engine's areas as the binding read them: GMod's getter, the engine's rise, the fields.
-// read only on win64 until slice 6 of `docs/nextbot2-linux-plan.md` reads the areas on linux64
-#[cfg_attr(not(all(windows, target_arch = "x86_64")), allow(dead_code))]
+// only the bound builds (win64, linux64) set it; others compile it for its tests
+#[cfg_attr(
+    not(any(
+        all(windows, target_arch = "x86_64"),
+        all(target_os = "linux", target_arch = "x86_64")
+    )),
+    allow(dead_code)
+)]
 pub(crate) struct Direct {
-    get_area: abi::GetArea,
-    pub(crate) height_change: abi::HeightChange,
+    get_area: GetArea,
+    pub(crate) height_change: HeightChange,
     pub(crate) layout: AreaLayout,
 }
 
 /// Set once, by the binding, before the module is published: the layout, or why not.
 static DIRECT: OnceLock<Result<Direct, String>> = OnceLock::new();
 
-/// The binding's word on the areas (`area_layout::read` over the running server.dll, at
-/// `base`): read directly from now on, or the reason it is not.
+/// The binding's word on the areas (`area_layout::read` over the running server.dll, or
+/// `read_itanium` over server.so, at `base`): read directly from now on, or the reason it is not.
 ///
 /// # Safety
-/// `base` is server.dll's load address, the layout read from that same image.
+/// `base` is the server's load address, the layout read from that same image.
 // only the bound builds (win64, linux64) set it; others compile it for its tests
 #[cfg_attr(
     not(any(
@@ -90,8 +89,8 @@ static DIRECT: OnceLock<Result<Direct, String>> = OnceLock::new();
 )]
 pub(crate) unsafe fn set_direct(base: usize, layout: Result<AreaLayout, String>) {
     let direct = layout.map(|layout| Direct {
-        get_area: std::mem::transmute::<usize, abi::GetArea>(base + layout.get_area),
-        height_change: std::mem::transmute::<usize, abi::HeightChange>(base + layout.height_change),
+        get_area: std::mem::transmute::<usize, GetArea>(base + layout.get_area),
+        height_change: std::mem::transmute::<usize, HeightChange>(base + layout.height_change),
         layout,
     });
     let _ = DIRECT.set(direct);

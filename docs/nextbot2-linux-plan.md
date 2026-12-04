@@ -68,8 +68,61 @@ Found against the plan:
   answers `IsActualPosture` true, so `IN_DUCK` always reads down; the press check used `IN_USE`
   instead.
 
-win64 builds, checks and lints clean, but no `server.dll` was at hand to run it against. The
-programmer implements slice by slice; each slice ends with its acceptance check passing on the
+win64 builds, checks and lints clean, but no `server.dll` was at hand to run it against.
+
+**Slice 6 done** (`.workbench/experiments/nextbot-linux-paths`, its results in `results/`). Both
+the direct path cost and `engine.ComputePath` bind on Linux, live on gm_construct (2031 areas):
+no `<Part>Refused` key is published, `TraceLineRefused` included.
+
+The direct path cost: `area_layout::read_itanium` reads GMod's NavArea Lua methods.
+- The getter is `mov edi, index; call`, `CNavArea* (int)` at `0xC56110`.
+- The fields are id `0xC0`, cost so far `0x48` and centre `0x30`, the same as win64.
+- ComputeAdjacentConnectionHeightChange's callee is `0x110C370`, called with the first area in
+  `rdi`.
+
+The offline tests count (J6 kept for the running binding): `elf::parse_file_initialized`
+replays `.init_array`'s straight-line stores into `.bss`, and the tests read the rebuilt Lua
+method tables from the file. `GetCostSoFar` at `0xC5BE50` and `Compute` at `0x10D82F0` match
+what `bss.py` (capstone) finds.
+
+Found against the plan:
+- **Path::Compute is inlined**, so it is ported. GCC inlined `Path::Compute` into the Lua method
+  `Path:Compute` (`0x10D82F0`), so linux64 has no Path::Compute to hand our `IPathCost`. On the
+  operator's decision `path_compute::compute` is the SDK's `Path::Compute` (NextBotPath.h) in
+  its order, over a `PathEngine` trait, held by a fake engine's tests. On Linux
+  (`path_compute_itanium::read`, `ItaniumPath`) each step is the engine's own part, read from
+  where the inlined body uses it:
+  - functions: `NavAreaBuildPath<IPathCost>` `0x10DB1B0`, `GetNearestNavArea` `0x11487F0`
+    (reach 200), `GetZ` `0x110B270`, `GetGroundHeight` `0x11482F0`, `GetTeamNumber`
+    `0x910B70`, `BuildTrivialPath` `0x10FB120`, `ComputePathDetails` `0x10F95C0`, `Optimize`
+    `0x10FB460`, `PostProcess` `0x10FB470`;
+  - virtuals: Path's `Invalidate` `0x88`, `OnPathChanged` `0xC0` and the method after `0xE0`;
+    INextBot's `GetEntity` `0x178` and `GetPosition` `0x1B0`; the entity's `GetLastKnownArea`
+    `0xBD8`;
+  - fields: `TheNavMesh` `0x1C87310`, `m_parent` `0xA8`, `m_parentHow` `0xB0`, `m_path` `8`
+    (stride `0x50`), `m_segmentCount` `0x5008`, 256 segments, a ladder's length `0x18`.
+
+  Nothing else the port needs is inlined: the parent chain and the segment writes are the
+  SDK's own lines. GMod's build passes no `requireGoalArea` (the SDK's default, false). The
+  deleting destructor is Itanium's D0 (slot 1, `this` alone). win64's path is unchanged.
+- **Live, on 42 pairs**: 32 random, 3 drops, 3 jumps, a ladder up and a ladder down, an area out
+  of the main component, and a goal off the mesh.
+  - `engine.ComputePath` gives GMod's `Path:Compute` with Lua's cost the same areas in order on
+    42/42, with no ties needed. The whole segments (type and position) are also equal on 42/42,
+    and so is the found flag (39 found, 3 partial).
+  - `Path:Compute` with the native cost (`path_cost.New`, direct reads) gives the same areas on
+    42/42.
+  - Link by link over the mesh, the native cost equals Lua's on 24,269 steps (98 refused by
+    both). The largest difference is 0.00049, f32 rounding of costs in the thousands.
+  - An `npc_pathfollower` given the longest route as a task (46 segments, 7,783 units
+    straight) arrived: from (-4962.5, 6075, -96) to (1212.5, 1337.5, -87), it ended 47.99 units
+    from the goal (the task's 48) after 40.65 s. Its paths came from `engine.ComputePath`: 19
+    calls, 17 found. `engine.Panics()` was empty and there were no Lua errors.
+- **Steam.** The `x86-64` branch's update of 2026-12-03 is refused to anonymous logins, so the
+  server runs the installed build (`server.so` b64e4239, `dt gmod/srcds start --no-update`),
+  the one these addresses were read from.
+
+The programmer implements slice by slice; each slice ends with its acceptance check passing on the
 live Linux dev server, and the next does not start before that.
 
 Scope: `gmsv_nextbot2` (the root crate `nextbot2`), `nextbot2_api` (`api/`) and

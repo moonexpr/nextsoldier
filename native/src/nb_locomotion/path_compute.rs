@@ -143,9 +143,392 @@ pub fn read(image: &Image) -> Result<ComputeLayout, String> {
     })
 }
 
+/// How a path was computed, as `Path::OnPathChanged` is told (the SDK's `ResultType`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PathResult {
+    /// It reaches the goal.
+    Complete = 0,
+    /// It reaches the area nearest the goal the search came to.
+    Partial = 1,
+    /// There is none.
+    NoPath = 2,
+}
+
+/// What the SDK's `Path::Compute(bot, goal, costFunc)` asks of the engine, its path, its bot and
+/// the mesh, in its own words: the port below calls these in the SDK's order. An area is a
+/// `CNavArea*`, never null (`None` where the engine gives null).
+pub trait PathEngine {
+    /// What `bot->GetPosition()` gives: a reference, read again by `ComputePathDetails`.
+    type Position: Copy;
+    /// `Path::Invalidate`.
+    fn invalidate(&mut self);
+    /// `bot->GetPosition()`.
+    fn position(&mut self) -> Self::Position;
+    /// `bot->GetEntity()->GetLastKnownArea()`.
+    fn start_area(&mut self) -> Option<usize>;
+    /// `TheNavMesh->GetNearestNavArea(goal, true, reach, true)`.
+    fn nearest_area(&mut self, goal: &[f32; 3], reach: f32) -> Option<usize>;
+    /// `Path::BuildTrivialPath(bot, goal)`.
+    fn build_trivial_path(&mut self, goal: &[f32; 3]);
+    /// `area->GetZ(x, y)`.
+    fn z_at(&mut self, area: usize, x: f32, y: f32) -> f32;
+    /// `TheNavMesh->GetGroundHeight(pos, &pos.z)`.
+    fn ground_height(&mut self, pos: &mut [f32; 3]);
+    /// `bot->GetEntity()->GetTeamNumber()`.
+    fn team(&mut self) -> i32;
+    /// `NavAreaBuildPath(start, goalArea, &goal, costFunc, &closest, 0, team)`: whether it
+    /// reached the goal, and the closest area it came to.
+    fn build_path(
+        &mut self,
+        start: usize,
+        goal_area: Option<usize>,
+        goal: &[f32; 3],
+        team: i32,
+    ) -> (bool, Option<usize>);
+    /// `area->GetParent()`.
+    fn parent(&mut self, area: usize) -> Option<usize>;
+    /// `area->GetParentHow()`.
+    fn parent_how(&mut self, area: usize) -> i32;
+    /// `m_segmentCount = count`.
+    fn set_segment_count(&mut self, count: usize);
+    /// `m_path[i].area = area; .how = how; .type = ON_GROUND`.
+    fn set_area_segment(&mut self, i: usize, area: usize, how: i32);
+    /// `m_path[i]`: `area`, `pos`, no ladder, `NUM_TRAVERSE_TYPES`, `ON_GROUND`.
+    fn set_goal_segment(&mut self, i: usize, area: usize, pos: [f32; 3]);
+    /// `Path::ComputePathDetails(bot, start)`.
+    fn compute_details(&mut self, start: Self::Position) -> bool;
+    /// `Path::Optimize(bot)`.
+    fn optimize(&mut self);
+    /// `Path::PostProcess()`.
+    fn post_process(&mut self);
+    /// `Path::OnPathChanged(bot, result)`.
+    fn on_path_changed(&mut self, result: PathResult);
+}
+
+/// What the build sets that the port takes: `MAX_PATH_SEGMENTS`, and how far from the goal
+/// its area is looked for (`maxDistanceToArea`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ComputeLimits {
+    /// `MAX_PATH_SEGMENTS`.
+    pub max_segments: usize,
+    /// `maxDistanceToArea`.
+    pub reach: f32,
+}
+
+/// The SDK's `Path::Compute(bot, goal, costFunc, 0, true)` (NextBotPath.h), its steps in its
+/// order: whether a path reaches the goal.
+pub fn compute<E: PathEngine>(engine: &mut E, goal: &[f32; 3], limits: ComputeLimits) -> bool {
+    engine.invalidate();
+    let start = engine.position();
+    let Some(start_area) = engine.start_area() else {
+        engine.on_path_changed(PathResult::NoPath);
+        return false;
+    };
+    // check line-of-sight to the goal position when finding its nav area
+    let goal_area = engine.nearest_area(goal, limits.reach);
+    // GMod's build passes no requireGoalArea: the SDK's default, false
+    if goal_area == Some(start_area) {
+        engine.build_trivial_path(goal);
+        return true;
+    }
+    // make sure path end position is on the ground
+    let mut path_end = *goal;
+    match goal_area {
+        Some(area) => path_end[2] = engine.z_at(area, path_end[0], path_end[1]),
+        None => engine.ground_height(&mut path_end),
+    }
+    let team = engine.team();
+    let (path_result, closest) = engine.build_path(start_area, goal_area, goal, team);
+    let Some(closest) = closest else {
+        return false;
+    };
+    // count the areas back from the closest, room saved for the goal
+    let mut count = 0;
+    let mut area = Some(closest);
+    while let Some(at) = area {
+        count += 1;
+        if at == start_area || count >= limits.max_segments - 1 {
+            break;
+        }
+        area = engine.parent(at);
+    }
+    if count == 1 {
+        engine.build_trivial_path(goal);
+        return path_result;
+    }
+    let segments = count;
+    engine.set_segment_count(segments);
+    let mut area = Some(closest);
+    while let (true, Some(at)) = (count > 0, area) {
+        count -= 1;
+        let how = engine.parent_how(at);
+        engine.set_area_segment(count, at, how);
+        area = engine.parent(at);
+    }
+    // includeGoalIfPathFails, true as GMod calls it: the goal appended
+    engine.set_goal_segment(segments, closest, path_end);
+    engine.set_segment_count(segments + 1);
+    if !engine.compute_details(start) {
+        engine.invalidate();
+        engine.on_path_changed(PathResult::NoPath);
+        return false;
+    }
+    engine.optimize();
+    engine.post_process();
+    engine.on_path_changed(if path_result {
+        PathResult::Complete
+    } else {
+        PathResult::Partial
+    });
+    path_result
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A fake engine: areas are numbers, each's parent and how in tables; every call logged.
+    #[derive(Default)]
+    struct Fake {
+        log: Vec<String>,
+        start: Option<usize>,
+        nearest: Option<usize>,
+        found: bool,
+        closest: Option<usize>,
+        parents: std::collections::HashMap<usize, usize>,
+        details: bool,
+        segments: Vec<(usize, usize, i32, Option<[f32; 3]>)>,
+        count: usize,
+    }
+
+    impl PathEngine for Fake {
+        type Position = [f32; 3];
+        fn invalidate(&mut self) {
+            self.log.push("Invalidate".into());
+        }
+        fn position(&mut self) -> [f32; 3] {
+            self.log.push("GetPosition".into());
+            [1.0, 2.0, 3.0]
+        }
+        fn start_area(&mut self) -> Option<usize> {
+            self.log.push("GetLastKnownArea".into());
+            self.start
+        }
+        fn nearest_area(&mut self, goal: &[f32; 3], reach: f32) -> Option<usize> {
+            self.log.push(format!("GetNearestNavArea {goal:?} {reach}"));
+            self.nearest
+        }
+        fn build_trivial_path(&mut self, goal: &[f32; 3]) {
+            self.log.push(format!("BuildTrivialPath {goal:?}"));
+        }
+        fn z_at(&mut self, area: usize, x: f32, y: f32) -> f32 {
+            self.log.push(format!("GetZ {area} {x} {y}"));
+            50.0
+        }
+        fn ground_height(&mut self, pos: &mut [f32; 3]) {
+            self.log.push("GetGroundHeight".into());
+            pos[2] = -5.0;
+        }
+        fn team(&mut self) -> i32 {
+            self.log.push("GetTeamNumber".into());
+            3
+        }
+        fn build_path(
+            &mut self,
+            start: usize,
+            goal_area: Option<usize>,
+            _goal: &[f32; 3],
+            team: i32,
+        ) -> (bool, Option<usize>) {
+            self.log
+                .push(format!("NavAreaBuildPath {start} {goal_area:?} {team}"));
+            (self.found, self.closest)
+        }
+        fn parent(&mut self, area: usize) -> Option<usize> {
+            self.parents.get(&area).copied()
+        }
+        fn parent_how(&mut self, area: usize) -> i32 {
+            area as i32 % 4
+        }
+        fn set_segment_count(&mut self, count: usize) {
+            self.count = count;
+            self.segments
+                .resize(count.max(self.segments.len()), (0, 0, 0, None));
+        }
+        fn set_area_segment(&mut self, i: usize, area: usize, how: i32) {
+            self.segments[i] = (i, area, how, None);
+        }
+        fn set_goal_segment(&mut self, i: usize, area: usize, pos: [f32; 3]) {
+            self.segments.resize(i + 1, (0, 0, 0, None));
+            self.segments[i] = (i, area, 9, Some(pos));
+            self.count = i + 1;
+        }
+        fn compute_details(&mut self, start: [f32; 3]) -> bool {
+            self.log.push(format!("ComputePathDetails {start:?}"));
+            self.details
+        }
+        fn optimize(&mut self) {
+            self.log.push("Optimize".into());
+        }
+        fn post_process(&mut self) {
+            self.log.push("PostProcess".into());
+        }
+        fn on_path_changed(&mut self, result: PathResult) {
+            self.log.push(format!("OnPathChanged {result:?}"));
+        }
+    }
+
+    const LIMITS: ComputeLimits = ComputeLimits {
+        max_segments: 256,
+        reach: 200.0,
+    };
+    const GOAL: [f32; 3] = [10.0, 20.0, 30.0];
+
+    /// A chain 1 <- 2 <- 3 <- 4 (4's parent 3, ...), searched from 1.
+    fn chained() -> Fake {
+        Fake {
+            start: Some(1),
+            nearest: Some(4),
+            found: true,
+            closest: Some(4),
+            parents: [(4, 3), (3, 2), (2, 1)].into_iter().collect(),
+            details: true,
+            ..Fake::default()
+        }
+    }
+
+    #[test]
+    fn test_compute_follows_the_sdks_order_to_a_complete_path() {
+        let mut fake = chained();
+        assert!(compute(&mut fake, &GOAL, LIMITS));
+        assert_eq!(
+            fake.log,
+            [
+                "Invalidate",
+                "GetPosition",
+                "GetLastKnownArea",
+                "GetNearestNavArea [10.0, 20.0, 30.0] 200",
+                "GetZ 4 10 20",
+                "GetTeamNumber",
+                "NavAreaBuildPath 1 Some(4) 3",
+                "ComputePathDetails [1.0, 2.0, 3.0]",
+                "Optimize",
+                "PostProcess",
+                "OnPathChanged Complete",
+            ]
+        );
+        assert_eq!(fake.count, 5, "four areas and the goal");
+        let areas: Vec<(usize, i32)> = fake.segments.iter().map(|s| (s.1, s.2)).collect();
+        assert_eq!(areas, [(1, 1), (2, 2), (3, 3), (4, 0), (4, 9)]);
+        assert_eq!(
+            fake.segments[4].3,
+            Some([10.0, 20.0, 50.0]),
+            "the goal on its area"
+        );
+    }
+
+    #[test]
+    fn test_compute_without_a_start_area_is_no_path() {
+        let mut fake = Fake::default();
+        assert!(!compute(&mut fake, &GOAL, LIMITS));
+        assert_eq!(
+            fake.log,
+            [
+                "Invalidate",
+                "GetPosition",
+                "GetLastKnownArea",
+                "OnPathChanged NoPath"
+            ]
+        );
+    }
+
+    #[test]
+    fn test_compute_in_the_goals_area_is_trivial() {
+        let mut fake = Fake {
+            nearest: Some(1),
+            ..chained()
+        };
+        assert!(compute(&mut fake, &GOAL, LIMITS));
+        assert_eq!(
+            fake.log.last().map(String::as_str),
+            Some("BuildTrivialPath [10.0, 20.0, 30.0]")
+        );
+        assert!(!fake.log.iter().any(|l| l.starts_with("NavAreaBuildPath")));
+    }
+
+    #[test]
+    fn test_compute_off_the_mesh_takes_the_ground_height() {
+        let mut fake = Fake {
+            nearest: None,
+            found: false,
+            ..chained()
+        };
+        assert!(!compute(&mut fake, &GOAL, LIMITS));
+        assert!(fake.log.contains(&"GetGroundHeight".to_owned()));
+        assert!(fake.log.contains(&"NavAreaBuildPath 1 None 3".to_owned()));
+        assert_eq!(fake.segments[4].3, Some([10.0, 20.0, -5.0]));
+        assert_eq!(
+            fake.log.last().map(String::as_str),
+            Some("OnPathChanged Partial")
+        );
+    }
+
+    #[test]
+    fn test_compute_with_no_closest_area_returns_false_and_tells_nothing() {
+        let mut fake = Fake {
+            closest: None,
+            ..chained()
+        };
+        assert!(!compute(&mut fake, &GOAL, LIMITS));
+        assert!(fake
+            .log
+            .last()
+            .is_some_and(|l| l.starts_with("NavAreaBuildPath")));
+    }
+
+    #[test]
+    fn test_compute_one_area_away_is_trivial_with_the_searchs_result() {
+        let mut fake = Fake {
+            closest: Some(1),
+            found: false,
+            ..chained()
+        };
+        assert!(!compute(&mut fake, &GOAL, LIMITS));
+        assert_eq!(
+            fake.log.last().map(String::as_str),
+            Some("BuildTrivialPath [10.0, 20.0, 30.0]")
+        );
+    }
+
+    #[test]
+    fn test_compute_whose_details_fail_is_invalidated_and_no_path() {
+        let mut fake = Fake {
+            details: false,
+            ..chained()
+        };
+        assert!(!compute(&mut fake, &GOAL, LIMITS));
+        let tail: Vec<&str> = fake.log.iter().rev().take(2).map(String::as_str).collect();
+        assert_eq!(tail, ["OnPathChanged NoPath", "Invalidate"]);
+    }
+
+    /// The chain is cut at MAX_PATH_SEGMENTS - 1 areas, its last ones kept, room left for the
+    /// goal.
+    #[test]
+    fn test_compute_cuts_a_long_chain_to_the_segments_it_has() {
+        let mut fake = Fake {
+            nearest: Some(400),
+            closest: Some(400),
+            parents: (2..=400).map(|a| (a, a - 1)).collect(),
+            ..chained()
+        };
+        assert!(compute(&mut fake, &GOAL, LIMITS));
+        assert_eq!(fake.count, 256);
+        assert_eq!(
+            fake.segments[0].1, 146,
+            "400 - 254: the 255 areas nearest the goal"
+        );
+        assert_eq!(fake.segments[254].1, 400);
+    }
 
     #[test]
     fn test_rel32_target_is_relative_to_the_instruction_s_end() {

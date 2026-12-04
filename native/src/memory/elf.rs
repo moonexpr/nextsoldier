@@ -11,6 +11,8 @@ use crate::memory::image::{u64_at, Image, Segment};
 use std::borrow::Cow;
 
 const SHT_RELA: u32 = 4;
+#[cfg(test)]
+const SHT_NOBITS: u32 = 8;
 /// The section types holding the program's own code and data: PROGBITS and the init, fini and
 /// preinit arrays. Not the linker's tables (relocations, symbols, hashes, `.dynamic`), whose
 /// words restate addresses the program holds.
@@ -129,6 +131,199 @@ pub fn from_segments(base: u64, parts: Vec<(Segment, &'static [u8])>) -> Image<'
     Image::new(base, parts)
 }
 
+/// The file as `parse_file` reads it, with what its static initialisers write replayed (the
+/// tests'): the words each `.init_array` function stores (`static_stores`) written into the
+/// writable parts, `.bss` (zero in the file) made one of them. GMod's Lua method tables are such
+/// words, so a reader of them can be held to the file (`lua_itanium`).
+#[cfg(test)]
+pub(crate) fn parse_file_initialized(bytes: &[u8]) -> Result<Image<'static>, ImageError> {
+    let image = parse_file(bytes)?;
+    let (headers, strings) = sections(bytes).ok_or(ImageError::NotElf)?;
+    let named = |wanted: &[u8]| headers.iter().find(|s| name(bytes, strings, s) == wanted);
+    let mut parts: Vec<(Segment, Cow<'static, [u8]>)> = image
+        .all()
+        .map(|(segment, bytes)| (*segment, Cow::Owned(bytes.to_vec())))
+        .collect();
+    if let Some(bss) = named(b".bss").filter(|s| s.kind == SHT_NOBITS) {
+        parts.push((
+            Segment {
+                rva: bss.address as usize,
+                size: bss.size,
+                executable: false,
+                writable: true,
+            },
+            Cow::Owned(vec![0; bss.size]),
+        ));
+    }
+    let initialisers: Vec<usize> = named(b".init_array")
+        .map(|array| {
+            (0..array.size / 8)
+                .filter_map(|i| image.word(array.address as usize + 8 * i))
+                .map(|word| word as usize)
+                .collect()
+        })
+        .unwrap_or_default();
+    for function in initialisers {
+        for (at, value) in static_stores(&image, function) {
+            let Some((segment, held)) = parts
+                .iter_mut()
+                .find(|(s, _)| s.writable && (s.rva..s.rva + s.size).contains(&at))
+            else {
+                continue;
+            };
+            let into = at - segment.rva;
+            if let Some(word) = held.to_mut().get_mut(into..into + 8) {
+                word.copy_from_slice(&value.to_le_bytes());
+            }
+        }
+    }
+    Ok(Image::from_parts(image.base, parts))
+}
+
+/// How much of a static initialiser is decoded: GMod's longest are a few kilobytes.
+#[cfg(test)]
+const INITIALISER: usize = 0x2_0000;
+
+/// The registers a call may change (SysV): rax, rcx, rdx, rsi, rdi, r8 to r11.
+#[cfg(test)]
+const CALLER_SAVED: [u8; 9] = [0, 1, 2, 6, 7, 8, 9, 10, 11];
+
+/// The 64-bit words the static initialiser at `function` stores at fixed addresses, in order: a
+/// `mov qword [rip+x], r64` whose register holds an address a `lea r64, [rip+y]` loaded (and no
+/// call or other write took since), or a `mov qword [rip+x], imm32`. Its body is decoded to its
+/// first return or jump (`x86::decode`), straight through, its branches not followed: GCC's
+/// initialisers of method tables run straight. Nothing where it does not decode.
+#[cfg(test)]
+fn static_stores(image: &Image, function: usize) -> Vec<(usize, u64)> {
+    use crate::memory::x86;
+    let Some(body) = image
+        .code_upto(function, INITIALISER)
+        .and_then(|code| x86::decode(code, function))
+    else {
+        return Vec::new();
+    };
+    let mut held: [Option<u64>; 16] = [None; 16];
+    let mut stores = Vec::new();
+    for instruction in &body {
+        match effect(instruction) {
+            Effect::Load(register, value) => held[register as usize] = Some(value),
+            Effect::Store(at, register) => {
+                if let Some(value) = held[register as usize] {
+                    stores.push((at, value));
+                }
+            }
+            Effect::Constant(at, value) => stores.push((at, value)),
+            Effect::Call => CALLER_SAVED.iter().for_each(|&r| held[r as usize] = None),
+            Effect::Writes(registers) => registers.iter().for_each(|&r| held[r as usize] = None),
+        }
+    }
+    stores
+}
+
+/// What one instruction does to the registers and words `static_stores` follows.
+#[cfg(test)]
+enum Effect {
+    /// `lea r64, [rip+x]`: the register holds x.
+    Load(u8, u64),
+    /// `mov qword [rip+x], r64`.
+    Store(usize, u8),
+    /// `mov qword [rip+x], imm32`, sign-extended.
+    Constant(usize, u64),
+    /// A call: the caller-saved registers are the callee's.
+    Call,
+    /// The general registers it may write (more than it does, never fewer).
+    Writes(Vec<u8>),
+}
+
+/// One instruction's effect, read from its bytes (`x86::Instruction`).
+#[cfg(test)]
+fn effect(instruction: &crate::memory::x86::Instruction) -> Effect {
+    use crate::memory::x86::Flow;
+    let bytes = &instruction.masked;
+    let mut at = 0;
+    while matches!(
+        bytes.get(at),
+        Some(0x66 | 0x67 | 0xF0 | 0xF2 | 0xF3 | 0x2E | 0x3E | 0x64 | 0x65)
+    ) {
+        at += 1;
+    }
+    let rex = match bytes.get(at) {
+        Some(&b) if b & 0xF0 == 0x40 => {
+            at += 1;
+            b
+        }
+        _ => 0,
+    };
+    let wide = rex & 8 != 0;
+    let Some(&opcode) = bytes.get(at) else {
+        return Effect::Writes(Vec::new());
+    };
+    let modrm = bytes.get(at + 1).copied().unwrap_or(0);
+    let reg = ((modrm >> 3) & 7) | ((rex & 4) << 1);
+    let rm = (modrm & 7) | ((rex & 1) << 3);
+    let direct = modrm >> 6 == 3;
+    let rip = modrm & 0xC7 == 0x05;
+    let target = instruction.target.map(|t| t as u64);
+    if instruction.flow == Flow::Call {
+        return Effect::Call;
+    }
+    match (opcode, target) {
+        (0x8D, Some(address)) if wide && rip => Effect::Load(reg, address),
+        (0x89, Some(address)) if wide && rip => Effect::Store(address as usize, reg),
+        (0xC7, Some(address)) if wide && rip => {
+            let imm = bytes
+                .len()
+                .checked_sub(4)
+                .and_then(|from| bytes.get(from..));
+            let value = imm
+                .and_then(|imm| imm.try_into().ok())
+                .map(|imm: [u8; 4]| i32::from_le_bytes(imm) as i64 as u64);
+            match value {
+                Some(value) => Effect::Constant(address as usize, value),
+                None => Effect::Writes(Vec::new()),
+            }
+        }
+        // stores, compares and tests write no register but where their r/m is one
+        (0x88 | 0x89 | 0xC6 | 0xC7 | 0x01 | 0x09 | 0x11 | 0x19 | 0x21 | 0x29 | 0x31, _)
+        | (0x80 | 0x81 | 0x83 | 0xC0 | 0xC1 | 0xD0..=0xD3 | 0xFE | 0xFF, _) => {
+            Effect::Writes(if direct { vec![rm] } else { Vec::new() })
+        }
+        (0x38..=0x3D | 0x84 | 0x85 | 0xA8 | 0xA9 | 0x50..=0x57 | 0x68 | 0x6A | 0x90, _) => {
+            Effect::Writes(Vec::new())
+        }
+        (0xB8..=0xBF | 0x58..=0x5F, _) => Effect::Writes(vec![(opcode & 7) | ((rex & 1) << 3)]),
+        (0x0F, _) => {
+            let second = bytes.get(at + 1).copied().unwrap_or(0);
+            let modrm = bytes.get(at + 2).copied().unwrap_or(0);
+            let reg = ((modrm >> 3) & 7) | ((rex & 4) << 1);
+            let rm = (modrm & 7) | ((rex & 1) << 3);
+            match second {
+                // SSE moves and arithmetic, prefetches and nops: no general register written
+                0x10..=0x1F | 0x28 | 0x29 | 0x2A | 0x2B | 0x2E | 0x2F | 0x51..=0x6F | 0xD6 => {
+                    Effect::Writes(Vec::new())
+                }
+                0x80..=0x8F => Effect::Writes(Vec::new()),
+                0x90..=0x9F => Effect::Writes(if modrm >> 6 == 3 {
+                    vec![rm]
+                } else {
+                    Vec::new()
+                }),
+                _ => Effect::Writes(if modrm >> 6 == 3 {
+                    vec![reg, rm]
+                } else {
+                    vec![reg]
+                }),
+            }
+        }
+        // whatever else has a ModRM may write its reg (and its r/m when that is a register);
+        // without one, rax and rdx (cdq, the string operations' and the like)
+        _ => Effect::Writes(match direct {
+            true => vec![reg, rm, 0, 2],
+            false => vec![reg, 0, 2],
+        }),
+    }
+}
+
 /// A hand-built ELF file for the tests: named sections at addresses, and RELATIVE relocations.
 #[cfg(test)]
 pub(crate) mod fixture {
@@ -143,7 +338,8 @@ pub(crate) mod fixture {
     /// What the file will hold.
     #[derive(Default)]
     pub(crate) struct Elf {
-        sections: Vec<(String, u64, Vec<u8>, u64)>,
+        /// (name, address, bytes, flags, type, size): a NOBITS section has no bytes, its size.
+        sections: Vec<(String, u64, Vec<u8>, u64, u32, usize)>,
         relative: Vec<(u64, u64)>,
     }
 
@@ -160,7 +356,32 @@ pub(crate) mod fixture {
             data: Vec<u8>,
             flags: u64,
         ) -> Elf {
-            self.sections.push((name.to_owned(), address, data, flags));
+            let size = data.len();
+            self.sections
+                .push((name.to_owned(), address, data, flags, 1, size));
+            self
+        }
+
+        /// A section of type `kind` (`.init_array`'s INIT_ARRAY, 14) `name` at `address`.
+        pub(crate) fn typed(
+            mut self,
+            name: &str,
+            address: u64,
+            data: Vec<u8>,
+            flags: u64,
+            kind: u32,
+        ) -> Elf {
+            let size = data.len();
+            self.sections
+                .push((name.to_owned(), address, data, flags, kind, size));
+            self
+        }
+
+        /// A NOBITS section (`.bss`) `name` at `address`, `size` bytes once loaded, none in the
+        /// file.
+        pub(crate) fn nobits(mut self, name: &str, address: u64, size: usize) -> Elf {
+            self.sections
+                .push((name.to_owned(), address, Vec::new(), WRITE, 8, size));
             self
         }
 
@@ -177,8 +398,8 @@ pub(crate) mod fixture {
             let mut names = vec![0u8];
             // (name, type, flags, address, offset, size)
             let mut headers = vec![(0usize, 0u32, 0u64, 0u64, 0usize, 0usize)];
-            for (name, address, data, flags) in &self.sections {
-                headers.push((names.len(), 1, *flags, *address, file.len(), data.len()));
+            for (name, address, data, flags, kind, size) in &self.sections {
+                headers.push((names.len(), *kind, *flags, *address, file.len(), *size));
                 names.extend_from_slice(name.as_bytes());
                 names.push(0);
                 file.extend_from_slice(data);
@@ -190,7 +411,7 @@ pub(crate) mod fixture {
                 .flat_map(u64::to_le_bytes)
                 .collect();
             // loaded, as a linker lays it: at an address past every section's
-            let end = self.sections.iter().map(|s| s.1 + s.2.len() as u64).max();
+            let end = self.sections.iter().map(|s| s.1 + s.5 as u64).max();
             let at = end.map_or(RELA_DYN, |end| end.next_multiple_of(0x1000).max(RELA_DYN));
             headers.push((names.len(), super::SHT_RELA, 2, at, file.len(), rela.len()));
             names.extend_from_slice(b".rela.dyn\0");
@@ -275,6 +496,103 @@ mod tests {
             image.word(super::fixture::RELA_DYN as usize + 16),
             None,
             "no part there"
+        );
+        Ok(())
+    }
+
+    /// `bytes` then `target`'s displacement from the instruction's end (`rest` after it).
+    fn rip(at: &mut usize, code: &mut Vec<u8>, bytes: &[u8], target: usize, rest: &[u8]) {
+        let end = *at + bytes.len() + 4 + rest.len();
+        code.extend_from_slice(bytes);
+        code.extend_from_slice(&((target as i64 - end as i64) as i32).to_le_bytes());
+        code.extend_from_slice(rest);
+        *at = end;
+    }
+
+    /// A static initialiser as GCC writes GMod's Lua method entries: the empty string kept in
+    /// rbx, a name and a function loaded by `lea` and stored, a constant stored; a value a call or
+    /// a write took from its register is not stored.
+    fn initialised_file() -> Vec<u8> {
+        let (text, name, empty, function, entry) = (0x1000, 0x3001, 0x3006, 0x1100, 0x5000);
+        let mut code = vec![0x55];
+        let mut at = text + 1;
+        rip(&mut at, &mut code, &[0x48, 0x8D, 0x1D], empty, &[]); // lea rbx, [rip+empty]
+        rip(&mut at, &mut code, &[0x48, 0x8D, 0x05], name, &[]); // lea rax, [rip+name]
+        rip(&mut at, &mut code, &[0x48, 0x89, 0x05], entry, &[]); // mov [rip+entry], rax
+        rip(&mut at, &mut code, &[0x48, 0x89, 0x1D], entry + 8, &[]); // mov [rip+entry+8], rbx
+        rip(&mut at, &mut code, &[0x48, 0x8D, 0x05], function, &[]); // lea rax, [rip+function]
+        rip(&mut at, &mut code, &[0xE8], function, &[]); // call: rax is the callee's now
+        rip(&mut at, &mut code, &[0x48, 0x89, 0x05], entry + 0x28, &[]); // not stored
+        rip(&mut at, &mut code, &[0x48, 0x8D, 0x0D], function, &[]); // lea rcx, [rip+function]
+        rip(&mut at, &mut code, &[0x48, 0x89, 0x0D], entry + 16, &[]); // mov [rip+entry+16], rcx
+        rip(
+            &mut at,
+            &mut code,
+            &[0x48, 0xC7, 0x05],
+            entry + 24,
+            &[7, 0, 0, 0],
+        ); // mov qword, 7
+        code.extend_from_slice(&[0x31, 0xDB]); // xor ebx, ebx
+        at += 2;
+        rip(&mut at, &mut code, &[0x48, 0x89, 0x1D], entry + 0x20, &[]); // rbx is 0: not stored
+        code.extend_from_slice(&[0x5D, 0xE9, 0, 0, 0, 0]); // pop rbp; jmp
+        code.resize(0x100, 0xCC);
+        code.push(0xC3); // the function, at 0x1100
+        Elf::new()
+            .section(".text", text as u64, code, CODE)
+            .typed(".init_array", 0x2000, vec![0; 8], WRITE, 14)
+            .section(
+                ".rodata",
+                0x3000,
+                b"\0Name\0\0".to_vec(),
+                super::fixture::READ,
+            )
+            .nobits(".bss", entry as u64, 0x40)
+            .relative(&[(0x2000, text as u64)])
+            .build()
+    }
+
+    #[test]
+    fn test_parse_file_initialized_writes_what_static_init_stores() -> Result<(), ImageError> {
+        let file = initialised_file();
+        let image = parse_file_initialized(&file)?;
+        assert_eq!(image.word(0x5000), Some(0x3001), "the name");
+        assert_eq!(
+            image.word(0x5008),
+            Some(0x3006),
+            "rbx, kept across the call"
+        );
+        assert_eq!(image.word(0x5010), Some(0x1100), "the function");
+        assert_eq!(image.word(0x5018), Some(7), "a constant");
+        assert_eq!(image.word(0x5020), Some(0), "rbx written over");
+        assert_eq!(image.word(0x5028), Some(0), "rax, the callee's");
+        assert!(image.segments().any(|s| s.rva == 0x5000 && s.writable));
+        assert_eq!(
+            crate::memory::lua_itanium::methods(&image, "Name"),
+            vec![0x1100]
+        );
+        assert_eq!(
+            parse_file(&file)?.word(0x5000),
+            None,
+            ".bss is not in the file"
+        );
+        Ok(())
+    }
+
+    /// GMod's own: the Lua method tables rebuilt from server.so's static init hold the entries
+    /// the running process holds (`live.py`, `bss.py` of the experiments).
+    #[test]
+    fn test_parse_file_initialized_rebuilds_gmods_lua_method_tables() -> Result<(), ImageError> {
+        let Some(bytes) = crate::memory::image::server_so() else {
+            return Ok(());
+        };
+        let image = parse_file_initialized(&bytes)?;
+        let methods = |name| crate::memory::lua_itanium::methods(&image, name);
+        assert_eq!(methods("GetCostSoFar"), vec![0xC5_BE50]);
+        assert_eq!(methods("Compute"), vec![0x10D_82F0]);
+        assert_eq!(
+            methods("ComputeAdjacentConnectionHeightChange"),
+            vec![0xC5_B530]
         );
         Ok(())
     }

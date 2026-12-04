@@ -1,9 +1,10 @@
 //! linux64's parts beside the core: its reach (`nb_body::reach_itanium`), which the core's entity
 //! reads, a soldier's head and its drive stand on; the components' classes (slice 4 of
 //! `docs/nextbot2-linux-plan.md`); `engine.TraceLine`, bound where util.TraceLine's clip to the
-//! players is found; and each part win64 binds (`win64`) that Linux does not yet, published
-//! refused as `<Part>Refused`, saying which slice binds it, its functions left unset, so Lua's
-//! `if engine.X then` falls back as it does where a GMod update broke a part.
+//! players is found; the path cost's direct reads of the areas and the path compute's parts
+//! (slice 6). A part that does not read is published refused as `<Part>Refused`, saying why, its
+//! functions left unset, so Lua's `if engine.X then` falls back as it does where a GMod update
+//! broke a part.
 
 use super::*;
 use crate::memory::image::Image;
@@ -13,9 +14,6 @@ pub(super) unsafe fn server_image() -> Result<Image<'static>, String> {
     let module = crate::sys::linux::loaded(c"server.so").map_err(|e| e.to_string())?;
     Ok(crate::memory::elf::from_segments(module.base, module.parts))
 }
-
-/// The plan this binding is built to.
-const PLAN: &str = "addons/nextsoldier/docs/nextbot2-linux-plan.md";
 
 /// linux64's reach, its addresses absolute in the running server: the entity's fields from the
 /// datamaps, held to the Lua methods' calls, and the setter of a player's eyes SetEyeAngles
@@ -34,30 +32,31 @@ pub(super) fn components(image: &Image) -> Result<usize, String> {
     crate::memory::actor_layout::read_itanium(image).map(|c| image.base as usize + c.lua_vision)
 }
 
-/// Each part not bound on Linux yet: the key it is refused under, what it leaves unset, and the
-/// slice of the plan that binds it.
-pub(super) const REFUSED: [(&CStr, &str, u8); 1] = [(
-    c"ComputePathRefused",
-    "the engine's own path compute (ComputePath)",
-    6,
-)];
-
-/// Why a part is refused, as Lua reads it.
-pub(super) fn refusal(what: &str, slice: u8) -> String {
-    format!("{what}: not bound on Linux yet (slice {slice} of {PLAN})")
+/// The path cost's direct reads of the engine's areas, held to GMod's NavArea Lua methods
+/// (`area_layout::read_itanium`); or why not (`path_cost.DirectRefused`).
+pub(super) fn areas(image: &Image) -> Result<crate::memory::area_layout::AreaLayout, String> {
+    crate::memory::area_layout::read_itanium(image)
 }
 
-/// The path cost's direct reads of the engine's areas: slice 6, so refused
-/// (`path_cost.DirectRefused`).
-pub(super) unsafe fn read_paths(_: &Image) {
-    crate::nb_locomotion::path_cost_bind::set_direct(
-        0,
-        Err(refusal("the engine's areas read directly", 6)),
-    );
+/// GMod's Path:Compute and the parts of the SDK's Path::Compute GCC inlined into it
+/// (`path_compute_itanium::read`); or why not (`ComputePathRefused`).
+pub(super) fn compute(
+    image: &Image,
+) -> Result<crate::nb_locomotion::path_compute_itanium::ComputeItanium, String> {
+    crate::nb_locomotion::path_compute_itanium::read(image)
 }
 
-/// How many fields `publish` sets: the refusals, `TraceLine` or its refusal, and the reach's.
-pub(super) const PUBLISHED: usize = REFUSED.len() + 2;
+/// Sets the path cost's direct reads (`areas`) and the path compute's parts (`compute`),
+/// absolute in the running server.
+pub(super) unsafe fn read_paths(image: &Image) {
+    let base = image.base as usize;
+    crate::nb_locomotion::path_cost_bind::set_direct(base, areas(image));
+    crate::nb_locomotion::path_compute_bind::set_layout(base, compute(image));
+}
+
+/// How many fields `publish` sets: `TraceLine` or its refusal, the reach's refusal, and
+/// `ComputePath` or its refusal.
+pub(super) const PUBLISHED: usize = 3;
 
 /// The key `engine.TraceLine`'s refusal is published under.
 const TRACE_LINE_REFUSED: &CStr = c"TraceLineRefused";
@@ -82,8 +81,8 @@ pub(super) fn trace_line_part(
     }
 }
 
-/// `engine.TraceLine` or why not, then every part not bound yet refused, on the engine table at
-/// the top of the stack; and the reach's refusal, where it did not read.
+/// `engine.TraceLine` or why not, on the engine table at the top of the stack; the reach's
+/// refusal, where it did not read; and `ComputePath` or why not (`path_compute_bind::provide`).
 pub(super) unsafe fn publish(l: L) {
     match trace_line_part(&crate::engine::binding().util_line) {
         TraceLinePart::Bound(function) => set_function(l, c"TraceLine", function),
@@ -92,14 +91,11 @@ pub(super) unsafe fn publish(l: L) {
             (api().setfield)(l, -2, key.as_ptr());
         }
     }
-    for (key, what, slice) in REFUSED {
-        push_str(l, &refusal(what, slice));
-        (api().setfield)(l, -2, key.as_ptr());
-    }
     if let Err(why) = &crate::engine::binding().reach {
         push_str(l, why);
         (api().setfield)(l, -2, c"ReachRefused".as_ptr());
     }
+    crate::nb_locomotion::path_compute_bind::provide(l);
 }
 
 #[cfg(test)]
@@ -138,23 +134,33 @@ mod tests {
         Ok(())
     }
 
-    /// Each refusal names its part's functions and the slice that binds them.
+    /// Path:Compute's parts are read from the server (`path_compute_itanium::read`), so
+    /// ComputePath binds; a file without the methods' tables refuses them.
     #[test]
-    fn test_refused_names_each_part_and_its_slice() {
-        let keys: Vec<&str> = REFUSED
-            .iter()
-            .map(|(key, _, _)| key.to_str().unwrap_or_default())
-            .collect();
-        assert_eq!(
-            keys,
-            ["ComputePathRefused"],
-            "bot players are bound (slice 5)"
-        );
-        let why = refusal("the engine's own path compute (ComputePath)", 6);
-        assert!(
-            why.contains("ComputePath") && why.contains("slice 6"),
-            "{why}"
-        );
-        assert!(why.contains("nextbot2-linux-plan.md"), "{why}");
+    fn test_compute_is_read_from_the_servers_lua_methods() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let Some(file) = crate::memory::image::server_so() else {
+            return Ok(());
+        };
+        let image = crate::memory::elf::parse_file_initialized(&file)?;
+        assert_eq!(compute(&image)?.build_path, 0x10D_B1B0);
+        let plain = crate::memory::elf::parse_file(&file)?;
+        assert!(compute(&plain).is_err());
+        Ok(())
+    }
+
+    /// The path cost's areas are read from the server, its getter and fields as the Lua methods
+    /// have them (`area_layout::read_itanium`); a file without the methods' tables refuses them.
+    #[test]
+    fn test_areas_are_read_from_the_servers_lua_methods() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let Some(file) = crate::memory::image::server_so() else {
+            return Ok(());
+        };
+        let image = crate::memory::elf::parse_file_initialized(&file)?;
+        assert_eq!(areas(&image)?.get_area, 0xC5_6110);
+        let plain = crate::memory::elf::parse_file(&file)?;
+        assert!(areas(&plain).is_err());
+        Ok(())
     }
 }

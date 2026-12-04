@@ -335,6 +335,19 @@ pub fn decode(code: &[u8], rva: usize) -> Option<Vec<Instruction>> {
     }
 }
 
+/// The instructions of `code` (at `rva`) straight through, past jumps and returns, to where
+/// the bytes end or an instruction is not one this decoder knows: for a body whose branches
+/// lead forward to code read in the same pass (a function GCC laid out with its cold paths after).
+pub fn decode_through(code: &[u8], rva: usize) -> Vec<Instruction> {
+    let mut body = Vec::new();
+    let mut at = 0;
+    while let Some(instruction) = code.get(at..).and_then(|rest| decode_one(rest, rva + at)) {
+        at += instruction.masked.len();
+        body.push(instruction);
+    }
+    body
+}
+
 /// The longest an x86 instruction may be.
 const MAX_LENGTH: usize = 15;
 
@@ -757,6 +770,23 @@ mod tests {
         0x48, 0xC7, 0x47, 0x10, 0x00, 0x00, 0x00, 0x00, 0xC7, 0x47, 0x18, 0x01, 0x00, 0x00, 0x00,
         0xC7, 0x07, 0x00, 0x00, 0x00, 0x00, 0x5D, 0xC3,
     ];
+
+    /// A body read straight through its jumps and returns, to where the bytes end or stop
+    /// decoding: the code after an unconditional jump (a branch's target) is kept.
+    #[test]
+    fn test_decode_through_reads_past_jumps_to_the_end() {
+        // jmp +2; ret; int3; nop; then a cut-short call
+        let code = [0xEB, 0x02, 0xC3, 0xCC, 0x90, 0xE8, 0x00];
+        let body = decode_through(&code, 0x100);
+        let rvas: Vec<usize> = body.iter().map(|i| i.rva).collect();
+        assert_eq!(rvas, [0x100, 0x102, 0x103, 0x104]);
+        assert_eq!(body[0].flow, Flow::Jump);
+        assert_eq!(body[0].target, Some(0x104));
+        assert!(
+            decode_through(&[0xC4, 0xE2], 0).is_empty(),
+            "VEX is not decoded"
+        );
+    }
 
     #[test]
     fn test_decode_reads_a_gcc_body_to_its_ret() -> Result<(), &'static str> {

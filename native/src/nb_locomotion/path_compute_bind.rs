@@ -13,11 +13,25 @@
 //! closed area refused, a step into a factored one scaled.
 //! As GMod's own method does, it refuses a path already computing, marks it computing, calls the
 //! path's method after, and deletes it then where Lua deleted it meanwhile.
+//!
+//! On win64 the engine's `Path::Compute` is called. On linux64 GCC inlined it into GMod's method,
+//! so the SDK's own is run (`path_compute::compute`) over the engine's parts
+//! (`path_compute_itanium`), our cost handed to the engine's `NavAreaBuildPath` as GMod's
+//! inlined code hands it Lua's.
 
 use crate::engine::{binding, entity_at};
 use crate::memory::hook::guard;
+#[cfg(windows)]
 use crate::memory::layout::{INEXTBOT_OFFSET, PLAYER_INEXTBOT_OFFSET};
+#[cfg(windows)]
 use crate::nb_locomotion::path_compute::ComputeLayout;
+#[cfg(target_os = "linux")]
+use crate::nb_locomotion::path_compute::{compute, ComputeLimits, PathEngine, PathResult};
+#[cfg(target_os = "linux")]
+use crate::nb_locomotion::path_compute_itanium::{
+    ComputeItanium, NUM_TRAVERSE_TYPES, ON_GROUND, SEGMENT_AREA, SEGMENT_HOW, SEGMENT_LADDER,
+    SEGMENT_POS, SEGMENT_TYPE,
+};
 use crate::nb_locomotion::path_cost::{
     base_price, link_length, past_bound, rise_extra, Limits, IMPASSABLE,
 };
@@ -30,12 +44,14 @@ use std::sync::OnceLock;
 
 type GetUserdata = unsafe extern "C" fn(*const c_void, c_int) -> *mut u8;
 type GetVector = unsafe extern "C" fn(c_int) -> *const [f32; 3];
+#[cfg(windows)]
 type Compute =
     unsafe extern "C" fn(*mut u8, *mut u8, *const [f32; 3], *mut NativeCost, f32, bool) -> bool;
 type Operator =
     unsafe extern "C" fn(*mut NativeCost, *const u8, *const u8, *const u8, *const u8, f32) -> f32;
 
 /// GMod's Path:Compute as the binding read it.
+#[cfg(windows)]
 struct Engine {
     get_userdata: GetUserdata,
     path_type: *const c_void,
@@ -44,7 +60,8 @@ struct Engine {
     layout: ComputeLayout,
 }
 
-// SAFETY: the addresses are server.dll's, read once at bind and only called on the game's thread.
+// SAFETY: the addresses are the server binary's (either platform's Engine), read once at bind
+// and only called on the game's thread.
 unsafe impl Send for Engine {}
 unsafe impl Sync for Engine {}
 
@@ -54,6 +71,7 @@ static ENGINE: OnceLock<Result<Engine, String>> = OnceLock::new();
 ///
 /// # Safety
 /// `base` is server.dll's load address, the layout read from that same image.
+#[cfg(windows)]
 pub(crate) unsafe fn set_layout(base: usize, layout: Result<ComputeLayout, String>) {
     let engine = layout.map(|layout| Engine {
         get_userdata: std::mem::transmute::<usize, GetUserdata>(base + layout.get_userdata),
@@ -63,6 +81,328 @@ pub(crate) unsafe fn set_layout(base: usize, layout: Result<ComputeLayout, Strin
         layout,
     });
     let _ = ENGINE.set(engine);
+}
+
+/// `CNavMesh::GetNearestNavArea(this, pos, anyZ, maxDist, checkLOS, checkGround, team)`.
+#[cfg(target_os = "linux")]
+type Nearest =
+    unsafe extern "C" fn(*mut u8, *const [f32; 3], bool, f32, bool, bool, c_int) -> *mut u8;
+/// `CNavArea::GetZ(this, x, y)`.
+#[cfg(target_os = "linux")]
+type GetZ = unsafe extern "C" fn(*const u8, f32, f32) -> f32;
+/// `CNavMesh::GetGroundHeight(this, pos, height, normal)`.
+#[cfg(target_os = "linux")]
+type GroundHeight = unsafe extern "C" fn(*mut u8, *const [f32; 3], *mut f32, *mut [f32; 3]) -> bool;
+/// `CBaseEntity::GetTeamNumber(this)`.
+#[cfg(target_os = "linux")]
+type TeamNumber = unsafe extern "C" fn(*mut u8) -> c_int;
+/// `NavAreaBuildPath<IPathCost>(start, goalArea, goalPos, costFunc, closest, maxPathLength,
+/// teamID, ignoreNavBlockers)`.
+#[cfg(target_os = "linux")]
+type BuildPath = unsafe extern "C" fn(
+    *mut u8,
+    *mut u8,
+    *const [f32; 3],
+    *mut NativeCost,
+    *mut *mut u8,
+    f32,
+    c_int,
+    bool,
+) -> bool;
+/// `Path::BuildTrivialPath(this, bot, goal)` and `Path::ComputePathDetails(this, bot, start)`.
+#[cfg(target_os = "linux")]
+type PathTo = unsafe extern "C" fn(*mut u8, *mut u8, *const [f32; 3]) -> bool;
+/// `Path::Optimize(this, bot)`.
+#[cfg(target_os = "linux")]
+type Optimize = unsafe extern "C" fn(*mut u8, *mut u8);
+/// `Path::PostProcess(this)`, and the virtuals taking the object alone.
+#[cfg(target_os = "linux")]
+type Method = unsafe extern "C" fn(*mut u8);
+/// The virtuals answering a pointer: `INextBot::GetPosition`, `INextBot::GetEntity`,
+/// `CBaseCombatCharacter::GetLastKnownArea`.
+#[cfg(target_os = "linux")]
+type Getter = unsafe extern "C" fn(*mut u8) -> *mut u8;
+/// `Path::OnPathChanged(this, bot, result)`.
+#[cfg(target_os = "linux")]
+type OnPathChanged = unsafe extern "C" fn(*mut u8, *mut u8, c_int);
+
+/// GMod's Path:Compute and the parts of the SDK's Path::Compute it inlined, as the binding read
+/// them, absolute.
+#[cfg(target_os = "linux")]
+struct Engine {
+    get_userdata: GetUserdata,
+    path_type: *const c_void,
+    get_vector: GetVector,
+    /// `TheNavMesh`: the static holding the mesh, read each search.
+    nav_mesh: *const *mut u8,
+    nearest: Nearest,
+    get_z: GetZ,
+    ground_height: GroundHeight,
+    team_number: TeamNumber,
+    build_path: BuildPath,
+    build_trivial_path: PathTo,
+    compute_details: PathTo,
+    optimize: Optimize,
+    post_process: Method,
+    layout: ComputeItanium,
+}
+
+/// The binding's word on GMod's Path:Compute and the parts it inlined
+/// (`path_compute_itanium::read` over server.so at `base`).
+///
+/// # Safety
+/// `base` is server.so's load address, the layout read from that same image.
+#[cfg(target_os = "linux")]
+pub(crate) unsafe fn set_layout(base: usize, layout: Result<ComputeItanium, String>) {
+    let engine = layout.map(|layout| Engine {
+        get_userdata: std::mem::transmute::<usize, GetUserdata>(base + layout.get_userdata),
+        path_type: (base + layout.path_type) as *const c_void,
+        get_vector: std::mem::transmute::<usize, GetVector>(base + layout.get_vector),
+        nav_mesh: (base + layout.nav_mesh) as *const *mut u8,
+        nearest: std::mem::transmute::<usize, Nearest>(base + layout.nearest),
+        get_z: std::mem::transmute::<usize, GetZ>(base + layout.get_z),
+        ground_height: std::mem::transmute::<usize, GroundHeight>(base + layout.ground_height),
+        team_number: std::mem::transmute::<usize, TeamNumber>(base + layout.team_number),
+        build_path: std::mem::transmute::<usize, BuildPath>(base + layout.build_path),
+        build_trivial_path: std::mem::transmute::<usize, PathTo>(base + layout.build_trivial_path),
+        compute_details: std::mem::transmute::<usize, PathTo>(base + layout.compute_details),
+        optimize: std::mem::transmute::<usize, Optimize>(base + layout.optimize),
+        post_process: std::mem::transmute::<usize, Method>(base + layout.post_process),
+        layout,
+    });
+    let _ = ENGINE.set(engine);
+}
+
+/// The virtual at byte offset `offset` of `object`'s vtable.
+///
+/// # Safety
+/// `object` is a live polymorphic object whose vtable reaches `offset`.
+#[cfg(target_os = "linux")]
+unsafe fn virtual_at(object: *mut u8, offset: usize) -> usize {
+    *(*(object as *const *const u8)).add(offset).cast::<usize>()
+}
+
+/// One search's path, bot and cost: what the SDK's Path::Compute runs on (`path_compute`),
+/// each step the engine's own part.
+#[cfg(target_os = "linux")]
+struct ItaniumPath<'a> {
+    engine: &'a Engine,
+    path: *mut u8,
+    bot: *mut u8,
+    cost: *mut NativeCost,
+}
+
+#[cfg(target_os = "linux")]
+impl ItaniumPath<'_> {
+    /// `bot->GetEntity()`.
+    fn entity(&mut self) -> *mut u8 {
+        // SAFETY: `bot` is the live INextBot `next_bot` found; `get_entity` its vtable's offset.
+        unsafe {
+            let get: Getter =
+                std::mem::transmute(virtual_at(self.bot, self.engine.layout.get_entity));
+            get(self.bot)
+        }
+    }
+
+    /// The path's segment `i`, under `max_segments` (`compute` stops the chain short of it).
+    fn segment(&self, i: usize) -> *mut u8 {
+        let layout = &self.engine.layout;
+        debug_assert!(i < layout.max_segments);
+        // SAFETY: `path` is a live Path; segment `i` lies within its `m_path` array.
+        unsafe { self.path.add(layout.segments + i * layout.stride) }
+    }
+
+    /// `mesh` the nav mesh, TheNavMesh read now.
+    fn mesh(&self) -> *mut u8 {
+        // SAFETY: `nav_mesh` is server.so's static, set once the mesh exists, before any bot.
+        unsafe { *self.engine.nav_mesh }
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl PathEngine for ItaniumPath<'_> {
+    type Position = *const [f32; 3];
+
+    fn invalidate(&mut self) {
+        // SAFETY: `path` is the live Path GMod's userdata held; `invalidate` its vtable's offset.
+        unsafe {
+            let call: Method =
+                std::mem::transmute(virtual_at(self.path, self.engine.layout.invalidate));
+            call(self.path);
+        }
+    }
+
+    fn position(&mut self) -> Self::Position {
+        // SAFETY: `bot` is the live INextBot; `get_position` its vtable's offset.
+        unsafe {
+            let get: Getter =
+                std::mem::transmute(virtual_at(self.bot, self.engine.layout.get_position));
+            get(self.bot) as *const [f32; 3]
+        }
+    }
+
+    fn start_area(&mut self) -> Option<usize> {
+        let entity = self.entity();
+        // SAFETY: `entity` is the bot's own, a CBaseCombatCharacter; `last_known_area` its
+        // vtable's offset.
+        let area = unsafe {
+            let get: Getter =
+                std::mem::transmute(virtual_at(entity, self.engine.layout.last_known_area));
+            get(entity)
+        };
+        (!area.is_null()).then_some(area as usize)
+    }
+
+    fn nearest_area(&mut self, goal: &[f32; 3], reach: f32) -> Option<usize> {
+        // SAFETY: the mesh is live and `nearest` its GetNearestNavArea, called as GMod's
+        // inlined code calls it: any z, line of sight and ground checked, any team (-2).
+        let area = unsafe { (self.engine.nearest)(self.mesh(), goal, true, reach, true, true, -2) };
+        (!area.is_null()).then_some(area as usize)
+    }
+
+    fn build_trivial_path(&mut self, goal: &[f32; 3]) {
+        // SAFETY: `path` and `bot` are live; the function is Path::BuildTrivialPath.
+        unsafe { (self.engine.build_trivial_path)(self.path, self.bot, goal) };
+    }
+
+    fn z_at(&mut self, area: usize, x: f32, y: f32) -> f32 {
+        // SAFETY: `area` is the mesh's, as GetNearestNavArea answered it.
+        unsafe { (self.engine.get_z)(area as *const u8, x, y) }
+    }
+
+    fn ground_height(&mut self, pos: &mut [f32; 3]) {
+        let pos: *mut [f32; 3] = pos;
+        // SAFETY: the mesh is live; its height written to the position's own z, no normal, as
+        // GMod's inlined code passes them.
+        unsafe {
+            (self.engine.ground_height)(
+                self.mesh(),
+                pos,
+                pos.cast::<f32>().add(2),
+                std::ptr::null_mut(),
+            )
+        };
+    }
+
+    fn team(&mut self) -> i32 {
+        let entity = self.entity();
+        // SAFETY: `entity` is the bot's own; the function is CBaseEntity::GetTeamNumber.
+        unsafe { (self.engine.team_number)(entity) }
+    }
+
+    fn build_path(
+        &mut self,
+        start: usize,
+        goal_area: Option<usize>,
+        goal: &[f32; 3],
+        team: i32,
+    ) -> (bool, Option<usize>) {
+        let mut closest = std::ptr::null_mut();
+        let goal_area = goal_area.map_or(std::ptr::null_mut(), |area| area as *mut u8);
+        // SAFETY: the areas are the mesh's; `cost` our live IPathCost, its vtable first; no
+        // length limit and nav blockers heeded, as GMod's inlined code calls it.
+        let found = unsafe {
+            (self.engine.build_path)(
+                start as *mut u8,
+                goal_area,
+                goal,
+                self.cost,
+                &mut closest,
+                0.0,
+                team,
+                false,
+            )
+        };
+        (found, (!closest.is_null()).then_some(closest as usize))
+    }
+
+    fn parent(&mut self, area: usize) -> Option<usize> {
+        // SAFETY: `area` is the mesh's; `parent` its m_parent.
+        let parent: usize = unsafe { field(area as *const u8, self.engine.layout.parent) };
+        (parent != 0).then_some(parent)
+    }
+
+    fn parent_how(&mut self, area: usize) -> i32 {
+        // SAFETY: `area` is the mesh's; `parent_how` its m_parentHow.
+        unsafe { field(area as *const u8, self.engine.layout.parent_how) }
+    }
+
+    fn set_segment_count(&mut self, count: usize) {
+        // SAFETY: `path` is live; `segment_count` its m_segmentCount, an int.
+        unsafe {
+            self.path
+                .add(self.engine.layout.segment_count)
+                .cast::<c_int>()
+                .write_unaligned(count as c_int)
+        };
+    }
+
+    fn set_area_segment(&mut self, i: usize, area: usize, how: i32) {
+        let segment = self.segment(i);
+        // SAFETY: `segment` is within the path's array; the fields the SDK's Segment's.
+        unsafe {
+            segment
+                .add(SEGMENT_AREA)
+                .cast::<usize>()
+                .write_unaligned(area);
+            segment.add(SEGMENT_HOW).cast::<i32>().write_unaligned(how);
+            segment
+                .add(SEGMENT_TYPE)
+                .cast::<i32>()
+                .write_unaligned(ON_GROUND);
+        }
+    }
+
+    fn set_goal_segment(&mut self, i: usize, area: usize, pos: [f32; 3]) {
+        let segment = self.segment(i);
+        // SAFETY: as `set_area_segment`.
+        unsafe {
+            segment
+                .add(SEGMENT_AREA)
+                .cast::<usize>()
+                .write_unaligned(area);
+            segment
+                .add(SEGMENT_POS)
+                .cast::<[f32; 3]>()
+                .write_unaligned(pos);
+            segment
+                .add(SEGMENT_LADDER)
+                .cast::<usize>()
+                .write_unaligned(0);
+            segment
+                .add(SEGMENT_HOW)
+                .cast::<i32>()
+                .write_unaligned(NUM_TRAVERSE_TYPES);
+            segment
+                .add(SEGMENT_TYPE)
+                .cast::<i32>()
+                .write_unaligned(ON_GROUND);
+        }
+    }
+
+    fn compute_details(&mut self, start: Self::Position) -> bool {
+        // SAFETY: `path` and `bot` are live; `start` the bot's own position.
+        unsafe { (self.engine.compute_details)(self.path, self.bot, start) }
+    }
+
+    fn optimize(&mut self) {
+        // SAFETY: `path` and `bot` are live; the function is Path::Optimize.
+        unsafe { (self.engine.optimize)(self.path, self.bot) };
+    }
+
+    fn post_process(&mut self) {
+        // SAFETY: `path` is live; the function is Path::PostProcess.
+        unsafe { (self.engine.post_process)(self.path) };
+    }
+
+    fn on_path_changed(&mut self, result: PathResult) {
+        // SAFETY: `path` and `bot` are live; `on_path_changed` the path's vtable's offset.
+        unsafe {
+            let call: OnPathChanged =
+                std::mem::transmute(virtual_at(self.path, self.engine.layout.on_path_changed));
+            call(self.path, self.bot, result as c_int);
+        }
+    }
 }
 
 /// Our IPathCost: the vtable the engine calls through, then what pricing a link needs.
@@ -408,14 +748,68 @@ unsafe fn next_bot(l: L, index: c_int) -> *mut u8 {
             format!("ComputePath: entity {entindex} is not a NextBot"),
         );
     }
+    #[cfg(windows)]
+    let (bot_offset, player_offset) = (INEXTBOT_OFFSET, PLAYER_INEXTBOT_OFFSET);
+    #[cfg(target_os = "linux")]
+    let (bot_offset, player_offset) = (b.nextbot_offset, b.player_nextbot_offset);
     match *(entity as *const usize) {
-        vtable if vtable == b.bot_vtable => (entity + INEXTBOT_OFFSET) as *mut u8,
-        vtable if vtable == b.player_vtable => (entity + PLAYER_INEXTBOT_OFFSET) as *mut u8,
+        vtable if vtable == b.bot_vtable => (entity + bot_offset) as *mut u8,
+        vtable if vtable == b.player_vtable => (entity + player_offset) as *mut u8,
         _ => raise_where(
             l,
             format!("ComputePath: entity {entindex} is not a NextBot"),
         ),
     }
+}
+
+/// The search: server.dll's own Path::Compute.
+#[cfg(windows)]
+unsafe fn run(
+    engine: &Engine,
+    path: *mut u8,
+    bot: *mut u8,
+    goal: *const [f32; 3],
+    cost: &mut NativeCost,
+) -> bool {
+    (engine.compute)(path, bot, goal, cost, 0.0, true)
+}
+
+/// The search: the SDK's Path::Compute over server.so's parts (`ItaniumPath`).
+#[cfg(target_os = "linux")]
+unsafe fn run(
+    engine: &Engine,
+    path: *mut u8,
+    bot: *mut u8,
+    goal: *const [f32; 3],
+    cost: &mut NativeCost,
+) -> bool {
+    let limits = ComputeLimits {
+        max_segments: engine.layout.max_segments,
+        reach: engine.layout.reach,
+    };
+    let mut steps = ItaniumPath {
+        engine,
+        path,
+        bot,
+        cost,
+    };
+    compute(&mut steps, &*goal, limits)
+}
+
+/// Deletes the path as Lua's delete would have: MSVC's scalar deleting destructor, slot 0,
+/// told to free.
+#[cfg(windows)]
+unsafe fn delete(vtable: *const usize, path: *mut u8) {
+    let delete: unsafe extern "C" fn(*mut u8, c_int) = std::mem::transmute(*vtable);
+    delete(path, 1);
+}
+
+/// Deletes the path as Lua's delete would have: Itanium's deleting destructor (D0), slot 1,
+/// as GMod's method calls it.
+#[cfg(target_os = "linux")]
+unsafe fn delete(vtable: *const usize, path: *mut u8) {
+    let delete: unsafe extern "C" fn(*mut u8) = std::mem::transmute(*vtable.add(1));
+    delete(path);
 }
 
 /// engine.ComputePath(path, bot, goal, spec) -> whether it found the goal.
@@ -536,7 +930,7 @@ unsafe extern "C-unwind" fn compute_path(l: L) -> c_int {
     path.add(layout.computing)
         .cast::<f32>()
         .write_unaligned(1.0);
-    let found = (engine.compute)(path, bot, goal, &mut cost, 0.0, true);
+    let found = run(engine, path, bot, goal, &mut cost);
     path.add(layout.computing)
         .cast::<f32>()
         .write_unaligned(0.0);
@@ -544,8 +938,7 @@ unsafe extern "C-unwind" fn compute_path(l: L) -> c_int {
     let after: unsafe extern "C" fn(*mut u8) = std::mem::transmute(*vtable.add(layout.after / 8));
     after(path);
     if field::<f32>(path, layout.doomed) != 0.0 {
-        let delete: unsafe extern "C" fn(*mut u8, c_int) = std::mem::transmute(*vtable);
-        delete(path, 1);
+        delete(vtable, path);
     }
     if let Some(error) = cost.error {
         raise_where(l, format!("ComputePath: {error}"));
