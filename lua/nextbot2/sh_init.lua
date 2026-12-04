@@ -72,6 +72,8 @@ LoadServer("nextbot2/body/watching.lua")
 -- A walker's path delegate: TF2's PathFollower for a body that is not a NextBot (a bot player),
 -- following a route and handing each tick's point to its walker's locomotion
 LoadServer("nextbot2/locomotion/path_delegate.lua")
+-- and the route it follows over the nav mesh, planned in Lua (Path:Compute plans for a NextBot)
+LoadServer("nextbot2/locomotion/nav_route.lua")
 
 -- Extensions to GMod's libraries: the nav mesh's sprint jumps and ladders, and Path's
 -- followers calibrated by pursuit mode (each installs itself on the server).
@@ -116,6 +118,8 @@ Load("nextbot2/player/usercmd.lua")
 Load("nextbot2/player/commands.lua")
 Load("nextbot2/player/actors.lua")
 Load("nextbot2/player/base_nextbot_player.lua")
+-- the bot player any gamemode can put in the game, walking where it is sent (nb2_walker_*)
+LoadServer("nextbot2/player/nextbot_walker.lua")
 
 -- What its bots reach the game through, on the server: the engine's bot players where the binary
 -- is bound, else plain ones run from Lua alone
@@ -128,4 +132,11 @@ if SERVER then
 		RunConCommand = concommand.Run,
 		AddHook = hook.Add,
 	})
+	nextbot2.player.nextbot_walker.InstallCommands(
+		concommand.Add,
+		function(ply) return not IsValid(ply) or ply:IsSuperAdmin() end,
+		function(ply, text)
+			if IsValid(ply) then ply:PrintMessage(HUD_PRINTCONSOLE, text) else print(text) end
+		end
+	)
 end
