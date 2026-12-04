@@ -73,10 +73,6 @@ LoadServer("nextbot2/body/watching.lua")
 -- A walker's path delegate: TF2's PathFollower for a body that is not a NextBot (a bot player),
 -- following a route and handing each tick's point to its walker's locomotion
 LoadServer("nextbot2/locomotion/path_delegate.lua")
--- HL2's physics flyer (CAI_BasePhysicsFlyingBot) as plain functions, and a flyer's routes over a
--- map's air nodes: nextbot_cscanner's flight
-LoadServer("nextbot2/locomotion/flight.lua")
-LoadServer("nextbot2/locomotion/airways.lua")
 
 -- Extensions to GMod's libraries: the nav mesh's sprint jumps and ladders, and Path's
 -- followers calibrated by pursuit mode (each installs itself on the server).

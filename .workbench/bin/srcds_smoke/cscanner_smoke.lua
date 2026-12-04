@@ -132,7 +132,7 @@ function VARIANTS.trace (class)
 	end
 end
 
-function VARIANTS.noloco () nextbot2.engine.NextBotLocomotion = function () end end
+function VARIANTS.noloco () nextbot2.engine.AdoptFlight = function () return { Steering = function () end } end end
 
 function VARIANTS.nophys (class)
 	class.PhysicsInitBox = function () end
@@ -156,21 +156,21 @@ local function Doing (bot)
 	return frames [#frames] and frames [#frames].name or "?"
 end
 
--- Its locomotion, the flyer (nextbot_cscanner's ENT.Components.locomotion), or nil.
-local function Flyer (bot) return bot.state and bot.state.loco end
+-- Its locomotion, the flight locomotor (nextbot_cscanner's ENT.Components.locomotion), or nil.
+local function Locomotor (bot) return bot.state and bot.state.loco end
 
 local function Watch (bot, label)
 	if not IsValid (bot) then return Say ("gone", label) end
-	local pos, phys, flyer = bot:GetPos (), bot:GetPhysicsObject (), Flyer (bot)
+	local pos, phys, flyer = bot:GetPos (), bot:GetPhysicsObject (), Locomotor (bot)
 	Say ("watch", label,
 		"height", string.format ("%.1f", pos.z - Floor (pos)),
 		"pos", Format (pos),
 		"phys", tostring (IsValid (phys)),
 		"physvel", Format (IsValid (phys) and phys:GetVelocity () or nil),
-		"want", Format (flyer and flyer.velocity),
+		"want", Format (flyer and flyer.motor_desiredVelocity),
 		"movetype", tostring (bot:GetMoveType ()),
 		"onground", tostring (bot.loco and bot.loco:IsOnGround ()),
-		"goal", flyer and flyer.goal and Format (flyer.goal) or "hold",
+		"goal", flyer and flyer.route_goal and Format (flyer.route_goal) or "hold",
 		"doing", Doing (bot))
 end
 
@@ -188,8 +188,8 @@ local function Run ()
 	bot:SetPos (at)
 	bot:Spawn ()
 	if not IsValid (bot) then return Say ("FAIL", "removed as it spawned") end
-	local flyer = Flyer (bot)
-	Say ("spawned", tostring (bot), "flight", tostring (flyer and flyer.velocity ~= nil),
+	local flyer = Locomotor (bot)
+	Say ("spawned", tostring (bot), "flight", tostring (flyer and flyer.motor_desiredVelocity ~= nil),
 		"course", tostring (flyer and flyer.course ~= nil),
 		"doing", Doing (bot))
 	for i = 1, 32 do timer.Simple (i * 0.5, function () Watch (bot, tostring (i * 0.5)) end) end

@@ -2,8 +2,7 @@
 -- the gamemode on foundation, which runs without the war's tactics engine (addons/wartactics).
 -- It loads itself whole, and what it exports is its collections:
 --   body        gestures, the response rules it speaks by, weapons
---   behavior    the soldier port, NextLegs and its orders' behaviours, the MvM bomb carrier,
---               HL2's city scanner
+--   behavior    the soldier port, NextLegs and its orders' behaviours, the MvM bomb carrier
 --   squad       the squad above the leggings: its orders, radio, interactions and behaviours
 -- The mode hosting it gives what it needs through nextsoldier.host (and nextbot2.host). One
 -- line a file, never a loop; a collection comes after the ones its files read.
@@ -31,8 +30,6 @@ Load("nextsoldier/body/weapons.lua")
 
 Load("nextsoldier/behavior.lua")
 Load("nextsoldier/behavior/ctfbot.lua")
--- HL2's city scanner, nextbot_cscanner's: a family of actions, each answering its three questions
-Load("nextsoldier/behavior/cscanner.lua")
 -- the squad above the leggings: the seam they look up its kinds of order in first, then its radio,
 -- interactions and behaviours, each registering what it adds
 Load("nextsoldier/squad/orders.lua")

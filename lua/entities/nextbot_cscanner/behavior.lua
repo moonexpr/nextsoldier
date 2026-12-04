@@ -35,7 +35,10 @@ local Port = core.port
 local Geometry = math.geometry
 local ipairs = ipairs
 local Registry = action_registry
-module ("nextsoldier.behavior.cscanner")
+
+-- nextbot_cscanner's init.lua includes this file once and keeps what it returns.
+local _M = {}
+setfenv (1, _M)
 
 PORT = Port.New ("city scanner",
 	{
@@ -279,3 +282,5 @@ end
 function ScannerEvacuate:OnEnd (me)
 	self.state.evacuatedAt = me:Now ()
 end
+
+return _M

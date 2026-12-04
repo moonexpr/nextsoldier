@@ -10,11 +10,12 @@
 --     or nil for no route
 --   Course(airways) -> a course (airways may be nil): Toward(pos, goal, now, reach) -> the point to
 --     steer at now, the route's next, reached within WAYPOINT_REACH, planned again once the goal
---     has moved REPLAN_DISTANCE, at most each REPLAN_INTERVAL; the goal itself with no route
+--     has moved REPLAN_DISTANCE, at most each REPLAN_INTERVAL; the goal itself with no route;
+--     Replan() -> its route planned again at the next Toward, however near the goal or soon
 local Graph = nodegraph
 local Pathfinder = graph.pathfinder
 local error, ipairs, setmetatable, sort, sqrt = error, ipairs, setmetatable, table.sort, math.sqrt
-module ("nextbot2.locomotion.airways")
+module ("air_traversal.airways")
 
 -- ProgressFlyPath's strict point tolerance, as CNPC_BaseScanner::OverridePathMove passes it.
 WAYPOINT_REACH = 64
@@ -36,7 +37,7 @@ function New (graph, hull)
 	-- foundation's nodegraph names air nodes and the fly move from moonexpr/foundation#1 on; one
 	-- older would read every node and link as nothing, so its graph is refused, not read wrong
 	if Graph.NODE_AIR == nil or Graph.CAP_MOVE_FLY == nil then
-		error ("nextbot2.locomotion.airways: foundation's nodegraph has no NODE_AIR or CAP_MOVE_FLY", 2)
+		error ("air_traversal.airways: foundation's nodegraph has no NODE_AIR or CAP_MOVE_FLY", 2)
 	end
 	local positions, index = {}, {}
 	for i, node in ipairs (graph.nodes) do
@@ -101,6 +102,10 @@ CourseClass.__index = CourseClass
 
 function Course (airways)
 	return setmetatable ({ airways = airways, route = nil, goal = nil, plannedAt = nil, next = 1 }, CourseClass)
+end
+
+function CourseClass:Replan ()
+	self.goal, self.plannedAt = nil, nil
 end
 
 function CourseClass:Toward (pos, goal, now, reach)

@@ -8,7 +8,7 @@
 -- (LimitSpeed). The traces Avoid reads and the draws NoiseMod takes are the caller's.
 local abs, cos, exp, fmod, log, max, min, sin, sqrt = math.abs, math.cos, math.exp, math.fmod, math.log, math.max,
 math.min, math.sin, math.sqrt
-module ("nextbot2.locomotion.flight")
+module ("air_traversal.flight")
 
 -- MoveToTarget's: its acceleration toward a target in front of it (its velocity's dot with the
 -- way to it above AHEAD_DOT), and away from it; upward and downward; and how much of its velocity

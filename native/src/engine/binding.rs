@@ -2189,10 +2189,7 @@ const FUNCTIONS: &[(&CStr, CFunction)] = &[
     (c"Unactor", crate::nb_player::actors_bind::unactor),
     (c"NextBotVision", crate::engine::nextbot_bind::vision),
     (c"NextBotBody", crate::engine::nextbot_bind::body),
-    (
-        c"NextBotLocomotion",
-        crate::engine::nextbot_bind::locomotion,
-    ),
+    (c"AdoptFlight", crate::engine::nextbot_bind::adopt_flight),
     (c"SetFactions", crate::engine::nextbot_bind::set_factions),
     (
         c"SetCullByPVS",
