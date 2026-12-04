@@ -33,7 +33,12 @@ proxy=()
 for var in HTTPS_PROXY HTTP_PROXY https_proxy http_proxy NO_PROXY no_proxy; do
 	if [[ -n "${!var:-}" ]]; then proxy+=(--build-arg "$var=${!var}"); fi
 done
-docker build -q --network host "${proxy[@]}" -t nextsoldier-srcds-wine -f "$here/srcds-wine.Dockerfile" "$here" >&2
+# built again only when missing or older than its Dockerfile: a run need not reach Docker Hub,
+# which refuses anonymous pulls past its rate limit
+built=$(docker image inspect -f '{{.Created}}' nextsoldier-srcds-wine 2>/dev/null || true)
+if [[ -z "$built" || $(date -d "$built" +%s) -lt $(stat -c %Y "$here/srcds-wine.Dockerfile") ]]; then
+	docker build -q --network host "${proxy[@]}" -t nextsoldier-srcds-wine -f "$here/srcds-wine.Dockerfile" "$here" >&2
+fi
 
 # a result left by an earlier run must not pass for this one's
 rm -f "$gmod/data/cscanner_smoke.txt"
