@@ -254,8 +254,8 @@ impl Rtti for Itanium {
             Class::GlobalEntityList => "17CGlobalEntityList",
             Class::GmodPlayer => "12CGMOD_Player",
             Class::Locomotion => "11ILocomotion",
-            Class::EngineTraceServer => "17CEngineTraceServer",
-            Class::VEngineServer => "15CVEngineServer",
+            Class::EngineTraceServer => "18CEngineTraceServer",
+            Class::VEngineServer => "14CVEngineServer",
         }
     }
 
@@ -546,6 +546,41 @@ mod tests {
                     .ok_or(format!("{file}: no {name}"))?;
                 assert_eq!(rtti.name(class), recorded, "{file}: {name}");
             }
+        }
+        Ok(())
+    }
+
+    /// A plain class's Itanium name is its MSVC name's identifier after the identifier's length
+    /// (the engine binary's classes are in no layout record to hold them to).
+    #[test]
+    fn test_itanium_names_of_plain_classes_count_their_identifier() {
+        for class in Class::ALL {
+            let msvc = Msvc.name(class);
+            let Some(ident) = msvc
+                .strip_prefix(".?AV")
+                .and_then(|rest| rest.strip_suffix("@@"))
+                .filter(|ident| !ident.contains(['@', '?', '$']))
+            else {
+                continue;
+            };
+            assert_eq!(
+                Itanium.name(class),
+                format!("{}{ident}", ident.len()),
+                "{class:?}"
+            );
+        }
+    }
+
+    /// GMod's linux64 engine.so, when NEXTSOLDIER_ENGINE_SO names it: the interfaces' classes,
+    /// one table each.
+    #[test]
+    fn test_engine_so_has_the_interfaces_classes() -> Result<(), Box<dyn Error>> {
+        let Some(file) = crate::memory::image::engine_so() else {
+            return Ok(());
+        };
+        let image = elf::parse_file(&file)?;
+        for class in [Class::EngineTraceServer, Class::VEngineServer] {
+            assert_eq!(Itanium.vtables(&image, class)?.len(), 1, "{class:?}");
         }
         Ok(())
     }

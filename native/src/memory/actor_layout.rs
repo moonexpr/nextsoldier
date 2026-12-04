@@ -2,8 +2,9 @@
 //! `actor.intention` reach (`actor_bind`). Each slot they call was read from the code of
 //! GMod's win64 server.dll (`dt source/vtable-dis`), not from the SDK's headers,
 //! whose overloads MSVC reorders; `read` checks the running binary still has them, and a
-//! binary that does not is refused at bind with the reason. A reader of MSVC's code: its slots
-//! are win64's (`abi::msvc`), whatever the host.
+//! binary that does not is refused at bind with the reason. `read` reads MSVC's code, its slots
+//! win64's (`abi::msvc`), whatever the host; `read_itanium` GCC's, its slots linux64's
+//! (`abi::itanium`, linux64.json's), held by what each body does.
 
 use crate::memory::abi::msvc::{
     BODY_HEAD_STEADY, BODY_SLOTS, KNOWN_ENTITY, KNOWN_POSITION, KNOWN_SLOTS, LUA_VISION_SLOTS,
@@ -15,9 +16,9 @@ use crate::memory::abi::Abi;
 use crate::memory::image::Image;
 use crate::memory::layout::{
     BODY_CLASS, DISREGARD_FOV, HANDLE_INDEX_BITS, KNOWN_CLASS, KNOWN_LAST_POSITION, LUA_BODY_CLASS,
-    LUA_VISION_CLASS, USE_FOV, VISION_CLASS, VISION_RANGE,
+    LUA_VISION_CLASS, TEAM_ANY, USE_FOV, VISION_CLASS, VISION_RANGE,
 };
-use crate::memory::rtti::{Class, Msvc, Rtti};
+use crate::memory::rtti::{Class, Itanium, Msvc, Rtti};
 use crate::memory::x86;
 use crate::nb_body::reach::calls_slot;
 
@@ -144,6 +145,180 @@ pub fn read(image: &Image) -> Result<Components, String> {
     Ok(Components { lua_vision })
 }
 
+// Itanium ------------------------------------------------------------------------------------
+//
+// linux64's server.so, built by GCC: the slots are `abi::itanium`'s (linux64.json's), the bodies
+// GCC's, framed and calling through a slot it loaded first (`mov r13, [rax + slot * 8]` ... `call
+// r13`), so each is held by what it does rather than by MSVC's byte patterns.
+
+/// The most a body is read for: a body ends where the next function its class's table holds
+/// begins, or here.
+const ITANIUM_BODY_MOST: usize = 2000;
+
+/// The slots of a class's first vtable by Itanium's type information, held to their count.
+fn itanium_slots(image: &Image, class: Class, count: usize) -> Result<Vec<usize>, String> {
+    let name = Itanium.name(class);
+    let tables = Itanium
+        .vtables(image, class)
+        .map_err(|_| format!("{name} is not in server.so"))?;
+    let slots = image.slots(tables[0].rva);
+    if slots.len() != count {
+        return Err(format!("{name} has {} slots, not {count}", slots.len()));
+    }
+    Ok(slots)
+}
+
+/// The code of the function at `rva`, up to the next function `table` holds (GCC lays a class's
+/// functions out together), or `ITANIUM_BODY_MOST` bytes.
+fn bounded(image: &Image, table: &[usize], rva: usize) -> Vec<u8> {
+    let end = table
+        .iter()
+        .copied()
+        .filter(|&other| other > rva)
+        .min()
+        .map_or(ITANIUM_BODY_MOST, |next| {
+            (next - rva).min(ITANIUM_BODY_MOST)
+        });
+    image
+        .code_upto(rva, end)
+        .map(<[u8]>::to_vec)
+        .unwrap_or_default()
+}
+
+/// Whether `code` calls through slot `slot` of a vtable or loads it to call: `call qword ptr
+/// [reg + slot * 8]`, or `mov r64, [reg + slot * 8]` (REX.W, mod 10, no SIB).
+fn uses_slot(code: &[u8], slot: usize) -> bool {
+    let displacement = ((slot * 8) as u32).to_le_bytes();
+    let call = |w: &[u8]| w[0] == 0xFF && (0x90..=0x97).contains(&w[1]) && w[2..6] == displacement;
+    let load = |w: &[u8]| {
+        matches!(w[0], 0x48 | 0x4C)
+            && w[1] == 0x8B
+            && w[2] & 0xC0 == 0x80
+            && w[2] & 0x07 != 0x04
+            && w[3..7] == displacement
+    };
+    code.windows(6).any(call) || code.windows(7).any(load)
+}
+
+/// `cmp r32, -2` (`83 /7 ib`, a register operand): TEAM_ANY compared with a team.
+fn compares_team_any(code: &[u8]) -> bool {
+    code.windows(3)
+        .any(|w| w[0] == 0x83 && w[1] & 0xF8 == 0xF8 && w[2] as i8 == TEAM_ANY as i8)
+}
+
+/// `and r32, 0x3fff` and `shr r32, 14`: GetEntity's decoding of the handle, in any registers.
+fn decodes_handle(code: &[u8]) -> bool {
+    let mask = ((1u32 << HANDLE_INDEX_BITS) - 1).to_le_bytes();
+    let and = |w: &[u8]| w[0] == 0x81 && w[1] & 0xF8 == 0xE0 && w[2..6] == mask;
+    let shr = |w: &[u8]| w[0] == 0xC1 && w[1] & 0xF8 == 0xE8 && w[2] == HANDLE_INDEX_BITS as u8;
+    code.windows(6).any(and) && code.windows(3).any(shr)
+}
+
+/// What slot `slot` of `class` must do on Itanium, or the refusal naming it.
+fn holds_itanium(class: Class, slot: usize, ok: bool, what: &str) -> Result<(), String> {
+    if ok {
+        Ok(())
+    } else {
+        Err(format!(
+            "{} slot {slot} no longer {what}",
+            Itanium.name(class)
+        ))
+    }
+}
+
+/// `body` is `instructions` and a `ret`, around GCC's frame.
+fn returns_after(code: &[u8], instructions: &[&[u8]]) -> bool {
+    let mut expected = instructions.to_vec();
+    expected.push(&[0xC3]);
+    x86::matches(code, &expected)
+}
+
+/// linux64's components, from server.so's code: each slot `actor_bind` calls where linux64.json
+/// names it, held by what its body does; refused at bind, saying which, when one is not.
+pub fn read_itanium(image: &Image) -> Result<Components, String> {
+    use crate::memory::abi::itanium as it;
+    let vision = itanium_slots(image, VISION_CLASS, it::VISION_SLOTS)?;
+    let lua_vision = itanium_slots(image, LUA_VISION_CLASS, it::LUA_VISION_SLOTS)?;
+    let body = itanium_slots(image, BODY_CLASS, it::BODY_SLOTS)?;
+    itanium_slots(image, LUA_BODY_CLASS, it::BODY_SLOTS)?;
+    let known = itanium_slots(image, KNOWN_CLASS, it::KNOWN_SLOTS)?;
+    let v = |slot: usize| bounded(image, &vision, vision[slot]);
+    let pairs = [
+        (it::VISION_ABLE_TO_SEE, it::VISION_IN_FOV, "sees an entity"),
+        (
+            it::VISION_ABLE_TO_SEE_POINT,
+            it::VISION_IN_FOV_POINT,
+            "sees a point",
+        ),
+        (
+            it::VISION_IN_FOV,
+            it::VISION_IN_FOV_POINT,
+            "has an entity in view",
+        ),
+        (
+            it::VISION_LOOKING_AT,
+            it::VISION_LOOKING_AT_POINT,
+            "looks at an entity",
+        ),
+    ];
+    for (slot, uses, what) in pairs {
+        holds_itanium(VISION_CLASS, slot, uses_slot(&v(slot), uses), what)?;
+    }
+    holds_itanium(
+        VISION_CLASS,
+        it::VISION_CLOSEST_KNOWN,
+        compares_team_any(&v(it::VISION_CLOSEST_KNOWN)),
+        "takes a team",
+    )?;
+    holds_itanium(
+        KNOWN_CLASS,
+        it::KNOWN_ENTITY,
+        decodes_handle(&bounded(image, &known, known[it::KNOWN_ENTITY])),
+        "decodes a 14-bit index",
+    )?;
+    let code = |table: &[usize], slot: usize| bounded(image, table, table[slot]);
+    let position = x86::returns_address_of(Abi::Itanium, KNOWN_LAST_POSITION);
+    holds_itanium(
+        KNOWN_CLASS,
+        it::KNOWN_POSITION,
+        returns_after(&code(&known, it::KNOWN_POSITION), &[&position[..4]]),
+        "returns its position",
+    )?;
+    // the setter's float is its first argument after `this`, the first float: xmm0 on System V
+    let gets = x86::returns_float_at(Abi::Itanium, VISION_RANGE);
+    let sets = x86::stores_float_at(
+        Abi::Itanium,
+        VISION_RANGE,
+        x86::float_argument(Abi::Itanium, 1, 0),
+    );
+    holds_itanium(
+        LUA_VISION_CLASS,
+        it::VISION_MAX_RANGE,
+        returns_after(&code(&lua_vision, it::VISION_MAX_RANGE), &[&gets[..8]]),
+        "reads its range",
+    )?;
+    holds_itanium(
+        LUA_VISION_CLASS,
+        it::VISION_SET_MAX_RANGE,
+        returns_after(&code(&lua_vision, it::VISION_SET_MAX_RANGE), &[&sets[..8]]),
+        "sets its range",
+    )?;
+    holds_itanium(
+        BODY_CLASS,
+        it::BODY_HEAD_STEADY,
+        returns_after(&code(&body, it::BODY_HEAD_STEADY), &[&MOV_EAX_1]),
+        "is a stub: the head is ours",
+    )?;
+    let lua_vision = Itanium
+        .vtables(image, LUA_VISION_CLASS)
+        .map_err(|e| e.to_string())?[0]
+        .rva;
+    Ok(Components { lua_vision })
+}
+
+/// `mov eax, 1`: GCC's `return true`.
+const MOV_EAX_1: [u8; 5] = [0xB8, 0x01, 0x00, 0x00, 0x00];
+
 /// The entity index a CKnownEntity's handle holds, or None for an empty handle. Whether the
 /// entity is still the one known, its serial says: the engine's GetEntity checks it.
 pub fn handle_index(handle: u32) -> Option<usize> {
@@ -223,6 +398,53 @@ mod tests {
         let image = Image::new(0x1_8000_0000, vec![]);
         let why = read(&image).unwrap_err();
         assert!(why.contains("IVision"), "{why}");
+    }
+
+    #[test]
+    fn test_read_itanium_refuses_an_image_without_the_classes_by_name() {
+        let image = Image::new(0x1_0000, vec![]);
+        let why = read_itanium(&image).err().unwrap_or_default();
+        assert_eq!(why, "7IVision is not in server.so");
+    }
+
+    /// A body uses a slot when it calls through it or loads it to call later (GCC's way).
+    #[test]
+    fn test_uses_slot_takes_a_call_or_a_load_through_a_vtable() {
+        // mov r13, [rax + 0x208]
+        assert!(uses_slot(&[0x4C, 0x8B, 0xA8, 0x08, 0x02, 0x00, 0x00], 65));
+        // call qword ptr [rax + 0x210]
+        assert!(uses_slot(&[0xFF, 0x90, 0x10, 0x02, 0x00, 0x00], 66));
+        assert!(!uses_slot(&[0xFF, 0x90, 0x10, 0x02, 0x00, 0x00], 65));
+        // lea rax, [rax + 0x208]: no load of a slot
+        assert!(!uses_slot(&[0x48, 0x8D, 0x80, 0x08, 0x02, 0x00, 0x00], 65));
+    }
+
+    /// GMod's linux64 server.so, when NEXTSOLDIER_SERVER_SO names it: every slot `actor_bind`
+    /// calls on Itanium where linux64.json names it, held by its code, and the overloads told
+    /// apart (each point overload uses none of its entity overload's slots).
+    #[test]
+    fn test_read_itanium_server_so_has_the_components() -> Result<(), Box<dyn std::error::Error>> {
+        use crate::memory::abi::itanium as it;
+        let Some(file) = crate::memory::image::server_so() else {
+            return Ok(());
+        };
+        let image = crate::memory::elf::parse_file(&file)?;
+        let lua_vision = Itanium.vtables(&image, LUA_VISION_CLASS)?[0].rva;
+        assert_eq!(read_itanium(&image), Ok(Components { lua_vision }));
+        assert_eq!(lua_vision, 0x188_1DD0, "the build these were read from");
+        let vision = Itanium.vtables(&image, VISION_CLASS)?[0].rva;
+        let vision = image.slots(vision);
+        let body = |slot: usize| bounded(&image, &vision, vision[slot]);
+        assert!(!uses_slot(
+            &body(it::VISION_ABLE_TO_SEE_POINT),
+            it::VISION_IN_FOV
+        ));
+        assert!(!uses_slot(
+            &body(it::VISION_LOOKING_AT_POINT),
+            it::VISION_LOOKING_AT
+        ));
+        assert!(!compares_team_any(&body(it::VISION_CLOSEST_KNOWN_FILTER)));
+        Ok(())
     }
 
     #[test]

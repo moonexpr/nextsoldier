@@ -1,6 +1,7 @@
 //! Linux's module calls: `dl_iterate_phdr` for a loaded object's `PT_LOAD` segments as the loader
-//! mapped them. Declared by hand (`dl_phdr_info`'s leading fields, `Elf64_Phdr`), as glibc lays
-//! them out on x86-64: no `libc` crate for three declarations.
+//! mapped them, and `dlopen`/`dlsym` for a symbol it exports. Declared by hand (`dl_phdr_info`'s
+//! leading fields, `Elf64_Phdr`), as glibc lays them out on x86-64: no `libc` crate for a handful
+//! of declarations.
 
 use crate::memory::image::Segment;
 use crate::sys::ModuleError;
@@ -36,8 +37,14 @@ struct ObjectInfo {
 
 type Visit = unsafe extern "C" fn(*mut ObjectInfo, usize, *mut c_void) -> c_int;
 
+/// `RTLD_NOW | RTLD_NOLOAD`: a reference to an object already loaded, never a load.
+const LOADED_ONLY: c_int = 0x2 | 0x4;
+
 extern "C" {
     fn dl_iterate_phdr(visit: Visit, data: *mut c_void) -> c_int;
+    fn dlopen(path: *const c_char, mode: c_int) -> *mut c_void;
+    fn dlsym(handle: *mut c_void, name: *const c_char) -> *mut c_void;
+    fn dlclose(handle: *mut c_void) -> c_int;
 }
 
 /// A loaded object as the loader mapped it: its base, and each `PT_LOAD` segment with its bytes.
@@ -112,6 +119,40 @@ unsafe extern "C" fn visit(info: *mut ObjectInfo, _size: usize, data: *mut c_voi
 /// The object must stay loaded while its bytes are read: the server's binary is, for as long as
 /// the process runs a map.
 pub unsafe fn loaded(file_name: &CStr) -> Result<Module, ModuleError> {
+    found(file_name).map(|(_, module)| module)
+}
+
+/// The address of `name` that the object `file_name` exports (`engine.so`'s `CreateInterface`),
+/// found by its path as `loaded` finds it: a reference taken without loading anything, and given
+/// back once the symbol is read.
+///
+/// # Safety
+/// The object must stay loaded while the address is used, as `loaded`'s bytes must.
+pub unsafe fn symbol(file_name: &CStr, name: &CStr) -> Result<usize, ModuleError> {
+    let (path, _) = found(file_name)?;
+    let not_loaded = || ModuleError::NotLoaded(file_name.to_string_lossy().into_owned());
+    let path = std::ffi::CString::new(path).map_err(|_| not_loaded())?;
+    // SAFETY: a C string; RTLD_NOLOAD loads nothing, and a handle given is given back below.
+    let handle = dlopen(path.as_ptr(), LOADED_ONLY);
+    if handle.is_null() {
+        return Err(not_loaded());
+    }
+    // SAFETY: a handle dlopen gave, a C string.
+    let address = dlsym(handle, name.as_ptr()) as usize;
+    // SAFETY: the reference dlopen took; the object stays loaded by its own (the caller's word).
+    dlclose(handle);
+    if address == 0 {
+        return Err(ModuleError::NoSymbol(
+            file_name.to_string_lossy().into_owned(),
+            name.to_string_lossy().into_owned(),
+        ));
+    }
+    Ok(address)
+}
+
+/// The one object whose path ends in `file_name`, its path and its segments; refused when none or
+/// several are.
+unsafe fn found(file_name: &CStr) -> Result<(String, Module), ModuleError> {
     let mut walk = Walk {
         file_name: file_name.to_bytes(),
         found: Vec::new(),
@@ -122,7 +163,7 @@ pub unsafe fn loaded(file_name: &CStr) -> Result<Module, ModuleError> {
     let name = file_name.to_string_lossy().into_owned();
     match walk.found.len() {
         0 => Err(ModuleError::NotLoaded(name)),
-        1 => Ok(walk.found.remove(0).1),
+        1 => Ok(walk.found.remove(0)),
         _ => Err(ModuleError::Ambiguous(
             name,
             walk.found.into_iter().map(|(path, _)| path).collect(),
@@ -152,6 +193,35 @@ mod tests {
             refused.map(|e| e.to_string()),
             Some("server.so is not loaded".to_owned())
         );
+    }
+
+    /// A symbol of a loaded object, by its file name: the C library's `malloc` is the function
+    /// this process calls by that name.
+    #[test]
+    fn test_symbol_finds_an_exported_function() -> Result<(), Box<dyn Error>> {
+        extern "C" {
+            fn malloc(size: usize) -> *mut c_void;
+        }
+        // SAFETY: libc stays loaded for the process's life.
+        let found = unsafe { symbol(c"libc.so.6", c"malloc") }?;
+        assert_eq!(found, malloc as *const () as usize);
+        Ok(())
+    }
+
+    #[test]
+    fn test_symbol_refuses_a_name_not_exported_and_an_object_not_loaded() {
+        // SAFETY: as above; nothing is called
+        let missing = unsafe { symbol(c"libc.so.6", c"NoSuchSymbolHere") }.err();
+        assert_eq!(
+            missing,
+            Some(ModuleError::NoSymbol(
+                "libc.so.6".into(),
+                "NoSuchSymbolHere".into()
+            ))
+        );
+        // SAFETY: nothing is found, so nothing is read
+        let absent = unsafe { symbol(c"engine.so", c"CreateInterface") }.err();
+        assert_eq!(absent, Some(ModuleError::NotLoaded("engine.so".into())));
     }
 
     /// The C library this test runs on: its segments as mapped, one of them code, and its ELF

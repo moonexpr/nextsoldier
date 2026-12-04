@@ -1,8 +1,9 @@
-//! What linux64's binding does not bind yet, beside the core: each part win64 binds
-//! (`win64`) published refused as `<Part>Refused`, saying which slice of
-//! `docs/nextbot2-linux-plan.md` binds it, its functions left unset, so Lua's `if engine.X then`
-//! falls back as it does where a GMod update broke a part. And linux64's reach
-//! (`nb_body::reach_itanium`), which the core's entity reads stand on.
+//! linux64's parts beside the core: its reach (`nb_body::reach_itanium`), which the core's entity
+//! reads stand on; a CLuaNextBot's components and the engine's world (slice 4 of
+//! `docs/nextbot2-linux-plan.md`: `engine.Components`, `NextBotVision`, `NextBotBody`, the sight's
+//! roster, `TraceLine`, `InPVS`); and each part win64 binds (`win64`) that Linux does not yet,
+//! published refused as `<Part>Refused`, saying which slice binds it, its functions left unset, so
+//! Lua's `if engine.X then` falls back as it does where a GMod update broke a part.
 
 use super::*;
 use crate::memory::image::Image;
@@ -26,15 +27,15 @@ pub(super) fn read(image: &Image) -> Result<crate::nb_body::reach::Reach<ReachHe
     crate::nb_body::reach_itanium::read(image).map(|reach| reach.moved(image.base as usize))
 }
 
+/// The components' classes, held to their code (`actor_layout::read_itanium`): CLuaNextBotVision's
+/// vtable, absolute; or why not, which refuses engine.Components (`componentsRefused`).
+pub(super) fn components(image: &Image) -> Result<usize, String> {
+    crate::memory::actor_layout::read_itanium(image).map(|c| image.base as usize + c.lua_vision)
+}
+
 /// Each part not bound on Linux yet: the key it is refused under, what it leaves unset, and the
 /// slice of the plan that binds it.
-pub(super) const REFUSED: [(&CStr, &str, u8); 4] = [
-    (
-        c"componentsRefused",
-        "the components (Components, NextBotVision, NextBotBody, SightKeep, SightLeave, \
-         SetCullByPVS, TraceLine, InPVS)",
-        4,
-    ),
+pub(super) const REFUSED: [(&CStr, &str, u8); 3] = [
     (
         c"ActorRefused",
         "a bot player's actors (Actor, Unactor, Actors)",
@@ -67,12 +68,32 @@ pub(super) unsafe fn refuse_direct() {
     );
 }
 
-/// How many functions `publish` sets: none, only refusals (and the reach's, if refused).
-pub(super) const PUBLISHED: usize = REFUSED.len() + 1;
+/// What Linux binds beside the core's `FUNCTIONS`: a CLuaNextBot's components in Rust and the
+/// engine's world (`Components` is published apart, by `actor_bind::provide`).
+const FUNCTIONS: &[(&CStr, CFunction)] = &[
+    (c"NextBotVision", crate::engine::nextbot_bind::vision),
+    (c"NextBotBody", crate::engine::nextbot_bind::body),
+    (
+        c"SetCullByPVS",
+        crate::engine::nextbot_bind::set_cull_by_pvs,
+    ),
+    (c"SightKeep", crate::engine::nextbot_bind::sight_keep),
+    (c"SightLeave", crate::engine::nextbot_bind::sight_leave),
+    (c"TraceLine", crate::engine::nextbot_bind::trace_line),
+    (c"InPVS", crate::engine::nextbot_bind::in_pvs),
+];
 
-/// Every part not bound yet, refused on the engine table at the top of the stack; and the reach,
-/// where it did not read.
+/// How many fields `publish` sets: its functions, `Components`, the refusals and the reach's.
+pub(super) const PUBLISHED: usize = FUNCTIONS.len() + REFUSED.len() + 2;
+
+/// The components and the world's functions on the engine table at the top of the stack, then
+/// every part not bound yet refused; and the reach, where it did not read.
 pub(super) unsafe fn publish(l: L) {
+    crate::nb_player::actors_bind::open(l);
+    for (name, function) in FUNCTIONS {
+        set_function(l, name, *function);
+    }
+    crate::engine::actor_bind::provide(l);
     for (key, what, slice) in REFUSED {
         push_str(l, &refusal(what, slice));
         (api().setfield)(l, -2, key.as_ptr());
@@ -83,13 +104,17 @@ pub(super) unsafe fn publish(l: L) {
     }
 }
 
-/// No part holds anything an entity's removal must let go.
-pub(super) fn holds_any(_: &Binding) -> bool {
-    false
+/// Whether the parts hold anything an entity's removal must let go: a CLuaNextBot's components.
+pub(super) fn holds_any(b: &Binding) -> bool {
+    !(b.actors.borrow().is_empty() && b.npc_parts.borrow().is_empty())
 }
 
-/// Nothing to let go.
-pub(super) unsafe fn entity_removed(_: &Binding, _: usize) {}
+/// What the parts hold of the entity at `entity`, let go as it is removed, while it is whole:
+/// every vision forgets it, and its components are their own again before ~INextBot deletes them.
+pub(super) unsafe fn entity_removed(b: &Binding, entity: usize) {
+    crate::engine::nextbot_bind::entity_removed(b, entity);
+    crate::nb_player::actors_bind::entity_removed(b, entity);
+}
 
 /// No NextSoldier is made on Linux yet (`PlayerRefused`).
 pub(super) fn soldier_behavior(_: &Binding, _: usize) -> Option<*mut u64> {
@@ -122,8 +147,11 @@ pub(super) unsafe fn soldier_group(_: &Binding, _: usize) -> Option<*mut u64> {
     None
 }
 
-/// Nothing to put back.
-pub(super) unsafe fn unbind(_: &Binding) {}
+/// Every component its own again and every vision let go, while their code is loaded.
+pub(super) unsafe fn unbind(b: &Binding) {
+    crate::engine::nextbot_bind::close(b);
+    crate::nb_player::actors_bind::close(b);
+}
 
 #[cfg(test)]
 mod tests {
@@ -138,12 +166,7 @@ mod tests {
             .collect();
         assert_eq!(
             keys,
-            [
-                "componentsRefused",
-                "ActorRefused",
-                "PlayerRefused",
-                "ComputePathRefused"
-            ]
+            ["ActorRefused", "PlayerRefused", "ComputePathRefused"]
         );
         let why = refusal("bot players (player.CreateNextBot2)", 5);
         assert!(

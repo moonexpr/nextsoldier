@@ -184,6 +184,22 @@ pub const INTENTION_QUERY_ANSWERS: std::ops::Range<usize> = 2..QUERY_SLOTS;
 /// both (`abi::set_intention_answer`).
 pub const INTENTION_PRIMARY_ANSWERS: Option<std::ops::Range<usize>> = Some(47..INTENTION_SLOTS);
 
+// The engine's interfaces a bot's sight calls (`engine::world`), from engine.so's
+// `CreateInterface`: the SDK's order, which clang's dump holds (`layout/sdk2013.json`'s itanium), no destructor in either.
+/// `IEngineTrace::TraceRay`, after `GetPointContents`, `GetPointContents_Collideable`,
+/// `ClipRayToEntity` and `ClipRayToCollideable`.
+pub const ENGINE_TRACE_RAY: usize = 4;
+/// `IEngineTrace`'s slots in the SDK: GMod's `CEngineTraceServer` has at least as many.
+pub const ENGINE_TRACE_SLOTS: usize = 18;
+/// `IVEngineServer::GetClusterForOrigin`.
+pub const ENGINE_CLUSTER_FOR_ORIGIN: usize = 11;
+/// `IVEngineServer::GetPVSForCluster`.
+pub const ENGINE_PVS_FOR_CLUSTER: usize = 12;
+/// `IVEngineServer::GetClusterCount`.
+pub const ENGINE_CLUSTER_COUNT: usize = 114;
+/// GMod's `CVEngineServer`'s slots: the SDK's 124, then GMod's own.
+pub const ENGINE_SERVER_SLOTS: usize = 132;
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;

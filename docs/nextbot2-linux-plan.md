@@ -18,7 +18,18 @@ names it at 0), so `memory::datamap` reads `CBaseEntity`'s own entries, found by
 `DataMapInit` (`typedescription_t` is `0x68`); `CBaseEntity`'s slots are win64's + 1 (`IsAlive` 67,
 `IsPlayer` 82, `EyePosition` 133, `EyeAngles` 134), held offline to their bodies and at bind to the
 Lua methods' calls (their impls past the argument-checking wrappers); `Team`, `Alive` are not
-`Entity` methods for a NextBot (`m_iTeamNum` by `GetInternalVariable`). The
+`Entity` methods for a NextBot (`m_iTeamNum` by `GetInternalVariable`). **Slice 4 done**:
+components, `NextBotVision`/`NextBotBody`, sight and the engine's world on Linux, live
+(`npc_pathfollower` spawns; a `base_nextbot2` vision knows a bot player in view at +0.225 s and
+loses sight of it behind a wall; the vision range's float round-trips through `xmm0`). Found
+against the plan: engine.so's `Ray_t` keeps `m_IsRay`/`m_IsSwept` at 72/73, after the transform
+pointer (win64 64/65); every Linux trace filter answers no to GMod's third virtual, and yes
+leaves the entities untraced; the Itanium names of the engine classes are
+`18CEngineTraceServer`, `14CVEngineServer`. **Open**: `engine.TraceLine` equals
+`util.TraceLine` on world and props, but on a NextBot (`SOLID_BBOX`) the binding stops at its
+collision box while `util.TraceLine`, even with `MASK_SOLID`, stops at its hitboxes (where
+`MASK_SHOT` does; a widened `SetCollisionBounds` moves the binding's hit, not `util`'s). Whether
+win64's binding traces boxes or hitboxes there is unchecked (no server.dll here). The
 programmer implements slice by slice; each slice ends with its acceptance check passing on the
 live Linux dev server, and the next does not start before that.
 

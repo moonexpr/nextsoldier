@@ -2,10 +2,11 @@
 //! `Ray_t` of a line and the `trace_t` it fills, and whether a line reached its target.
 //! `engine_world` calls the engine with them; nothing here touches it.
 //!
-//! The layouts are the Source SDK's on win64, but for the one thing found live: `Ray_t` is four
-//! 16-byte aligned vectors, two flags and a pointer, 80 bytes (this build has the flags first); `trace_t` begins with `CBaseTrace` (its fraction at 44, its
-//! `allsolid` and `startsolid` flags at 54 and 55) and `CGameTrace` ends with the entity hit,
-//! a pointer at 88. They are what the smoke run checks the engine's own traces against
+//! The layouts are the Source SDK's, but for the one thing found live on win64: `Ray_t` is four
+//! 16-byte aligned vectors, a pointer and two flags, 80 bytes (win64's build has the flags
+//! before the pointer, linux64's after it, as the SDK's header); `trace_t` begins with
+//! `CBaseTrace` (its fraction at 44, its `allsolid` and `startsolid` flags at 54 and 55) and
+//! `CGameTrace` ends with the entity hit, a pointer at 88, on both. They are what the smoke run checks the engine's own traces against
 //! (`ns_smoke.lua`), not something read from the binary.
 
 /// `MASK_SHOT`: what a bullet is stopped by (`CONTENTS_SOLID | MOVEABLE | MONSTER | WINDOW |
@@ -20,11 +21,19 @@ pub struct Ray {
     delta: [f32; 4],
     start_offset: [f32; 4],
     extents: [f32; 4],
-    /// At 64 and 65, before the transform: found by writing the two flags at each byte past the
-    /// vectors and holding a trace to `util.TraceLine` (the SDK's header has them after it).
+    /// On win64 at 64 and 65, before the transform: found by writing the two flags at each byte
+    /// past the vectors and holding a trace to `util.TraceLine`.
+    #[cfg(windows)]
     is_ray: bool,
+    #[cfg(windows)]
     is_swept: bool,
     world_axis_transform: usize,
+    /// On linux64 at 72 and 73, after the transform, as the SDK's header has them: where
+    /// engine.so's CM_BoxTrace reads them.
+    #[cfg(not(windows))]
+    is_ray: bool,
+    #[cfg(not(windows))]
+    is_swept: bool,
 }
 
 const _: () = assert!(std::mem::size_of::<Ray>() == 80);
@@ -128,16 +137,72 @@ mod tests {
         assert_eq!(ray.world_axis_transform, 0);
     }
 
+    /// Where the ray's flags and transform are in it.
+    fn offsets(ray: &Ray) -> [usize; 3] {
+        let at = |field: *const u8| field as usize - ray as *const Ray as usize;
+        [
+            at(&ray.is_ray as *const bool as *const u8),
+            at(&ray.is_swept as *const bool as *const u8),
+            at(&ray.world_axis_transform as *const usize as *const u8),
+        ]
+    }
+
+    #[cfg(windows)]
     #[test]
     fn test_ray_the_flags_are_at_64_and_65_and_the_transform_at_72() {
         let ray = Ray::line([0.0; 3], [1.0, 0.0, 0.0]);
-        let at = |field: *const u8| field as usize - &ray as *const Ray as usize;
-        assert_eq!(at(&ray.is_ray as *const bool as *const u8), 64);
-        assert_eq!(at(&ray.is_swept as *const bool as *const u8), 65);
-        assert_eq!(
-            at(&ray.world_axis_transform as *const usize as *const u8),
-            72
-        );
+        assert_eq!(offsets(&ray), [64, 65, 72]);
+    }
+
+    /// linux64's engine.so has the SDK's order: the transform after the vectors, then the flags.
+    #[cfg(not(windows))]
+    #[test]
+    fn test_ray_the_transform_is_at_64_and_the_flags_at_72_and_73() {
+        let ray = Ray::line([0.0; 3], [1.0, 0.0, 0.0]);
+        assert_eq!(offsets(&ray), [72, 73, 64]);
+    }
+
+    /// GMod's linux64 engine.so, when NEXTSOLDIER_ENGINE_SO names it: TraceRay's trace of the
+    /// world (the call it makes with `computeEndpt` 1, CM_BoxTrace) reads a byte of the ray at
+    /// each flag's offset (`movzx r32, byte [reg + disp8]`).
+    #[cfg(not(windows))]
+    #[test]
+    fn test_ray_engine_so_reads_the_flags_where_the_ray_has_them(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use crate::memory::abi::itanium::ENGINE_TRACE_RAY;
+        let Some(file) = crate::memory::image::engine_so() else {
+            return Ok(());
+        };
+        let image = crate::memory::elf::parse_file(&file)?;
+        let found =
+            crate::memory::engine_layout::read(&crate::memory::rtti::Itanium, &image, "engine.so")?;
+        let trace_ray = image.slots(found.trace)[ENGINE_TRACE_RAY];
+        let code = image.code_upto(trace_ray, 0x200).ok_or("no code")?;
+        // mov ecx, 1; ...; call rel32
+        let set = code
+            .windows(5)
+            .position(|w| w == [0xB9, 1, 0, 0, 0])
+            .ok_or("no mov ecx, 1")?;
+        let call = (set + 5..set + 20)
+            .find(|&at| code[at] == 0xE8)
+            .ok_or("no call after it")?;
+        let rel = i32::from_le_bytes([
+            code[call + 1],
+            code[call + 2],
+            code[call + 3],
+            code[call + 4],
+        ]);
+        let box_trace = (trace_ray + call + 5).wrapping_add_signed(rel as isize);
+        let body = image.code_upto(box_trace, 0x400).ok_or("no code")?;
+        let reads = |disp: usize| {
+            body.windows(4).any(|w| {
+                w[0] == 0x0F && w[1] == 0xB6 && w[2] & 0xC0 == 0x40 && w[3] as usize == disp
+            })
+        };
+        let [is_ray, is_swept, _] = offsets(&Ray::line([0.0; 3], [1.0, 0.0, 0.0]));
+        assert!(reads(is_ray), "m_IsRay at {is_ray}");
+        assert!(reads(is_swept), "m_IsSwept at {is_swept}");
+        Ok(())
     }
 
     #[test]

@@ -18,7 +18,7 @@
 //! the SDK's 102; root.rs's test). A kind not yet read would be refused ([`Kind::unverified`]).
 //! The binding refuses a kind whose slot count is not [`Kind::slots`] in the running binary.
 
-use crate::memory::abi::msvc;
+use crate::memory::abi::{host, msvc, Abi};
 use crate::memory::rtti::{Class, Msvc, Rtti};
 
 /// A component a Lua table can actor.
@@ -66,15 +66,15 @@ impl Kind {
         Msvc.name(self.class())
     }
 
-    /// A CLuaNextBot's class for this kind and how many slots its vtable has: none for
-    /// locomotion, which only a bot player's is read.
+    /// A CLuaNextBot's class for this kind and how many slots its vtable has in the host's
+    /// binary: none for locomotion, which only a bot player's is read.
     pub fn npc(self) -> Option<(Class, usize)> {
         match self {
             Kind::Locomotion => None,
-            Kind::Body => Some((crate::memory::layout::LUA_BODY_CLASS, msvc::BODY_SLOTS)),
+            Kind::Body => Some((crate::memory::layout::LUA_BODY_CLASS, host::BODY_SLOTS)),
             Kind::Vision => Some((
                 crate::memory::layout::LUA_VISION_CLASS,
-                msvc::LUA_VISION_SLOTS,
+                host::LUA_VISION_SLOTS,
             )),
         }
     }
@@ -176,6 +176,36 @@ pub struct Slot {
 pub const DESTRUCTOR: usize = 0;
 /// `INextBotComponent::Update`'s slot, whose hook is told the component's interval.
 pub const UPDATE: usize = 43;
+
+/// The slots a component's destructors take under `abi`, which an actor always takes: MSVC's
+/// one (`(this, flags)`), Itanium's complete and deleting ones (`(this)` each).
+pub fn destructors_for(abi: Abi) -> &'static [usize] {
+    match abi {
+        Abi::Msvc => &[msvc::DESTRUCTOR],
+        Abi::Itanium => &[
+            crate::memory::abi::itanium::COMPLETE_DESTRUCTOR,
+            crate::memory::abi::itanium::DELETING_DESTRUCTOR,
+        ],
+    }
+}
+
+/// Where `slot` (its `index` MSVC's, which names it in `SLOTS` and its dispatch) is in its class's
+/// vtable under `abi`. On Itanium a body's and a vision's are one further on (the second
+/// destructor), but IBody's AimHeadTowards pair, which MSVC reverses and Itanium keeps in
+/// declaration order (the point's, then the entity's); none for locomotion, whose Itanium slots
+/// no slice has read yet (bot players, slice 5 of `docs/nextbot2-linux-plan.md`).
+pub fn index_for(abi: Abi, slot: &Slot) -> Option<usize> {
+    match (abi, slot.kind) {
+        (Abi::Msvc, _) => Some(slot.index),
+        (Abi::Itanium, Kind::Locomotion) => None,
+        (Abi::Itanium, Kind::Body) => Some(match slot.shape {
+            Shape::AimEntity => slot.index + 2,
+            Shape::AimVector => slot.index,
+            _ => slot.index + 1,
+        }),
+        (Abi::Itanium, Kind::Vision) => Some(slot.index + 1),
+    }
+}
 
 /// A slot, for `component`'s table.
 pub(crate) const fn slot(kind: Kind, index: usize, name: &'static str, shape: Shape) -> Slot {
@@ -374,6 +404,65 @@ mod tests {
         );
     }
 
+    /// Each body and vision slot an actor may take is, at its Itanium index, the same method clang
+    /// put at its MSVC one (`layout/sdk2013.json`): one further on for the second destructor,
+    /// and IBody's AimHeadTowards in declaration order, where MSVC reverses the pair.
+    #[test]
+    fn test_index_for_itanium_is_the_same_method_in_the_sdks_dump(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use crate::memory::abi::record;
+        let json = record::read("sdk2013.json")?;
+        let table = |abi: &str, class: &str| -> Result<Vec<String>, String> {
+            Ok(json
+                .get("abis")
+                .and_then(|a| a.get(abi))
+                .and_then(|a| a.get("vtables"))
+                .and_then(|v| v.get(class))
+                .ok_or(format!("no {abi} {class}"))?
+                .items()
+                .iter()
+                .filter_map(|s| s.text().map(str::to_owned))
+                .collect())
+        };
+        let mut held = 0;
+        for (kind, class) in [(Body, "IBody"), (Vision, "IVision")] {
+            let (msvc, itanium) = (table("msvc", class)?, table("itanium", class)?);
+            for slot in SLOTS.iter().filter(|s| s.kind == kind) {
+                let at = index_for(Abi::Itanium, slot).ok_or(slot.name)?;
+                assert_eq!(
+                    itanium.get(at),
+                    msvc.get(slot.index),
+                    "{class} {}",
+                    slot.name
+                );
+                assert_eq!(index_for(Abi::Msvc, slot), Some(slot.index));
+                held += 1;
+            }
+        }
+        assert!(held > 30, "{held} slots held");
+        assert_eq!(
+            index_for(Abi::Itanium, &SLOTS[0]),
+            None,
+            "locomotion: slice 5"
+        );
+        Ok(())
+    }
+
+    /// Itanium's two destructors, MSVC's one.
+    #[test]
+    fn test_destructors_for_each_abi() {
+        assert_eq!(destructors_for(Abi::Msvc), &[0][..]);
+        assert_eq!(destructors_for(Abi::Itanium), &[0, 1][..]);
+    }
+
+    /// The host's slot counts: a CLuaNextBot's body and vision as linux64.json counts them on Linux.
+    #[test]
+    fn test_npc_counts_are_the_hosts() {
+        use crate::memory::abi::host;
+        assert_eq!(Body.npc().map(|c| c.1), Some(host::BODY_SLOTS));
+        assert_eq!(Vision.npc().map(|c| c.1), Some(host::LUA_VISION_SLOTS));
+    }
+
     #[test]
     fn test_kind_none_waits_for_the_binary() {
         for kind in KINDS {
@@ -467,11 +556,9 @@ mod tests {
     #[test]
     fn test_npc_a_nextbots_body_and_vision_have_their_own_classes_and_locomotion_none() {
         assert_eq!(Locomotion.npc(), None);
-        assert_eq!(Body.npc().map(|c| c.1), Some(msvc::BODY_SLOTS));
-        assert_eq!(Vision.npc().map(|c| c.1), Some(msvc::LUA_VISION_SLOTS));
-        assert_ne!(
+        assert_eq!(
             Vision.npc().map(|c| c.1),
-            Some(Vision.slots()),
+            Some(crate::memory::abi::host::VISION_SLOTS + 1),
             "CLuaNextBotVision adds one"
         );
     }

@@ -14,14 +14,19 @@
 //! slot returning nothing: anything but true), a failure or a method gone is None. The
 //! actors are the binding's shared state's, borrowed only to clone one out, never across a
 //! call into it.
+//!
+//! On Linux only a CLuaNextBot's parts are taken yet (`adopt`, `engine.NextBotVision`,
+//! `engine.NextBotBody`: slice 4 of `docs/nextbot2-linux-plan.md`); `engine.Actor` and a bot
+//! player's components are slice 5's, refused until then (`ActorRefused`).
+// The Lua actors and the bot players' adoption are unread on Linux until slice 5 binds them.
+#![cfg_attr(target_os = "linux", allow(dead_code))]
 
 use crate::engine::{binding, entity_at, push_entity, push_vector, Binding};
-use crate::memory::abi::msvc::PLAYER_INEXTBOT_OFFSET;
-use crate::memory::abi::{self, Abi, Destructors, Teardown};
+use crate::memory::abi::{self, Abi, Destructors, HostRtti, Teardown};
 use crate::memory::hook::guard;
 use crate::memory::image::Image;
 use crate::memory::layout::COMPONENT_INTERVAL;
-use crate::memory::rtti::{Msvc, Rtti};
+use crate::memory::rtti::Rtti;
 use crate::nb_player::actors::{self, Kind, Shape, Slot, KINDS};
 use crate::nb_player::component::{self, Actor, Call, Entity, Reply, Returned, Vector, Want};
 use foundation::lua::{api, push_str, raise_where, string_at, L, TFUNCTION, TNIL, TNUMBER, TTABLE};
@@ -72,18 +77,35 @@ impl Actors {
     }
 }
 
+/// The server's binary, as the binding's refusals name it.
+#[cfg(windows)]
+const SERVER: &str = "server.dll";
+/// The server's binary, as the binding's refusals name it.
+#[cfg(not(windows))]
+const SERVER: &str = "server.so";
+
+/// Why a bot player's components have no actor on Linux yet: their slots are slice 5's.
+#[cfg(not(windows))]
+const PLAYERS_UNBOUND: &str = "a bot player's components: not bound on Linux yet (slice 5 of \
+     addons/nextsoldier/docs/nextbot2-linux-plan.md)";
+
 /// Reads each kind's class from the binary: a kind not yet read from it (`Kind::verified`), or
 /// whose slot count is not its kind's, is refused on its own, with the reason; the binding
-/// binds either way.
+/// binds either way. On Linux a bot player's are refused (slice 5); a CLuaNextBot's body and
+/// vision are read by the host's type information as on win64.
 pub(crate) fn read(image: &Image, base: u64) -> Actors {
     let mut vtable = [0; 3];
     let tables = KINDS.map(|kind| {
         if let Some(why) = kind.unverified() {
             return Err(why.to_string());
         }
-        let found = Msvc
+        #[cfg(not(windows))]
+        if Abi::HOST == Abi::Itanium {
+            return Err(PLAYERS_UNBOUND.to_string());
+        }
+        let found = HostRtti
             .vtables(image, kind.class())
-            .map_err(|_| format!("{} is not in server.dll", kind.rtti()))?;
+            .map_err(|_| format!("{} is not in {SERVER}", kind.rtti()))?;
         let rva = found.first().map(|t| t.rva).ok_or("no vtable")?;
         let own = image.slots(rva);
         if own.len() != kind.slots() {
@@ -100,10 +122,10 @@ pub(crate) fn read(image: &Image, base: u64) -> Actors {
     let mut npc_vtable = [0; 3];
     let npc_tables = KINDS.map(|kind| {
         let (kind_class, slots) = kind.npc().ok_or("a CLuaNextBot's locomotion is its own")?;
-        let class = Msvc.name(kind_class);
-        let found = Msvc
+        let class = HostRtti.name(kind_class);
+        let found = HostRtti
             .vtables(image, kind_class)
-            .map_err(|_| format!("{class} is not in server.dll"))?;
+            .map_err(|_| format!("{class} is not in {SERVER}"))?;
         let rva = found.first().map(|t| t.rva).ok_or("no vtable")?;
         let own = image.slots(rva);
         if own.len() != slots {
@@ -181,8 +203,12 @@ fn slot_of(index: usize) -> &'static Slot {
 /// The slot of the component at `this` as its class has it, to answer what its actor left
 /// to it.
 unsafe fn base_slot(slot: &Slot, this: usize) -> usize {
+    let at = actors::index_for(Abi::HOST, slot);
     match binding().actors.borrow().entries.get(&this) {
-        Some(entry) => entry.base[slot.index],
+        Some(entry) => match at.and_then(|at| entry.base.get(at)) {
+            Some(own) => *own,
+            None => unreachable!("a hook is installed only at a slot its class has"),
+        },
         None => unreachable!("a hook is called only on a component taken by an actor"),
     }
 }
@@ -623,21 +649,65 @@ const HOOKS: [fn() -> usize; 71] = hooks!(
 );
 const _: () = assert!(HOOKS.len() == actors::SLOTS.len());
 
-/// The component is being destroyed (~INextBot deletes its components): its actor goes, and
-/// its own destructor runs.
-unsafe extern "C" fn destructor(this: usize, flags: u32) -> usize {
+/// The component at `this` is being destroyed (~INextBot deletes its components): its actor
+/// goes, and its own destructor runs, as `how` asks, the host's way.
+unsafe fn destroy_component(this: usize, how: Teardown) -> usize {
     let b = binding();
     let own = b
         .actors
         .borrow()
         .entries
         .get(&this)
-        .and_then(|entry| Destructors::msvc(&entry.base));
+        .and_then(|entry| Destructors::host(&entry.base));
     guard("actor destructor", || release(b, this), || ());
     let Some(own) = own else {
         unreachable!("a destructor hook is called only on a component taken by an actor")
     };
-    abi::destroy(Abi::Msvc, this, own, Teardown::from_flags(flags))
+    abi::destroy(Abi::HOST, this, own, how)
+}
+
+/// MSVC's scalar deleting destructor: `flags` say whether to free.
+unsafe extern "C" fn destructor(this: usize, flags: u32) -> usize {
+    destroy_component(this, Teardown::from_flags(flags))
+}
+
+/// Itanium's complete destructor (D1).
+unsafe extern "C" fn destructor_in_place(this: usize) {
+    destroy_component(this, Teardown::InPlace);
+}
+
+/// Itanium's deleting destructor (D0).
+unsafe extern "C" fn destructor_and_free(this: usize) {
+    destroy_component(this, Teardown::AndFree);
+}
+
+/// The hooks a component's destructor slots take, the host's (`actors::destructors_for`).
+fn destructor_hooks() -> Vec<(usize, usize)> {
+    let hooks: &[usize] = match Abi::HOST {
+        Abi::Msvc => &[destructor as *const () as usize],
+        Abi::Itanium => &[
+            destructor_in_place as *const () as usize,
+            destructor_and_free as *const () as usize,
+        ],
+    };
+    actors::destructors_for(Abi::HOST)
+        .iter()
+        .copied()
+        .zip(hooks.iter().copied())
+        .collect()
+}
+
+/// Each planned slot's hook at its slot in the host's vtable, then the destructors'.
+fn hooks_for(planned: &[&'static Slot]) -> Vec<(usize, usize)> {
+    let mut hooks: Vec<(usize, usize)> = planned
+        .iter()
+        .filter_map(|slot| {
+            let at = actors::SLOTS.iter().position(|s| s == *slot)?;
+            Some((actors::index_for(Abi::HOST, slot)?, HOOKS[at]()))
+        })
+        .collect();
+    hooks.extend(destructor_hooks());
+    hooks
 }
 
 /// The component at `this` is its own again, its Lua table and player let go.
@@ -715,7 +785,7 @@ unsafe fn component_at(l: L) -> (usize, usize, Kind) {
             format!("entity {entindex} is not a bot player (NextBotPlayer)"),
         );
     }
-    let nextbot = entity + PLAYER_INEXTBOT_OFFSET;
+    let nextbot = entity + b.player_nextbot_offset;
     let get: unsafe extern "C" fn(usize) -> usize =
         std::mem::transmute(*(*(nextbot as *const *const usize)).add(kind.accessor()));
     let component = get(nextbot);
@@ -771,17 +841,7 @@ pub(crate) unsafe extern "C-unwind" fn actor(l: L) -> c_int {
         (api.settop)(l, 3);
         defined
     });
-    let mut hooks: Vec<(usize, usize)> = planned
-        .iter()
-        .map(|slot| {
-            let at = actors::SLOTS
-                .iter()
-                .position(|s| s == *slot)
-                .unwrap_or_default();
-            (slot.index, HOOKS[at]())
-        })
-        .collect();
-    hooks.push((actors::DESTRUCTOR, destructor as *const () as usize));
+    let hooks = hooks_for(&planned);
     let composed = match &b.actors.borrow().tables[kind.index()] {
         Ok(table) => actors::compose(kind, table, &hooks).map(|vtable| (vtable, table.clone())),
         Err(_) => None,
@@ -868,17 +928,7 @@ pub(crate) unsafe fn adopt(
     }
     release(b, component);
     let planned = actors::plan(kind, |name| actor.answers(name));
-    let mut hooks: Vec<(usize, usize)> = planned
-        .iter()
-        .map(|slot| {
-            let at = actors::SLOTS
-                .iter()
-                .position(|s| s == *slot)
-                .unwrap_or_default();
-            (slot.index, HOOKS[at]())
-        })
-        .collect();
-    hooks.push((actors::DESTRUCTOR, destructor as *const () as usize));
+    let hooks = hooks_for(&planned);
     let (_, slots) = kind.npc().ok_or("a CLuaNextBot's locomotion is its own")?;
     let composed = actors::compose_over(&base, slots, &hooks)
         .ok_or_else(|| format!("CLuaNextBot{}'s vtable is not as read", kind.npc_name()))?;
@@ -906,7 +956,7 @@ pub(crate) unsafe fn adopt(
 /// # Safety
 /// `entity` must be a live NextBot player (`binding().player_vtable`), on Lua's thread.
 pub(crate) unsafe fn player_component(entity: usize, kind: Kind) -> usize {
-    let nextbot = entity + PLAYER_INEXTBOT_OFFSET;
+    let nextbot = entity + binding().player_nextbot_offset;
     let get: unsafe extern "C" fn(usize) -> usize =
         std::mem::transmute(*(*(nextbot as *const *const usize)).add(kind.accessor()));
     get(nextbot)
@@ -957,17 +1007,7 @@ pub(crate) unsafe fn adopt_player(
     }
     release(b, component);
     let planned = actors::plan(kind, |name| actor.answers(name));
-    let mut hooks: Vec<(usize, usize)> = planned
-        .iter()
-        .map(|slot| {
-            let at = actors::SLOTS
-                .iter()
-                .position(|s| s == *slot)
-                .unwrap_or_default();
-            (slot.index, HOOKS[at]())
-        })
-        .collect();
-    hooks.push((actors::DESTRUCTOR, destructor as *const () as usize));
+    let hooks = hooks_for(&planned);
     let composed = actors::compose(kind, &base, &hooks)
         .ok_or_else(|| format!("{}'s vtable is not as read", kind.rtti()))?;
     let names: Vec<&'static str> = planned.iter().map(|s| s.name).collect();
@@ -1056,4 +1096,45 @@ pub(crate) unsafe fn publish_refusal(l: L, actors: &Actors) {
         );
     }
     (api.setfield)(l, -2, c"actor_refused".as_ptr());
+}
+
+// the one test reads linux64's server.so
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+    use std::error::Error;
+
+    /// GMod's linux64 server.so, when NEXTSOLDIER_SERVER_SO names it: a CLuaNextBot's body and
+    /// vision read by the host's type information, each with the host's slot count, and a bot
+    /// player's components refused, naming the slice that binds them.
+    #[test]
+    fn test_read_server_so_reads_a_cluanextbots_parts_and_refuses_a_players(
+    ) -> Result<(), Box<dyn Error>> {
+        let Some(file) = crate::memory::image::server_so() else {
+            return Ok(());
+        };
+        let image = crate::memory::elf::parse_file(&file)?;
+        let actors = read(&image, 0);
+        for kind in [Kind::Body, Kind::Vision] {
+            let (_, slots) = kind.npc().ok_or("a CLuaNextBot part")?;
+            let table = actors.npc_tables[kind.index()]
+                .as_ref()
+                .map_err(String::as_str)?;
+            assert_eq!(table.len(), slots, "{}", kind.name());
+            assert_ne!(actors.npc_vtable[kind.index()], 0);
+        }
+        assert!(actors.npc_tables[Kind::Locomotion.index()].is_err());
+        for kind in KINDS {
+            assert_eq!(
+                actors.tables[kind.index()]
+                    .as_ref()
+                    .err()
+                    .map(String::as_str),
+                Some(PLAYERS_UNBOUND),
+                "{}",
+                kind.name()
+            );
+        }
+        Ok(())
+    }
 }

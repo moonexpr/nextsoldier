@@ -16,10 +16,16 @@ mod binding;
 ))]
 pub(crate) use binding::*;
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(any(
+    all(windows, target_arch = "x86_64"),
+    all(target_os = "linux", target_arch = "x86_64")
+))]
 pub(crate) mod actor_bind;
 pub mod component_world;
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(any(
+    all(windows, target_arch = "x86_64"),
+    all(target_os = "linux", target_arch = "x86_64")
+))]
 pub(crate) mod nextbot_bind;
 pub mod server;
 pub mod trace;
@@ -28,7 +34,10 @@ pub mod trace;
     all(target_os = "linux", target_arch = "x86_64")
 )))]
 pub mod unbound;
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(any(
+    all(windows, target_arch = "x86_64"),
+    all(target_os = "linux", target_arch = "x86_64")
+))]
 pub(crate) mod world;
 
 pub use nextbot2_api::engine::{interface, lift};

@@ -18,7 +18,7 @@ use crate::engine::{
     binding, entity_arg, entity_at, entity_here, faction_arg, index_of_entity, push_entity,
     push_vector, Binding,
 };
-use crate::memory::layout::{GET_BODY, GET_VISION, INEXTBOT_OFFSET};
+use crate::memory::layout::{GET_BODY, GET_VISION};
 use crate::nb_body::nextbot_body::{
     Anatomy, Animation, CLuaNextBotBody, Climb, Frame, JumpPhase, Style, CROUCH_HEIGHT,
 };
@@ -45,6 +45,7 @@ pub(crate) struct Parts {
 }
 
 /// The vision `engine.NextBotVision` made for the entity at `entity`, while it lives.
+#[cfg(windows)]
 pub(crate) fn vision_of(b: &Binding, entity: usize) -> Option<Rc<CLuaNextBotVision>> {
     b.npc_parts
         .borrow()
@@ -274,7 +275,7 @@ unsafe fn bot_at(l: L) -> (usize, usize) {
 
 /// The component the INextBot of the bot at `entity` hands out at `accessor`.
 unsafe fn component_of(entity: usize, accessor: usize) -> usize {
-    let nextbot = entity + INEXTBOT_OFFSET;
+    let nextbot = entity + binding().nextbot_offset;
     let get: unsafe extern "C" fn(usize) -> usize =
         std::mem::transmute(*(*(nextbot as *const *const usize)).add(accessor));
     get(nextbot)

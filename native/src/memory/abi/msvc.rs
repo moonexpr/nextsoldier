@@ -286,6 +286,22 @@ pub fn locomotion_slot(name: &str) -> Option<usize> {
         .map(|place| LOCOMOTION_FIRST + place)
 }
 
+// The engine's interfaces a bot's sight calls (`engine::world`), from engine.dll's
+// `CreateInterface`: the SDK's order, which clang's dump holds (`layout/sdk2013.json`'s msvc), no destructor in either.
+/// `IEngineTrace::TraceRay`, after `GetPointContents`, `GetPointContents_Collideable`,
+/// `ClipRayToEntity` and `ClipRayToCollideable`.
+pub const ENGINE_TRACE_RAY: usize = 4;
+/// `IEngineTrace`'s slots in the SDK: GMod's `CEngineTraceServer` has at least as many.
+pub const ENGINE_TRACE_SLOTS: usize = 18;
+/// `IVEngineServer::GetClusterForOrigin`.
+pub const ENGINE_CLUSTER_FOR_ORIGIN: usize = 11;
+/// `IVEngineServer::GetPVSForCluster`.
+pub const ENGINE_PVS_FOR_CLUSTER: usize = 12;
+/// `IVEngineServer::GetClusterCount`.
+pub const ENGINE_CLUSTER_COUNT: usize = 114;
+/// GMod's `CVEngineServer`'s slots: the SDK's 124, then GMod's own.
+pub const ENGINE_SERVER_SLOTS: usize = 132;
+
 #[cfg(test)]
 mod tests {
     use super::*;

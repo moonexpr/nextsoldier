@@ -3,7 +3,10 @@
 //! `locomotion`), and its components answering from Lua (`component`, `actors`).
 
 pub mod actors;
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(any(
+    all(windows, target_arch = "x86_64"),
+    all(target_os = "linux", target_arch = "x86_64")
+))]
 pub(crate) mod actors_bind;
 pub mod component;
 pub mod drive;

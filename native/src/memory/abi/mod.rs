@@ -332,6 +332,79 @@ mod tests {
         }
     }
 
+    /// Each ABI's engine interface slots are where clang's dump of the SDK's `IEngineTrace` and
+    /// `IVEngineServer` puts them (`layout/sdk2013.json`, `sdk_layout.py`): neither interface has
+    /// a destructor or an overload before them, so the two ABIs agree. GMod's `CVEngineServer`
+    /// has the SDK's slots and more after them.
+    #[test]
+    fn test_engine_slots_match_sdk2013_dump() -> Result<(), Box<dyn std::error::Error>> {
+        let json = super::record::read("sdk2013.json")?;
+        let abis = [
+            (
+                "msvc",
+                [
+                    msvc::ENGINE_TRACE_RAY,
+                    msvc::ENGINE_CLUSTER_FOR_ORIGIN,
+                    msvc::ENGINE_PVS_FOR_CLUSTER,
+                    msvc::ENGINE_CLUSTER_COUNT,
+                ],
+                (msvc::ENGINE_TRACE_SLOTS, msvc::ENGINE_SERVER_SLOTS),
+            ),
+            (
+                "itanium",
+                [
+                    itanium::ENGINE_TRACE_RAY,
+                    itanium::ENGINE_CLUSTER_FOR_ORIGIN,
+                    itanium::ENGINE_PVS_FOR_CLUSTER,
+                    itanium::ENGINE_CLUSTER_COUNT,
+                ],
+                (itanium::ENGINE_TRACE_SLOTS, itanium::ENGINE_SERVER_SLOTS),
+            ),
+        ];
+        for (abi, [trace_ray, cluster, pvs, count], (trace_slots, server_slots)) in abis {
+            let vtables = json
+                .get("abis")
+                .and_then(|abis| abis.get(abi))
+                .and_then(|abi| abi.get("vtables"))
+                .ok_or(format!("sdk2013.json has no {abi} vtables"))?;
+            let slots = |class: &str| -> Result<Vec<String>, String> {
+                let table = vtables
+                    .get(class)
+                    .ok_or(format!("sdk2013.json has no {abi} {class}"))?;
+                Ok(table
+                    .items()
+                    .iter()
+                    .filter_map(|slot| slot.text().map(str::to_owned))
+                    .collect())
+            };
+            let trace = slots("IEngineTrace")?;
+            let server = slots("IVEngineServer")?;
+            let named = |table: &[String], slot: usize, name: &str| {
+                table.get(slot).is_some_and(|entry| entry.contains(name))
+            };
+            assert!(named(&trace, trace_ray, "::TraceRay("), "{abi} TraceRay");
+            assert!(
+                named(&server, cluster, "::GetClusterForOrigin("),
+                "{abi} GetClusterForOrigin"
+            );
+            assert!(
+                named(&server, pvs, "::GetPVSForCluster("),
+                "{abi} GetPVSForCluster"
+            );
+            assert!(
+                named(&server, count, "::GetClusterCount("),
+                "{abi} GetClusterCount"
+            );
+            assert_eq!(trace.len(), trace_slots, "{abi} IEngineTrace's slots");
+            assert!(
+                server.len() <= server_slots,
+                "{abi} GMod's CVEngineServer has the SDK's {} and more",
+                server.len()
+            );
+        }
+        Ok(())
+    }
+
     /// IIntention's answers on Itanium are in both tables: one patched alone leaves the engine
     /// asking the other.
     #[test]

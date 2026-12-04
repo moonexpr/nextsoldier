@@ -15,9 +15,11 @@
 //!
 //! This file is the core both ABIs bind: an action's hooks, the engine's stacks, the root a
 //! NextBot adopts, the natives' interface; with `groups`, a CLuaNextBot's legs; with `entities`,
-//! what it reads of an entity (`reach`), the roster and the factions. What only win64
-//! binds yet (bot players, the components, the head, the world) is `win64`'s; Linux publishes each such part refused
-//! instead, naming the slice that binds it (`linux`, `docs/nextbot2-linux-plan.md`).
+//! what it reads of an entity (`reach`), the roster and the factions; a CLuaNextBot's components
+//! (`actor_bind`, `nextbot_bind`) and the engine's world they see by (`world`) on both. What
+//! only win64 binds yet (bot players and their actors, the head, path costs) is `win64`'s; Linux
+//! publishes each such part refused instead, naming the slice that binds it (`linux`,
+//! `docs/nextbot2-linux-plan.md`).
 
 mod entities;
 mod groups;
@@ -28,9 +30,9 @@ use linux as parts;
 #[cfg(windows)]
 mod win64;
 #[cfg(windows)]
-pub(crate) use groups::{end_group, group_push, group_stack, insert_group, new_tree};
-// what reads an entity, for win64's parts outside the binding; Linux's come with slices 4 and 5
-#[cfg(windows)]
+pub(crate) use groups::new_tree;
+pub(crate) use groups::{end_group, group_push, group_stack, insert_group};
+// what reads an entity, for the parts outside the binding (the components, a bot's sight)
 pub(crate) use entities::*;
 pub(crate) use groups::{release_tree, Tree};
 #[cfg(windows)]
@@ -126,11 +128,10 @@ pub(crate) struct Binding {
     /// The factions each entity is in, every vision's one book (`engine.SetFactions`, a
     /// vision's `Join` and `Leave`), each forgotten as it is removed.
     pub(crate) factions: std::rc::Rc<RefCell<crate::nb_vision::relations::Factions>>,
-    // What only win64 binds yet (`win64`) --------------------------------------------------
     /// CLuaNextBotVision's vtable, the one vision with a range to set; or why the
     /// components' slots did not check out, which refuses only engine.Components.
-    #[cfg(windows)]
     pub(crate) components: Result<usize, String>,
+    // What only win64 binds yet (`win64`) --------------------------------------------------
     /// A NextBot player's INextBotPlayerInput vtable, absolute, held to the binary at bind
     /// (`player_input::check`); or why not, which refuses only engine.PressFireButton and
     /// engine.ReleaseFireButton.
@@ -148,24 +149,18 @@ pub(crate) struct Binding {
     #[cfg(windows)]
     pub(crate) soldiers: RefCell<HashMap<usize, crate::nb_intention::main_nextbotplayer::Soldier>>,
     /// A bot player's components answering from Lua (`engine.Actor`).
-    #[cfg(windows)]
     pub(crate) actors: RefCell<crate::nb_player::actors_bind::Actors>,
     /// A CLuaNextBot's vision and body in Rust (`engine.NextBotVision`, `engine.NextBotBody`),
     /// by its address, until it is removed.
-    #[cfg(windows)]
     pub(crate) npc_parts: RefCell<HashMap<usize, crate::engine::nextbot_bind::Parts>>,
     /// Whether every bot's looks may cull by the PVS (`engine.SetCullByPVS`); true until said.
-    #[cfg(windows)]
     pub(crate) cull_by_pvs: Cell<bool>,
     /// The engine's own trace and PVS for a bot's sight (`engine_world`); or why not, which
     /// refuses engine.NextBotVision.
-    #[cfg(windows)]
     pub(crate) world: Result<crate::engine::world::Engine, String>,
     /// The bodies of this game time, shared by every bot that looks in it.
-    #[cfg(windows)]
     pub(crate) snapshot: RefCell<crate::engine::world::Snapshot>,
     /// The bodies any bot may look at, as Lua keeps them (`engine.SightKeep`, `SightLeave`).
-    #[cfg(windows)]
     pub(crate) sight: RefCell<crate::nb_vision::bodies::Roster>,
 }
 
@@ -1873,9 +1868,13 @@ unsafe fn bind(l: L) -> Result<Binding, String> {
     #[cfg(windows)]
     let won = win64::read(&image, &server)?;
     #[cfg(windows)]
-    let reach = won.reach;
+    let (reach, components, actors) = (won.reach, won.components, won.actors);
     #[cfg(target_os = "linux")]
-    let reach = linux::read(&image);
+    let (reach, components, actors) = (
+        linux::read(&image),
+        linux::components(&image),
+        crate::nb_player::actors_bind::read(&image, image.base),
+    );
     #[cfg(target_os = "linux")]
     linux::refuse_direct();
     Ok(Binding {
@@ -1912,8 +1911,7 @@ unsafe fn bind(l: L) -> Result<Binding, String> {
         factions: std::rc::Rc::new(RefCell::new(
             crate::nb_vision::relations::Factions::default(),
         )),
-        #[cfg(windows)]
-        components: won.components,
+        components,
         #[cfg(windows)]
         player_input: won.player_input,
         #[cfg(windows)]
@@ -1924,17 +1922,11 @@ unsafe fn bind(l: L) -> Result<Binding, String> {
         player_intention: won.player_intention,
         #[cfg(windows)]
         soldiers: RefCell::new(HashMap::new()),
-        #[cfg(windows)]
-        actors: RefCell::new(won.actors),
-        #[cfg(windows)]
+        actors: RefCell::new(actors),
         npc_parts: RefCell::new(HashMap::new()),
-        #[cfg(windows)]
         cull_by_pvs: Cell::new(true),
-        #[cfg(windows)]
         world: crate::engine::world::open(),
-        #[cfg(windows)]
         snapshot: RefCell::new(crate::engine::world::Snapshot::empty()),
-        #[cfg(windows)]
         sight: RefCell::new(crate::nb_vision::bodies::Roster::new()),
     })
 }

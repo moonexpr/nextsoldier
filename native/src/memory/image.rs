@@ -242,6 +242,14 @@ pub(crate) fn server_so() -> Option<Vec<u8>> {
     Some(std::fs::read(&path).unwrap_or_else(|e| panic!("NEXTSOLDIER_SERVER_SO {path}: {e}")))
 }
 
+/// The server's linux64 `engine.so`, for the tests that read it: the file
+/// `NEXTSOLDIER_ENGINE_SO` names; none without it, and those tests pass without reading it.
+#[cfg(test)]
+pub(crate) fn engine_so() -> Option<Vec<u8>> {
+    let path = std::env::var("NEXTSOLDIER_ENGINE_SO").ok()?;
+    Some(std::fs::read(&path).unwrap_or_else(|e| panic!("NEXTSOLDIER_ENGINE_SO {path}: {e}")))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

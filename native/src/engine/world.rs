@@ -2,10 +2,12 @@
 //! `IVEngineServer`'s `GetClusterForOrigin` and `GetPVSForCluster`, which a bot's sight
 //! (`nextbot::vision`) asks through `EngineWorld`.
 //!
-//! The interfaces come from `engine.dll`'s `CreateInterface`, as a module's (holylib's) do:
-//! `EngineTraceServer003` and `VEngineServer021`, which GMod's build names. Each is held to
-//! the engine's own class (its vtable is the RTTI-named class's, and its slots are as many as
-//! the SDK header's), so a build that has moved them is refused at bind, not called wrong.
+//! The interfaces come from the engine binary's `CreateInterface` (win64's `engine.dll`, linux64's
+//! `engine.so`), as a module's (holylib's) do: `EngineTraceServer003` and `VEngineServer021`,
+//! which GMod's build names. Each is held to the engine's own class (its vtable is the class the
+//! host's type information names, and its slots are as many as the SDK header's:
+//! `memory::engine_layout`), so a build that has moved them is refused at bind, not called wrong.
+//! Their slots are the same on both ABIs (no destructor, no overload before them).
 //!
 //! Compute: a look makes one PVS (a cluster and its bytes), then tests each candidate with a
 //! cluster lookup and a bit; it traces with one filter, a static vtable and a pointer, and a
@@ -15,31 +17,53 @@
 use crate::engine::binding;
 use crate::engine::component_world::{Body, Pvs, World};
 use crate::engine::trace::{Ray, Trace, MASK_SHOT};
-use crate::memory::pe;
-use crate::memory::rtti::{Class, Msvc, Rtti};
+use crate::memory::abi::HostRtti;
+use crate::memory::engine_layout;
+use crate::memory::image::Image;
+use crate::memory::layout::{
+    ENGINE_CLUSTER_COUNT, ENGINE_CLUSTER_FOR_ORIGIN, ENGINE_PVS_FOR_CLUSTER, ENGINE_TRACE_RAY,
+};
+use crate::memory::rtti::{Class, Rtti};
 use crate::nb_player::component::{Entity, Vector};
-use crate::sys::windows;
 use std::cell::Cell;
 use std::ffi::{c_char, c_int, c_void, CStr};
 use std::rc::Rc;
 
 const TRACE_VERSION: &CStr = c"EngineTraceServer003";
 const SERVER_VERSION: &CStr = c"VEngineServer021";
-const TRACE_CLASS: Class = Class::EngineTraceServer;
-const SERVER_CLASS: Class = Class::VEngineServer;
-
-/// `IEngineTrace`'s slots, in the SDK's order: `TraceRay` is the fifth (after `GetPointContents`,
-/// `GetPointContents_Collideable`, `ClipRayToEntity` and `ClipRayToCollideable`). GMod's class
-/// has more slots than the SDK's 18, after them.
-const TRACE_RAY: usize = 4;
-const TRACE_SLOTS_AT_LEAST: usize = 18;
-/// `IVEngineServer`'s: GMod's header has 132, as its class has.
-const CLUSTER_FOR_ORIGIN: usize = 11;
-const PVS_FOR_CLUSTER: usize = 12;
-const CLUSTER_COUNT: usize = 114;
-const SERVER_SLOTS: usize = 132;
 /// The most a PVS takes, in bytes: a map of 65536 clusters.
 const PVS_BYTES_MOST: usize = 8192;
+
+/// The engine's binary: win64's engine.dll.
+#[cfg(windows)]
+const ENGINE: &CStr = c"engine.dll";
+/// The engine's binary: linux64's engine.so.
+#[cfg(target_os = "linux")]
+const ENGINE: &CStr = c"engine.so";
+
+/// The engine's binary as mapped, its sections (a PE) or segments (an ELF) where its headers say.
+#[cfg(windows)]
+unsafe fn engine_image() -> Result<Image<'static>, String> {
+    let module = crate::sys::windows::loaded(ENGINE).map_err(|e| e.to_string())?;
+    crate::memory::pe::parse(module.bytes, Some(module.base))
+        .map_err(|e| format!("{}: {e:?}", ENGINE.to_string_lossy()))
+}
+
+/// The engine's binary as mapped, its sections (a PE) or segments (an ELF) where its headers say.
+#[cfg(target_os = "linux")]
+unsafe fn engine_image() -> Result<Image<'static>, String> {
+    let module = crate::sys::linux::loaded(ENGINE).map_err(|e| e.to_string())?;
+    Ok(crate::memory::elf::from_segments(module.base, module.parts))
+}
+
+/// The engine's `CreateInterface`.
+unsafe fn create_interface() -> Result<usize, String> {
+    #[cfg(windows)]
+    let found = crate::sys::windows::symbol(ENGINE, c"CreateInterface");
+    #[cfg(target_os = "linux")]
+    let found = crate::sys::linux::symbol(ENGINE, c"CreateInterface");
+    found.map_err(|e| e.to_string())
+}
 
 /// The engine's interfaces for sight, held to the build.
 #[derive(Clone, Copy, Debug)]
@@ -48,42 +72,30 @@ pub(crate) struct Engine {
     server: usize,
 }
 
-/// Takes the interfaces and holds them to the engine's own classes; the reason when it
-/// cannot.
+/// Takes the interfaces and holds them to the engine's own classes (`engine_layout`); the reason
+/// when it cannot.
 pub(crate) unsafe fn open() -> Result<Engine, String> {
-    let create = windows::symbol(c"engine.dll", c"CreateInterface").map_err(|e| e.to_string())?;
     let create: unsafe extern "C" fn(*const c_char, *mut c_int) -> usize =
-        std::mem::transmute(create as *const c_void);
+        std::mem::transmute(create_interface()? as *const c_void);
     let trace = create(TRACE_VERSION.as_ptr(), std::ptr::null_mut());
     let server = create(SERVER_VERSION.as_ptr(), std::ptr::null_mut());
     if trace == 0 || server == 0 {
         return Err(format!(
-            "engine.dll has no {} or {}",
+            "{} has no {} or {}",
+            ENGINE.to_string_lossy(),
             TRACE_VERSION.to_string_lossy(),
             SERVER_VERSION.to_string_lossy()
         ));
     }
-    let module = windows::loaded(c"engine.dll").map_err(|e| e.to_string())?;
-    let base = module.base;
-    let image = pe::parse(module.bytes, Some(base)).map_err(|e| format!("engine.dll: {e:?}"))?;
-    let checks = [
-        (TRACE_CLASS, trace, TRACE_SLOTS_AT_LEAST, false),
-        (SERVER_CLASS, server, SERVER_SLOTS, true),
-    ];
-    for (class, object, slots, exactly) in checks {
-        let class_name = Msvc.name(class);
-        let table = Msvc
-            .vtables(&image, class)
-            .map_err(|_| format!("{class_name} is not in engine.dll"))?
-            .first()
-            .map(|t| t.rva)
-            .ok_or_else(|| format!("{class_name} has no vtable"))?;
-        if *(object as *const usize) != base as usize + table {
-            return Err(format!("the interface is not a {class_name}"));
-        }
-        let have = image.slots(table).len();
-        if (exactly && have != slots) || have < slots {
-            return Err(format!("{class_name} has {have} slots, not {slots}"));
+    let image = engine_image()?;
+    let base = image.base as usize;
+    let tables = engine_layout::read(&HostRtti, &image, &ENGINE.to_string_lossy())?;
+    for (class, object, table) in [
+        (Class::EngineTraceServer, trace, tables.trace),
+        (Class::VEngineServer, server, tables.server),
+    ] {
+        if *(object as *const usize) != base + table {
+            return Err(format!("the interface is not a {}", HostRtti.name(class)));
         }
     }
     Ok(Engine { trace, server })
@@ -102,9 +114,9 @@ struct Filter {
     pass: usize,
 }
 
-/// Its vtable: `ShouldHitEntity` and `GetTraceType`, in the SDK's order, and slots after them
-/// that answer no: GMod's `TraceRay` asks a third virtual of its filter (a bool, at +0x10, read
-/// from its code in `engine.dll`), which the SDK's header does not have. What more it asks is
+/// Its vtable: `ShouldHitEntity` and `GetTraceType`, in the SDK's order, and slots after them:
+/// GMod's `TraceRay` asks a third virtual of its filter (a bool, at +0x10, read from its code in
+/// `engine.dll` and `engine.so`), which the SDK's header does not have (`STATIC_PROPS`). What more it asks is
 /// not known, so the table is padded.
 #[repr(C)]
 struct FilterTable([*const (); FILTER_SLOTS]);
@@ -116,7 +128,7 @@ unsafe impl Sync for FilterTable {}
 static FILTER: FilterTable = FilterTable([
     should_hit as *const (),
     trace_type as *const (),
-    answers_yes as *const (),
+    STATIC_PROPS as *const (),
     answers_no as *const (),
     answers_no as *const (),
     answers_no as *const (),
@@ -125,10 +137,21 @@ static FILTER: FilterTable = FilterTable([
 ]);
 
 /// The filter's third virtual, which `TraceRay` turns into a flag (`or ebx, 8`) for what the
-/// engine traces against: yes, for what a bullet is stopped by includes the static props.
+/// engine traces against: yes on win64, for what a bullet is stopped by includes the static
+/// props.
+#[cfg(windows)]
 unsafe extern "C" fn answers_yes(_this: *const Filter) -> usize {
     1
 }
+
+/// The third virtual's answer on win64: yes (`answers_yes`).
+#[cfg(windows)]
+const STATIC_PROPS: unsafe extern "C" fn(*const Filter) -> usize = answers_yes;
+/// The third virtual's answer on linux64: no, as every filter there answers (engine.so's default,
+/// server.so's `CTraceFilterSimple`); there, yes (`or esi, 8`) leaves the entities untraced, found
+/// live against `util.TraceLine`.
+#[cfg(not(windows))]
+const STATIC_PROPS: unsafe extern "C" fn(*const Filter) -> usize = answers_no;
 
 /// What a virtual of the filter that the SDK does not name is answered: no, and nothing done.
 unsafe extern "C" fn answers_no(_this: *const Filter) -> usize {
@@ -178,7 +201,7 @@ impl Engine {
         };
         let mut trace = Trace::default();
         let trace_ray: unsafe extern "C" fn(usize, *const Ray, u32, *mut Filter, *mut Trace) =
-            slot(self.trace, TRACE_RAY);
+            slot(self.trace, ENGINE_TRACE_RAY);
         trace_ray(self.trace, &ray, mask, &mut filter, &mut trace);
         trace
     }
@@ -189,7 +212,7 @@ impl Engine {
     /// As `trace_line`.
     pub(crate) unsafe fn cluster_of(&self, at: [f32; 3]) -> i32 {
         let cluster: unsafe extern "C" fn(usize, *const [f32; 3]) -> i32 =
-            slot(self.server, CLUSTER_FOR_ORIGIN);
+            slot(self.server, ENGINE_CLUSTER_FOR_ORIGIN);
         cluster(self.server, &at)
     }
 
@@ -199,7 +222,7 @@ impl Engine {
     /// # Safety
     /// As `trace_line`.
     pub(crate) unsafe fn pvs_of(&self, cluster: i32) -> Option<Pvs> {
-        let count: unsafe extern "C" fn(usize) -> i32 = slot(self.server, CLUSTER_COUNT);
+        let count: unsafe extern "C" fn(usize) -> i32 = slot(self.server, ENGINE_CLUSTER_COUNT);
         let clusters = usize::try_from(count(self.server)).ok()?;
         let bytes = clusters.div_ceil(8);
         if cluster < 0 || bytes == 0 || bytes > PVS_BYTES_MOST {
@@ -207,7 +230,7 @@ impl Engine {
         }
         let mut pvs = vec![0u8; bytes];
         let fill: unsafe extern "C" fn(usize, i32, i32, *mut u8) -> i32 =
-            slot(self.server, PVS_FOR_CLUSTER);
+            slot(self.server, ENGINE_PVS_FOR_CLUSTER);
         fill(self.server, cluster, bytes as i32, pvs.as_mut_ptr());
         Some(Pvs(pvs))
     }
@@ -306,5 +329,66 @@ impl World for EngineWorld {
     fn culls_by_pvs(&self) -> bool {
         // SAFETY: Lua's one thread, while the binding is open
         unsafe { crate::engine::binding() }.cull_by_pvs.get()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The filter's third virtual, as `TraceRay` calls it.
+    fn third() -> usize {
+        // SAFETY: FILTER's third slot is one of the `extern "C" fn(*const Filter) -> usize`s
+        // below, which read nothing of the filter.
+        unsafe {
+            let answer: unsafe extern "C" fn(*const Filter) -> usize =
+                std::mem::transmute(FILTER.0[2]);
+            answer(std::ptr::null())
+        }
+    }
+
+    /// win64's: yes, as found live there.
+    #[cfg(windows)]
+    #[test]
+    fn test_filter_third_virtual_answers_yes_on_win64() {
+        assert_eq!(third(), 1);
+    }
+
+    /// linux64's: no, as every filter there answers (engine.so's default, server.so's
+    /// CTraceFilterSimple); yes leaves the entities untraced.
+    #[cfg(not(windows))]
+    #[test]
+    fn test_filter_third_virtual_answers_no_on_linux() {
+        assert_eq!(third(), 0);
+    }
+
+    /// GMod's linux64 engine.so, when NEXTSOLDIER_ENGINE_SO names it: the filter TraceRay
+    /// traces with when given none (its first `lea rax, [rip + disp32]`) answers no in its
+    /// third slot, `xor eax, eax`, as ours does.
+    #[cfg(not(windows))]
+    #[test]
+    fn test_filter_engine_so_default_filter_answers_no_in_its_third_slot(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use crate::memory::x86;
+        let Some(file) = crate::memory::image::engine_so() else {
+            return Ok(());
+        };
+        let image = crate::memory::elf::parse_file(&file)?;
+        let found = engine_layout::read(&crate::memory::rtti::Itanium, &image, "engine.so")?;
+        let trace_ray = image.slots(found.trace)[ENGINE_TRACE_RAY];
+        let code = image.code_upto(trace_ray, 0x100).ok_or("no code")?;
+        let at = code
+            .windows(3)
+            .position(|w| w == [0x48, 0x8D, 0x05])
+            .ok_or("no lea rax, [rip + disp32]")?;
+        let disp = i32::from_le_bytes([code[at + 3], code[at + 4], code[at + 5], code[at + 6]]);
+        let table = (trace_ray + at + 7).wrapping_add_signed(disp as isize);
+        let slot = *image.slots(table).get(2).ok_or("no third slot")?;
+        let body =
+            x86::decode(image.code_upto(slot, 16).ok_or("no code")?, slot).ok_or("not decoded")?;
+        let body: Vec<_> = body.iter().filter(|i| !i.is_frame()).collect();
+        assert_eq!(body[0].masked, [0x31, 0xC0], "xor eax, eax");
+        assert_eq!(third(), 0);
+        Ok(())
     }
 }

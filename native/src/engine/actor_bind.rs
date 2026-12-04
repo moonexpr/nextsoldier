@@ -11,7 +11,9 @@
 //! stub and `body::look` turns; the intention runs `engine.*` with the actor as itself.
 //! The slots are `crate::memory::layout`'s, checked against the binary by `crate::memory::actor_layout::read`.
 
-use crate::engine::{self, binding, entity_at, eye_position, intention_of, virtual_at};
+#[cfg(windows)]
+use crate::engine::intention_of;
+use crate::engine::{self, binding, entity_at, eye_position, virtual_at};
 use crate::memory::actor_layout::{field_of_view, handle_index};
 use crate::memory::layout::*;
 use foundation::lua::{raise_where, set_function, CFunction, GLOBALSINDEX, L, TNUMBER, TUSERDATA};
@@ -31,7 +33,7 @@ struct Actor {
 /// Whether the Lua entity at `index` is a NextSoldier bot player rather than a CLuaNextBot; a
 /// Lua error for anything else, as [`Actor::at`] raises.
 pub(crate) unsafe fn is_bot_player(l: L, index: c_int) -> bool {
-    Actor::at(l, index).offset() == Some(PLAYER_INEXTBOT_OFFSET)
+    Actor::at(l, index).is_player()
 }
 
 /// What an actor's argument is aimed at: an entity's address, or a point.
@@ -61,10 +63,15 @@ impl Actor {
         }
         let b = binding();
         match *(self.entity as *const usize) {
-            vtable if vtable == b.bot_vtable => Some(INEXTBOT_OFFSET),
-            vtable if vtable == b.player_vtable => Some(PLAYER_INEXTBOT_OFFSET),
+            vtable if vtable == b.bot_vtable => Some(b.nextbot_offset),
+            vtable if vtable == b.player_vtable => Some(b.player_nextbot_offset),
             _ => None,
         }
+    }
+
+    /// Whether it is a bot player (its vtable the player's), not a CLuaNextBot.
+    unsafe fn is_player(self) -> bool {
+        self.entity != 0 && *(self.entity as *const usize) == binding().player_vtable
     }
 
     /// Its INextBot, while it is still the entity at its index; else a Lua error.
@@ -572,19 +579,65 @@ unsafe fn body_at(l: L) -> (Actor, usize) {
 
 /// `f` on the head a NextSoldier is given by engine.Look; None for any other actor, or one
 /// with no head. `f` must not call into Lua or the engine.
+#[cfg(windows)]
 unsafe fn with_head_of<R>(
     l: L,
     actor: Actor,
     f: impl FnOnce(&mut crate::nb_intention::main_nextbotplayer::Head) -> R,
 ) -> Option<R> {
     let nextbot = actor.nextbot(l);
-    if actor.offset() != Some(PLAYER_INEXTBOT_OFFSET) {
+    if !actor.is_player() {
         return None;
     }
     crate::engine::with_soldier(intention_of(nextbot), |soldier| {
         soldier.head.as_mut().map(f)
     })
     .flatten()
+}
+
+/// Its head aimed at `target` for `reason`: None with no head, Some(None) with no such source.
+#[cfg(windows)]
+unsafe fn head_aim(l: L, actor: Actor, reason: &str, target: Point) -> Option<Option<bool>> {
+    with_head_of(l, actor, |head| {
+        head.look
+            .asked(reason)
+            .map(|source| head.look.aim(head.now, source, target))
+    })
+}
+
+/// Whether its head has come to rest, None with no head.
+#[cfg(windows)]
+unsafe fn head_steady(l: L, actor: Actor) -> Option<bool> {
+    with_head_of(l, actor, |head| head.look.is_steady())
+}
+
+/// Whether its head has a target and has come to rest on it, None with no head.
+#[cfg(windows)]
+unsafe fn head_on_target(l: L, actor: Actor) -> Option<bool> {
+    with_head_of(l, actor, |head| {
+        head.look.target().is_some() && head.look.is_steady()
+    })
+}
+
+/// No head on Linux yet: a NextSoldier bot player's is slice 5's, and a CLuaNextBot has none.
+#[cfg(not(windows))]
+unsafe fn head_aim(l: L, actor: Actor, _: &str, _: Point) -> Option<Option<bool>> {
+    actor.nextbot(l);
+    None
+}
+
+/// No head on Linux yet (`head_aim`): the engine's IBody answers.
+#[cfg(not(windows))]
+unsafe fn head_steady(l: L, actor: Actor) -> Option<bool> {
+    actor.nextbot(l);
+    None
+}
+
+/// No head on Linux yet (`head_aim`): the engine's IBody answers.
+#[cfg(not(windows))]
+unsafe fn head_on_target(l: L, actor: Actor) -> Option<bool> {
+    actor.nextbot(l);
+    None
 }
 
 /// body:AimHeadTowards(entity or Vector, reason) -> whether the head took it: reason names
@@ -600,11 +653,7 @@ unsafe extern "C-unwind" fn body_aim_head(l: L) -> c_int {
         .map(|text| String::from_utf8_lossy(text).into_owned())
         .unwrap_or_default();
     // Some(None): a head with no such source; raised once nothing is held
-    let aimed = with_head_of(l, actor, |head| {
-        head.look
-            .asked(&reason)
-            .map(|source| head.look.aim(head.now, source, target))
-    });
+    let aimed = head_aim(l, actor, &reason, target);
     let taken = match aimed {
         Some(Some(taken)) => taken,
         Some(None) => raise_where(l, format!("its head has no Asked source {reason:?}")),
@@ -621,7 +670,7 @@ unsafe extern "C-unwind" fn body_aim_head(l: L) -> c_int {
 /// answer, always yes, for an actor whose head is not ours.
 unsafe extern "C-unwind" fn body_head_steady(l: L) -> c_int {
     let (actor, body) = body_at(l);
-    let steady = match with_head_of(l, actor, |head| head.look.is_steady()) {
+    let steady = match head_steady(l, actor) {
         Some(steady) => steady,
         None => call!(body, BODY_HEAD_STEADY, fn() -> bool),
     };
@@ -632,9 +681,7 @@ unsafe extern "C-unwind" fn body_head_steady(l: L) -> c_int {
 /// body:IsHeadAimingOnTarget() -> it has a target and has come to rest on it.
 unsafe extern "C-unwind" fn body_head_on_target(l: L) -> c_int {
     let (actor, body) = body_at(l);
-    let on = match with_head_of(l, actor, |head| {
-        head.look.target().is_some() && head.look.is_steady()
-    }) {
+    let on = match head_on_target(l, actor) {
         Some(on) => on,
         None => call!(body, BODY_HEAD_ON_TARGET, fn() -> bool),
     };
@@ -823,7 +870,9 @@ forward!(intention_end, engine::end);
 forward!(intention_stack, engine::stack);
 forward!(intention_command, engine::command);
 forward!(intention_should_hurry, engine::query_hurry);
+#[cfg(windows)]
 forward!(intention_pace, engine::pace);
+#[cfg(windows)]
 forward!(intention_update, engine::update_now);
 forward!(intention_insert_group, engine::insert_group);
 forward!(intention_end_group, engine::end_group);
@@ -847,7 +896,9 @@ impl Native for CLuaIntention {
         (c"Stack", intention_stack),
         (c"Command", intention_command),
         (c"ShouldHurry", intention_should_hurry),
+        #[cfg(windows)]
         (c"Pace", intention_pace),
+        #[cfg(windows)]
         (c"Update", intention_update),
         (c"InsertGroup", intention_insert_group),
         (c"EndGroup", intention_end_group),
