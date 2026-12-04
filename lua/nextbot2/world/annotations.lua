@@ -8,7 +8,7 @@
 --   must_pass    a route goes through it (TF2's func_nav_prerequisite), told as a waypoint
 -- What binds one bot is one told, { version, closed, factors, must }, shared by bots alike
 -- (an audience: class, team, player or not) until an annotation changes. Pure: the clock is
--- the caller's, and the areas come through the find port.
+-- the caller's, and the areas come through the areasNear port.
 local error, ipairs, pairs, setmetatable, tostring, type = error, ipairs, pairs, setmetatable, tostring, type
 local table_remove = table.remove
 module ("nextbot2.world.annotations")
@@ -69,19 +69,19 @@ local function Binds (filter, who)
 	return BindsAudience (filter, who) or (filter ~= nil and filter.entities ~= nil and filter.entities [who.ent] == true)
 end
 
--- New{ find(pos, radius) -> area ids, defaults{ avoid, prefer } } -> an empty set, enabled.
+-- New{ areasNear(pos, radius) -> area ids, defaults{ avoid, prefer } } -> an empty set, enabled.
 function New (ports)
 	local defaults = ports.defaults or {}
 	return setmetatable (
 		{
-			find    = ports.find,
-			avoid   = defaults.avoid or AVOID_FACTOR,
-			prefer  = defaults.prefer or PREFER_FACTOR,
-			notes   = {},
-			version = 0,
-			enabled = true,
-			told    = {},
-			named   = {}
+			areasNear = ports.areasNear,
+			avoid     = defaults.avoid or AVOID_FACTOR,
+			prefer    = defaults.prefer or PREFER_FACTOR,
+			notes     = {},
+			version   = 0,
+			enabled   = true,
+			told      = {},
+			named     = {}
 		},
 		Set
 	)
@@ -124,7 +124,7 @@ function Set:Drop (spec, now)
 			reason  = spec.reason,
 			expires = spec.life and now + spec.life or nil,
 			-- a brush's are given (func_nav_prerequisite's); else those within its radius
-			areas = spec.areas or self.find (spec.pos, spec.radius)
+			areas = spec.areas or self.areasNear (spec.pos, spec.radius)
 		},
 		Note
 	)
@@ -148,7 +148,7 @@ end
 function Note:Remove () return self.set:Remove (self) end
 
 -- Removes every annotation named name; how many.
-function Set:RemoveNamed (name)
+function Set:RemoveByName (name)
 	local kept, removed = {}, 0
 	for _, note in ipairs (self.notes) do
 		if note.name == name then removed = removed + 1 else kept [#kept + 1] = note end
@@ -215,7 +215,7 @@ end
 
 -- What binds who ({ class, ent, player, team }), as one told. Bots alike share a told until an
 -- annotation changes; a bot an entity filter names is told apart.
-function Set:For (who)
+function Set:BriefBot (who)
 	if not self.enabled then return Tell (self.version, {}, nil) end
 	for _, note in ipairs (self.notes) do
 		if note.filter ~= nil and note.filter.entities ~= nil and note.filter.entities [who.ent] then
