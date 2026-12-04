@@ -8,7 +8,8 @@ ENT.Type = "brush"
 ENT.Base = "base_brush"
 
 local function ParseNumber (value) return tonumber (value) end
-local function ParseFlag (value) return value ~= "0" end
+-- as Source reads a flag (atoi): a whole number other than 0
+local function ParseFlag (value) return (tonumber (value) or 0) ~= 0 end
 
 -- Its keyvalues by their lower-case names (a map's are case-free), each with its parser.
 local KEYVALUES =
@@ -20,15 +21,15 @@ local KEYVALUES =
 function ENT:KeyValue (key, value)
 	key = string.lower (key)
 	-- GMod sets a map's keyvalues before Initialize
-	self.keyvalues = self.keyvalues or {}
-	if KEYVALUES [key] then self.keyvalues [key] = KEYVALUES [key] (value) end
+	self.kv = self.kv or {}
+	if KEYVALUES [key] then self.kv [key] = KEYVALUES [key] (value) end
 end
 
 function ENT:Initialize ()
-	self.keyvalues = self.keyvalues or {}
+	self.kv = self.kv or {}
 	self:SetSolid (SOLID_NONE)
 	self:SetMoveType (MOVETYPE_NONE)
-	if not self.keyvalues.startdisabled then self:InputEnable () end
+	if not self.kv.startdisabled then self:InputEnable () end
 end
 
 -- Its must_pass annotation dropped, once.
@@ -37,7 +38,7 @@ function ENT:InputEnable ()
 	local mins, maxs = self:WorldSpaceAABB ()
 	local areas = {}
 	for _, area in ipairs (navmesh.FindInBox (mins, maxs)) do areas [#areas + 1] = area:GetID () end
-	local team = self.keyvalues.teamnum
+	local team = self.kv.teamnum
 	self.note = nextbot2.world.Annotator ():Drop (
 		{
 			kind = "must_pass",

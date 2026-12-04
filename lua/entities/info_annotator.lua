@@ -35,7 +35,8 @@ end
 
 -- A keyvalue's text as what it holds; a factor that is no number is none, so the default holds.
 local function ParseNumber (value) return tonumber (value) end
-local function ParseFlag (value) return value ~= "0" end
+-- as Source reads a flag (atoi): a whole number other than 0
+local function ParseFlag (value) return (tonumber (value) or 0) ~= 0 end
 
 -- Its keyvalues by their lower-case names (a map's are case-free), each with its parser.
 local KEYVALUES =
@@ -52,23 +53,23 @@ local OUTPUTS = { ondropped = "OnDropped", onexpired = "OnExpired" }
 function ENT:KeyValue (key, value)
 	key = string.lower (key)
 	-- GMod sets a map's keyvalues before Initialize
-	self.keyvalues = self.keyvalues or {}
+	self.kv = self.kv or {}
 	if KEYVALUES [key] then
-		self.keyvalues [key] = KEYVALUES [key] (value)
+		self.kv [key] = KEYVALUES [key] (value)
 	elseif OUTPUTS [key] then
 		self:StoreOutput (OUTPUTS [key], value)
 	end
 end
 
 function ENT:Initialize ()
-	self.keyvalues = self.keyvalues or {}
+	self.kv = self.kv or {}
 	self.annotations = Annotations.New (
 		{
 			areasNear = AreasNear,
-			defaults  = { avoid = self.keyvalues.avoidfactor, prefer = self.keyvalues.preferfactor }
+			defaults  = { avoid = self.kv.avoidfactor, prefer = self.kv.preferfactor }
 		}
 	)
-	self.annotations:SetEnabled (not self.keyvalues.startdisabled)
+	self.annotations:SetEnabled (not self.kv.startdisabled)
 	-- a map with two: the first holds, as a second gamerules proxy would not take over
 	if not IsValid (current) then current = self end
 end
