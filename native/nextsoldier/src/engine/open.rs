@@ -1,8 +1,8 @@
 //! GMod's entry and exit points. `gmod13_open` finds NextBot2's engine through its interface
 //! (`lift::open`), holds the engine's binary loaded for as long as this one is (`pin`, on
-//! Windows), registers the soldier's kinds and publishes their constructors at
+//! Windows and Linux), registers the soldier's kinds and publishes their constructors at
 //! `nextsoldier.engine`; where there is no engine to find (none bound, another version, or
-//! `nextbot2` not required first, or a platform that cannot hold the engine's binary loaded yet)
+//! `nextbot2` not required first, or a platform that cannot hold the engine's binary loaded)
 //! the table is published refused, saying why.
 //!
 //! `gmod13_close` unbinds the engine (`Engine::close`) while this binary's hooks are still
@@ -14,21 +14,19 @@ use foundation::lua::{api, push_str, L};
 use nextbot2_api::engine::lift;
 use std::ffi::c_int;
 
-/// Whether this platform holds the engine's binary loaded while this one is (`pin`): Windows
-/// does; Linux from slice 2 of `addons/nextsoldier/docs/nextbot2-linux-plan.md`. Until then the
-/// kinds are not registered there, and the engine found is let go, so no close of ours runs into a
-/// binary GMod unloaded first.
-#[cfg(windows)]
-fn pinnable() -> Result<(), String> {
-    Ok(())
+/// Holds the engine's binary loaded while this one is (`pin`), where the platform can.
+#[cfg(any(windows, target_os = "linux"))]
+unsafe fn hold(engine: &nextbot2_api::engine::interface::Engine) -> Result<(), String> {
+    crate::engine::pin::pin(engine)
 }
 
-/// Whether this platform holds the engine's binary loaded while this one is: not yet.
-#[cfg(not(windows))]
-fn pinnable() -> Result<(), String> {
+/// No platform call holds the engine's binary here: refused, so no close of ours runs into a
+/// binary GMod unloaded first.
+#[cfg(not(any(windows, target_os = "linux")))]
+unsafe fn hold(_: &nextbot2_api::engine::interface::Engine) -> Result<(), String> {
     Err(
-        "nextsoldier.engine is not bound here yet: NextBot2's engine binary is not held loaded \
-         on this platform (slice 2 of addons/nextsoldier/docs/nextbot2-linux-plan.md)"
+        "nextsoldier.engine is not bound here: NextBot2's engine binary cannot be held loaded \
+         on this platform"
             .to_owned(),
     )
 }
@@ -39,15 +37,11 @@ fn pinnable() -> Result<(), String> {
 /// `l` is a live state, after `foundation::lua::open`; `table` an absolute index.
 unsafe fn bind(l: L, table: c_int) -> Result<(), String> {
     let engine = lift::open(l)?;
-    if let Err(why) = pinnable() {
+    if let Err(why) = hold(engine) {
         // found, but not to be held: let it go, so `gmod13_close` closes nothing
         lift::adopt(std::ptr::null());
         return Err(why);
     }
-    #[cfg(windows)]
-    crate::engine::pin::pin(engine)?;
-    #[cfg(not(windows))]
-    let _ = engine;
     act_bind::register_all(l, table)
 }
 
@@ -81,26 +75,7 @@ pub unsafe extern "C-unwind" fn gmod13_close(_l: L) -> c_int {
         (engine.close)();
         lift::adopt(std::ptr::null());
     }
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     crate::engine::pin::unpin();
     0
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Linux holds no engine binary loaded yet, so its kinds stay refused, naming the slice that
-    /// pins it; win64 pins (`pin`) and binds.
-    #[test]
-    fn test_pinnable_refuses_where_the_engine_binary_is_not_held_yet() {
-        let refused = pinnable().err();
-        assert_eq!(refused.is_some(), cfg!(not(windows)), "{refused:?}");
-        if let Some(why) = refused {
-            assert!(
-                why.contains("slice 2") && why.contains("nextbot2-linux-plan.md"),
-                "{why}"
-            );
-        }
-    }
 }

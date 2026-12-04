@@ -6,7 +6,10 @@ the plan: `Pace` and `Update` need bot players and stay refused until slice 5; `
 does not reach native acts (`lift.rs` keeps them from its marker), so the slot proof used
 `engine.Command`; `engine.Query` asks Lua hooks only; native acts also hear
 `InitialContainedAction` and `OnContact`; gmsv_nextsoldier refuses off Windows until slice 2
-pins NextBot2's binary; GMod's Linux root names itself `LuaBotBehaviour`, not `CLuaBehaviour`. The
+pins NextBot2's binary; GMod's Linux root names itself `LuaBotBehaviour`, not `CLuaBehaviour`. **Slice 2 done**:
+gmsv_nextsoldier binds on Linux and a CLuaNextBot's legs run beside its main tree, live; the
+pin drops `RTLD_NODELETE` (a reference `dlclose` gives back, as the Windows pin holds one), and
+`GroupPush` is bound in the core (0, 0 on Linux until bot players). The
 programmer implements slice by slice; each slice ends with its acceptance check passing on the
 live Linux dev server, and the next does not start before that.
 
@@ -178,7 +181,7 @@ pub unsafe fn loaded(file_name: &str) -> Result<Module, ModuleError>; // win: Ge
     // SizeOfImage (today's module_bytes); linux: dl_iterate_phdr, the one object whose path
     // ends "/server.so" (more than one, or none, is refused naming them), its PT_LOADs
 pub unsafe fn symbol(file_name: &str, name: &CStr) -> Result<usize, ModuleError>; // GetProcAddress / dlopen(RTLD_NOLOAD)+dlsym
-pub unsafe fn pin(address: usize) -> Result<PinnedModule, ModuleError>;          // GetModuleHandleExW / dladdr+dlopen(RTLD_NOLOAD|RTLD_NODELETE)
+pub unsafe fn pin(address: usize) -> Result<PinnedModule, ModuleError>;          // GetModuleHandleExW / dladdr+dlopen(RTLD_NOW|RTLD_NOLOAD)
 ```
 
 `dl_iterate_phdr`, `dladdr`, `dlopen`, `dlsym` are declared by hand (`extern "C"`, a
@@ -471,7 +474,8 @@ Acceptance:
 ### Slice 2: gmsv_nextsoldier on Linux and a CLuaNextBot's legs (≈ 300–500 lines)
 
 `nextsoldier/src/engine/open.rs` and `pin.rs` on `sys::pin` (Linux: `dladdr` on the interface's
-address, then `dlopen(path, RTLD_NOLOAD | RTLD_NODELETE)`, released with `dlclose`);
+address, then `dlopen(path, RTLD_NOW | RTLD_NOLOAD)`, released with `dlclose`; not
+`RTLD_NODELETE`, which keeps a rebuilt binary's deleted file mapped across Lua states);
 `main_nextbot` (legs: a copy of `CLuaNextBotIntention`'s 55 slots, both destructor slots,
 `NEXT_CONTAINED`, `INTENTION_UPDATE`); `InsertGroup`, `EndGroup`, `GroupStack`, `NextLegs`.
 

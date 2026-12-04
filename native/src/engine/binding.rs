@@ -14,16 +14,20 @@
 //! engine.Event) finds nothing held.
 //!
 //! This file is the core both ABIs bind: an action's hooks, the engine's stacks, the root a
-//! NextBot adopts, the natives' interface. What only win64 binds yet (bot players, legs, the
-//! components, the head, the world) is `win64`'s; Linux publishes each such part refused
+//! NextBot adopts, the natives' interface; with `groups`, a CLuaNextBot's legs. What only win64
+//! binds yet (bot players, the components, the head, the world) is `win64`'s; Linux publishes each such part refused
 //! instead, naming the slice that binds it (`linux`, `docs/nextbot2-linux-plan.md`).
 
+mod groups;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "linux")]
 use linux as parts;
 #[cfg(windows)]
 mod win64;
+#[cfg(windows)]
+pub(crate) use groups::{end_group, group_push, group_stack, insert_group, new_tree};
+pub(crate) use groups::{release_tree, Tree};
 #[cfg(windows)]
 use win64 as parts;
 #[cfg(windows)]
@@ -96,6 +100,17 @@ pub(crate) struct Binding {
     event: RefCell<Option<EventCall>>,
     /// Where an Action's fields are: compiled, or as a gamedata file moves them (action_layout).
     pub(crate) action: ActionLayout,
+    /// CLuaNextBotIntention's IContextualQuery vtable, a tree's shadow's (`new_tree`).
+    intention_query_vtable: usize,
+    /// Behavior<CLuaNextBot>'s two vtables, a tree's beside the main one (`new_tree`).
+    behavior_vtables: (usize, usize),
+    /// A CLuaNextBot's legs, the tree beside its main one, by its intention's address: its
+    /// intention runs them (main_nextbot), released by engine.EndGroup or its removal.
+    pub(crate) npc_legs: RefCell<HashMap<usize, crate::nb_intention::main_nextbot::Legs>>,
+    /// CLuaNextBotIntention's slots with the legs' over them (main_nextbot::install).
+    npc_intention: Box<[usize]>,
+    /// CLuaNextBotIntention's own destructors, which a bot with legs ends by.
+    pub(crate) intention_destructor: Destructors,
     // What only win64 binds yet (`win64`) --------------------------------------------------
     /// CLuaNextBotVision's vtable, the one vision with a range to set; or why the
     /// components' slots did not check out, which refuses only engine.Components.
@@ -112,32 +127,19 @@ pub(crate) struct Binding {
     pub(crate) base_intention_destructor: Destructors,
     #[cfg(windows)]
     pub(crate) player_intention: Box<[usize]>,
-    #[cfg(windows)]
+    /// CLuaNextBotIntention::Update, which runs a Behavior's tree: the legs' (main_nextbot) and,
+    /// on win64, a NextSoldier's main tree (`engine.Update`).
     pub(crate) intention_update: usize,
     /// What a soldier's head reaches in the engine (`nb_body::reach`), its addresses absolute;
     /// or why not, published as `ReachRefused`, its functions (`REACH_FUNCTIONS`,
     /// `player.CreateNextBot2`) left unset. A part of the binding that refuses alone.
     #[cfg(windows)]
     pub(crate) reach: Result<crate::nb_body::reach::Reach, String>,
-    #[cfg(windows)]
-    intention_query_vtable: usize,
-    #[cfg(windows)]
-    behavior_vtables: (usize, usize),
     /// The live players of this tick, read once for every soldier (`teammates`).
     #[cfg(windows)]
     pub(crate) roster: RefCell<crate::utils::roster::Roster>,
     #[cfg(windows)]
     pub(crate) soldiers: RefCell<HashMap<usize, crate::nb_intention::main_nextbotplayer::Soldier>>,
-    /// A CLuaNextBot's legs, the tree beside its main one, by its intention's address: its
-    /// intention runs them (main_nextbot), released by engine.EndGroup or its removal.
-    #[cfg(windows)]
-    pub(crate) npc_legs: RefCell<HashMap<usize, crate::nb_intention::main_nextbot::Legs>>,
-    /// CLuaNextBotIntention's slots with the legs' over them (main_nextbot::install).
-    #[cfg(windows)]
-    npc_intention: Box<[usize]>,
-    /// CLuaNextBotIntention's own destructor, which a bot with legs ends by.
-    #[cfg(windows)]
-    pub(crate) intention_destructor: Destructors,
     /// A bot player's components answering from Lua (`engine.Actor`).
     #[cfg(windows)]
     pub(crate) actors: RefCell<crate::nb_player::actors_bind::Actors>,
@@ -1106,7 +1108,7 @@ unsafe fn behavior_of(l: L, index: c_int) -> (*mut u8, bool) {
 unsafe fn is_bot_intention(intention: usize) -> bool {
     let b = binding();
     let vtable = *(intention as *const usize);
-    vtable == b.intention_vtable || parts::is_legged_intention(b, vtable)
+    vtable == b.intention_vtable || b.is_legged_intention(vtable)
 }
 
 /// The slot `slot` of the vtable of the object at `entity`.
@@ -1118,7 +1120,7 @@ pub(crate) unsafe fn virtual_at(entity: usize, slot: usize) -> usize {
 /// entity is still whole (a NextSoldier's actions end, its components are its own again).
 unsafe extern "C-unwind" fn entity_removed(l: L) -> c_int {
     let b = binding();
-    if b.adopted.borrow().is_empty() && !parts::holds_any(b) {
+    if b.adopted.borrow().is_empty() && !parts::holds_any(b) && !groups::holds_legs(b) {
         return 0;
     }
     let (entity, _) = entity_at(l, 1);
@@ -1126,6 +1128,7 @@ unsafe extern "C-unwind" fn entity_removed(l: L) -> c_int {
     // address is not taken for it
     b.adopted.borrow_mut().remove(&entity);
     parts::entity_removed(b, entity);
+    groups::entity_removed(b, entity);
     0
 }
 
@@ -1645,6 +1648,10 @@ const FUNCTIONS: &[(&CStr, CFunction)] = &[
     (c"Panics", panics),
     (c"Defaults", defaults),
     (c"Observe", observe_with),
+    (c"InsertGroup", groups::insert_group),
+    (c"EndGroup", groups::end_group),
+    (c"GroupStack", groups::group_stack),
+    (c"GroupPush", groups::group_push),
     #[cfg(feature = "probe")]
     (c"ProbeResponder", probe_responder),
 ];
@@ -1842,6 +1849,12 @@ unsafe fn bind(l: L) -> Result<Binding, String> {
     install_destructors(&mut root_primary, None);
     query[SHOULD_HURRY] = should_hurry as *const () as usize;
     query[SHOULD_RETREAT] = should_retreat as *const () as usize;
+    // a legged bot's intention: GMod's slots, the legs' over them (main_nextbot)
+    let intention_update = base + server.intention_slots[INTENTION_UPDATE];
+    let mut npc_intention = absolute_slots(&server.intention_slots);
+    let intention_destructor =
+        Destructors::host(&npc_intention).ok_or("CLuaNextBotIntention has no destructor")?;
+    crate::nb_intention::main_nextbot::install(Abi::HOST, &mut npc_intention);
     #[cfg(windows)]
     let won = win64::read(&image, &server)?;
     #[cfg(target_os = "linux")]
@@ -1869,6 +1882,12 @@ unsafe fn bind(l: L) -> Result<Binding, String> {
         adopted: RefCell::new(HashSet::new()),
         event: RefCell::new(None),
         action: fields,
+        intention_query_vtable: base + server.intention_query,
+        behavior_vtables: (base + server.behavior.0, base + server.behavior.1),
+        npc_legs: RefCell::new(HashMap::new()),
+        npc_intention,
+        intention_destructor,
+        intention_update,
         #[cfg(windows)]
         components: won.components,
         #[cfg(windows)]
@@ -1880,23 +1899,11 @@ unsafe fn bind(l: L) -> Result<Binding, String> {
         #[cfg(windows)]
         player_intention: won.player_intention,
         #[cfg(windows)]
-        intention_update: won.intention_update,
-        #[cfg(windows)]
         reach: won.reach,
-        #[cfg(windows)]
-        intention_query_vtable: base + server.intention_query,
-        #[cfg(windows)]
-        behavior_vtables: (base + server.behavior.0, base + server.behavior.1),
         #[cfg(windows)]
         roster: RefCell::new(crate::utils::roster::Roster::default()),
         #[cfg(windows)]
         soldiers: RefCell::new(HashMap::new()),
-        #[cfg(windows)]
-        npc_legs: RefCell::new(HashMap::new()),
-        #[cfg(windows)]
-        npc_intention: won.npc_intention,
-        #[cfg(windows)]
-        intention_destructor: won.intention_destructor,
         #[cfg(windows)]
         actors: RefCell::new(won.actors),
         #[cfg(windows)]
@@ -1980,6 +1987,7 @@ unsafe fn unbind() {
     let b = binding();
     // what the parts hold: components their own again, soldiers' and legs' trees let go
     parts::unbind(b);
+    groups::unbind(b);
     // an adopted root has no parent for the loop below to find it by; Reset deletes the
     // Behavior through the destructors still loaded and builds its own with the engine's
     // allocator, which is the only one a CLuaBehaviour may come from

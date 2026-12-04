@@ -17,17 +17,12 @@ const PLAN: &str = "addons/nextsoldier/docs/nextbot2-linux-plan.md";
 
 /// Each part not bound on Linux yet: the key it is refused under, what it leaves unset, and the
 /// slice of the plan that binds it.
-pub(super) const REFUSED: [(&CStr, &str, u8); 7] = [
+pub(super) const REFUSED: [(&CStr, &str, u8); 6] = [
     (
         c"componentsRefused",
         "the components (Components, NextBotVision, NextBotBody, SightKeep, SightLeave, \
          SetCullByPVS, TraceLine, InPVS)",
         4,
-    ),
-    (
-        c"GroupsRefused",
-        "a bot's legs and a soldier's group (InsertGroup, EndGroup, GroupStack, GroupPush)",
-        2,
     ),
     (
         c"ActorRefused",
@@ -91,9 +86,30 @@ pub(super) fn soldier_behavior(_: &Binding, _: usize) -> Option<*mut u64> {
     None
 }
 
-/// No bot has legs on Linux yet (`GroupsRefused`).
-pub(super) fn is_legged_intention(_: &Binding, _: usize) -> bool {
-    false
+/// engine.InsertGroup on anything but a CLuaNextBot: a NextSoldier's group tree is a bot
+/// player's (`PlayerRefused`), so refused, naming the slice that binds it.
+pub(super) unsafe fn insert_soldier_group(l: L, _entity: usize, _me: c_int) -> c_int {
+    let (_, entindex) = entity_at(l, 1);
+    foundation::lua::raise_where(
+        l,
+        format!(
+            "entity {entindex} is not a CLuaNextBot: {}",
+            refusal("a NextSoldier's group tree", 5)
+        ),
+    )
+}
+
+/// No NextSoldier's group tree to end (`PlayerRefused`).
+pub(super) unsafe fn end_soldier_group(_: &Binding, _: usize) {}
+
+/// No NextSoldier's group pushes it (`PlayerRefused`).
+pub(super) unsafe fn soldier_push(_: &Binding, _: usize) -> Option<[f32; 2]> {
+    None
+}
+
+/// No NextSoldier's group tree (`PlayerRefused`).
+pub(super) unsafe fn soldier_group(_: &Binding, _: usize) -> Option<*mut u64> {
+    None
 }
 
 /// Nothing to put back.
@@ -114,7 +130,6 @@ mod tests {
             keys,
             [
                 "componentsRefused",
-                "GroupsRefused",
                 "ActorRefused",
                 "PlayerRefused",
                 "ReachRefused",
