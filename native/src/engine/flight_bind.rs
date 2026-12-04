@@ -7,12 +7,12 @@ use crate::engine::physics::PhysicsObject;
 use crate::engine::trace::Ray;
 use crate::engine::world::Engine;
 use crate::engine::{binding, push_vector};
-use crate::nb_locomotion::flight::bob_rates;
+use crate::nb_locomotion::flight::{bob_rates, TurnRates, FORCE_LIMIT};
 use crate::nb_locomotion::flyer::{Config, Flyer, Intent, Motion, Order, Surroundings};
 use crate::nb_locomotion::nextbot_flight::CLuaNextBotFlight;
 use crate::nb_locomotion::node_routes::{Link, Medium, Node, Routes};
 use crate::nb_player::component::Vector;
-use foundation::lua::{raise_where, CFunction, L, TNUMBER, TTABLE, TUSERDATA};
+use foundation::lua::{raise_where, CFunction, L, TNIL, TNUMBER, TTABLE, TUSERDATA};
 use foundation::userdata::{self, Native};
 use std::ffi::{c_int, CStr};
 use std::rc::Rc;
@@ -53,13 +53,26 @@ impl Surroundings for EngineSurroundings {
         };
         hit(&trace).then(|| trace.fraction())
     }
-    fn floor(&self, from: Vector, to: Vector) -> f32 {
+    fn floor(&self, from: Vector, to: Vector) -> Option<f32> {
         // SAFETY: as `ahead`
         let trace = unsafe {
             self.engine
                 .trace_ray(Ray::line(from.0, to.0), 0, MASK_SOLID_BRUSHONLY)
         };
-        trace.end_position()[2]
+        (!trace.start_solid()).then(|| trace.end_position()[2])
+    }
+    fn ceiling(&self, from: Vector, to: Vector) -> f32 {
+        // SAFETY: as `ahead`
+        let trace = unsafe {
+            self.engine
+                .trace_ray(Ray::line(from.0, to.0), 0, MASK_SOLID_BRUSHONLY)
+        };
+        // set out from the solid (a goal on the floor's surface): nothing learned of above
+        if !hit(&trace) || trace.start_solid() {
+            return to.0[2];
+        }
+        // its hull's top just under what the line met, and never below where it set out
+        (trace.end_position()[2] - self.maxs[2]).max(from.0[2])
     }
     fn clear(&self, a: Vector, b: Vector) -> bool {
         let ray = Ray::hull(a.0, b.0, self.mins, self.maxs);
@@ -120,6 +133,24 @@ unsafe fn number_field(l: L, index: c_int, name: &CStr) -> f64 {
     }
 }
 
+/// The `turn` field of the config at `index` (absolute): its head's turn rates, or unheld when
+/// absent; a Lua error when one of its three is not a number.
+unsafe fn turn_rates(l: L, index: c_int) -> TurnRates {
+    l.getfield(index, c"turn");
+    let at = l.gettop();
+    let rates = match l.type_of(at) {
+        TTABLE => TurnRates {
+            calm: number_field(l, at, c"calm") as f32,
+            inspecting: number_field(l, at, c"inspecting") as f32,
+            alarmed: number_field(l, at, c"alarmed") as f32,
+        },
+        TNIL => TurnRates::UNHELD,
+        _ => raise_where(l, "config.turn is not { calm, inspecting, alarmed }".into()),
+    };
+    l.settop(-2);
+    rates
+}
+
 // The flight handle -------------------------------------------------------------------
 
 /// A flyer's locomotion, as `engine.AdoptFlight` returns it: what the engine asked to steer it
@@ -134,8 +165,10 @@ pub(crate) struct NextBotFlight {
 }
 
 /// The handle of `flight`, the locomotion adopted for the bot at `entity`, by the config table
-/// at `index` (absolute): `{ speed, hover, mins, maxs, draws, at, yaw, now }` (`draws`: four
-/// numbers from 0 to 1, the draws its bob is made from: `flight::bob_rates`).
+/// at `index` (absolute): `{ speed, hover, mins, maxs, draws, at, yaw, now, force?, turn? }`
+/// (`draws`: four numbers from 0 to 1, the draws its bob is made from: `flight::bob_rates`;
+/// `force`: what each axis of its push is held to, `FORCE_LIMIT` when absent; `turn`:
+/// `{ calm, inspecting, alarmed }`, how fast its head may turn, unheld when absent).
 pub(crate) unsafe fn new_flight(
     l: L,
     index: c_int,
@@ -148,6 +181,8 @@ pub(crate) unsafe fn new_flight(
     let config = Config {
         speed: number_field(l, index, c"speed") as f32,
         hover: number_field(l, index, c"hover") as f32,
+        force: foundation::lua::field_number(l, index, c"force").map_or(FORCE_LIMIT, |f| f as f32),
+        turn: turn_rates(l, index),
     };
     l.getfield(index, c"draws");
     let draws_at = l.gettop();
@@ -202,7 +237,7 @@ unsafe extern "C-unwind" fn flight_steering(l: L) -> c_int {
     2
 }
 
-/// flight:FlyTo(p): its order, to fly to p (its hover height over the floor beneath it).
+/// flight:FlyTo(p): its order, to fly to p (at least its hover height over the floor beneath it).
 unsafe extern "C-unwind" fn flight_fly_to(l: L) -> c_int {
     let p = point_arg(l, 2, "the point to fly to");
     userdata::check::<NextBotFlight>(l, 1).flyer.fly_to(p);

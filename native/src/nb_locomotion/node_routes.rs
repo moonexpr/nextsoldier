@@ -93,7 +93,8 @@ pub struct Link {
     pub moves: u8,
 }
 
-fn distance(a: Vector, b: Vector) -> f32 {
+/// The straight-line distance from `a` to `b`.
+pub fn distance(a: Vector, b: Vector) -> f32 {
     let [dx, dy, dz] = [a.0[0] - b.0[0], a.0[1] - b.0[1], a.0[2] - b.0[2]];
     (dx * dx + dy * dy + dz * dz).sqrt()
 }
@@ -245,8 +246,9 @@ impl Course {
     }
 
     /// The point to steer at now, at `pos` going to `goal`: the route's next, reached within
-    /// `WAYPOINT_REACH`, planned again once the goal has moved `REPLAN_DISTANCE`, at most each
-    /// `REPLAN_INTERVAL`; the goal itself with no routes or no route.
+    /// `WAYPOINT_REACH`, planned again once the goal has drifted `REPLAN_DISTANCE`, at most each
+    /// `REPLAN_INTERVAL` (a goal that jumps is a new one: its owner calls `replan`); the goal
+    /// itself with no routes or no route.
     pub fn toward(
         &mut self,
         routes: Option<&Routes>,

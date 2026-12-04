@@ -4,13 +4,16 @@
 //! `flight::limit`), and every tick the push its motion controller gives its physics object toward
 //! it (`flight::thrust`). Its heading, in order: where the engine asked it to fly (a
 //! `PathFollower`'s or a Lua `loco:Approach`'s steering, which routes it itself), straight there;
-//! else its order's goal (`fly_to`) or the point it holds (`hover`), along its course over the
-//! map's air nodes (`node_routes`). Each is `hover` over the floor beneath it. What it reads of the
-//! world comes through `Surroundings`; its body's state, the time and its bob are passed in.
+//! else the point it holds (`hover`), straight there; else its order's goal (`fly_to`), along its
+//! course over the map's air nodes (`node_routes`), planned at once for a new goal. Each is
+//! at its own height, lifted to `hover` over the floor beneath it where nearer, held under what
+//! is above it (`flight_point`). Its push is held to its motor
+//! (`Config::force`, `Config::turn`). What it reads of the world comes through `Surroundings`;
+//! its body's state, the time and its bob are passed in.
 
-use crate::nb_locomotion::flight::{self, Pose, NOISE_SCALE, THINK_INTERVAL};
+use crate::nb_locomotion::flight::{self, Pose, TurnRates, NOISE_SCALE, THINK_INTERVAL};
 use crate::nb_locomotion::nextbot_flight::Steering;
-use crate::nb_locomotion::node_routes::{Course, Routes};
+use crate::nb_locomotion::node_routes::{distance, Course, Routes, REPLAN_DISTANCE};
 use crate::nb_player::component::Vector;
 use std::rc::Rc;
 
@@ -23,8 +26,11 @@ pub trait Surroundings {
     fn ahead(&self, from: Vector, to: Vector) -> Option<Vector>;
     /// The fraction of the line from `from` to `to` at which it meets the ground, or none.
     fn ground(&self, from: Vector, to: Vector) -> Option<f32>;
-    /// The height of the floor under `from`, down to `to`.
-    fn floor(&self, from: Vector, to: Vector) -> f32;
+    /// The height of the floor under `from`, down to `to`; none when `from` is in the solid.
+    fn floor(&self, from: Vector, to: Vector) -> Option<f32>;
+    /// The highest its hull's centre fits going up from `from` toward `to`: `to`'s height
+    /// where nothing is above, else just under what is.
+    fn ceiling(&self, from: Vector, to: Vector) -> f32;
     /// Whether its hull moves straight from `a` to `b`, nothing in the way.
     fn clear(&self, a: Vector, b: Vector) -> bool;
 }
@@ -34,9 +40,13 @@ pub trait Surroundings {
 pub struct Config {
     /// Its top speed (`SCANNER_MAX_SPEED`).
     pub speed: f32,
-    /// How high over the floor beneath its goal it flies, and the least height it keeps
-    /// (`MinGroundDist`).
+    /// The least height over the floor beneath its goal it flies at (`MinGroundDist`).
     pub hover: f32,
+    /// What each axis of its push is held to (`ClampMotorForces`: the base flyer's
+    /// `flight::FORCE_LIMIT`, the scanner's 500).
+    pub force: f32,
+    /// How fast its head may turn (the base flyer's unheld, the scanner's `GetHeadTurnRate`).
+    pub turn: TurnRates,
 }
 
 /// Its physics object as it is now.
@@ -53,7 +63,7 @@ pub struct Motion {
 /// What it was ordered to do.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Order {
-    /// Fly to the point (`hover` over the floor beneath it).
+    /// Fly to the point (at least `hover` over the floor beneath it).
     FlyTo(Vector),
     /// Hold over the point.
     Hold(Vector),
@@ -78,6 +88,8 @@ pub struct Flyer {
     desired: Vector,
     banking: Vector,
     head_yaw: f32,
+    /// What its yaw's push is held to, as its last think's intent picked it.
+    turn: f32,
     last_think: f64,
     next_think: f64,
 }
@@ -117,13 +129,23 @@ impl Flyer {
             desired: Vector([0.0; 3]),
             banking: Vector([0.0; 3]),
             head_yaw: yaw,
+            turn: config.turn.calm,
             last_think: now,
             next_think: now,
         }
     }
 
-    /// Its orders: fly to `p`.
+    /// Its orders: fly to `p`. A goal that jumps `REPLAN_DISTANCE` from its last order's, or
+    /// one after holding, is a new goal, planned at its next think; one that drifts a tick at a
+    /// time (a target chased) keeps the course's pace.
     pub fn fly_to(&mut self, p: Vector) {
+        let new = match self.order {
+            Order::FlyTo(was) => distance(was, p) > REPLAN_DISTANCE,
+            Order::Hold(_) => true,
+        };
+        if new {
+            self.course.replan();
+        }
         self.order = Order::FlyTo(p);
     }
 
@@ -161,12 +183,19 @@ impl Flyer {
         self.head_yaw
     }
 
-    /// Where it flies over `goal`: `hover` over the floor beneath it.
-    pub fn flight_point(&self, world: &dyn Surroundings, pos: Vector, goal: Vector) -> Vector {
+    /// Where it flies for `goal` (`IdealGoalForMovement`'s lift): the goal's own height, lifted
+    /// to `hover` over the floor beneath it where it is nearer, never pulled down, held under
+    /// what is above the goal; `hover` over the goal itself where the goal is in the solid.
+    pub fn flight_point(&self, world: &dyn Surroundings, goal: Vector) -> Vector {
         let [x, y, z] = goal.0;
-        let from = Vector([x, y, z.max(pos.0[2]) + self.config.hover]);
-        let floor = world.floor(from, Vector([x, y, from.0[2] - FLOOR_DEPTH]));
-        Vector([x, y, floor + self.config.hover])
+        let hover = self.config.hover;
+        // up from the goal, no higher than its hull fits under what is above (a room's ceiling,
+        // an overhang), so the floor is traced from inside the room the goal is in
+        let top = world.ceiling(goal, Vector([x, y, z + hover]));
+        let floor = world
+            .floor(Vector([x, y, top]), Vector([x, y, top - FLOOR_DEPTH]))
+            .unwrap_or(z);
+        Vector([x, y, z.max(floor + hover).min(top.max(floor))])
     }
 
     /// Where it steers this think.
@@ -178,12 +207,14 @@ impl Flyer {
         now: f64,
     ) -> Vector {
         if let Some(toward) = steering.toward {
-            return self.flight_point(world, pos, toward);
+            return self.flight_point(world, toward);
         }
+        // holding, it flies straight to its point: no course
         let goal = match self.order {
-            Order::FlyTo(p) | Order::Hold(p) => p,
+            Order::FlyTo(p) => p,
+            Order::Hold(p) => return self.flight_point(world, p),
         };
-        let point = self.flight_point(world, pos, goal);
+        let point = self.flight_point(world, goal);
         let mut reach = |a, b| world.clear(a, b);
         self.course
             .toward(self.routes.as_deref(), pos, point, now, &mut reach)
@@ -216,6 +247,8 @@ impl Flyer {
                     angular_velocity: motion.angular_velocity,
                     banking: self.banking,
                     head_yaw: self.head_yaw,
+                    force: self.config.force,
+                    turn: self.turn,
                 },
                 dt,
             );
@@ -234,6 +267,7 @@ impl Flyer {
         intent: Intent,
         now: f64,
     ) {
+        self.turn = self.config.turn.of(intent.alarmed, intent.look.is_some());
         let interval = (now - self.last_think) as f32;
         self.last_think = now;
         if interval <= 0.0 {
@@ -267,15 +301,18 @@ mod tests {
     const CONFIG: Config = Config {
         speed: 250.0,
         hover: 72.0,
+        force: flight::FORCE_LIMIT,
+        turn: TurnRates::UNHELD,
     };
 
     /// An open world over a floor at 0: nothing ahead, the ground only within `ground_at`, clear
-    /// within `reach`.
+    /// within `reach`; under `roof`, a slab from its bottom to its top, everywhere.
     struct Open {
         wall: Option<Vector>,
         ground_at: Option<f32>,
         reach: f32,
         floors: Cell<u32>,
+        roof: Option<(f32, f32)>,
     }
 
     impl Open {
@@ -285,6 +322,7 @@ mod tests {
                 ground_at: None,
                 reach: f32::INFINITY,
                 floors: Cell::new(0),
+                roof: None,
             }
         }
     }
@@ -296,9 +334,21 @@ mod tests {
         fn ground(&self, _from: Vector, _to: Vector) -> Option<f32> {
             self.ground_at
         }
-        fn floor(&self, _from: Vector, _to: Vector) -> f32 {
+        fn floor(&self, from: Vector, _to: Vector) -> Option<f32> {
             self.floors.set(self.floors.get() + 1);
-            0.0
+            let z = from.0[2];
+            match self.roof {
+                Some((_, top)) if z >= top => Some(top),
+                Some((bottom, _)) if z > bottom => None,
+                _ if z < 0.0 => None,
+                _ => Some(0.0),
+            }
+        }
+        fn ceiling(&self, from: Vector, to: Vector) -> f32 {
+            match self.roof {
+                Some((bottom, _)) if from.0[2] < bottom => to.0[2].min(bottom),
+                _ => to.0[2],
+            }
         }
         fn clear(&self, a: Vector, b: Vector) -> bool {
             let d = (0..3)
@@ -409,6 +459,60 @@ mod tests {
         assert_eq!(flyer.head_yaw(), 0.0, "facing its way");
     }
 
+    /// Indoors: hovering 72 over the floor under a roof 100 up whose top is 130, it flies at 72,
+    /// not on the roof, its floor traced from under the roof (the trace from its own height
+    /// plus its hover started above it).
+    #[test]
+    fn test_flight_point_under_a_roof_stays_under_it() {
+        let (mut world, flyer) = (Open::new(), flyer());
+        world.roof = Some((100.0, 130.0));
+        let point = flyer.flight_point(&world, v(300.0, 0.0, 0.0));
+        assert_eq!(point, v(300.0, 0.0, 72.0));
+    }
+
+    /// A room lower than its hover: as high as its hull fits, under the ceiling.
+    #[test]
+    fn test_flight_point_a_room_lower_than_its_hover_keeps_under_the_ceiling() {
+        let (mut world, flyer) = (Open::new(), flyer());
+        world.roof = Some((50.0, 80.0));
+        let point = flyer.flight_point(&world, v(300.0, 0.0, 0.0));
+        assert_eq!(point, v(300.0, 0.0, 50.0));
+    }
+
+    /// A goal in the solid (a point under the floor): no floor read there, its own height kept.
+    #[test]
+    fn test_flight_point_a_goal_in_the_solid_keeps_its_height() {
+        let (world, flyer) = (Open::new(), flyer());
+        let point = flyer.flight_point(&world, v(300.0, 0.0, -200.0));
+        assert_eq!(point, v(300.0, 0.0, -128.0), "hover over the goal itself");
+    }
+
+    /// In the air higher than its hover over the floor (HL2's attack hover, 150 over its enemy):
+    /// its own height, never pulled down (`IdealGoalForMovement` only lifts).
+    #[test]
+    fn test_flight_point_a_goal_in_the_air_keeps_its_height() {
+        let (world, flyer) = (Open::new(), flyer());
+        let point = flyer.flight_point(&world, v(300.0, 0.0, 500.0));
+        assert_eq!(point, v(300.0, 0.0, 500.0));
+    }
+
+    /// Nearer the floor than its hover: lifted to its hover over it (`MinGroundDist`).
+    #[test]
+    fn test_flight_point_a_goal_near_the_floor_is_lifted_to_its_hover() {
+        let (world, flyer) = (Open::new(), flyer());
+        let point = flyer.flight_point(&world, v(300.0, 0.0, 30.0));
+        assert_eq!(point, v(300.0, 0.0, 72.0));
+    }
+
+    /// High in a room, over its hover and under the ceiling: its own height.
+    #[test]
+    fn test_flight_point_a_goal_high_under_a_roof_keeps_its_height() {
+        let (mut world, flyer) = (Open::new(), flyer());
+        world.roof = Some((100.0, 130.0));
+        let point = flyer.flight_point(&world, v(300.0, 0.0, 90.0));
+        assert_eq!(point, v(300.0, 0.0, 90.0));
+    }
+
     #[test]
     fn test_heading_engine_steering_first_straight() {
         let (mut world, mut flyer) = (Open::new(), flyer());
@@ -442,6 +546,76 @@ mod tests {
         flyer.fly_to(v(1100.0, 0.0, 0.0));
         let toward = flyer.heading(&world, v(-100.0, 0.0, 72.0), Steering::default(), 0.0);
         assert_eq!(toward, v(0.0, 0.0, 72.0), "in by the first air node");
+    }
+
+    /// The row of air nodes at 0, 500 and 1000 the course tests fly, each flown to the next.
+    fn on_row(flyer: &mut Flyer) -> Open {
+        let mut world = Open::new();
+        world.reach = 300.0;
+        let nodes = [0.0, 500.0, 1000.0].map(|x| Node {
+            pos: v(x, 0.0, 72.0),
+            kind: NODE_AIR,
+        });
+        let links = [(0, 1), (1, 2)].map(|(a, b)| Link {
+            a,
+            b,
+            moves: CAP_MOVE_FLY,
+        });
+        let routes = Routes::new(Medium::Air, &nodes, &links).expect("air routes");
+        flyer.set_routes(Some(Rc::new(routes)));
+        world
+    }
+
+    /// Ordered somewhere else (ScannerFollow to ScannerEvacuate) within REPLAN_INTERVAL of its
+    /// last plan, it plans for its new goal at once, not along the old one's route.
+    #[test]
+    fn test_heading_a_new_goal_is_planned_at_once() {
+        let mut flyer = flyer();
+        let world = on_row(&mut flyer);
+        let from = v(-100.0, 0.0, 72.0);
+        flyer.fly_to(v(1100.0, 0.0, 0.0));
+        assert_eq!(
+            flyer.heading(&world, from, Steering::default(), 0.0),
+            v(0.0, 0.0, 72.0)
+        );
+        flyer.fly_to(v(-1100.0, 0.0, 0.0));
+        assert_eq!(
+            flyer.heading(&world, from, Steering::default(), 0.2),
+            v(-1100.0, 0.0, 72.0),
+            "no air node near its new goal: straight there"
+        );
+    }
+
+    /// A goal that drifts a little each tick (a target chased) keeps its course until the next
+    /// plan is due.
+    #[test]
+    fn test_heading_a_goal_drifting_keeps_its_course() {
+        let mut flyer = flyer();
+        let world = on_row(&mut flyer);
+        let from = v(-100.0, 0.0, 72.0);
+        for (step, now) in [0.0, 0.1, 0.2, 0.3].into_iter().enumerate() {
+            flyer.fly_to(v(1100.0 + 20.0 * step as f32, 0.0, 0.0));
+            assert_eq!(
+                flyer.heading(&world, from, Steering::default(), now),
+                v(0.0, 0.0, 72.0),
+                "along its course at {now}"
+            );
+        }
+    }
+
+    /// Holding, it flies straight to its point, whatever course an earlier order left.
+    #[test]
+    fn test_heading_holding_flies_straight_to_its_point() {
+        let mut flyer = flyer();
+        let world = on_row(&mut flyer);
+        let from = v(-100.0, 0.0, 72.0);
+        flyer.fly_to(v(1100.0, 0.0, 0.0));
+        flyer.heading(&world, from, Steering::default(), 0.0);
+        flyer.hover(v(-90.0, 0.0, 72.0));
+        assert_eq!(
+            flyer.heading(&world, from, Steering::default(), 0.1),
+            v(-90.0, 0.0, 72.0)
+        );
     }
 
     #[test]
@@ -536,6 +710,67 @@ mod tests {
             0.0,
         );
         assert!(flyer.desired().0[2] > 0.0, "{:?}: lifted", flyer.desired());
+    }
+
+    /// The scanner's motor: its push held to 500 an axis, its yaw to its head's turn rate as its
+    /// intent at its last think picks it.
+    #[test]
+    fn test_update_push_held_to_its_motor_by_its_intent() {
+        let world = Open::new();
+        let mut flyer = Flyer::new(
+            Config {
+                force: 500.0,
+                turn: TurnRates {
+                    calm: 350.0,
+                    inspecting: 500.0,
+                    alarmed: 800.0,
+                },
+                ..CONFIG
+            },
+            v(0.0, 0.0, 0.0),
+            v(0.0, 0.0, 72.0),
+            0.0,
+            0.0,
+        );
+        let motion = still(v(0.0, 0.0, 72.0));
+        let behind = Intent {
+            look: Some(v(-100.0, 0.0, 72.0)),
+            alarmed: false,
+        };
+        let turn = |flyer: &mut Flyer, intent: Intent, now: f64| {
+            let (push, _) = flyer.update(&world, &motion, Steering::default(), intent, now, 0.1);
+            (push.expect("a push").1 .0[2] / 0.1).abs()
+        };
+        assert!(
+            (turn(&mut flyer, behind, 0.1) - 500.0).abs() < 1e-3,
+            "inspecting"
+        );
+        let alarmed = Intent {
+            alarmed: true,
+            ..behind
+        };
+        assert!(
+            (turn(&mut flyer, alarmed, 0.2) - 800.0).abs() < 1e-3,
+            "alarmed"
+        );
+        flyer.fly_to(v(-1000.0, 0.0, 0.0));
+        let fast = Motion {
+            velocity: v(400.0, 0.0, 0.0),
+            ..motion
+        };
+        let (push, _) = flyer.update(
+            &world,
+            &fast,
+            Steering::default(),
+            Intent::default(),
+            0.3,
+            0.1,
+        );
+        let (linear, _) = push.expect("a push");
+        assert!(
+            (linear.0[0] / 0.1 + 500.0).abs() < 1e-3,
+            "{linear:?}: its push held to 500"
+        );
     }
 
     #[test]

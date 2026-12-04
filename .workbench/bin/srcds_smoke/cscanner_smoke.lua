@@ -15,7 +15,10 @@
 -- reads its physics object (each watch's "read" line holds the binary's reads of it to GMod's own
 -- PhysObj methods, before any push is trusted); "trace" logs the first calls into and out of
 -- its methods, its base's, its root's, its vision's world and GMod's body functions, so a call
--- that never returns is the last one entered.
+-- that never returns is the last one entered; "enemy" puts a citizen (CLASS_PLAYER_ALLY, whom
+-- HL2's scanner hates) on the floor 200 units off, so each watch's "enemy" says whether its
+-- vision took HL2's relationships up; "enemyfree" the same with its motor's push left at the
+-- base flyer's limit in place of HL2's scanner's (the force in its locomotion's config dropped).
 
 local function Say (...)
 	local line = table.concat ({ "[smoke]", ... }, "\t")
@@ -167,10 +170,15 @@ end
 
 local function Format (v) return v and string.format ("%.0f %.0f %.0f", v.x, v.y, v.z) or "-" end
 
--- The innermost action it runs, as the engine holds its stack.
+-- The innermost action it runs, as the engine holds its stack: the deepest frame not suspended
+-- (engine.Stack lists each action, its child, then those buried under it).
 local function Doing (bot)
 	local frames = nextbot2.engine.Stack and nextbot2.engine.Stack (bot) or {}
-	return frames [#frames] and frames [#frames].name or "?"
+	local doing, deepest = "?", 0
+	for _, frame in ipairs (frames) do
+		if not frame.suspended and frame.depth > deepest then doing, deepest = frame.name, frame.depth end
+	end
+	return doing
 end
 
 -- Its locomotion, the flight locomotor (nextbot_cscanner's ENT.Components.locomotion), or nil.
@@ -186,6 +194,9 @@ local function Reads (flight, phys)
 	return string.format ("%.3f %.3f %.3f %.3f", Off (pos, phys:GetPos ()), Off (angles, Vector (ours.p, ours.y, ours.r)),
 		Off (velocity, phys:GetVelocity ()), Off (spin, phys:GetAngleVelocity ()))
 end
+
+-- The citizen the "enemy" variant put down, whom each watch asks its vision about.
+local Watched
 
 local function Watch (bot, label)
 	if not IsValid (bot) then return Say ("gone", label) end
@@ -203,6 +214,14 @@ local function Watch (bot, label)
 		"movetype", tostring (bot:GetMoveType ()),
 		"onground", tostring (bot.loco and bot.loco:IsOnGround ()),
 		"order", order, Format (point),
+		"steer", Format (flight and flight.Steering and flight:Steering () or nil),
+		"enemy", tostring (bot.Enemy and bot:Enemy () or nil),
+		"target", tostring (bot.Target and bot:Target () or nil),
+		"regard", Watched and IsValid (Watched) and tostring (bot.vision:Disposition (Watched)) or "-",
+		"sees", Watched and IsValid (Watched) and tostring (bot:Visible (Watched)) or "-",
+		"vsees", Watched and IsValid (Watched) and tostring (bot.vision:Visible (Watched)) or "-",
+		"recog", Watched and IsValid (Watched) and tostring (bot.vision:Recognized (Watched, CurTime ())) or "-",
+		"venemy", tostring (bot.vision:Enemy ()),
 		"doing", Doing (bot))
 end
 
@@ -210,6 +229,10 @@ local function Run ()
 	local variant = string.Trim (file.Read ("cscanner_smoke_variant.txt", "DATA") or "")
 	Say ("variant", variant)
 	local class = scripted_ents.GetStored ("nextbot_cscanner").t
+	if variant == "enemyfree" then
+		local adopt = nextbot2.engine.AdoptFlight
+		nextbot2.engine.AdoptFlight = function (bot, config) config.force = nil return adopt (bot, config) end
+	end
 	if VARIANTS [variant] then VARIANTS [variant] (class) end
 	local start = ents.FindByClass ("info_player_start") [1]
 	local at = start and start:GetPos () or Vector (0, 0, 0)
@@ -222,6 +245,14 @@ local function Run ()
 	if not IsValid (bot) then return Say ("FAIL", "removed as it spawned") end
 	local flyer = Locomotor (bot)
 	if variant == "readonly" and flyer then flyer.Update = function () end end
+	if variant == "enemy" or variant == "enemyfree" then
+		local spot = Vector (at.x + 200, at.y, Floor (at + Vector (200, 0, 0)) + 8)
+		local citizen = ents.Create ("npc_citizen")
+		citizen:SetPos (spot)
+		citizen:Spawn ()
+		Watched = citizen
+		Say ("citizen", tostring (citizen), "at", Format (spot), "class", tostring (citizen:Classify ()))
+	end
 	local routes = nextbot2.locomotion.flight.Routes (HULL_TINY_CENTERED)
 	Say ("spawned", tostring (bot), "flight", tostring (flyer and flyer.engine_flight ~= nil),
 		"routes", routes and tostring (routes:Count ()) or "none",

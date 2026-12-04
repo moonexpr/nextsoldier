@@ -17,10 +17,44 @@ pub const GET_VELOCITY: usize = 51;
 /// `void AddVelocity(const Vector *velocity, const AngularImpulse *angularVelocity)`.
 pub const ADD_VELOCITY: usize = 52;
 
+/// GMod's `Type::PhysObj`, the type byte of a `PhysObj`'s userdata.
+pub const PHYSOBJ_TYPE: u8 = 12;
+/// Where the type byte sits in GMod's userdata block (`GarrysMod::Lua::UserData`), after the
+/// object's address.
+pub const TYPE_AT: usize = 8;
+/// The bytes of the block read: the object's address and the type byte.
+pub const USERDATA_BLOCK: usize = TYPE_AT + 1;
+/// Lua's `LUA_TUSERDATA`: a full userdata, whose block Lua allocated.
+const TUSERDATA: i32 = 7;
+
+/// Whether a Lua value of type `kind`, its length `length`, is a userdata block long enough to
+/// read a `PhysObj`'s address and type from: a lightuserdata's pointer is no block, and a
+/// shorter block ends before them.
+pub fn holds_userdata_block(kind: i32, length: usize) -> bool {
+    kind == TUSERDATA && length >= USERDATA_BLOCK
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::memory::image::Image;
+
+    /// A lightuserdata's pointer is no userdata block, and a smaller block than GMod's has no
+    /// type byte to read.
+    #[test]
+    fn test_a_physobj_block_is_a_full_userdata_long_enough_to_read() {
+        const TUSERDATA: i32 = 7;
+        const TLIGHTUSERDATA: i32 = 2;
+        assert!(holds_userdata_block(TUSERDATA, USERDATA_BLOCK));
+        assert!(holds_userdata_block(TUSERDATA, 64));
+        assert!(!holds_userdata_block(TLIGHTUSERDATA, 64), "a lightuserdata");
+        assert!(
+            !holds_userdata_block(TUSERDATA, TYPE_AT),
+            "too short for its type byte"
+        );
+        assert!(!holds_userdata_block(TUSERDATA, 0));
+        assert_eq!((TYPE_AT, USERDATA_BLOCK), (8, 9));
+    }
 
     #[test]
     fn test_slots_in_the_sdks_order() {
@@ -28,7 +62,7 @@ mod tests {
             (WAKE, GET_POSITION, GET_VELOCITY, ADD_VELOCITY),
             (24, 47, 51, 52)
         );
-        assert!(ADD_VELOCITY < PHYSICS_OBJECT_SLOTS);
+        const { assert!(ADD_VELOCITY < PHYSICS_OBJECT_SLOTS) };
     }
 
     /// The displacements of the indirect calls and jumps through a register (`call` or `jmp`

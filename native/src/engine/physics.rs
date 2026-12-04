@@ -7,7 +7,8 @@
 //! `vphysics.dll` before any slot is called.
 
 use crate::memory::physics_layout::{
-    ADD_VELOCITY, GET_POSITION, GET_VELOCITY, PHYSICS_OBJECT_SLOTS, WAKE,
+    holds_userdata_block, ADD_VELOCITY, GET_POSITION, GET_VELOCITY, PHYSICS_OBJECT_SLOTS,
+    PHYSOBJ_TYPE, TYPE_AT, WAKE,
 };
 use crate::nb_player::component::Vector;
 use foundation::lua::L;
@@ -16,12 +17,6 @@ use std::ffi::{c_char, c_int, c_void};
 extern "system" {
     fn GetModuleHandleA(name: *const c_char) -> *mut c_void;
 }
-
-/// GMod's `Type::PhysObj`, the type byte of a `PhysObj`'s userdata.
-const PHYSOBJ_TYPE: u8 = 12;
-/// Where the type byte sits in GMod's userdata block (`GarrysMod::Lua::UserData`), after the
-/// object's address.
-const TYPE_AT: usize = 8;
 
 /// `vphysics.dll` where it is mapped, which every physics object's vtable lies in.
 #[derive(Clone, Copy, Debug)]
@@ -55,10 +50,11 @@ impl Physics {
     /// # Safety
     /// Lua's one thread; the value at `index` valid (`IsValid`) while the object is used.
     pub(crate) unsafe fn object_at(&self, l: L, index: c_int) -> Result<PhysicsObject, String> {
-        let block = l.touserdata(index).cast::<u8>();
-        if block.is_null() {
+        // a lightuserdata's pointer, or a block too short, is read no further
+        if !holds_userdata_block(l.type_of(index), l.objlen(index)) {
             return Err(format!("argument {index} is not a PhysObj"));
         }
+        let block = l.touserdata(index).cast::<u8>();
         if *block.add(TYPE_AT) != PHYSOBJ_TYPE {
             return Err(format!("argument {index} is not a PhysObj"));
         }

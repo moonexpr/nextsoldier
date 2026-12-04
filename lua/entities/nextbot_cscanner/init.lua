@@ -3,17 +3,20 @@
 -- routes.
 --   its locomotion  ENT.Components.locomotion, nextbot2.locomotion.flight: HL2's physics flyer,
 --                   whole in the binary (nextbot2.engine.AdoptFlight), a physics box pushed toward
---                   the velocity it wants, HOVER_HEIGHT over the ground beneath its goal
---                   (SCANNER_NOSPOTLIGHT_FLY_HEIGHT), held to FLY_SPEED (SCANNER_MAX_SPEED),
+--                   the velocity it wants, at least HOVER_HEIGHT over the ground beneath its
+--                   goal (SCANNER_NOSPOTLIGHT_FLY_HEIGHT), held to FLY_SPEED (SCANNER_MAX_SPEED),
 --                   facing its enemy, else whom it inspects. A binary that cannot adopt it has its
 --                   spawn refused, saying why
 --   its routes      over the map's air nodes (maps/graphs/<map>.ain, read once a map: the nodegraph
 --                   feature's or a mapper's), by the links the tiny centred hull flies; straight at
 --                   its goal where it can fly there, or where the map has none
---   whom            HL2's relationships (hl2_gamerules.cpp): it hates players and rebels and is
---                   neutral to the rest; it inspects the nearest player or passive citizen it sees
---                   within INSPECT_RANGE that it neither likes nor fights
---                   (CNPC_CScanner::BestInspectTarget)
+--   whom            HL2's relationships (hl2_gamerules.cpp), set on its vision by class: it hates
+--                   players, player allies (a GMod citizen), rebels, antlions, conscripts and
+--                   vortigaunts, likes the Combine and is neutral to the rest; it inspects the
+--                   nearest player or passive citizen in its own sight within INSPECT_RANGE that it
+--                   neither likes nor fights (CNPC_CScanner::BestInspectTarget)
+--   its sight       HL2's scanner's (ENT.Sight): 2048 units, a cone of 157 degrees, whom it sees
+--                   fought at once, looking as often as its vision can
 --   its flash       a photograph (NPC_CScanner.TakePhoto) or its attack's (NPC_CScanner.AttackFlash),
 --                   each whiting out a player facing it in clear sight (CNPC_CScanner::BlindFlashTarget)
 --   health          sk_scanner_health, as HL2 reads it
@@ -26,9 +29,16 @@ DEFINE_BASECLASS ("base_nextbot2")
 local Flight = nextbot2.locomotion.flight
 
 local HULL_MINS, HULL_MAXS = ENT.HULL_MINS, ENT.HULL_MAXS
--- How high over the ground beneath its goal it hovers (and the least height it keeps:
--- MinGroundDist), and how fast it flies.
+-- The least height over the ground beneath its goal it flies at (MinGroundDist), and how fast
+-- it flies.
 local HOVER_HEIGHT, FLY_SPEED = 72, 250
+-- Its motor (CNPC_BaseScanner::ClampMotorForces): each axis of its push held to MOTOR_FORCE, its
+-- yaw to its head's turn rate, by whom it faces (GetHeadTurnRate: CNPC_CScanner's).
+local MOTOR_FORCE = 500
+local HEAD_TURN = { calm = 350, inspecting = 500, alarmed = 800 }
+-- How often whom it hates is set on its vision again: a player joining, a rebel spawned or
+-- ai_ignoreplayers turned is taken up within it.
+local RELATE_INTERVAL = 1
 -- Whom it inspects: within SCANNER_CIT_INSPECT_FLY_DIST.
 local INSPECT_RANGE = 1500
 -- Its flash: how far off a player's eyes must face it (dot), how bright it whites them out at most
@@ -57,7 +67,9 @@ local function MakeLocomotion (bot)
 			hull    = HULL_TINY_CENTERED,
 			random  = math.random,
 			look    = Look,
-			alarmed = Alarmed
+			alarmed = Alarmed,
+			force   = MOTOR_FORCE,
+			turn    = HEAD_TURN
 		}
 	)
 end
@@ -92,15 +104,60 @@ function ENT:Random () return math.random () end
 function ENT:MaxHealth () return self:GetMaxHealth () end
 function ENT:Position () return self:GetPos () end
 
--- HL2's: CLASS_SCANNER hates CLASS_PLAYER and CLASS_CITIZEN_REBEL and is neutral to the rest
--- (players ignored while ai_ignoreplayers is on).
-function ENT:Disposition (other)
+-- HL2's (hl2_gamerules.cpp, InitDefaultAIRelationships): whom CLASS_SCANNER hates and likes, by
+-- class; neutral to the rest. A citizen in GMod is CLASS_PLAYER_ALLY (CNPC_Citizen::Classify),
+-- so hated, but under the map's citizens_passive.
+local REGARD =
+{
+	[CLASS_PLAYER_ALLY]       = D_HT,
+	[CLASS_PLAYER_ALLY_VITAL] = D_HT,
+	[CLASS_CITIZEN_REBEL]     = D_HT,
+	[CLASS_ANTLION]           = D_HT,
+	[CLASS_CONSCRIPT]         = D_HT,
+	[CLASS_VORTIGAUNT]        = D_HT,
+	[CLASS_HACKED_ROLLERMINE] = D_HT,
+	[CLASS_COMBINE]           = D_LI,
+	[CLASS_COMBINE_GUNSHIP]   = D_LI,
+	[CLASS_COMBINE_HUNTER]    = D_LI,
+	[CLASS_MANHACK]           = D_LI,
+	[CLASS_METROPOLICE]       = D_LI,
+	[CLASS_MILITARY]          = D_LI,
+	[CLASS_SCANNER]           = D_LI,
+	[CLASS_STALKER]           = D_LI,
+	[CLASS_PROTOSNIPER]       = D_LI
+}
+
+-- A player hated (ignored while ai_ignoreplayers is on); an NPC by its class.
+local function Regard (other)
 	if other:IsPlayer () then
-		if GetConVar ("ai_ignoreplayers"):GetBool () then return D_NU, 0 end
-		return D_HT, 0
+		if GetConVar ("ai_ignoreplayers"):GetBool () then return D_NU end
+		return D_HT
 	end
-	if other:IsNPC () and other:Classify () == CLASS_CITIZEN_REBEL then return D_HT, 0 end
-	return D_NU, 0
+	return other:IsNPC () and REGARD [other:Classify ()] or D_NU
+end
+
+-- Its sight, HL2's scanner's: CAI_Senses' look distance, a cone whose half's cosine is its
+-- m_flFieldOfView (CNPC_BaseScanner::Spawn), and whom it sees fought at once, as HL2's NPCs do.
+ENT.Sight =
+{
+	range       = 2048,
+	fieldOfView = 2 * math.deg (math.acos (0.2)),
+	reaction    = 0
+}
+
+-- It looks as often as its vision can, calm or not: HL2's looks every think, and a calm vision's
+-- once a second lets an enemy glimpsed between two looks go by unfought.
+function ENT:ScanFactors (now) return 1, 0, 1 end
+
+-- Its vision (CLuaNextBotVision) never calls into Lua: whom it hates is its relations', so HL2's
+-- classes are set on it, each player's and NPC's, every RELATE_INTERVAL as it paces its looks.
+-- Its Disposition is its base's, the vision's answer.
+function ENT:VisionPace (now)
+	BaseClass.VisionPace (self, now)
+	if self.relatedAt and now < self.relatedAt + RELATE_INTERVAL then return end
+	self.relatedAt = now
+	for _, ply in player.Iterator () do self.vision:SetRelation (ply, Regard (ply), 0) end
+	for _, npc in ipairs (ents.FindByClass ("npc_*")) do self.vision:SetRelation (npc, Regard (npc), 0) end
 end
 
 function ENT:OnInjured (dmg)
@@ -120,7 +177,7 @@ end
 
 function ENT:EnemyPosition ()
 	local enemy = self:Enemy ()
-	return enemy and enemy:WorldSpaceCenter ()
+	return enemy and enemy:GetPos ()
 end
 
 -- Whom HL2's scanner inspects: a player or a passive citizen, alive, targetable and in sight.
@@ -129,8 +186,9 @@ local function Inspectable (ent)
 	return ent:Health () > 0 and not ent:IsFlagSet (FL_NOTARGET)
 end
 
--- The nearest it sees within INSPECT_RANGE, by its eyes, that it neither likes nor fights: found
--- once a tick, which its actions and its flight each ask.
+-- The nearest it sees within INSPECT_RANGE, by its own eyes (HL2's FVisible: its vision keeps
+-- only the hostile), that it neither likes nor fights: found once a tick, which its actions and
+-- its flight each ask.
 function ENT:Target ()
 	local now = CurTime ()
 	if self.targetAt ~= now then self.target, self.targetAt = self:FindTarget (), now end
@@ -141,7 +199,7 @@ function ENT:FindTarget ()
 	local here = self:WorldSpaceCenter ()
 	local best, bestDistance = nil, INSPECT_RANGE * INSPECT_RANGE
 	for _, ent in ipairs (ents.FindInSphere (here, INSPECT_RANGE)) do
-		if ent ~= self and Inspectable (ent) and self.vision:Visible (ent) and self:Disposition (ent) == D_NU then
+		if ent ~= self and Inspectable (ent) and Regard (ent) == D_NU and self:Visible (ent) then
 			local distance = here:DistToSqr (ent:EyePos ())
 			if distance < bestDistance then best, bestDistance = ent, distance end
 		end
@@ -151,7 +209,7 @@ end
 
 function ENT:TargetPosition ()
 	local target = self:Target ()
-	return target and target:WorldSpaceCenter ()
+	return target and target:EyePos ()
 end
 
 -- Its intention's answer: from the innermost action out.

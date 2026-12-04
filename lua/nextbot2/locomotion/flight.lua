@@ -5,7 +5,7 @@
 -- and gives the bot a physics box. Each tick its Update hands the binary the box: at HL2's NPC
 -- think (THINK_INTERVAL) it works out the velocity it wants (toward where the engine asked it to
 -- fly, a PathFollower's or a Lua loco:Approach's, else its order's goal along its course over the
--- map's air nodes, its hover height over the floor beneath, off what is near, with its bob, held
+-- map's air nodes, at least its hover height over the floor beneath, off what is near, with its bob, held
 -- to its speed), and every tick it pushes the box toward it (Simulate and ClampMotorForces). GMod
 -- runs no Lua motion controller for a nextbot-type entity, so the push is the binary's own, on the
 -- engine's IPhysicsObject. A binary that cannot adopt it has the spawn refused, saying why.
@@ -13,7 +13,9 @@
 --   New(bot, config) -> its locomotion; config: speed (its top), hover (its height over the floor
 --     beneath its goal, and the least it keeps), mins and maxs (its box), hull (HULL_*: the air
 --     node links it flies), random (draws from 0 to 1: its bob), look(bot) -> where it faces when
---     the engine says nothing (or nil: its way), alarmed(bot) -> whether it has an enemy
+--     the engine says nothing (or nil: its way), alarmed(bot) -> whether it has an enemy; its
+--     motor, optional: force (what each axis of its push is held to; the base flyer's 3000), turn
+--     ({ calm, inspecting, alarmed }: how fast its head may turn, by whom it faces; unheld)
 --   Routes(hull) -> the map's air routes for hull (maps/graphs/<map>.ain, read once a map), or nil
 --     where the map has none
 --   its orders Cmd_FlyTo(p), Cmd_Hover(); its intention's ways to move Pursue, Follow, Precise,
@@ -77,7 +79,9 @@ function New (bot, config)
 			draws = { random (), random (), random (), random () },
 			at    = bot:GetPos (),
 			yaw   = bot:GetAngles ().y,
-			now   = CurTime ()
+			now   = CurTime (),
+			force = config.force,
+			turn  = config.turn
 		}
 	)
 	bot:PhysicsInitBox (config.mins, config.maxs)
@@ -108,7 +112,7 @@ function Locomotor:Update (now)
 	self.engine_flight:Update (phys, now, FrameTime (), self.config_look (bot), self.config_alarmed (bot))
 end
 
--- Its orders: fly to p (its hover height over the floor beneath it), or hold where it is.
+-- Its orders: fly to p (at least its hover height over the floor beneath it), or hold where it is.
 function Locomotor:Cmd_FlyTo (p) self.engine_flight:FlyTo (p) end
 function Locomotor:Cmd_Hover () self.engine_flight:Hover (self.operator:GetPos ()) end
 

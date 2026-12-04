@@ -237,10 +237,44 @@ pub struct Pose {
     pub banking: Vector,
     /// The yaw it faces.
     pub head_yaw: f32,
+    /// What each axis of its push is held to (`FORCE_LIMIT` for the base flyer).
+    pub force: f32,
+    /// What its yaw's push is held to, degrees a second (`TurnRates::of`; infinite: unheld).
+    pub turn: f32,
+}
+
+/// How fast its head may turn (`GetHeadTurnRate`), by whom it faces: an enemy, someone to look
+/// at (the scanner's inspect target), or neither.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TurnRates {
+    pub calm: f32,
+    pub inspecting: f32,
+    pub alarmed: f32,
+}
+
+impl TurnRates {
+    /// The base flyer's: its yaw unheld (`CAI_BasePhysicsFlyingBot::ClampMotorForces`).
+    pub const UNHELD: TurnRates = TurnRates {
+        calm: f32::INFINITY,
+        inspecting: f32::INFINITY,
+        alarmed: f32::INFINITY,
+    };
+
+    /// Its rate with an enemy (`alarmed`), else with someone to look at (`looking`), else calm.
+    pub fn of(&self, alarmed: bool, looking: bool) -> f32 {
+        if alarmed {
+            self.alarmed
+        } else if looking {
+            self.inspecting
+        } else {
+            self.calm
+        }
+    }
 }
 
 /// `IMotionEvent::Simulate` and `ClampMotorForces`: the push its controller gives its physics
-/// object over `dt`, linear and angular, as global accelerations.
+/// object over `dt`, linear and angular, as global accelerations; each linear axis held to its
+/// `force` and its yaw to its `turn` (CNPC_BaseScanner's: 500, `GetHeadTurnRate`).
 pub fn thrust(pose: &Pose, dt: f32) -> (Vector, Vector) {
     let by = (0.1 / dt) * 10.0;
     let linear = scale(sub(pose.want, pose.velocity), by);
@@ -250,9 +284,9 @@ pub fn thrust(pose: &Pose, dt: f32) -> (Vector, Vector) {
     let angular = Vector([
         (angle_diff(bank[2], roll) - spin[0]) / dt,
         (angle_diff(bank[0], pitch) - spin[1]) / dt,
-        angle_diff(pose.head_yaw, yaw + spin[2] * 0.1) / dt,
+        (angle_diff(pose.head_yaw, yaw + spin[2] * 0.1) / dt).clamp(-pose.turn, pose.turn),
     ]);
-    let held = |v: f32| v.clamp(-FORCE_LIMIT, FORCE_LIMIT);
+    let held = |v: f32| v.clamp(-pose.force, pose.force);
     let linear = add(
         Vector([held(linear.0[0]), held(linear.0[1]), held(linear.0[2])]),
         Vector([0.0, 0.0, WEIGHTLESS]),
@@ -467,6 +501,8 @@ mod tests {
                 angular_velocity: v(0.0, 0.0, 0.0),
                 banking: v(0.0, 0.0, 0.0),
                 head_yaw: 90.0,
+                force: FORCE_LIMIT,
+                turn: f32::INFINITY,
             },
             0.1,
         );
@@ -484,10 +520,56 @@ mod tests {
                 angular_velocity: v(0.0, 0.0, 0.0),
                 banking: v(0.0, 0.0, 20.0),
                 head_yaw: 0.0,
+                force: FORCE_LIMIT,
+                turn: f32::INFINITY,
             },
             0.1,
         );
         near(rolled, v(300.0, 0.0, 0.0), "the short way round");
+    }
+
+    /// CNPC_BaseScanner::ClampMotorForces: its push held to 500 an axis, its yaw's to its head's
+    /// turn rate (GetHeadTurnRate), which the base flyer leaves unheld.
+    #[test]
+    fn test_thrust_held_to_its_motors_force_and_turn_rate() {
+        let pose = Pose {
+            want: v(100.0, -10000.0, 0.0),
+            velocity: v(0.0, 0.0, 0.0),
+            angles: [0.0, 0.0, 0.0],
+            angular_velocity: v(0.0, 0.0, 0.0),
+            banking: v(0.0, 0.0, 0.0),
+            head_yaw: 180.0,
+            force: 500.0,
+            turn: 350.0,
+        };
+        let (linear, angular) = thrust(&pose, 0.1);
+        near(linear, v(500.0, -500.0, 800.0), "held to 500, and 800 up");
+        near(
+            angular,
+            v(0.0, 0.0, -350.0),
+            "its yaw held to its turn rate",
+        );
+        let (_, unheld) = thrust(
+            &Pose {
+                turn: f32::INFINITY,
+                ..pose
+            },
+            0.1,
+        );
+        near(unheld, v(0.0, 0.0, -1800.0), "no turn rate: unheld");
+    }
+
+    #[test]
+    fn test_turn_rate_is_the_scanners_by_whom_it_faces() {
+        let rates = TurnRates {
+            calm: 350.0,
+            inspecting: 500.0,
+            alarmed: 800.0,
+        };
+        assert_eq!(rates.of(false, false), 350.0);
+        assert_eq!(rates.of(false, true), 500.0, "someone to look at");
+        assert_eq!(rates.of(true, true), 800.0, "an enemy, over all");
+        assert_eq!(TurnRates::UNHELD.of(true, true), f32::INFINITY);
     }
 
     #[test]

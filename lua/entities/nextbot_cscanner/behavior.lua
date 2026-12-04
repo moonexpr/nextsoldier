@@ -13,13 +13,14 @@
 --   ShouldEvacuate  SCHED_TAKE_COVER_FROM_ORIGIN: hurt within HURT_WINDOW (since it last took
 --                   cover), alert with no enemy, below EVACUATE_HEALTH of its health. Fighting,
 --                   HL2's scanner never takes cover
---   ShouldAttack    an enemy: SCHED_SCANNER_ATTACK_HOVER at ATTACK_DISTANCE, and its blinding flash
+--   ShouldAttack    an enemy: SCHED_SCANNER_ATTACK_HOVER, ATTACK_DISTANCE off and ATTACK_HEIGHT over
+--                   it (MoveToAttack's IdealGoalForMovement), and its blinding flash
 --                   (SCHED_CSCANNER_ATTACK_FLASH) within ATTACK_RANGE, ATTACK_MIN_DELAY to
 --                   ATTACK_MAX_DELAY apart
---   ShouldFollow    someone to inspect (SCHED_CSCANNER_PHOTOGRAPH_HOVER, _PHOTOGRAPH): held at
---                   FOLLOW_DISTANCE, photographed between PHOTO_NEAR and PHOTO_FAR, PHOTO_MIN_DELAY
---                   to PHOTO_MAX_DELAY apart, for INSPECT_LENGTH from when it arrives; then no one
---                   for INSPECT_DELAY
+--   ShouldFollow    someone to inspect (SCHED_CSCANNER_PHOTOGRAPH_HOVER, _PHOTOGRAPH): held
+--                   FOLLOW_DISTANCE off and FOLLOW_HEIGHT over their eyes, photographed between
+--                   PHOTO_NEAR and PHOTO_FAR, PHOTO_MIN_DELAY to PHOTO_MAX_DELAY apart, for
+--                   INSPECT_LENGTH from when it arrives; then no one for INSPECT_DELAY
 --
 -- Left out: its spotlight, flinches, the physcannon, squads, inspecting hints and sounds, the
 -- coin flip between flashing and chasing, the dive bomb as it dies.
@@ -27,7 +28,7 @@
 -- What its actions ask of the scanner (PORT): Now(), Random() (a draw from 0 to 1), Health(),
 -- MaxHealth(), Position(), Target() and TargetPosition() (whom it inspects, or nil), Enemy() and
 -- EnemyPosition() (whom it fights, or nil), HurtSince(t), HurtFrom() (where its last hurt came
--- from, or nil), PatrolSpot() (a spot to fly to, or nil), FlyTo(p) (at its hover height over p),
+-- from, or nil), PatrolSpot() (a spot to fly to, or nil), FlyTo(p) (at p, at least its hover height over the floor),
 -- Hover() (hold where it is), Photograph(who), Flash(who) (its attack's flash), Ask(query) (its
 -- intention's answer). Positions are plain { x, y, z } tables.
 local Action = nextbot2.behavior.action
@@ -65,18 +66,19 @@ PORT = Port.New ("city scanner",
 -- Patrolling (this port's own: HL2 flies its patrol by nodes): how near a spot it has arrived, and
 -- how long it rests there.
 PATROL_REACH, PATROL_REST = 48, 3
--- Inspecting: how far off it holds (between SCANNER_PHOTO_NEAR_DIST and _FAR_DIST), and how far off
--- it lets them go (SCANNER_CIT_INSPECT_FLY_DIST).
-FOLLOW_DISTANCE, FOLLOW_LOSE = 96, 1500
+-- Inspecting: how far off it holds (between SCANNER_PHOTO_NEAR_DIST and _FAR_DIST), how far over
+-- their eyes (MoveToPhotograph's), and how far off it lets them go (SCANNER_CIT_INSPECT_FLY_DIST).
+FOLLOW_DISTANCE, FOLLOW_HEIGHT, FOLLOW_LOSE = 96, 32, 1500
 -- Its photographs: 2D, strictly between these; a wait between them drawn from these.
 PHOTO_NEAR, PHOTO_FAR = 64, 128
 PHOTO_MIN_DELAY, PHOTO_MAX_DELAY = 5, 10
 -- How long an inspection lasts from when it arrives, and how long before it inspects again
 -- (SCANNER_CIT_INSPECT_LENGTH, _DELAY).
 INSPECT_LENGTH, INSPECT_DELAY = 5, 10
--- Attacking: how far off it holds (between SCANNER_ATTACK_NEAR_DIST and _FAR_DIST), within what 2D
--- range it flashes (SCANNER_ATTACK_RANGE), and a wait between flashes drawn from these.
-ATTACK_DISTANCE, ATTACK_RANGE = 225, 350
+-- Attacking: how far off it holds (between SCANNER_ATTACK_NEAR_DIST and _FAR_DIST), how far over its
+-- enemy's feet (MoveToAttack's: SCANNER_ATTACK_NEAR_DIST), within what 2D range it flashes
+-- (SCANNER_ATTACK_RANGE), and a wait between flashes drawn from these.
+ATTACK_DISTANCE, ATTACK_HEIGHT, ATTACK_RANGE = 225, 150, 350
 ATTACK_MIN_DELAY, ATTACK_MAX_DELAY = 8, 12
 -- Taking cover: below this share of its health (3 * sk_scanner_health / 4), hurt within this
 -- window (SCANNER_EVADE_TIME); how far from the hurt it flies, and how long it keeps away (this
@@ -90,6 +92,15 @@ local function Answer (yes) return yes and YES or NO end
 
 -- A wait drawn between low and high.
 local function Wait (me, low, high) return low + me:Random () * (high - low) end
+
+-- Where it holds off them (IdealGoalForMovement): range back from them across the ground, toward
+-- where it is (at them, where it is right over them), height over them; its flyer lifts it off the
+-- floor.
+local function Ideal (them, at, range, height)
+	local p = Geometry.Offset2D (them, at, -range, 0)
+	p.z = p.z + height
+	return p
+end
 
 -- The family: its responders, and what its actions share. A file adding to a scanner's state
 -- adds its own question (Registry.Responders ("Scanner", { ... })), which every action answers.
@@ -199,9 +210,9 @@ function ScannerPatrol:Update (me)
 end
 
 -------------------------------------------------------------------------------
--- Follow: inspects whom it sees, held at FOLLOW_DISTANCE, photographing them in range; its
--- inspection counts from when it arrives (CNPC_CScanner::GatherConditions refreshes
--- m_fInspectEndTime while it moves to them)
+-- Follow: inspects whom it sees, held FOLLOW_DISTANCE off and FOLLOW_HEIGHT over their eyes,
+-- photographing them in range; its inspection counts from when it arrives
+-- (CNPC_CScanner::GatherConditions refreshes m_fInspectEndTime while it moves to them)
 
 -- Its inspection over, it is not called for, whatever else holds.
 function ScannerFollow:ShouldFollow (me)
@@ -228,7 +239,7 @@ function ScannerFollow:Update (me)
 	end
 	local carried = self:Carry (me)
 	if carried then return carried end
-	me:FlyTo (Geometry.Toward (them, at, FOLLOW_DISTANCE))
+	me:FlyTo (Ideal (them, at, FOLLOW_DISTANCE, FOLLOW_HEIGHT))
 	if InPhotoRange (at, them) and (self.photoAt == nil or now >= self.photoAt) then
 		me:Photograph (me:Target ())
 		self.photoAt = now + Wait (me, PHOTO_MIN_DELAY, PHOTO_MAX_DELAY)
@@ -237,8 +248,9 @@ function ScannerFollow:Update (me)
 end
 
 -------------------------------------------------------------------------------
--- Attack: holds ATTACK_DISTANCE from its enemy, flashing it within ATTACK_RANGE once its wait
--- since the last flash is over (the scanner's, kept across its attacks: m_flNextAttack)
+-- Attack: holds ATTACK_DISTANCE off its enemy and ATTACK_HEIGHT over its feet, flashing it within
+-- ATTACK_RANGE once its wait since the last flash is over (the scanner's, kept across its attacks:
+-- m_flNextAttack)
 
 ScannerAttack.ShouldEvacuate = ShouldEvacuate
 ScannerAttack.ShouldAttack = ShouldAttack
@@ -248,7 +260,7 @@ function ScannerAttack:Update (me)
 	local carried = self:Carry (me)
 	if carried then return carried end
 	local at, them, now = me:Position (), me:EnemyPosition (), me:Now ()
-	me:FlyTo (Geometry.Toward (them, at, ATTACK_DISTANCE))
+	me:FlyTo (Ideal (them, at, ATTACK_DISTANCE, ATTACK_HEIGHT))
 	local state = self.state
 	if Geometry.Distance2D (at, them) <= ATTACK_RANGE and (state.attackAt == nil or now >= state.attackAt) then
 		me:Flash (me:Enemy ())
