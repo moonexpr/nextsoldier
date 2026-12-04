@@ -653,7 +653,7 @@ end
 function ENT:Annotations()
 	local Annotator = nextbot2.world.Annotator
 	if not Annotator then return nil end
-	local told = Annotator():For(self)
+	local told = Annotator():BriefBot(self)
 	if next(told.closed) == nil and next(told.factors) == nil and #told.must == 0 then return nil end
 	return told
 end
