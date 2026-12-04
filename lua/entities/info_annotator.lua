@@ -45,7 +45,9 @@ local KEYVALUES =
 	startdisabled = ParseFlag
 }
 
-local OUTPUTS = { ondropped = true, onexpired = true }
+-- Its outputs by their lower-case names, each to the name it is fired by (GMod keeps an output
+-- under the name it is stored by).
+local OUTPUTS = { ondropped = "OnDropped", onexpired = "OnExpired" }
 
 function ENT:KeyValue (key, value)
 	key = string.lower (key)
@@ -54,7 +56,7 @@ function ENT:KeyValue (key, value)
 	if KEYVALUES [key] then
 		self.keyvalues [key] = KEYVALUES [key] (value)
 	elseif OUTPUTS [key] then
-		self:StoreOutput (key, value)
+		self:StoreOutput (OUTPUTS [key], value)
 	end
 end
 
@@ -125,7 +127,7 @@ local INPUTS =
 function ENT:AcceptInput (name, activator, caller, value)
 	local input = INPUTS [string.lower (name)]
 	if not input then return false end
-	input (self, value)
+	input (self, value, activator, caller)
 	return true
 end
 

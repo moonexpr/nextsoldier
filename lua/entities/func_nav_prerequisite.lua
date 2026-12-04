@@ -7,30 +7,37 @@
 ENT.Type = "brush"
 ENT.Base = "base_brush"
 
+local function ParseNumber (value) return tonumber (value) end
+local function ParseFlag (value) return value ~= "0" end
+
+-- Its keyvalues by their lower-case names (a map's are case-free), each with its parser.
+local KEYVALUES =
+{
+	teamnum       = ParseNumber,
+	startdisabled = ParseFlag
+}
+
 function ENT:KeyValue (key, value)
+	key = string.lower (key)
 	-- GMod sets a map's keyvalues before Initialize
 	self.keyvalues = self.keyvalues or {}
-	if key == "TeamNum" then
-		self.keyvalues.team = tonumber (value)
-	elseif key == "StartDisabled" then
-		self.keyvalues.disabled = value == "1"
-	end
+	if KEYVALUES [key] then self.keyvalues [key] = KEYVALUES [key] (value) end
 end
 
 function ENT:Initialize ()
 	self.keyvalues = self.keyvalues or {}
 	self:SetSolid (SOLID_NONE)
 	self:SetMoveType (MOVETYPE_NONE)
-	if not self.keyvalues.disabled then self:Enable () end
+	if not self.keyvalues.startdisabled then self:InputEnable () end
 end
 
 -- Its must_pass annotation dropped, once.
-function ENT:Enable ()
+function ENT:InputEnable ()
 	if self.note then return end
 	local mins, maxs = self:WorldSpaceAABB ()
 	local areas = {}
 	for _, area in ipairs (navmesh.FindInBox (mins, maxs)) do areas [#areas + 1] = area:GetID () end
-	local team = self.keyvalues.team
+	local team = self.keyvalues.teamnum
 	self.note = nextbot2.world.Annotator ():Drop (
 		{
 			kind = "must_pass",
@@ -43,21 +50,24 @@ function ENT:Enable ()
 	)
 end
 
-function ENT:Disable ()
+function ENT:InputDisable ()
 	if not self.note then return end
 	self.note:Remove ()
 	self.note = nil
 end
 
+-- Its inputs by their lower-case names (a map's I/O is case-free).
+local INPUTS =
+{
+	enable  = ENT.InputEnable,
+	disable = ENT.InputDisable
+}
+
 function ENT:AcceptInput (name, activator, caller, value)
-	if name == "Enable" then
-		self:Enable ()
-	elseif name == "Disable" then
-		self:Disable ()
-	else
-		return false
-	end
+	local input = INPUTS [string.lower (name)]
+	if not input then return false end
+	input (self, value, activator, caller)
 	return true
 end
 
-function ENT:OnRemove () self:Disable () end
+function ENT:OnRemove () self:InputDisable () end
