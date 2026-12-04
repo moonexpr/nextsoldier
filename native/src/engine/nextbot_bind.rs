@@ -1,6 +1,7 @@
-//! `engine.NextBotVision` and `engine.NextBotBody`: a CLuaNextBot's `IVision` and `IBody`
-//! answering from `CLuaNextBotVision` and `CLuaNextBotBody` (`nextbot`), taken in the engine's
-//! own components' place through a copy of their vtables (`actors_bind::adopt`).
+//! `engine.NextBotVision`, `engine.NextBotBody` and `engine.NextBotLocomotion`: a CLuaNextBot's
+//! `IVision`, `IBody` and `ILocomotion` answering from `CLuaNextBotVision`, `CLuaNextBotBody` and
+//! `CLuaNextBotFlight` (`nb_vision`, `nb_body`, `nb_locomotion`), taken in the engine's own
+//! components' place through a copy of their vtables (`actors_bind::adopt`).
 //!
 //! The components are plain Rust over `World`, `Anatomy` and `Style`. What each asks of the
 //! engine is answered here by a Lua table the class gives (`LuaWorld`, `LuaBody`): a line traced, a PVS tested and an entity's centre are asked of
@@ -19,6 +20,7 @@ use crate::memory::layout::{GET_BODY, GET_VISION, INEXTBOT_OFFSET};
 use crate::nb_body::nextbot_body::{
     Anatomy, Animation, CLuaNextBotBody, Climb, Frame, JumpPhase, Style, CROUCH_HEIGHT,
 };
+use crate::nb_locomotion::nextbot_flight::CLuaNextBotFlight;
 use crate::nb_player::actors::Kind;
 use crate::nb_player::actors_bind::{ask, keep, number, truthy, unkeep};
 use crate::nb_player::component::{Actor, Body, Entity, Vector, Vision};
@@ -533,6 +535,27 @@ pub(crate) unsafe extern "C-unwind" fn body(l: L) -> c_int {
     b.npc_parts.borrow_mut().entry(entity).or_default().body = Some(body.clone());
     userdata::push(l, NextBotBody(body));
     1
+}
+
+/// engine.NextBotLocomotion(bot): the bot's `ILocomotion` is `CLuaNextBotFlight`, which leaves
+/// its body to its physics object (a physics flyer's: `nextbot_cscanner`); its ground locomotion
+/// moves it no more. Refused, saying why, where the binary has not read the class's locomotion.
+pub(crate) unsafe extern "C-unwind" fn locomotion(l: L) -> c_int {
+    l.settop(1);
+    let b = binding();
+    let (entity, _) = bot_at(l);
+    let own = component_of(entity, Kind::Locomotion.accessor());
+    taken(
+        l,
+        crate::nb_player::actors_bind::adopt(
+            b,
+            entity,
+            Kind::Locomotion,
+            own,
+            Actor::Locomotion(Rc::new(CLuaNextBotFlight)),
+        ),
+    );
+    0
 }
 
 // Diagnostics -------------------------------------------------------------------------

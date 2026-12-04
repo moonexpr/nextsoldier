@@ -55,10 +55,14 @@ pub const VISION_CLASS: &str = ".?AVIVision@@";
 pub const LUA_VISION_CLASS: &str = ".?AVCLuaNextBotVision@@";
 pub const BODY_CLASS: &str = ".?AVIBody@@";
 pub const LUA_BODY_CLASS: &str = ".?AVCLuaNextBotBody@@";
+/// A CLuaNextBot's locomotion: GMod's own, a `NextBotGroundLocomotion` (111 slots, the first
+/// 103 `ILocomotion`'s), read from server.dll's RTTI.
+pub const LUA_LOCOMOTION_CLASS: &str = ".?AVCLuaLocomotion@@";
 pub const KNOWN_CLASS: &str = ".?AVCKnownEntity@@";
 pub const VISION_SLOTS: usize = 73;
 pub const LUA_VISION_SLOTS: usize = 74;
 pub const BODY_SLOTS: usize = 82;
+pub const LUA_LOCOMOTION_SLOTS: usize = 111;
 pub const KNOWN_SLOTS: usize = 20;
 
 // IVision's slots, as the binary orders them: MSVC puts an overloaded virtual's overloads

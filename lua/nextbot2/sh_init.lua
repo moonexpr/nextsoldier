@@ -3,8 +3,9 @@
 -- (docs/nextbot2-split-plan.md). It loads itself whole, and what it exports is its collections:
 --   world       the map as a walker meets it: doors, portals, clips
 --   body        attention, gaze, noise, a player's body, voice, melee pacing
---   locomotion  a walker's path delegate, the native path cost (base_nextbot2 keeps its own
---               walker's rules, and its jumps' acts, in its components)
+--   locomotion  a walker's path delegate, the native path cost, HL2's physics flyer and its
+--               routes over air nodes (base_nextbot2 keeps its own walker's rules, and its jumps'
+--               acts, in its components)
 --   senses      sight
 --   behavior    what behaviours hear and are asked; actions, battery, intention
 --   components  a bot's components and their stand-ins
@@ -72,6 +73,10 @@ LoadServer("nextbot2/body/watching.lua")
 -- A walker's path delegate: TF2's PathFollower for a body that is not a NextBot (a bot player),
 -- following a route and handing each tick's point to its walker's locomotion
 LoadServer("nextbot2/locomotion/path_delegate.lua")
+-- HL2's physics flyer (CAI_BasePhysicsFlyingBot) as plain functions, and a flyer's routes over a
+-- map's air nodes: nextbot_cscanner's flight
+LoadServer("nextbot2/locomotion/flight.lua")
+LoadServer("nextbot2/locomotion/airways.lua")
 
 -- Extensions to GMod's libraries: the nav mesh's sprint jumps and ladders, and Path's
 -- followers calibrated by pursuit mode (each installs itself on the server).

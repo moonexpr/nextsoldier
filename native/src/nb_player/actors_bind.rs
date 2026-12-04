@@ -96,7 +96,7 @@ pub(crate) fn read(image: &Image, base: u64) -> Actors {
     });
     let mut npc_vtable = [0; 3];
     let npc_tables = KINDS.map(|kind| {
-        let (class, slots) = kind.npc().ok_or("a CLuaNextBot's locomotion is its own")?;
+        let (class, slots) = kind.npc().ok_or("a CLuaNextBot has no class read for it")?;
         let found = image
             .vtables(class)
             .map_err(|_| format!("{class} is not in server.dll"))?;
@@ -865,9 +865,9 @@ pub(crate) unsafe fn adopt(
         .is_some_and(|e| e.vtable.as_ptr() as usize == vtable);
     if vtable != restore && !ours {
         return Err(format!(
-            "the bot's {} is not a plain CLuaNextBot{}",
+            "the bot's {} is not a plain {}",
             kind.name(),
-            kind.npc_name()
+            kind.npc_class_name()
         ));
     }
     release(b, component);
@@ -883,9 +883,9 @@ pub(crate) unsafe fn adopt(
         })
         .collect();
     hooks.push((actors::DESTRUCTOR, destructor as *const () as usize));
-    let (_, slots) = kind.npc().ok_or("a CLuaNextBot's locomotion is its own")?;
+    let (_, slots) = kind.npc().ok_or("a CLuaNextBot has no class read for it")?;
     let composed = actors::compose_over(&base, slots, &hooks)
-        .ok_or_else(|| format!("CLuaNextBot{}'s vtable is not as read", kind.npc_name()))?;
+        .ok_or_else(|| format!("{}'s vtable is not as read", kind.npc_class_name()))?;
     let names: Vec<&'static str> = planned.iter().map(|s| s.name).collect();
     *(component as *mut usize) = composed.as_ptr() as usize;
     b.actors.borrow_mut().entries.insert(
