@@ -7,8 +7,10 @@
 -- What they ask of the soldier: HasTheFlag(), IsFlagHome(), GetsFlagAsItSpawns(),
 -- SecondsAlive(), PickUpFlag(), FlagToFetch() -> where it lies or nil,
 -- FlagCaptureZone() -> where it is or nil, FollowPath(goal), Now(), RoundMode();
--- and, for its team's buildings (TF2's engineer keeping its nest up), BuildingToTend() -> where
--- the one needing it most stands or nil, WithinWrenchReach(spot), SwingAt(spot).
+-- and, of a soldier built to tend its team's buildings (InitialAction's tends: TF2's engineer
+-- keeping its nest up), BuildingToTend() -> where the one needing it most stands or nil,
+-- WithinWrenchReach(spot), SwingAt(spot). One built without it (MvM's bomb carrier, npc_ctfbot)
+-- is never asked them, as TF2's bots run an engineer's actions only as engineers.
 local Action = nextbot2.behavior.action
 module ("nextsoldier.behavior.ctfbot")
 
@@ -101,9 +103,28 @@ local FLAG_MODES = { mvm = 1, ctf = 1 }
 -- The place it plays in its round's mode (MONITORS'), or nil for nothing.
 function Choose (me) return FLAG_MODES [me:RoundMode ()] end
 
+-- With the flag, its delivery buries what it runs.
+local DELIVER =
+{
+	when = function (me) return me:HasTheFlag () end,
+	action = function () return DeliverFlag:New () end,
+	reason = "I've picked up the flag! Running it in..."
+}
+
+-- A building of its team needing it, but for the flag, buries what it runs under its tending.
+local TEND =
+{
+	when = function (me) return not me:HasTheFlag () and me:BuildingToTend () ~= nil end,
+	action = function () return TendBuildings:New () end,
+	reason = "A building needs tending"
+}
+
 -- The tree it runs, the native monitors over the scenario it chooses: kinds is the soldier's
--- binary's table (nextsoldier.engine), whose TacticalMonitor and ScenarioMonitor make them.
-function InitialAction (kinds)
+-- binary's table (nextsoldier.engine), whose TacticalMonitor and ScenarioMonitor make them;
+-- options.tends, for a soldier that keeps its team's buildings up (a bot player with a wrench).
+function InitialAction (kinds, options)
+	local interrupts = { DELIVER }
+	if options and options.tends then interrupts [#interrupts + 1] = TEND end
 	return kinds.TacticalMonitor (
 		{
 			scenario = kinds.ScenarioMonitor (
@@ -111,19 +132,7 @@ function InitialAction (kinds)
 					choose = Choose,
 					monitors = MONITORS,
 					behaviors = BEHAVIORS,
-					interrupts =
-					{
-						{
-							when = function (me) return me:HasTheFlag () end,
-							action = function () return DeliverFlag:New () end,
-							reason = "I've picked up the flag! Running it in..."
-						},
-						{
-							when = function (me) return not me:HasTheFlag () and me:BuildingToTend () ~= nil end,
-							action = function () return TendBuildings:New () end,
-							reason = "A building needs tending"
-						}
-					}
+					interrupts = interrupts
 				}
 			),
 			never_retreats = true,
