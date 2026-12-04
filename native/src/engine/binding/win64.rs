@@ -7,7 +7,7 @@
 use super::*;
 use crate::memory::hook::Swap;
 use crate::memory::image::Image;
-use crate::nb_body::look::{Angles, Kind as SourceKind, Look, Point, Priority, Source, Tuning};
+use crate::nb_body::look::{Kind as SourceKind, Look, Priority, Source, Tuning};
 use crate::nb_body::reach::Reach;
 use crate::nb_intention::main_nextbotplayer::{
     self, create_next_bot2, release_soldier, Head, Soldier,
@@ -19,13 +19,16 @@ pub(super) unsafe fn server_image() -> Result<Image<'static>, String> {
     crate::memory::pe::parse(module.bytes, Some(module.base)).map_err(|e| format!("{e:?}"))
 }
 
+/// What only win64's reach reads: CBasePlayer::SetEyeAngles, absolute.
+pub(super) type ReachHead = usize;
+
 /// What `read` finds for the parts beside the core, absolute.
 pub(super) struct Parts {
     pub(super) components: Result<usize, String>,
     pub(super) player_input: Result<usize, String>,
     pub(super) base_intention_destructor: Destructors,
     pub(super) player_intention: Box<[usize]>,
-    pub(super) reach: Result<Reach, String>,
+    pub(super) reach: Result<Reach<ReachHead>, String>,
     pub(super) actors: crate::nb_player::actors_bind::Actors,
 }
 
@@ -41,13 +44,7 @@ pub(super) unsafe fn read(image: &Image, server: &Server) -> Result<Parts, Strin
     main_nextbotplayer::install(&mut player_intention);
     let reach = crate::nb_body::reach::read(image).map(|reach| Reach {
         set_eye_angles: base + reach.set_eye_angles,
-        alive_is_field: reach.alive_is_field,
-        player_vtables: reach
-            .player_vtables
-            .iter()
-            .map(|table| base + table)
-            .collect(),
-        calc_abs_velocity: base + reach.calc_abs_velocity,
+        ..reach.moved(base)
     });
     let components = crate::memory::actor_layout::read(image).map(|c| base + c.lua_vision);
     let actors = crate::nb_player::actors_bind::read(image, base as u64);
@@ -112,8 +109,7 @@ pub(super) unsafe fn publish(l: L) {
 pub(super) fn holds_any(b: &Binding) -> bool {
     !(b.soldiers.borrow().is_empty()
         && b.actors.borrow().is_empty()
-        && b.npc_parts.borrow().is_empty()
-        && b.factions.borrow().is_empty())
+        && b.npc_parts.borrow().is_empty())
 }
 
 /// What the parts hold of the entity at `entity`, let go as it is removed, while it is whole: a
@@ -167,7 +163,6 @@ const FUNCTIONS: &[(&CStr, CFunction)] = &[
     (c"Unactor", crate::nb_player::actors_bind::unactor),
     (c"NextBotVision", crate::engine::nextbot_bind::vision),
     (c"NextBotBody", crate::engine::nextbot_bind::body),
-    (c"SetFactions", crate::engine::nextbot_bind::set_factions),
     (
         c"SetCullByPVS",
         crate::engine::nextbot_bind::set_cull_by_pvs,
@@ -199,107 +194,6 @@ pub(crate) unsafe fn with_soldier<R>(
     f: impl FnOnce(&mut Soldier) -> R,
 ) -> Option<R> {
     binding().soldiers.borrow_mut().get_mut(&intention).map(f)
-}
-
-pub(crate) unsafe fn eye_position(entity: usize) -> Point {
-    let get: unsafe extern "C" fn(usize, *mut Point) -> *mut Point =
-        std::mem::transmute(virtual_at(entity, EYE_POSITION));
-    let mut at = [0.0; 3];
-    get(entity, &mut at);
-    at
-}
-
-/// m_fFlags' FL_NOTARGET (GMod's, `1 << 16`): nothing may target it.
-const FL_NOTARGET: u32 = 1 << 16;
-
-/// What the engine says of a body this tick, for every bot's sight: its eye position and eye
-/// angles; none while it may not be looked at (dead, or not to be targeted), and none where the
-/// entity's fields and eyes were not held to the binary (`reach` refused).
-pub(crate) unsafe fn read_body(entity: usize) -> Option<crate::nb_vision::bodies::Reading> {
-    binding().reach.as_ref().ok()?;
-    if !is_alive(entity) || *((entity + ENTITY_FLAGS) as *const u32) & FL_NOTARGET != 0 {
-        return None;
-    }
-    let angles = eye_angles(entity);
-    Some(crate::nb_vision::bodies::Reading {
-        eye: eye_position(entity),
-        pitch: angles.pitch,
-        yaw: angles.yaw,
-    })
-}
-
-/// Whether the entity stands on something: m_fFlags' FL_ONGROUND, as IsOnGround reads it.
-pub(crate) unsafe fn on_ground(entity: usize) -> bool {
-    *((entity + ENTITY_FLAGS) as *const u8) & FL_ONGROUND != 0
-}
-
-/// The entity's velocity in the world, as GetVelocity reads it: m_vecAbsVelocity, brought up to
-/// date first when m_iEFlags says it is dirty.
-pub(crate) unsafe fn abs_velocity(reach: &Reach, entity: usize) -> Point {
-    if *((entity + ENTITY_EFLAGS) as *const u32) & EFL_DIRTY_ABSVELOCITY != 0 {
-        let calc: unsafe extern "C" fn(usize) = std::mem::transmute(reach.calc_abs_velocity);
-        calc(entity);
-    }
-    *((entity + ENTITY_ABS_VELOCITY) as *const Point)
-}
-
-pub(crate) unsafe fn eye_angles(entity: usize) -> Angles {
-    let get: unsafe extern "C" fn(usize) -> *const [f32; 3] =
-        std::mem::transmute(virtual_at(entity, EYE_ANGLES));
-    let angles = *get(entity);
-    Angles {
-        pitch: angles[0],
-        yaw: angles[1],
-    }
-}
-
-/// Whether the entity lives: m_lifeState read as a field where IsAlive was checked to be that
-/// read at bind (reach.rs), else the virtual (PERFORMANCE §2.2 #8).
-pub(crate) unsafe fn is_alive(entity: usize) -> bool {
-    if binding().reach.as_ref().is_ok_and(|r| r.alive_is_field) {
-        return *((entity + ENTITY_LIFE_STATE) as *const u8) == 0;
-    }
-    let get: unsafe extern "C" fn(usize) -> bool =
-        std::mem::transmute(virtual_at(entity, IS_ALIVE));
-    get(entity)
-}
-
-/// Whether the entity is a player: its vtable one of GMod's player classes' where they checked
-/// out at bind, else the virtual.
-unsafe fn is_player(entity: usize) -> bool {
-    if let Ok(reach) = &binding().reach {
-        if !reach.player_vtables.is_empty() {
-            return reach.player_vtables.contains(&*(entity as *const usize));
-        }
-    }
-    let get: unsafe extern "C" fn(usize) -> bool =
-        std::mem::transmute(virtual_at(entity, IS_PLAYER));
-    get(entity)
-}
-
-unsafe fn team_of(entity: usize) -> i32 {
-    *((entity + ENTITY_TEAM) as *const i32)
-}
-
-/// Where the eyes of the other live players of `me`'s team are: from this tick's roster, read
-/// the first time a tick asks (`roster.rs`), one walk of the player slots for every soldier.
-pub(crate) unsafe fn teammates(me: usize) -> Vec<Point> {
-    let b = binding();
-    if b.roster.borrow().stale() {
-        let list = b.entity_list + ENTITY_LIST_ENTRIES;
-        let members = (1..=MAX_PLAYERS)
-            .map(|index| *((list + index * ENTITY_INFO_SIZE) as *const usize))
-            .filter(|&other| other != 0 && is_player(other) && is_alive(other))
-            .map(|other| crate::utils::roster::Member {
-                entity: other,
-                team: team_of(other),
-                eye: eye_position(other),
-            })
-            .collect::<Vec<_>>();
-        b.roster.borrow_mut().fill(members);
-    }
-    let team = team_of(me);
-    b.roster.borrow().teammates(me, team)
 }
 
 // A bot player's buttons --------------------------------------------------------------
@@ -603,43 +497,3 @@ const REACH_FUNCTIONS: &[(&CStr, CFunction)] = &[
     (c"Drive", crate::nb_player::drive_bind::drive),
     (c"Undrive", crate::nb_player::drive_bind::undrive),
 ];
-
-/// The index of the entity at `entity` in the engine's entity list, found by its address; none
-/// for null or one not in it (so an entity removed is not found, and nothing at its address is
-/// read).
-pub(crate) unsafe fn index_of_entity(entity: usize) -> Option<usize> {
-    let list = binding().entity_list + ENTITY_LIST_ENTRIES;
-    (entity != 0)
-        .then(|| {
-            (0..MAX_EDICTS).find(|&i| *((list + i * ENTITY_INFO_SIZE) as *const usize) == entity)
-        })
-        .flatten()
-}
-
-/// Pushes the entity at `entity` as Lua has it (`Entity(index)`), found in the entity list by
-/// its address; nil for null or one not in it.
-pub(crate) unsafe fn push_entity(l: L, entity: usize) {
-    let api = api();
-    let found = index_of_entity(entity);
-    let Some(index) = found else {
-        (api.pushnil)(l);
-        return;
-    };
-    (api.getfield)(l, GLOBALSINDEX, c"Entity".as_ptr());
-    (api.pushnumber)(l, index as f64);
-    (api.call)(l, 1, 1);
-}
-
-/// Pushes the Vector at `at` as Lua has it (`Vector(x, y, z)`); nil for null.
-pub(crate) unsafe fn push_vector(l: L, at: *const [f32; 3]) {
-    let api = api();
-    if at.is_null() {
-        (api.pushnil)(l);
-        return;
-    }
-    (api.getfield)(l, GLOBALSINDEX, c"Vector".as_ptr());
-    for axis in *at {
-        (api.pushnumber)(l, axis as f64);
-    }
-    (api.call)(l, 3, 1);
-}

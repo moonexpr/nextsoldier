@@ -2,7 +2,8 @@
 //! methods' own C functions, which are the binary's answer to where each thing is. The
 //! virtual slots and the field are checked against their calls; the function behind
 //! SetEyeAngles, which no vtable holds, is read from its. A reader of MSVC's code: its slots and
-//! fields are win64's (`abi::msvc`), whatever the host.
+//! fields are win64's (`abi::msvc`), whatever the host. linux64's reader is `reach_itanium`, into
+//! the same `Reach`.
 
 use crate::memory::abi::msvc::{
     ENTITY_ABS_VELOCITY, ENTITY_EFLAGS, ENTITY_FLAGS, ENTITY_LIFE_STATE, ENTITY_TEAM, EYE_ANGLES,
@@ -14,13 +15,42 @@ use crate::memory::layout::{GMOD_PLAYER_CLASS, PLAYER_CLASS};
 use crate::memory::rtti::{Class, Msvc, Rtti};
 use crate::memory::x86;
 
+/// Where CBaseEntity keeps the fields the binding reads, as offsets in the entity: win64's
+/// compiled and held to the Lua methods' code, linux64's read from the server's datamaps.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Fields {
+    /// m_iTeamNum, an int.
+    pub team: usize,
+    /// m_lifeState, a char (LIFE_ALIVE 0).
+    pub life_state: usize,
+    /// m_fFlags, whose FL_ONGROUND bit IsOnGround reads.
+    pub flags: usize,
+    /// m_iEFlags, whose EFL_DIRTY_ABSVELOCITY says m_vecAbsVelocity is out of date.
+    pub eflags: usize,
+    /// m_vecAbsVelocity, a Vector.
+    pub abs_velocity: usize,
+}
+
+/// win64's fields, as `abi::msvc` compiles them.
+pub const MSVC_FIELDS: Fields = Fields {
+    team: ENTITY_TEAM,
+    life_state: ENTITY_LIFE_STATE,
+    flags: ENTITY_FLAGS,
+    eflags: ENTITY_EFLAGS,
+    abs_velocity: ENTITY_ABS_VELOCITY,
+};
+
 /// What a soldier's head reaches in the engine, as read from the binary: RVAs from `read`,
-/// absolute once the binding adds the base.
+/// absolute once the binding adds the base (`moved`). `H` is what only one ABI's reader reads:
+/// win64's CBasePlayer::SetEyeAngles (`usize`), nothing on linux64 yet (`()`: bot players are
+/// slice 5 of `docs/nextbot2-linux-plan.md`).
 #[derive(Debug, PartialEq)]
-pub struct Reach {
+pub struct Reach<H> {
     /// CBasePlayer's, as an RVA: (this, const QAngle*).
-    pub set_eye_angles: usize,
-    /// Whether IsAlive is its field on every class the roster reads (ENTITY_LIFE_STATE): then
+    pub set_eye_angles: H,
+    /// Where the entity's fields are.
+    pub fields: Fields,
+    /// Whether IsAlive is its field on every class the roster reads (`fields.life_state`): then
     /// the roster reads the byte, not the virtual.
     pub alive_is_field: bool,
     /// The vtables (RVAs) of GMod's player classes, whose IsPlayer answers true and nothing else:
@@ -30,6 +60,17 @@ pub struct Reach {
     /// CBaseEntity::CalcAbsoluteVelocity, as an RVA: (this). What GetVelocity calls before it
     /// reads m_vecAbsVelocity, when m_iEFlags says it is dirty.
     pub calc_abs_velocity: usize,
+}
+
+impl<H> Reach<H> {
+    /// The same, its code and vtables absolute in an image at `base` (`set_eye_angles` as it was).
+    pub fn moved(self, base: usize) -> Reach<H> {
+        Reach {
+            player_vtables: self.player_vtables.iter().map(|t| base + t).collect(),
+            calc_abs_velocity: base + self.calc_abs_velocity,
+            ..self
+        }
+    }
 }
 
 /// `movzx edx, byte ptr [rbx + ENTITY_FLAGS]; and dl, 1`: IsOnGround reading FL_ONGROUND.
@@ -131,7 +172,8 @@ const GLUE_BYTES: usize = 200;
 /// What the field's getter is: `mov eax, dword ptr [rcx + field]; ret`.
 const GET_TEAM: [u8; 7] = x86::returns_dword_at(Abi::Msvc, ENTITY_TEAM);
 
-pub fn read(image: &Image) -> Result<Reach, String> {
+/// win64's reach, from server.dll's Lua methods and vtables.
+pub fn read(image: &Image) -> Result<Reach<usize>, String> {
     let eye_pos = method(image, "EyePos", GLUE_BYTES)?;
     needs(&eye_pos, "EyePos", EYE_POSITION)?;
     let eye_angles = method(image, "EyeAngles", GLUE_BYTES)?;
@@ -193,6 +235,7 @@ pub fn read(image: &Image) -> Result<Reach, String> {
     };
     Ok(Reach {
         set_eye_angles,
+        fields: MSVC_FIELDS,
         alive_is_field,
         player_vtables,
         calc_abs_velocity,

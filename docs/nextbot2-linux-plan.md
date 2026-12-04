@@ -9,7 +9,16 @@ does not reach native acts (`lift.rs` keeps them from its marker), so the slot p
 pins NextBot2's binary; GMod's Linux root names itself `LuaBotBehaviour`, not `CLuaBehaviour`. **Slice 2 done**:
 gmsv_nextsoldier binds on Linux and a CLuaNextBot's legs run beside its main tree, live; the
 pin drops `RTLD_NODELETE` (a reference `dlclose` gives back, as the Windows pin holds one), and
-`GroupPush` is bound in the core (0, 0 on Linux until bot players). The
+`GroupPush` is bound in the core (0, 0 on Linux until bot players). **Slice 3 done**: the
+entity's fields, `SetFactions` and the roster in the core, live (a probe build's
+`engine._ReadEntity` equal to GMod's getters on bot players and NextBots, moving, airborne and
+dead). Found against the plan: the datamaps give exactly `0x2D4`, `0x198`, `0x1C4`, `0x1C0`,
+`0x304`, but "one offset across all entries naming it" refuses `m_fFlags` (another class's entry
+names it at 0), so `memory::datamap` reads `CBaseEntity`'s own entries, found by the code of its
+`DataMapInit` (`typedescription_t` is `0x68`); `CBaseEntity`'s slots are win64's + 1 (`IsAlive` 67,
+`IsPlayer` 82, `EyePosition` 133, `EyeAngles` 134), held offline to their bodies and at bind to the
+Lua methods' calls (their impls past the argument-checking wrappers); `Team`, `Alive` are not
+`Entity` methods for a NextBot (`m_iTeamNum` by `GetInternalVariable`). The
 programmer implements slice by slice; each slice ends with its acceptance check passing on the
 live Linux dev server, and the next does not start before that.
 

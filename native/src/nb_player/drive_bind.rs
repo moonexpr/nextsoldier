@@ -254,7 +254,7 @@ fn v3(p: [f32; 3]) -> V3 {
 
 /// A driven soldier's tick: its command, made and pressed. The soldier at `intention` must be
 /// alive; one not driven is left as it is.
-pub(crate) unsafe fn upkeep(reach: &Reach, intention: usize, entity: usize) {
+pub(crate) unsafe fn upkeep(reach: &Reach<usize>, intention: usize, entity: usize) {
     let Some(mut driven) = with_soldier(intention, |s| s.drive.take()).flatten() else {
         return;
     };
@@ -272,7 +272,7 @@ pub(crate) unsafe fn upkeep(reach: &Reach, intention: usize, entity: usize) {
     };
     sense.speed = velocity[0].hypot(velocity[1]);
     sense.climb = velocity[2];
-    sense.on_ground = on_ground(entity);
+    sense.on_ground = on_ground(reach, entity);
     if let Some(vision) = crate::engine::nextbot_bind::vision_of(b, entity) {
         let engaged = vision
             .enemy()

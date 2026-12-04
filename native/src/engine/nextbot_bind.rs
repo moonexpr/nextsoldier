@@ -14,7 +14,10 @@
 
 use crate::engine::component_world::Urgency;
 use crate::engine::world::EngineWorld;
-use crate::engine::{binding, entity_at, index_of_entity, push_entity, push_vector, Binding};
+use crate::engine::{
+    binding, entity_arg, entity_at, entity_here, faction_arg, index_of_entity, push_entity,
+    push_vector, Binding,
+};
 use crate::memory::layout::{GET_BODY, GET_VISION, INEXTBOT_OFFSET};
 use crate::nb_body::nextbot_body::{
     Anatomy, Animation, CLuaNextBotBody, Climb, Frame, JumpPhase, Style, CROUCH_HEIGHT,
@@ -24,7 +27,7 @@ use crate::nb_player::actors_bind::{ask, keep, number, truthy, unkeep};
 use crate::nb_player::component::{Actor, Body, Entity, Vector, Vision};
 use crate::nb_vision::known::{Estimate, Event, Track};
 use crate::nb_vision::nextbot_vision::{phase_of, CLuaNextBotVision, FocusChange, Settings};
-use crate::nb_vision::relations::{Faction, Factions, Relation};
+use crate::nb_vision::relations::{Faction, Relation};
 use crate::nb_vision::sight_host::{self, HostTable, HostValue};
 use foundation::lua::{
     raise_where, CFunction, GLOBALSINDEX, L, TBOOLEAN, TNIL, TNUMBER, TSTRING, TTABLE, TUSERDATA,
@@ -77,24 +80,6 @@ unsafe fn vector_top(l: L) -> Option<Vector> {
         l.settop(-2);
     }
     Some(Vector(axes))
-}
-
-/// A global function called with the value at `index` (absolute): its answer's truth.
-unsafe fn global_says(l: L, name: &CStr, index: c_int) -> bool {
-    l.getfield(GLOBALSINDEX, name);
-    l.pushvalue(index);
-    l.call(1, 1);
-    let says = l.toboolean(-1) != 0;
-    l.settop(-2);
-    says
-}
-
-/// The valid entity at `index` (absolute), or none for anything else: a NULL, a Vector, nil.
-unsafe fn entity_here(l: L, index: c_int) -> Option<Entity> {
-    if !global_says(l, c"isentity", index) || !global_says(l, c"IsValid", index) {
-        return None;
-    }
-    Entity::from_raw(entity_at(l, index).0)
 }
 
 /// The number in the field `name` of the table at `index` (absolute).
@@ -602,14 +587,6 @@ unsafe fn vision_at(l: L) -> Rc<CLuaNextBotVision> {
     Rc::clone(&userdata::get::<NextBotVision>(l, 1).0)
 }
 
-/// An entity argument at `index`: a valid one, or a Lua error.
-unsafe fn entity_arg(l: L, index: c_int) -> Entity {
-    match entity_here(l, index) {
-        Some(entity) => entity,
-        None => raise_where(l, format!("argument {index} is not a valid entity")),
-    }
-}
-
 unsafe extern "C-unwind" fn vision_look(l: L) -> c_int {
     vision_at(l).look();
     0
@@ -820,19 +797,6 @@ unsafe extern "C-unwind" fn vision_hear(l: L) -> c_int {
     0
 }
 
-/// The faction named at `index`: a string that is not empty, else a Lua error.
-unsafe fn faction_arg(l: L, index: c_int) -> Faction {
-    let name = (l.type_of(index) == TSTRING).then(|| {
-        CStr::from_ptr(l.tolstring(index, null_mut()))
-            .to_string_lossy()
-            .into_owned()
-    });
-    match name.as_deref().and_then(Faction::new) {
-        Some(faction) => faction,
-        None => raise_where(l, format!("argument {index} is not a faction's name")),
-    }
-}
-
 /// The relation at `index` (a disposition, D_HT, D_FR, D_LI or D_NU) and after it (a whole
 /// priority, 0 when none): none for a nil disposition, which clears it; else a Lua error.
 unsafe fn relation_args(l: L, index: c_int) -> Option<Relation> {
@@ -954,28 +918,6 @@ unsafe extern "C-unwind" fn vision_pin(l: L) -> c_int {
     0
 }
 
-/// engine.SetFactions(ent, { faction, ... } | nil): the factions `ent` is in, and no other, as
-/// every vision reads them; nil: none. Its mode says so for anyone that is not a soldier (a
-/// soldier's are its own `Join` and `Leave`); forgotten when it is removed.
-pub(crate) unsafe extern "C-unwind" fn set_factions(l: L) -> c_int {
-    let who = entity_arg(l, 1);
-    let mut factions = std::collections::BTreeSet::new();
-    match l.type_of(2) {
-        TNIL => {}
-        TTABLE => {
-            for i in 1..=l.objlen(2) as c_int {
-                l.rawgeti(2, i);
-                let top = l.gettop();
-                factions.insert(faction_arg(l, top));
-                l.settop(-2);
-            }
-        }
-        _ => raise_where(l, "argument 2 is not a list of factions' names".into()),
-    }
-    binding().factions.borrow_mut().set(who, factions);
-    0
-}
-
 unsafe extern "C-unwind" fn vision_violence(l: L) -> c_int {
     l.pushnumber(vision_at(l).violence(l.checknumber(2)));
     1
@@ -1091,7 +1033,6 @@ pub(crate) unsafe fn entity_removed(b: &Binding, entity: usize) {
     let Some(gone) = Entity::from_raw(entity) else {
         return;
     };
-    b.factions.borrow_mut().remove(gone);
     let visions: Vec<Rc<CLuaNextBotVision>> = {
         let mut parts = b.npc_parts.borrow_mut();
         parts.remove(&entity);
@@ -1105,5 +1046,4 @@ pub(crate) unsafe fn entity_removed(b: &Binding, entity: usize) {
 /// The code the components point at is about to unload: they are let go.
 pub(crate) unsafe fn close(b: &Binding) {
     b.npc_parts.borrow_mut().clear();
-    *b.factions.borrow_mut() = Factions::default();
 }

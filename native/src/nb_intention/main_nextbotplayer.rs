@@ -73,6 +73,10 @@ unsafe fn update(this: usize) {
     if !is_alive(entity) {
         return;
     }
+    // a soldier is made only by player.CreateNextBot2, which is published only with reach read
+    let Ok(reach) = &binding().reach else {
+        return;
+    };
     // its separation on its turn of SEPARATION_PHASES ticks, held between
     let turn = locomotion::phased(
         binding().roster.borrow().tick(),
@@ -83,7 +87,7 @@ unsafe fn update(this: usize) {
         // read with nothing held: teammates reads the roster
         let push = locomotion::separation(
             eye_position(entity),
-            &teammates(entity),
+            &teammates(reach, entity),
             (entity >> 4) as u32,
         );
         with_soldier(this, |s| s.push = push);
@@ -166,7 +170,8 @@ unsafe fn upkeep(this: usize) {
         })
     })
     .flatten();
-    let friend = near.and_then(|range| vision::closest_known(eye, &teammates(entity), range));
+    let friend =
+        near.and_then(|range| vision::closest_known(eye, &teammates(reach, entity), range));
     let turned = with_soldier(this, |s| {
         s.head.as_mut().map(|head| {
             head.look.upkeep(

@@ -1,7 +1,8 @@
 //! What linux64's binding does not bind yet, beside the core: each part win64 binds
 //! (`win64`) published refused as `<Part>Refused`, saying which slice of
 //! `docs/nextbot2-linux-plan.md` binds it, its functions left unset, so Lua's `if engine.X then`
-//! falls back as it does where a GMod update broke a part.
+//! falls back as it does where a GMod update broke a part. And linux64's reach
+//! (`nb_body::reach_itanium`), which the core's entity reads stand on.
 
 use super::*;
 use crate::memory::image::Image;
@@ -15,9 +16,19 @@ pub(super) unsafe fn server_image() -> Result<Image<'static>, String> {
 /// The plan this binding is built to.
 const PLAN: &str = "addons/nextsoldier/docs/nextbot2-linux-plan.md";
 
+/// What only win64's reach reads, CBasePlayer::SetEyeAngles, linux64 does not yet (bot players,
+/// slice 5).
+pub(super) type ReachHead = ();
+
+/// linux64's reach, its addresses absolute in the running server: the entity's fields from the
+/// datamaps, held to the Lua methods' calls (`reach_itanium`); or why not (`ReachRefused`).
+pub(super) fn read(image: &Image) -> Result<crate::nb_body::reach::Reach<ReachHead>, String> {
+    crate::nb_body::reach_itanium::read(image).map(|reach| reach.moved(image.base as usize))
+}
+
 /// Each part not bound on Linux yet: the key it is refused under, what it leaves unset, and the
 /// slice of the plan that binds it.
-pub(super) const REFUSED: [(&CStr, &str, u8); 6] = [
+pub(super) const REFUSED: [(&CStr, &str, u8); 4] = [
     (
         c"componentsRefused",
         "the components (Components, NextBotVision, NextBotBody, SightKeep, SightLeave, \
@@ -36,16 +47,10 @@ pub(super) const REFUSED: [(&CStr, &str, u8); 6] = [
         5,
     ),
     (
-        c"ReachRefused",
-        "what a soldier's head reaches (Drive, Undrive)",
-        3,
-    ),
-    (
         c"ComputePathRefused",
         "the engine's own path compute (ComputePath)",
         6,
     ),
-    (c"SetFactionsRefused", "the factions (SetFactions)", 3),
 ];
 
 /// Why a part is refused, as Lua reads it.
@@ -55,21 +60,26 @@ pub(super) fn refusal(what: &str, slice: u8) -> String {
 
 /// The path cost's direct reads of the engine's areas: slice 6, so refused
 /// (`path_cost.DirectRefused`).
-pub(super) unsafe fn read() {
+pub(super) unsafe fn refuse_direct() {
     crate::nb_locomotion::path_cost_bind::set_direct(
         0,
         Err(refusal("the engine's areas read directly", 6)),
     );
 }
 
-/// How many functions `publish` sets: none, only refusals.
-pub(super) const PUBLISHED: usize = REFUSED.len();
+/// How many functions `publish` sets: none, only refusals (and the reach's, if refused).
+pub(super) const PUBLISHED: usize = REFUSED.len() + 1;
 
-/// Every part not bound yet, refused on the engine table at the top of the stack.
+/// Every part not bound yet, refused on the engine table at the top of the stack; and the reach,
+/// where it did not read.
 pub(super) unsafe fn publish(l: L) {
     for (key, what, slice) in REFUSED {
         push_str(l, &refusal(what, slice));
         (api().setfield)(l, -2, key.as_ptr());
+    }
+    if let Err(why) = &crate::engine::binding().reach {
+        push_str(l, why);
+        (api().setfield)(l, -2, c"ReachRefused".as_ptr());
     }
 }
 
@@ -132,14 +142,12 @@ mod tests {
                 "componentsRefused",
                 "ActorRefused",
                 "PlayerRefused",
-                "ReachRefused",
-                "ComputePathRefused",
-                "SetFactionsRefused"
+                "ComputePathRefused"
             ]
         );
-        let why = refusal("the factions (SetFactions)", 3);
+        let why = refusal("bot players (player.CreateNextBot2)", 5);
         assert!(
-            why.contains("SetFactions") && why.contains("slice 3"),
+            why.contains("CreateNextBot2") && why.contains("slice 5"),
             "{why}"
         );
         assert!(why.contains("nextbot2-linux-plan.md"), "{why}");

@@ -5,8 +5,10 @@
 //!
 //! What is not here is not compiled on Linux: the INextBot subobject's offset and CBaseEntity's
 //! fields are read from the binary at bind (RTTI and thunks, datamaps), never compiled, and
-//! CBaseEntity's IsAlive, IsPlayer, EyePosition and EyeAngles slots and ILocomotion's wait for the
-//! slice that proves them (`docs/nextbot2-linux-plan.md` §4, §5).
+//! ILocomotion's slots wait for the slice that proves them (`docs/nextbot2-linux-plan.md` §4, §5).
+//! CBaseEntity's IsAlive, IsPlayer, EyePosition and EyeAngles are not in the record: each is
+//! MSVC's one further on (the second destructor, and no overload before them), held to their code
+//! in the binary by `reach_itanium`'s tests and at bind to the Lua methods that call them.
 
 use crate::memory::abi::Abi;
 use crate::memory::x86;
@@ -15,6 +17,16 @@ pub use nextbot2_api::memory::abi::itanium::*;
 
 /// IHandleEntity::GetRefEHandle's slot: after IHandleEntity's two destructors.
 pub const ENTITY_REF_EHANDLE: usize = 3;
+
+// CBaseEntity's slots, held by reach_itanium to their code and the Lua methods' calls.
+/// CBaseEntity::IsAlive: `cmp byte ptr [rdi+m_lifeState], 0; sete al` (and GCC's frame).
+pub const IS_ALIVE: usize = 67;
+/// CBaseEntity::IsPlayer: `xor eax, eax` on CBaseEntity, `mov eax, 1` on GMod's players.
+pub const IS_PLAYER: usize = 82;
+/// CBaseEntity::EyePosition, a Vector returned in `xmm0` and `xmm1`.
+pub const EYE_POSITION: usize = 133;
+/// CBaseEntity::EyeAngles, a `const QAngle&`.
+pub const EYE_ANGLES: usize = 134;
 
 /// INextBot's slots: a CLuaNextBot's or a NextBotPlayer's INextBot table is the secondary one of as
 /// many (`engine::server`), whose offset the binding reads rather than compiles.
@@ -352,6 +364,15 @@ pub(crate) mod tests {
         }
         for (ours, theirs) in LUA_HANDLERS.iter().zip(msvc::LUA_HANDLERS) {
             assert_eq!(*ours, theirs + 1);
+        }
+        for (ours, theirs) in [
+            (IS_ALIVE, msvc::IS_ALIVE),
+            (IS_PLAYER, msvc::IS_PLAYER),
+            (EYE_POSITION, msvc::EYE_POSITION),
+            (EYE_ANGLES, msvc::EYE_ANGLES),
+            (ENTITY_REF_EHANDLE, msvc::ENTITY_REF_EHANDLE),
+        ] {
+            assert_eq!(ours, theirs + 1, "CBaseEntity's slots");
         }
         assert_eq!(RESPONDER_COMMAND_STRING + 48, ON_COMMAND_STRING);
         assert_eq!(DELETING_DESTRUCTOR, COMPLETE_DESTRUCTOR + 1);
