@@ -158,6 +158,9 @@ pub(crate) struct Binding {
     /// The engine's own trace and PVS for a bot's sight (`engine_world`); or why not, which
     /// refuses engine.NextBotVision.
     pub(crate) world: Result<crate::engine::world::Engine, String>,
+    /// What `util.TraceLine` does past the engine's TraceRay (`engine_world::util_line`); or why
+    /// not, which refuses engine.TraceLine alone (`TraceLineRefused` on Linux), never sight.
+    pub(crate) util_line: Result<crate::engine::world::UtilLine, String>,
     /// The bodies of this game time, shared by every bot that looks in it.
     pub(crate) snapshot: RefCell<crate::engine::world::Snapshot>,
     /// The bodies any bot may look at, as Lua keeps them (`engine.SightKeep`, `SightLeave`).
@@ -1926,6 +1929,10 @@ unsafe fn bind(l: L) -> Result<Binding, String> {
         npc_parts: RefCell::new(HashMap::new()),
         cull_by_pvs: Cell::new(true),
         world: crate::engine::world::open(),
+        #[cfg(windows)]
+        util_line: crate::engine::world::util_line(),
+        #[cfg(target_os = "linux")]
+        util_line: crate::engine::world::util_line(&image),
         snapshot: RefCell::new(crate::engine::world::Snapshot::empty()),
         sight: RefCell::new(crate::nb_vision::bodies::Roster::new()),
     })

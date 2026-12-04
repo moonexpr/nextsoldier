@@ -79,12 +79,35 @@ const FUNCTIONS: &[(&CStr, CFunction)] = &[
     ),
     (c"SightKeep", crate::engine::nextbot_bind::sight_keep),
     (c"SightLeave", crate::engine::nextbot_bind::sight_leave),
-    (c"TraceLine", crate::engine::nextbot_bind::trace_line),
     (c"InPVS", crate::engine::nextbot_bind::in_pvs),
 ];
 
-/// How many fields `publish` sets: its functions, `Components`, the refusals and the reach's.
-pub(super) const PUBLISHED: usize = FUNCTIONS.len() + REFUSED.len() + 2;
+/// How many fields `publish` sets: its functions, `Components`, the refusals, `TraceLine` or its
+/// refusal, and the reach's.
+pub(super) const PUBLISHED: usize = FUNCTIONS.len() + REFUSED.len() + 3;
+
+/// The key `engine.TraceLine`'s refusal is published under.
+const TRACE_LINE_REFUSED: &CStr = c"TraceLineRefused";
+
+/// What `engine.TraceLine` is on Linux: bound where util.TraceLine's clip to the players was
+/// found (`world::util_line`), else refused, the reason under its key; the world's sight and
+/// PVS bind either way.
+pub(super) enum TraceLinePart {
+    /// Published as `TraceLine`.
+    Bound(CFunction),
+    /// Published as the key, holding the reason.
+    Refused(&'static CStr, String),
+}
+
+/// `engine.TraceLine`'s part, from what `world::util_line` found.
+pub(super) fn trace_line_part(
+    util: &Result<crate::engine::world::UtilLine, String>,
+) -> TraceLinePart {
+    match util {
+        Ok(_) => TraceLinePart::Bound(crate::engine::nextbot_bind::trace_line),
+        Err(why) => TraceLinePart::Refused(TRACE_LINE_REFUSED, format!("engine.TraceLine: {why}")),
+    }
+}
 
 /// The components and the world's functions on the engine table at the top of the stack, then
 /// every part not bound yet refused; and the reach, where it did not read.
@@ -94,6 +117,13 @@ pub(super) unsafe fn publish(l: L) {
         set_function(l, name, *function);
     }
     crate::engine::actor_bind::provide(l);
+    match trace_line_part(&crate::engine::binding().util_line) {
+        TraceLinePart::Bound(function) => set_function(l, c"TraceLine", function),
+        TraceLinePart::Refused(key, why) => {
+            push_str(l, &why);
+            (api().setfield)(l, -2, key.as_ptr());
+        }
+    }
     for (key, what, slice) in REFUSED {
         push_str(l, &refusal(what, slice));
         (api().setfield)(l, -2, key.as_ptr());
@@ -156,6 +186,38 @@ pub(super) unsafe fn unbind(b: &Binding) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A server.so whose util.TraceLine is not found: `engine.TraceLine` alone refused, under
+    /// `TraceLineRefused`, saying why (the world's sight and PVS do not read it).
+    #[test]
+    fn test_trace_line_part_refused_with_the_reason_when_the_clip_is_not_found() {
+        let found = crate::engine::world::util_line(&Image::new(0, Vec::new()));
+        let why = match &found {
+            Ok(_) => panic!("an image without util.TraceLine has no clip"),
+            Err(why) => why.clone(),
+        };
+        assert!(why.contains("TraceLine"), "{why}");
+        match trace_line_part(&found) {
+            TraceLinePart::Refused(key, reason) => {
+                assert_eq!(key, c"TraceLineRefused");
+                assert!(reason.contains(&why), "{reason}");
+            }
+            TraceLinePart::Bound(_) => panic!("bound without util.TraceLine's clip"),
+        }
+    }
+
+    /// Where the clip was found, `engine.TraceLine` is bound.
+    #[test]
+    fn test_trace_line_part_bound_where_the_clip_is_found() -> Result<(), String> {
+        let Some(file) = crate::memory::image::server_so() else {
+            return Ok(());
+        };
+        let image = crate::memory::elf::parse_file(&file).map_err(|e| format!("{e:?}"))?;
+        let found = crate::engine::world::util_line(&image);
+        assert!(found.is_ok(), "{found:?}");
+        assert!(matches!(trace_line_part(&found), TraceLinePart::Bound(_)));
+        Ok(())
+    }
 
     /// Each refusal names its part's functions and the slice that binds them.
     #[test]

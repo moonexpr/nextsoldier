@@ -544,9 +544,15 @@ unsafe fn world_engine(l: L) -> crate::engine::world::Engine {
 
 /// engine.TraceLine(from, to [, ignore [, mask]]) -> fraction, entity, startSolid, endPos, contents: the engine's own
 /// trace of the line for what stops a bullet, `ignore` (an entity) not in the way, as a bot's
-/// sight makes it. What the smoke run holds `util.TraceLine` to.
+/// sight makes it; a mask given is widened as `util.TraceLine` widens it (`trace::line_mask`),
+/// and on linux64 the line clipped to the players near it as util.TraceLine clips it. What the
+/// smoke run holds `util.TraceLine` to. Published only where `util_line` bound.
 pub(crate) unsafe extern "C-unwind" fn trace_line(l: L) -> c_int {
     let engine = world_engine(l);
+    let util = match &binding().util_line {
+        Ok(util) => *util,
+        Err(why) => raise_where(l, format!("engine.TraceLine is not bound: {why}")),
+    };
     let (from, to) = (vector_arg(l, 1), vector_arg(l, 2));
     let ignore = if l.type_of(3) > 0 {
         entity_here(l, 3).map_or(0, Entity::raw)
@@ -558,7 +564,7 @@ pub(crate) unsafe extern "C-unwind" fn trace_line(l: L) -> c_int {
     } else {
         crate::engine::trace::MASK_SHOT
     };
-    let trace = engine.trace_line_masked(from, to, ignore, mask);
+    let trace = engine.trace_line_masked(util, from, to, ignore, mask);
     l.pushnumber(trace.fraction() as f64);
     push_entity(l, trace.entity());
     l.pushboolean(trace.start_solid() as c_int);

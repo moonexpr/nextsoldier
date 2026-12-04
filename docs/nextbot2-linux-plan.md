@@ -25,11 +25,19 @@ loses sight of it behind a wall; the vision range's float round-trips through `x
 against the plan: engine.so's `Ray_t` keeps `m_IsRay`/`m_IsSwept` at 72/73, after the transform
 pointer (win64 64/65); every Linux trace filter answers no to GMod's third virtual, and yes
 leaves the entities untraced; the Itanium names of the engine classes are
-`18CEngineTraceServer`, `14CVEngineServer`. **Open**: `engine.TraceLine` equals
-`util.TraceLine` on world and props, but on a NextBot (`SOLID_BBOX`) the binding stops at its
-collision box while `util.TraceLine`, even with `MASK_SOLID`, stops at its hitboxes (where
-`MASK_SHOT` does; a widened `SetCollisionBounds` moves the binding's hit, not `util`'s). Whether
-win64's binding traces boxes or hitboxes there is unchecked (no server.dll here). The
+`18CEngineTraceServer`, `14CVEngineServer`. **Traces on NextBots, settled before slice 5**:
+GMod's own `util.TraceLine` (server.so) ORs `CONTENTS_HITBOX` into whatever mask it is given,
+then, unless the trace began solid, calls `UTIL_ClipTraceToPlayers` (each live, solid player
+within 60 units of the line clipped by its hitboxes, which catches one reaching out of its
+box); its filter, `CTraceFilterLua`, answers no to the third virtual as the binding's does. So
+`engine.TraceLine` (`trace::line_mask`, and GMod's own clip, found where util.TraceLine calls it)
+now equals `util.TraceLine` live, `MASK_SOLID` and `MASK_SHOT`, on NextBots, bot players, props,
+the world and with an ignored entity, and over 7,840 rays grazing them; sight keeps its
+`MASK_SHOT` TraceRay, unclipped; where server.so's util.TraceLine or its clip is not found,
+`engine.TraceLine` alone is refused (`TraceLineRefused`) and sight and `InPVS` bind as before
+(`.workbench/experiments/nextbot-trace-hitboxes`). win64's
+binding is unchanged: its `util.TraceLine` in server.dll is unread, and would need the same
+two (the mask, and its own UTIL_ClipTraceToPlayers) if it does the same. The
 programmer implements slice by slice; each slice ends with its acceptance check passing on the
 live Linux dev server, and the next does not start before that.
 

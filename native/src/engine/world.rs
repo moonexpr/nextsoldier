@@ -16,7 +16,7 @@
 
 use crate::engine::binding;
 use crate::engine::component_world::{Body, Pvs, World};
-use crate::engine::trace::{Ray, Trace, MASK_SHOT};
+use crate::engine::trace::{line_mask, Ray, Trace, MASK_SHOT};
 use crate::memory::abi::HostRtti;
 use crate::memory::engine_layout;
 use crate::memory::image::Image;
@@ -70,6 +70,34 @@ unsafe fn create_interface() -> Result<usize, String> {
 pub(crate) struct Engine {
     trace: usize,
     server: usize,
+}
+
+/// What `util.TraceLine` does past the engine's TraceRay, which `engine.TraceLine` repeats: on
+/// linux64, GMod's own UTIL_ClipTraceToPlayers in the running server.so; on win64 nothing read
+/// yet. Apart from the `Engine`, so sight and the PVS bind without it.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct UtilLine {
+    /// Where util.TraceLine's clip to the players is (absolute).
+    #[cfg(target_os = "linux")]
+    clip_to_players: usize,
+}
+
+/// win64's: nothing past the TraceRay is read from server.dll's util.TraceLine yet.
+#[cfg(windows)]
+pub(crate) fn util_line() -> Result<UtilLine, String> {
+    Ok(UtilLine {})
+}
+
+/// linux64's: the UTIL_ClipTraceToPlayers the running server.so's util.TraceLine calls
+/// (`trace::clip_to_players`); the reason when it is not found, which refuses `engine.TraceLine`
+/// alone.
+#[cfg(target_os = "linux")]
+pub(crate) fn util_line(server_so: &Image) -> Result<UtilLine, String> {
+    crate::engine::trace::clip_to_players(server_so)
+        .map(|rva| UtilLine {
+            clip_to_players: server_so.base as usize + rva,
+        })
+        .map_err(|why| format!("util.TraceLine's clip to the players is not found: {why}"))
 }
 
 /// Takes the interfaces and holds them to the engine's own classes (`engine_layout`); the reason
@@ -148,8 +176,9 @@ unsafe extern "C" fn answers_yes(_this: *const Filter) -> usize {
 #[cfg(windows)]
 const STATIC_PROPS: unsafe extern "C" fn(*const Filter) -> usize = answers_yes;
 /// The third virtual's answer on linux64: no, as every filter there answers (engine.so's default,
-/// server.so's `CTraceFilterSimple`); there, yes (`or esi, 8`) leaves the entities untraced, found
-/// live against `util.TraceLine`.
+/// server.so's `CTraceFilterSimple`, and `CTraceFilterLua`, util.TraceLine's own); there, yes
+/// (`or edx, 8`: a partition list added to what engine.so's TraceRay hands
+/// `EnumerateElementsAlongRay`) leaves the entities untraced, found live against `util.TraceLine`.
 #[cfg(not(windows))]
 const STATIC_PROPS: unsafe extern "C" fn(*const Filter) -> usize = answers_no;
 
@@ -168,26 +197,54 @@ unsafe extern "C" fn trace_type(_this: *const Filter) -> i32 {
 }
 
 impl Engine {
-    /// The line from `from` to `to`, traced for what stops a bullet, with `pass` not in the way.
+    /// The line from `from` to `to`, traced for what stops a bullet, with `pass` not in the way:
+    /// a bot's sight, the engine's TraceRay alone (MASK_SHOT holds the hitboxes already; the clip
+    /// to players `trace_line_masked` adds for `util.TraceLine`'s sake is not sight's).
     ///
     /// # Safety
     /// Lua's one thread, while the engine's interfaces are live.
     pub(crate) unsafe fn trace_line(&self, from: [f32; 3], to: [f32; 3], pass: usize) -> Trace {
-        self.trace_line_masked(from, to, pass, MASK_SHOT)
+        self.trace_ray(Ray::line(from, to), pass, MASK_SHOT)
     }
 
-    /// As `trace_line`, for the contents `mask` names.
+    /// The line from `from` to `to` as `util.TraceLine` traces it, `pass` not in the way: for the
+    /// contents `mask` names, widened as it widens them (`trace::line_mask`: on linux64 the
+    /// hitboxes, so a NextBot or a player stops the line where a bullet's would, whatever the
+    /// mask); then, on linux64, unless it began in something solid, clipped to the players near
+    /// it by GMod's own UTIL_ClipTraceToPlayers, which catches a hitbox reaching out of its
+    /// player's collision box (`util`'s).
     ///
     /// # Safety
     /// As `trace_line`.
     pub(crate) unsafe fn trace_line_masked(
         &self,
+        #[cfg_attr(windows, allow(unused_variables))] // win64's holds nothing to call yet
+        util: UtilLine,
         from: [f32; 3],
         to: [f32; 3],
         pass: usize,
         mask: u32,
     ) -> Trace {
-        self.trace_ray(Ray::line(from, to), pass, mask)
+        let mask = line_mask(mask);
+        let mut filter = Filter {
+            vtable: &FILTER,
+            pass,
+        };
+        #[cfg_attr(windows, allow(unused_mut))] // the clip after it is linux64's alone
+        let mut trace = self.traced(&Ray::line(from, to), mask, &mut filter);
+        #[cfg(target_os = "linux")]
+        if !trace.start_solid() {
+            // (start, end, mask, filter, trace), as util.TraceLine calls it
+            let clip: unsafe extern "C" fn(
+                *const [f32; 3],
+                *const [f32; 3],
+                u32,
+                *mut Filter,
+                *mut Trace,
+            ) = std::mem::transmute(util.clip_to_players as *const ());
+            clip(&from, &to, mask, &mut filter, &mut trace);
+        }
+        trace
     }
 
     /// Traces `ray` for the contents `mask` names, `pass` not in the way.
@@ -199,10 +256,15 @@ impl Engine {
             vtable: &FILTER,
             pass,
         };
+        self.traced(&ray, mask, &mut filter)
+    }
+
+    /// The engine's TraceRay of `ray` for `mask`, through `filter`.
+    unsafe fn traced(&self, ray: &Ray, mask: u32, filter: &mut Filter) -> Trace {
         let mut trace = Trace::default();
         let trace_ray: unsafe extern "C" fn(usize, *const Ray, u32, *mut Filter, *mut Trace) =
             slot(self.trace, ENGINE_TRACE_RAY);
-        trace_ray(self.trace, &ray, mask, &mut filter, &mut trace);
+        trace_ray(self.trace, ray, mask, filter, &mut trace);
         trace
     }
 
@@ -360,6 +422,40 @@ mod tests {
     #[test]
     fn test_filter_third_virtual_answers_no_on_linux() {
         assert_eq!(third(), 0);
+    }
+
+    /// GMod's linux64 server.so, when NEXTSOLDIER_SERVER_SO names it: the filter util.TraceLine
+    /// traces with (the vtable its body stores after the base constructor, `CTraceFilterLua`)
+    /// answers no in its third slot, `xor eax, eax`, as ours does: the third virtual is not
+    /// what parts the binding's trace from util.TraceLine's.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn test_filter_server_so_util_trace_line_filter_answers_no_in_its_third_slot(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use crate::memory::image::lea_targets;
+        use crate::memory::x86;
+        let Some(file) = crate::memory::image::server_so() else {
+            return Ok(());
+        };
+        let image = crate::memory::elf::parse_file(&file)?;
+        let body = crate::engine::trace::util_trace_line(&image)?;
+        let code = image.code_upto(body, 0x200).ok_or("no code")?;
+        let named = |table: usize| -> Option<bool> {
+            let typeinfo = image.word(table.checked_sub(8)?)? as usize;
+            let name = image.word(typeinfo + 8)? as usize;
+            Some(image.code_upto(name, 18)? == b"15CTraceFilterLua\0")
+        };
+        let table = lea_targets(code, body)
+            .into_iter()
+            .find(|&t| !image.is_code(t) && named(t) == Some(true))
+            .ok_or("no CTraceFilterLua vtable in util.TraceLine")?;
+        let slot = *image.slots(table).get(2).ok_or("no third slot")?;
+        let body =
+            x86::decode(image.code_upto(slot, 16).ok_or("no code")?, slot).ok_or("not decoded")?;
+        let body: Vec<_> = body.iter().filter(|i| !i.is_frame()).collect();
+        assert_eq!(body[0].masked, [0x31, 0xC0], "xor eax, eax");
+        assert_eq!(third(), 0);
+        Ok(())
     }
 
     /// GMod's linux64 engine.so, when NEXTSOLDIER_ENGINE_SO names it: the filter TraceRay
