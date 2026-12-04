@@ -77,8 +77,9 @@ batteries, [docs/batteries.md](docs/batteries.md).
    present, is used in place of its Lua twin
    ([sh_init.lua L42-L51](lua/nextsoldier/sh_init.lua#L42-L51)).
 
-Clients always run Lua. The binary is server-only and win64-only. The Linux
-build loads but does not bind ([unbound.rs](native/src/engine/unbound.rs#L1-L7)).
+Clients always run Lua. The binary is server-only, and binds GMod's win64
+`server.dll` and its linux64 `server.so` ([docs/nextbot2-linux-plan.md](docs/nextbot2-linux-plan.md));
+any other build loads but does not bind ([unbound.rs](native/src/engine/unbound.rs#L1-L7)).
 
 ## Using it
 
@@ -212,9 +213,11 @@ under plain LuaJIT from the repository root: `luajit tests/lua/components_test.l
   (`engine.actor_refused.locomotion`) until that class's slot order (103 slots, the SDK's 102)
   is read from the binary ([gmod-player-bot.md](docs/gmod-player-bot.md)). No
   CLuaNextBotPlayer has run on a live server yet ([ARCHITECTURE §1.1](docs/ARCHITECTURE.md#11-adopting-the-cluanextbotplayer)).
-- Only win64 binds. A GMod update can move a checked offset, and the binding
-  then refuses at load
-  ([layout.rs L1-L5](native/src/memory/layout.rs#L1-L5)).
+- win64 and linux64 bind. A GMod update can move a checked offset, and the binding
+  (or the part reading it, `<Part>Refused`) then refuses at load
+  ([layout.rs L1-L5](native/src/memory/layout.rs#L1-L5)). On Linux, jaycemod's
+  `.workbench/bin/nextbot_layout.py check` names what moved from `server.so` alone
+  ([ARCHITECTURE §2.1](docs/ARCHITECTURE.md#21-engine-objects-we-read-and-build)).
 - The engine delivers `OnInjured`, `OnStuck` and `OnCommandString` to Lua
   actions. Of the queries, only `ShouldHurry` and `ShouldRetreat` are wired
   ([engine.rs L1710-L1735](native/src/engine/binding.rs#L1710-L1735)). Other events

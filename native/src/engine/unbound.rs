@@ -2,6 +2,9 @@
 //! bound ones, win64's (`server.dll`'s MSVC classes and vtables) and linux64's (`server.so`'s
 //! Itanium ones). The module still loads: `nextbot2.engine` is published refused, saying why, as
 //! `engine` publishes a binding a GMod update broke, and the native attention as on any server.
+//! On the two bound builds a GMod update is caught offline too: jaycemod's
+//! `.workbench/bin/nextbot_layout.py check` holds linux64's `server.so` alone to
+//! `layout/linux64.json` (`docs/ARCHITECTURE.md` §2.1).
 
 use foundation::lua::{api, push_str, L};
 use std::ffi::c_int;

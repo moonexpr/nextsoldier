@@ -2,9 +2,9 @@
   "platform": "linux64",
   "binary": {
     "file": "server.so",
-    "size": 26199242,
-    "sha256": "c21f5e44dcd86fd6f7e1367cbcb8f9615015a16dce3d90555c2978bd0e159671",
-    "steam_build": 26623757
+    "size": 26227722,
+    "sha256": "b64e423910630cd071808b87f2567e340ebc023b7db4470262c23f381609e274",
+    "steam_build": 27102227
   },
   "names_from": {
     "file": "server_srv.so",
@@ -167,7 +167,7 @@
           "slots": 401
         },
         {
-          "offset": 8784,
+          "offset": 8792,
           "slots": 81
         }
       ]
@@ -180,15 +180,15 @@
           "slots": 613
         },
         {
-          "offset": 11616,
+          "offset": 11624,
           "slots": 3
         },
         {
-          "offset": 13072,
+          "offset": 13080,
           "slots": 81
         },
         {
-          "offset": 13208,
+          "offset": 13216,
           "slots": 25
         }
       ]
@@ -208,6 +208,37 @@
         {
           "offset": 0,
           "slots": 2
+        }
+      ]
+    },
+    "CGMOD_Player": {
+      "rtti": "12CGMOD_Player",
+      "tables": [
+        {
+          "offset": 0,
+          "slots": 580
+        },
+        {
+          "offset": 11624,
+          "slots": 3
+        }
+      ]
+    },
+    "ILocomotion": {
+      "rtti": "11ILocomotion",
+      "tables": [
+        {
+          "offset": 0,
+          "slots": 104
+        }
+      ]
+    },
+    "INextBotPlayerInput": {
+      "rtti": "19INextBotPlayerInput",
+      "tables": [
+        {
+          "offset": 0,
+          "slots": 25
         }
       ]
     }
@@ -572,6 +603,16 @@
       "class": "IIntention",
       "slot": 46,
       "function": "INextBotComponent::GetBot() const"
+    },
+    "ENTITY_REF_EHANDLE": {
+      "class": "CBaseEntity",
+      "slot": 3,
+      "function": "CBaseEntity::GetRefEHandle() const"
+    },
+    "IS_ALIVE": {
+      "class": "CBaseEntity",
+      "slot": 67,
+      "function": "CBaseEntity::IsAlive()"
     }
   },
   "counts": {
@@ -581,7 +622,8 @@
     "LUA_VISION_SLOTS": 75,
     "BODY_SLOTS": 83,
     "KNOWN_SLOTS": 21,
-    "INTENTION_SLOTS": 55
+    "INTENTION_SLOTS": 55,
+    "LOCOMOTION_SLOTS": 104
   },
   "fields": {
     "INTENTION_BEHAVIOR": {
@@ -618,18 +660,53 @@
       "offset": 608,
       "from": "IVision::GetMaxVisionRange() const",
       "instruction": "movss xmm0, dword ptr [rdi + 0x260]"
+    },
+    "ENTITY_REF_EHANDLE": {
+      "offset": 1068,
+      "from": "CBaseEntity::GetRefEHandle() const",
+      "instruction": "lea rax, [rdi + 0x42c]"
+    },
+    "ENTITY_IS_ALIVE": {
+      "offset": 408,
+      "from": "CBaseEntity::IsAlive()",
+      "instruction": "cmp byte ptr [rdi + 0x198], 0"
     }
   },
   "subobjects": {
-    "INEXTBOT_OFFSET": 8784,
-    "PLAYER_INEXTBOT_OFFSET": 13072,
-    "INTENTION_QUERY": 32
+    "INEXTBOT_OFFSET": 8792,
+    "PLAYER_INEXTBOT_OFFSET": 13080,
+    "INTENTION_QUERY": 32,
+    "PLAYER_INPUT_OFFSET": 13216
+  },
+  "datamap": {
+    "class": "CBaseEntity",
+    "fields": {
+      "m_iTeamNum": {
+        "type": 5,
+        "offset": 724
+      },
+      "m_lifeState": {
+        "type": 8,
+        "offset": 408
+      },
+      "m_fFlags": {
+        "type": 5,
+        "offset": 452
+      },
+      "m_iEFlags": {
+        "type": 5,
+        "offset": 448
+      },
+      "m_vecAbsVelocity": {
+        "type": 3,
+        "offset": 772
+      }
+    }
   },
   "not_derived": {
-    "IS_ALIVE": "CBaseEntity's slots differ from TF2's, and the binary has no names",
-    "IS_PLAYER": "CBaseEntity's slots differ from TF2's, and the binary has no names",
-    "EYE_POSITION": "CBaseEntity's slots differ from TF2's, and the binary has no names",
-    "EYE_ANGLES": "CBaseEntity's slots differ from TF2's, and the binary has no names"
+    "IS_PLAYER": "not in TF2's names: held by reach_itanium's tests to its body and at bind to the Lua method calling it",
+    "EYE_POSITION": "not in TF2's names: held by reach_itanium's tests to its body and at bind to the Lua method calling it",
+    "EYE_ANGLES": "not in TF2's names: held by reach_itanium's tests to its body and at bind to the Lua method calling it"
   },
   "problems": []
 }

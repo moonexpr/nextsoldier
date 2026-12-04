@@ -17,9 +17,10 @@
 //! NextBot adopts, the natives' interface; with `groups`, a CLuaNextBot's legs; with `entities`,
 //! what it reads of an entity (`reach`), the roster and the factions; with `players`, bot players
 //! (NextSoldiers, their head, buttons, actors and drive); a CLuaNextBot's components
-//! (`actor_bind`, `nextbot_bind`) and the engine's world they see by (`world`) on both. What only
-//! win64 binds yet (path costs and compute) is `win64`'s; Linux publishes each such part refused
-//! instead, naming the slice that binds it (`linux`, `docs/nextbot2-linux-plan.md`).
+//! (`actor_bind`, `nextbot_bind`) and the engine's world they see by (`world`) on both. What each
+//! ABI reads its own way (its reach, the components' classes, `engine.TraceLine`, path costs and
+//! compute) is its `parts`, `win64` or `linux`, each part published refused as `<Part>Refused`
+//! where it does not read (`docs/nextbot2-linux-plan.md`).
 
 mod entities;
 mod groups;
@@ -1635,8 +1636,8 @@ unsafe fn number_field(l: L, table: c_int, name: &CStr) -> f32 {
     value
 }
 
-/// What both ABIs bind; `players::publish` adds bot players', `parts::publish` what only win64
-/// does yet or Linux refuses.
+/// What both ABIs bind; `players::publish` adds bot players', `parts::publish` what each ABI reads
+/// its own way, or refuses where it does not read.
 const FUNCTIONS: &[(&CStr, CFunction)] = &[
     (c"NextBotVision", crate::engine::nextbot_bind::vision),
     (c"NextBotBody", crate::engine::nextbot_bind::body),
@@ -1970,7 +1971,7 @@ pub unsafe extern "C-unwind" fn gmod13_open(l: L) -> c_int {
             crate::nb_player::actors_bind::open(l);
             crate::engine::actor_bind::provide(l);
             players::publish(l);
-            // what only win64 binds yet, or on Linux each such part refused, saying why
+            // what each ABI reads its own way, or each such part refused, saying why
             parts::publish(l);
             (api.getfield)(l, GLOBALSINDEX, c"hook".as_ptr());
             (api.getfield)(l, -1, c"Add".as_ptr());

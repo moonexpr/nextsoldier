@@ -459,8 +459,14 @@ traces; the soldier's weapons, aim and factions are `base_nextsoldier`'s.
 
 ### 2.1 Engine objects we read and build
 
-All offsets apply to GMod's **win64** `server.dll`. They were read from the
-binary, not from headers ([layout.rs L1-L5](../native/src/memory/layout.rs#L1-L5)).
+All offsets in this table apply to GMod's **win64** `server.dll`. They were
+read from the binary, not from headers ([layout.rs L1-L5](../native/src/memory/layout.rs#L1-L5)).
+GMod's **linux64** `server.so` is bound too (`docs/nextbot2-linux-plan.md`,
+done through its slice 7): the same objects, GCC's slots (`abi/itanium.rs`),
+and everything subobject- or entity-shaped read from the binary at bind rather
+than compiled (the `INextBot` offsets by RTTI offset-to-top, `CBaseEntity`'s
+fields from its datamap). Its offsets are in the table at the end of this
+section and in `native/layout/linux64.json`.
 
 | Object | Size | Fields we use | Source |
 |---|---|---|---|
@@ -525,14 +531,40 @@ binding. Each slot's first 400 bytes are searched (`CODE_BYTES`).
 | `ALWAYS_YES` | `B0 01 C3`, `mov al, 1; ret` | `IBody` slot 52, `IsHeadSteady` | GMod's body never turns its head, so head aim is ours (`body::look`), not the engine's |
 
 **Offline: the layout records.** Every slot and field above is also saved
-per platform, with the binary it was read from (size and SHA-256), in
-[`native/layout/linux64.json`](../native/layout/linux64.json) and
+per platform, with the binary it was read from (size, SHA-256 and Steam
+build), in [`native/layout/linux64.json`](../native/layout/linux64.json) and
 [`native/layout/win64.json`](../native/layout/win64.json). jaycemod's
 `.workbench/bin/nextbot_layout.py` writes them and checks a new build against
 them without running it:
 
     uv run --with capstone .workbench/bin/nextbot_layout.py read  SERVER_SO TF2_SERVER_SO SERVER_DLL --write DIR
-    uv run --with capstone .workbench/bin/nextbot_layout.py check DIR SERVER_SO TF2_SERVER_SO SERVER_DLL
+    uv run --with capstone .workbench/bin/nextbot_layout.py check DIR SERVER_SO [--write]
+
+`check` needs GMod's linux64 `server.so` alone, so it runs on the dedicated
+server's own install after a GMod update. It holds the binary to
+`linux64.json` and names each difference, exiting 1 on any:
+
+- each class's tables, where each sits (its RTTI offset-to-top) and its slot
+  count, and the counts and subobjects they give (`INEXTBOT_OFFSET`,
+  `PLAYER_INEXTBOT_OFFSET`, `PLAYER_INPUT_OFFSET`, `INTENTION_QUERY`);
+- each getter's field, read from the code at its recorded slot, including
+  `CBaseEntity`'s `GetRefEHandle` (slot 3) and `IsAlive` (slot 67);
+- `CBaseEntity`'s datamap fields (`m_iTeamNum`, `m_lifeState`, `m_fFlags`,
+  `m_iEFlags`, `m_vecAbsVelocity`), from its own `DataMapInit`'s entries;
+  another class names `m_fFlags` at 0, so no other entries are read;
+- that `IsAlive` reads the datamap's `m_lifeState`.
+
+With `--write` it rewrites those parts from the binary and keeps the slots'
+names. It refuses once a named table's slot count has moved: then the names
+no longer line up, and `read` with TF2's `server_srv.so` names them again.
+The Rust tests hold the binding's Itanium constants to the record
+(`abi/itanium.rs`), so `cargo test` fails until the constants follow it. The
+offsets the binding reads at bind (above) need no change when only they move.
+What the record does not hold is read at bind from code and refused by name
+(`<Part>Refused`) where it does not read: the engine.so interfaces (slice 4),
+the player input's thunks and the eye setter (slice 5), and the path
+compute's inlined parts (slice 6). Their opt-in tests read the binaries named
+by `NEXTSOLDIER_SERVER_SO` and `NEXTSOLDIER_ENGINE_SO`.
 
 GMod's linux64 `server.so` has no C++ symbols, but it keeps its Itanium
 RTTI, so each class's vtables are found the way `image.rs` finds them in
@@ -558,12 +590,17 @@ All 79 slots and slot counts `layout.rs` names agree. The fields read from
 the virtual getters' code (`+0x28`, `+0x10`, `+0x20`, `+0x8`, `+0xC`,
 `+0x260`) are the same on both platforms. The subobjects are not:
 
-| | linux64 | win64 |
+| | linux64 (build 27102227) | win64 |
 |---|---|---|
-| `INextBot` in a `CLuaNextBot` | `+0x2250` | `+0x2240` |
-| `INextBot` in a `NextBotPlayer<CGMOD_Player>` | `+0x3310` | `+0x32C0` |
+| `INextBot` in a `CLuaNextBot` | `+0x2258` (`+0x2250` in build 26623757) | `+0x2240` |
+| `INextBot` in a `NextBotPlayer<CGMOD_Player>` | `+0x3318` (`+0x3310`) | `+0x32C0` |
+| `INextBotPlayerInput` in a `NextBotPlayer<CGMOD_Player>` | `+0x33A0` | `+0x3348` |
 | `IContextualQuery` in an `IIntention` | `+0x20` | `+0x20` |
-| `Action` and `IVision` slots | win64's + 1 past the destructor | as `layout.rs` |
+| `Action`, `IVision`, `ILocomotion` and `CBaseEntity` slots | win64's + 1 past the destructor | as `layout.rs` |
+| `CBaseEntity`'s fields | win64's + `0x30` (`m_iTeamNum` `+0x2D4`) | `m_iTeamNum` `+0x2A4` |
+
+Between those two GMod builds every secondary table of the entity classes
+moved 8 bytes further in, and nothing else the record holds moved.
 
 **Compiled from the SDK.** The binaries are one witness; the compiler is
 another. jaycemod's `.workbench/bin/sdk_layout.py` compiles a probe of the
@@ -592,9 +629,12 @@ order from the compiler rather than from a reading. GMod's own classes
 SDK, so where their subobjects sit comes only from the binaries.
 
 Neither source derives `CBaseEntity`'s slots on linux64 (GMod's and TF2's
-differ too much to line up), nor `m_iTeamNum` or the entity list in GMod's
-build. The server's datamaps hold field names next to their offsets as
-static data, so reading those is the next step for the entity fields.
+differ too much to line up), nor the entity fields or the entity list in
+GMod's build. The binding reads the fields from `CBaseEntity`'s datamap
+(`memory::datamap`), finds the entity list at run time as on win64, and holds
+the slots (each win64's + 1) to their code (`reach_itanium`) and to the Lua
+methods that call them; the record keeps `GetRefEHandle` and `IsAlive` by the
+field each reads.
 
 ### 2.2 Who owns what
 
@@ -866,7 +906,7 @@ chooses, for example the AI war while it has a field
 | Head aim | bot players: `PlayerBody::AimHeadTowards` priority rules ported to Rust and run every tick from `Upkeep`, with no Lua involved. NPCs: attention picks the focus and clients turn the head ([look.rs L1-L4](../native/src/nb_body/look.rs#L1-L4); [sv_vision.lua L5-L9](../lua/entities/base_nextbot2/vision/sv_vision.lua#L5-L9)) | none: no Lua body object, so no `AimHeadTowards` (§5.1) | `PlayerBody::AimHeadTowards` with BORING…CRITICAL priorities and settle/steady convars ([SDK NextBotPlayerBody.cpp L18-L21, L375](https://github.com/ValveSoftware/source-sdk-2013/blob/e1f1fd42271805072f052051c26c21caa2c87b04/src/game/server/NextBot/Player/NextBotPlayerBody.cpp#L375)) | part of Main's "attention" ([Booth p50](https://cdn.fastly.steamstatic.com/apps/valve/2009/ai_systems_of_l4d_mike_booth.pdf#page=50)); its mechanism is not public |
 | Update scheduling | the engine's manager for engine trees, or Lua-paced (`engine.Pace`). Lua `Think`/`BodyUpdate` every tick | the engine's manager calls `BehaveUpdate`; `Think` is up to the script | `NextBotManager`: `Upkeep` every tick, `Update` round-robin at `nb_update_frequency` within a frame budget ([SDK NextBotManager.cpp L308-L456](https://github.com/ValveSoftware/source-sdk-2013/blob/e1f1fd42271805072f052051c26c21caa2c87b04/src/game/server/NextBot/NextBotManager.cpp#L308-L456)) | a survivor bot from its own `PhysicsSimulate`, its intention running both trees (§5.2, [Source-1-Games #8331](https://github.com/ValveSoftware/Source-1-Games/issues/8331)); population bounded by area: "Allows for hundreds of enemies using a small set of reused entities" ([Booth p59](https://cdn.fastly.steamstatic.com/apps/valve/2009/ai_systems_of_l4d_mike_booth.pdf#page=59)), wanderers kept as a count per area until it enters the active set ([Booth p66](https://cdn.fastly.steamstatic.com/apps/valve/2009/ai_systems_of_l4d_mike_booth.pdf#page=66)) |
 | Debugging | the engine's own stack (`engine.Stack`), `LOOK_AT` lines in the engine's format, path reports when watched | `nb_debug` on engine parts | `nb_debug` categories, `DevMsg` on repath and fail | reason strings "invaluable for realtime debug output" ([Booth p40](https://cdn.fastly.steamstatic.com/apps/valve/2009/ai_systems_of_l4d_mike_booth.pdf#page=40)); `nb_debug` |
-| Platforms | binding: win64 only. Linux loads unbound, so the Lua chart is the fallback ([unbound.rs L1-L7](../native/src/engine/unbound.rs#L1-L7)) | all GMod servers | compiled in | compiled in (Windows and Linux servers; the trace above is `server_srv.so`, [Source-1-Games #8331](https://github.com/ValveSoftware/Source-1-Games/issues/8331)) |
+| Platforms | binding: win64 and linux64 (`server.dll`, `server.so`); any other build loads unbound, so the Lua chart is the fallback ([unbound.rs L1-L7](../native/src/engine/unbound.rs#L1-L7)) | all GMod servers | compiled in | compiled in (Windows and Linux servers; the trace above is `server_srv.so`, [Source-1-Games #8331](https://github.com/ValveSoftware/Source-1-Games/issues/8331)) |
 | Robustness to engine updates | checks RTTI, slot counts and code bytes at bind; refuses rather than corrupts ([engine.rs L1595-L1669](../native/src/engine/binding.rs#L1595-L1669)) | n/a | n/a | n/a |
 | Tests | Rust unit tests for each model and layout; the binary-reading tests are opt-in, and the LuaJIT harness lives in the host repo | — | — | "Automated stress testing with 4 SurvivorBots and accelerated game time" ([Booth p47](https://cdn.fastly.steamstatic.com/apps/valve/2009/ai_systems_of_l4d_mike_booth.pdf#page=47)) |
 
@@ -1179,4 +1219,5 @@ its page, is left out.
    `m_lifeState`/`m_iTeamNum` puts them there (`Image::send_prop_offsets`).
    `ILocomotion`'s 103 slots are named in `layout.rs` and held to the binary
    by the code of the recognisable ones; GMod has one virtual the SDK lacks,
-   at 100. Linux's `server.so` is not checked: the binding is win64's.
+   at 100. On linux64 it has 104 slots, and its kinds' slots are these + 1
+   (`abi/itanium.rs`); `nextbot_layout.py check` names a change in its count.

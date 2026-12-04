@@ -1,7 +1,7 @@
-//! What only win64's binding binds yet: the engine's own trace as `util.TraceLine` (its clip is
-//! read on Linux alone), a path's native cost and compute, read from server.dll beside the core
-//! (`read`) and published with it (`publish`). Linux publishes each refused instead (`linux`); a
-//! slice of `docs/nextbot2-linux-plan.md` that binds one there moves it from here to the core.
+//! win64's parts beside the core, each read its own way from server.dll's MSVC code (`read`) and
+//! published with it (`publish`): its reach (`nb_body::reach`), the components' classes, the
+//! engine's own trace as `util.TraceLine` (its clip to the players is read on Linux alone), a
+//! path's native cost and compute. linux64's are `linux`'s, read from server.so's GCC code.
 
 use super::*;
 use crate::memory::image::Image;

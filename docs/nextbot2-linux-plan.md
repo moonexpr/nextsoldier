@@ -122,6 +122,37 @@ Found against the plan:
   server runs the installed build (`server.so` b64e4239, `dt gmod/srcds start --no-update`),
   the one these addresses were read from.
 
+**Slice 7 done**: jaycemod's `.workbench/bin/nextbot_layout.py check DIR SERVER_SO` reads
+`server.so` alone (no TF2 or win64 binary) and names each difference from `linux64.json`, exiting 1
+on any: each class's tables (where each sits, by RTTI offset-to-top, and its slot count), the
+counts and subobjects they give (the `INextBot` offsets), each getter's field at its recorded slot,
+`CBaseEntity`'s datamap fields from its own `DataMapInit`'s entries, and that its `IsAlive` reads
+`m_lifeState`. `--write` rewrites those parts and keeps the slots' names, refusing once a named
+table's slot count moved. Its tests (`.workbench/tests/test_nextbot_layout.py`) build a small ELF
+as a record says; one reads the real server.so when `NEXTSOLDIER_SERVER_SO` names it.
+`linux64.json` was rewritten by it for the live build (server.so b64e4239, GMod x86-64 build
+27102227). What changed:
+- every secondary table of the entity classes is 8 bytes further in: CLuaNextBot's INextBot
+  `0x2250` → `0x2258`, NextBotPlayer<CGMOD_Player>'s at 11616 → 11624, 13072 → 13080 (its INextBot)
+  and 13208 → 13216 (its input);
+- slot counts, the getters' fields and every named slot are unchanged;
+- newly held: `CGMOD_Player`, `ILocomotion` (`LOCOMOTION_SLOTS` 104) and `INextBotPlayerInput`'s
+  tables, `PLAYER_INPUT_OFFSET` (`0x33A0`), CBaseEntity's datamap fields (`0x2D4`, `0x198`,
+  `0x1C4`, `0x1C0`, `0x304`), and `GetRefEHandle` (slot 3, `+0x42C`) and `IsAlive` (slot 67,
+  `m_lifeState`) by the field each reads. The Rust test holds `ENTITY_REF_EHANDLE`, `IS_ALIVE`
+  and `LOCOMOTION_SLOTS` to the record.
+
+The old record against the live server.so exits 1, naming the four moved tables, both `INextBot`
+offsets and what it did not hold. `ARCHITECTURE.md` §2.1, `nextsoldier-engine-behaviors.md`
+"Platforms", `unbound.rs`, the binding's part docs, the README and the `dedicated-server` skill
+say what runs on Linux now. `ctfbot_demo` leaves either root's name out of the stack it says.
+
+**All slices are done.** What remains unverified:
+- win64's binding at run time: it builds, checks and lints clean, but no `server.dll` was at hand
+  in the cloud to run it or its opt-in tests against.
+- GMod's x86-64 build 27129486 (the update of 2026-12-03): Steam refuses it to anonymous logins,
+  so every live check ran on 27102227. `nextbot_layout.py check` is the first thing to run on it.
+
 The programmer implements slice by slice; each slice ends with its acceptance check passing on the
 live Linux dev server, and the next does not start before that.
 

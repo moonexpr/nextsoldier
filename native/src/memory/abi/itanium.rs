@@ -4,11 +4,13 @@
 //! server_srv.so); `test_itanium_slots_match_linux64_record` holds every one to it.
 //!
 //! What is not here is not compiled on Linux: the INextBot subobject's offset and CBaseEntity's
-//! fields are read from the binary at bind (RTTI and thunks, datamaps), never compiled, and
-//! ILocomotion's slots wait for the slice that proves them (`docs/nextbot2-linux-plan.md` §4, §5).
-//! CBaseEntity's IsAlive, IsPlayer, EyePosition and EyeAngles are not in the record: each is
-//! MSVC's one further on (the second destructor, and no overload before them), held to their code
-//! in the binary by `reach_itanium`'s tests and at bind to the Lua methods that call them.
+//! fields are read from the binary at bind (RTTI and thunks, datamaps), never compiled; the record
+//! keeps them only for `nextbot_layout.py check` to name a GMod update that moves them. Of
+//! ILocomotion only its slot count is recorded. CBaseEntity's slots are MSVC's one further on (the
+//! second destructor, and no overload before them), held to their code in the binary by
+//! `reach_itanium`'s tests and at bind to the Lua methods that call them; TF2 names none of them,
+//! so the record holds GetRefEHandle and IsAlive by the field each reads, and IsPlayer, EyePosition
+//! and EyeAngles not at all.
 
 use crate::memory::abi::Abi;
 use crate::memory::x86;
@@ -288,6 +290,8 @@ pub(crate) mod tests {
             INTENTION_UPDATE,
             INTENTION_UPKEEP,
             COMPONENT_GET_BOT,
+            ENTITY_REF_EHANDLE,
+            IS_ALIVE,
         ]);
         found
     }
@@ -304,6 +308,7 @@ pub(crate) mod tests {
             BODY_SLOTS,
             KNOWN_SLOTS,
             INTENTION_SLOTS,
+            LOCOMOTION_SLOTS,
         ]
     }
 
