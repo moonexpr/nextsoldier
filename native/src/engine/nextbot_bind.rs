@@ -1,6 +1,7 @@
-//! `engine.NextBotVision` and `engine.NextBotBody`: a CLuaNextBot's `IVision` and `IBody`
-//! answering from `CLuaNextBotVision` and `CLuaNextBotBody` (`nextbot`), taken in the engine's
-//! own components' place through a copy of their vtables (`actors_bind::adopt`).
+//! `engine.NextBotVision`, `engine.NextBotBody` and `engine.AdoptFlight`: a CLuaNextBot's
+//! `IVision`, `IBody` and `ILocomotion` answering from `CLuaNextBotVision`, `CLuaNextBotBody` and
+//! `CLuaNextBotFlight` (`nb_vision`, `nb_body`, `nb_locomotion`), taken in the engine's own
+//! components' place through a copy of their vtables (`actors_bind::adopt`).
 //!
 //! The components are plain Rust over `World`, `Anatomy` and `Style`. What each asks of the
 //! engine is answered here by a Lua table the class gives (`LuaWorld`, `LuaBody`): a line traced, a PVS tested and an entity's centre are asked of
@@ -19,6 +20,7 @@ use crate::memory::layout::{GET_BODY, GET_VISION, INEXTBOT_OFFSET};
 use crate::nb_body::nextbot_body::{
     Anatomy, Animation, CLuaNextBotBody, Climb, Frame, JumpPhase, Style, CROUCH_HEIGHT,
 };
+use crate::nb_locomotion::nextbot_flight::CLuaNextBotFlight;
 use crate::nb_player::actors::Kind;
 use crate::nb_player::actors_bind::{ask, keep, number, truthy, unkeep};
 use crate::nb_player::component::{Actor, Body, Entity, Vector, Vision};
@@ -532,6 +534,33 @@ pub(crate) unsafe extern "C-unwind" fn body(l: L) -> c_int {
     );
     b.npc_parts.borrow_mut().entry(entity).or_default().body = Some(body.clone());
     userdata::push(l, NextBotBody(body));
+    1
+}
+
+/// engine.AdoptFlight(bot, config) -> flight: the bot's `ILocomotion` is adopted by
+/// `CLuaNextBotFlight`, which leaves its body to its physics object (a physics flyer's:
+/// `nextbot_cscanner`'s), its ground locomotion moving it no more, and keeps what the engine asks
+/// to steer it; `flight` is its handle, which flies the body by it (`flight_bind`), its measures
+/// the config's. Refused, saying why, where the binary has not read the class's locomotion or the
+/// config is wrong.
+pub(crate) unsafe extern "C-unwind" fn adopt_flight(l: L) -> c_int {
+    l.settop(2);
+    let b = binding();
+    let (entity, _) = bot_at(l);
+    let own = component_of(entity, Kind::Locomotion.accessor());
+    let flight = Rc::new(CLuaNextBotFlight::default());
+    let handle = crate::engine::flight_bind::new_flight(l, 2, entity, flight.clone());
+    taken(
+        l,
+        crate::nb_player::actors_bind::adopt(
+            b,
+            entity,
+            Kind::Locomotion,
+            own,
+            Actor::Locomotion(flight),
+        ),
+    );
+    userdata::push(l, handle);
     1
 }
 

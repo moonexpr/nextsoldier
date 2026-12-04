@@ -13,7 +13,11 @@ pub(crate) use binding::*;
 pub(crate) mod actor_bind;
 pub mod component_world;
 #[cfg(all(windows, target_arch = "x86_64"))]
+pub(crate) mod flight_bind;
+#[cfg(all(windows, target_arch = "x86_64"))]
 pub(crate) mod nextbot_bind;
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub(crate) mod physics;
 pub mod trace;
 #[cfg(not(all(windows, target_arch = "x86_64")))]
 pub mod unbound;

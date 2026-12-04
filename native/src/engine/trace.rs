@@ -44,11 +44,38 @@ impl Ray {
             is_swept: delta != [0.0; 3],
         }
     }
+
+    /// The ray of a box from `mins` to `maxs` about a point, swept from `from` to `to`:
+    /// `Ray_t::Init` with bounds, its start at the box's centre and its offset back to the
+    /// point; a box with no extent is a line.
+    pub fn hull(from: [f32; 3], to: [f32; 3], mins: [f32; 3], maxs: [f32; 3]) -> Ray {
+        let half = |i: usize| (maxs[i] - mins[i]) * 0.5;
+        let centre = |i: usize| (mins[i] + maxs[i]) * 0.5;
+        let extents = [half(0), half(1), half(2)];
+        let offset = [centre(0), centre(1), centre(2)];
+        let delta = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
+        Ray {
+            start: [
+                from[0] + offset[0],
+                from[1] + offset[1],
+                from[2] + offset[2],
+                0.0,
+            ],
+            delta: [delta[0], delta[1], delta[2], 0.0],
+            start_offset: [-offset[0], -offset[1], -offset[2], 0.0],
+            extents: [extents[0], extents[1], extents[2], 0.0],
+            world_axis_transform: 0,
+            is_ray: extents.iter().map(|e| e * e).sum::<f32>() < 1e-6,
+            is_swept: delta != [0.0; 3],
+        }
+    }
 }
 
 /// How many bytes a `trace_t` may take: the SDK's takes 104 on win64, and what the engine fills
 /// is only what it is.
 pub const TRACE_BYTES: usize = 256;
+/// `cplane_t plane`'s normal, after `startpos` and `endpos`.
+const NORMAL: usize = 24;
 const FRACTION: usize = 44;
 const ALL_SOLID: usize = 54;
 const START_SOLID: usize = 55;
@@ -85,6 +112,14 @@ impl Trace {
         [f(12), f(16), f(20)]
     }
 
+    /// The normal of the plane it hit (`plane.normal`, after the end position).
+    pub fn normal(&self) -> [f32; 3] {
+        let f = |at: usize| {
+            f32::from_le_bytes([self.0[at], self.0[at + 1], self.0[at + 2], self.0[at + 3]])
+        };
+        [f(NORMAL), f(NORMAL + 4), f(NORMAL + 8)]
+    }
+
     /// The contents it stopped at (`contents`, after the fraction).
     pub fn contents(&self) -> i32 {
         i32::from_le_bytes([self.0[48], self.0[49], self.0[50], self.0[51]])
@@ -117,6 +152,36 @@ impl Trace {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_ray_hull_starts_at_its_centre_offset_back_to_the_point() {
+        let ray = Ray::hull(
+            [0.0, 0.0, 10.0],
+            [100.0, 0.0, 10.0],
+            [-8.0, -8.0, 0.0],
+            [8.0, 8.0, 4.0],
+        );
+        assert_eq!(ray.start, [0.0, 0.0, 12.0, 0.0], "the box's centre");
+        assert_eq!(ray.start_offset, [0.0, 0.0, -2.0, 0.0], "back to the point");
+        assert_eq!(ray.extents, [8.0, 8.0, 2.0, 0.0]);
+        assert_eq!(ray.delta, [100.0, 0.0, 0.0, 0.0]);
+        assert!(!ray.is_ray && ray.is_swept);
+    }
+
+    #[test]
+    fn test_ray_hull_of_no_extent_is_a_line() {
+        let ray = Ray::hull([0.0; 3], [1.0, 0.0, 0.0], [0.0; 3], [0.0; 3]);
+        assert_eq!(ray, Ray::line([0.0; 3], [1.0, 0.0, 0.0]));
+    }
+
+    #[test]
+    fn test_trace_normal_read_after_the_end_position() {
+        let mut trace = Trace::default();
+        for (i, value) in [0.0f32, -1.0, 0.5].iter().enumerate() {
+            trace.0[24 + 4 * i..28 + 4 * i].copy_from_slice(&value.to_le_bytes());
+        }
+        assert_eq!(trace.normal(), [0.0, -1.0, 0.5]);
+    }
 
     #[test]
     fn test_ray_line_starts_where_the_line_does_and_sweeps_along_it() {

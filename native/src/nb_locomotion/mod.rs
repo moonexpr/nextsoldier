@@ -1,7 +1,14 @@
-//! ILocomotion: a path's cost (`path_cost`) and computing (`path_compute`) natively, and how a
-//! group keeps apart (`group`).
+//! ILocomotion: a path's cost (`path_cost`) and computing (`path_compute`) natively, how a
+//! group keeps apart (`group`), and a physics flyer whole: a CLuaNextBot's locomotion for a body
+//! its physics moves (`nextbot_flight`), HL2's flight model (`flight`), its movement each think
+//! and tick (`flyer`), and its routes over a map's AI nodes (`node_routes`: aerial; naval
+//! refused for now).
 
+pub mod flight;
+pub mod flyer;
 pub mod group;
+pub mod nextbot_flight;
+pub mod node_routes;
 pub mod path_compute;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub(crate) mod path_compute_bind;

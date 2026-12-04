@@ -13,6 +13,7 @@ pub mod area_layout;
 pub(crate) mod hook;
 pub mod image;
 pub mod layout;
+pub mod physics_layout;
 pub mod x86;
 
 pub use nextbot2_api::memory::{act_layout, action};

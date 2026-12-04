@@ -3,8 +3,9 @@
 -- (docs/nextbot2-split-plan.md). It loads itself whole, and what it exports is its collections:
 --   world       the map as a walker meets it: doors, portals, clips
 --   body        attention, gaze, noise, a player's body, voice, melee pacing
---   locomotion  a walker's path delegate, the native path cost (base_nextbot2 keeps its own
---               walker's rules, and its jumps' acts, in its components)
+--   locomotion  a walker's path delegate, the native path cost, HL2's physics flyer and its
+--               routes over air nodes (base_nextbot2 keeps its own walker's rules, and its jumps'
+--               acts, in its components)
 --   senses      sight
 --   behavior    what behaviours hear and are asked; actions, battery, intention
 --   components  a bot's components and their stand-ins
@@ -82,6 +83,8 @@ LoadServer("nextbot2/extensions/nav_area.lua")
 LoadServer("nextbot2/extensions/navmesh.lua")
 Load("nextbot2/extensions/pursuit.lua")
 LoadServer("nextbot2/extensions/path.lua")
+-- A physics flyer's locomotion, the binary's flight on its physics box, on pursuit's modes
+LoadServer("nextbot2/locomotion/flight.lua")
 
 Load("nextbot2/senses.lua")
 LoadServer("nextbot2/senses/sight.lua")

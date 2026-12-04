@@ -58,11 +58,13 @@ impl Kind {
         }
     }
 
-    /// A CLuaNextBot's class for this kind and how many slots its vtable has: none for
-    /// locomotion, which only a bot player's is read.
+    /// A CLuaNextBot's class for this kind and how many slots its vtable has.
     pub fn npc(self) -> Option<(&'static str, usize)> {
         match self {
-            Kind::Locomotion => None,
+            Kind::Locomotion => Some((
+                crate::memory::layout::LUA_LOCOMOTION_CLASS,
+                crate::memory::layout::LUA_LOCOMOTION_SLOTS,
+            )),
             Kind::Body => Some((
                 crate::memory::layout::LUA_BODY_CLASS,
                 crate::memory::layout::BODY_SLOTS,
@@ -74,12 +76,12 @@ impl Kind {
         }
     }
 
-    /// What follows `CLuaNextBot` in that class's name.
-    pub fn npc_name(self) -> &'static str {
+    /// That class's name, as a refusal says it.
+    pub fn npc_class_name(self) -> &'static str {
         match self {
-            Kind::Locomotion => "Locomotion",
-            Kind::Body => "Body",
-            Kind::Vision => "Vision",
+            Kind::Locomotion => "CLuaLocomotion",
+            Kind::Body => "CLuaNextBotBody",
+            Kind::Vision => "CLuaNextBotVision",
         }
     }
 
@@ -442,6 +444,46 @@ mod tests {
         }
     }
 
+    /// A CLuaNextBot's own classes, locomotion's (`CLuaLocomotion`, a `NextBotGroundLocomotion`)
+    /// among them: each read with as many slots as the running build has, so the binding actors
+    /// a CLuaNextBot's component of each kind.
+    #[test]
+    fn test_kind_npc_classes_hold_against_the_servers_binary() -> Result<(), String> {
+        for kind in KINDS {
+            assert!(
+                kind.npc().is_some(),
+                "{} has a CLuaNextBot class",
+                kind.name()
+            );
+        }
+        assert_eq!(
+            Locomotion.npc(),
+            Some((".?AVCLuaLocomotion@@", 111)),
+            "CLuaLocomotion: NextBotGroundLocomotion's 111"
+        );
+        let Some(bytes) = crate::memory::image::server_dll() else {
+            return Ok(());
+        };
+        let image =
+            crate::memory::image::Image::parse(&bytes, None).map_err(|e| format!("{e:?}"))?;
+        for kind in KINDS {
+            let (class, count) = kind.npc().ok_or("a kind with no class")?;
+            let tables = image
+                .vtables(class)
+                .map_err(|e| format!("{class}: {e:?}"))?;
+            let (table, _) = tables.first().ok_or(format!("{class} has no vtable"))?;
+            assert_eq!(image.slots(*table).len(), count, "{class}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_kind_npc_class_names_say_the_class() {
+        assert_eq!(Locomotion.npc_class_name(), "CLuaLocomotion");
+        assert_eq!(Body.npc_class_name(), "CLuaNextBotBody");
+        assert_eq!(Vision.npc_class_name(), "CLuaNextBotVision");
+    }
+
     #[test]
     fn test_compose_refuses_a_hook_past_the_end() {
         let base: Vec<usize> = (0..Vision.slots()).collect();
@@ -464,8 +506,16 @@ mod tests {
     }
 
     #[test]
-    fn test_npc_a_nextbots_body_and_vision_have_their_own_classes_and_locomotion_none() {
-        assert_eq!(Locomotion.npc(), None);
+    fn test_npc_a_nextbots_components_have_their_own_classes() {
+        assert_eq!(
+            Locomotion.npc().map(|c| c.1),
+            Some(crate::memory::layout::LUA_LOCOMOTION_SLOTS)
+        );
+        assert_ne!(
+            Locomotion.npc().map(|c| c.1),
+            Some(Locomotion.slots()),
+            "NextBotGroundLocomotion adds eight to ILocomotion's"
+        );
         assert_eq!(
             Body.npc().map(|c| c.1),
             Some(crate::memory::layout::BODY_SLOTS)

@@ -44,3 +44,7 @@ Load("nextsoldier/squad/behaviors/ambush.lua")
 Load("nextsoldier/squad/behaviors/occupy.lua")
 Load("nextsoldier/squad/behaviors/fortify.lua")
 Load("nextsoldier/squad/behaviors/member.lua")
+
+-- Every action NextSoldier registers answers its families' responders (action_registry.Responders):
+-- one that does not is refused here, at load, naming it, before any soldier runs it
+action_registry.Check()
