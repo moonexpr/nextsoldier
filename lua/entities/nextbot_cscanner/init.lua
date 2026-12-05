@@ -12,13 +12,16 @@
 --                   its goal where it can fly there, or where the map has none
 --   whom            HL2's relationships (hl2_gamerules.cpp), set on its vision by class: it hates
 --                   players, player allies (a GMod citizen), rebels, antlions, conscripts and
---                   vortigaunts, likes the Combine and is neutral to the rest; it inspects the
+--                   vortigaunts, likes the Combine and is neutral to the rest; it looks for the
 --                   nearest player or passive citizen in its own sight within INSPECT_RANGE that it
---                   neither likes nor fights (CNPC_CScanner::BestInspectTarget)
+--                   does not like (CNPC_CScanner::BestInspectTarget, IsValidInspectTarget) and
+--                   keeps them until its actions let them go (SetInspectTargetToEnt)
 --   its sight       HL2's scanner's (ENT.Sight): 2048 units, a cone of 157 degrees, whom it sees
 --                   fought at once, looking as often as its vision can
 --   its flash       a photograph (NPC_CScanner.TakePhoto) or its attack's (NPC_CScanner.AttackFlash),
---                   each whiting out a player facing it in clear sight (CNPC_CScanner::BlindFlashTarget)
+--                   each whiting out a player facing it in clear sight (CNPC_CScanner::BlindFlashTarget);
+--                   its attack's red warning first, beeping each PRE_FLASH_BEEP (AttackPreFlash, run
+--                   each think of TASK_CSCANNER_ATTACK_PRE_FLASH)
 --   health          sk_scanner_health, as HL2 reads it
 AddCSLuaFile ("cl_init.lua")
 AddCSLuaFile ("shared.lua")
@@ -44,6 +47,8 @@ local INSPECT_RANGE = 1500
 -- Its flash: how far off a player's eyes must face it (dot), how bright it whites them out at most
 -- (SCANNER_FLASH_MAX_VALUE, scaled by that dot), for how long, and held how long.
 local FLASH_FACING, FLASH_MAX, FLASH_FADE, FLASH_HOLD = 0.5, 240, 3, 0.5
+-- Its red warning: a beep a think (CAI_BaseNPC's 0.1), for its actions' PRE_FLASH.
+local PRE_FLASH_BEEP = 0.1
 
 -------------------------------------------------------------------------------
 -- Its locomotion: NextBot2's physics flyer, by its measures
@@ -103,6 +108,17 @@ function ENT:Now () return CurTime () end
 function ENT:Random () return math.random () end
 function ENT:MaxHealth () return self:GetMaxHealth () end
 function ENT:Position () return self:GetPos () end
+
+-- How fast its physics box flies (GetCurrentVelocity's, as the flyer pushes it).
+function ENT:Speed () return self:GetPhysicsObject ():GetVelocity ():Length () end
+
+-- Degrees its facing is off the way to p, across the ground, either side.
+function ENT:YawTo (p)
+	local here = self:GetPos ()
+	local way = math.deg (math.atan2 (p.y - here.y, p.x - here.x))
+	local off = (way - self:GetAngles ().y) % 360
+	return off > 180 and 360 - off or off
+end
 
 -- HL2's (hl2_gamerules.cpp, InitDefaultAIRelationships): whom CLASS_SCANNER hates and likes, by
 -- class; neutral to the rest. A citizen in GMod is CLASS_PLAYER_ALLY (CNPC_Citizen::Classify),
@@ -180,26 +196,32 @@ function ENT:EnemyPosition ()
 	return enemy and enemy:GetPos ()
 end
 
--- Whom HL2's scanner inspects: a player or a passive citizen, alive, targetable and in sight.
+-- Whom HL2's scanner inspects: a player or a passive citizen, alive and targetable.
 local function Inspectable (ent)
 	if not (ent:IsPlayer () or ent:IsNPC () and ent:Classify () == CLASS_CITIZEN_PASSIVE) then return false end
 	return ent:Health () > 0 and not ent:IsFlagSet (FL_NOTARGET)
 end
 
--- The nearest it sees within INSPECT_RANGE, by its own eyes (HL2's FVisible: its vision keeps
--- only the hostile), that it neither likes nor fights: found once a tick, which its actions and
--- its flight each ask.
+-- Whom it inspects, kept from when its actions looked (Inspect) until they let them go (Release),
+-- wherever they go: its actions and its flight each ask.
 function ENT:Target ()
-	local now = CurTime ()
-	if self.targetAt ~= now then self.target, self.targetAt = self:FindTarget (), now end
 	if IsValid (self.target) then return self.target end
 end
 
+function ENT:Inspect ()
+	self.target = self:FindTarget ()
+	return self:Target ()
+end
+
+function ENT:Release () self.target = nil end
+
+-- The nearest it sees within INSPECT_RANGE, by its own eyes (HL2's FVisible: its vision keeps
+-- only the hostile), that it does not like.
 function ENT:FindTarget ()
 	local here = self:WorldSpaceCenter ()
 	local best, bestDistance = nil, INSPECT_RANGE * INSPECT_RANGE
 	for _, ent in ipairs (ents.FindInSphere (here, INSPECT_RANGE)) do
-		if ent ~= self and Inspectable (ent) and Regard (ent) == D_NU and self:Visible (ent) then
+		if ent ~= self and Inspectable (ent) and Regard (ent) ~= D_LI and self:Visible (ent) then
 			local distance = here:DistToSqr (ent:EyePos ())
 			if distance < bestDistance then best, bestDistance = ent, distance end
 		end
@@ -210,6 +232,15 @@ end
 function ENT:TargetPosition ()
 	local target = self:Target ()
 	return target and target:EyePos ()
+end
+
+-- Nothing opaque between it and who (GatherConditions' MASK_BLOCKLOS trace before a photograph).
+function ENT:Sees (who) return self:Visible (who) end
+
+-- Its enemy a player wearing the suit (IsEnemyPlayerInSuit), whom it attacks from nearer.
+function ENT:EnemyInSuit ()
+	local enemy = self:Enemy ()
+	return enemy ~= nil and enemy:IsPlayer () and enemy:IsSuitEquipped ()
 end
 
 -- Its intention's answer: from the innermost action out.
@@ -248,6 +279,14 @@ end
 function ENT:Photograph (who)
 	self:EmitSound ("NPC_CScanner.TakePhoto")
 	self:Blind (who)
+end
+
+function ENT:PreFlash ()
+	local beeps = math.Round (Scanner.PRE_FLASH / PRE_FLASH_BEEP)
+	self:EmitSound ("NPC_CScanner.TakePhoto")
+	timer.Create ("nextbot_cscanner_preflash_" .. self:EntIndex (), PRE_FLASH_BEEP, beeps - 1, function ()
+		if IsValid (self) then self:EmitSound ("NPC_CScanner.TakePhoto") end
+	end)
 end
 
 function ENT:Flash (who)
