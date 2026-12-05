@@ -738,10 +738,9 @@ mod tests {
             aim_velocity: [0.0, 300.0, 0.0],
             ..sense()
         };
-        let mut cmd = Command::default();
         for i in 1..=((2.0 / TICK) as usize) {
             s.aim = Some([1000.0, 300.0 * i as f64 * TICK, 64.0]);
-            cmd = drive.command(i as f64 * TICK, TICK, &s);
+            let cmd = drive.command(i as f64 * TICK, TICK, &s);
             s.eye = Angles {
                 pitch: cmd.pitch,
                 yaw: cmd.yaw,
@@ -749,7 +748,7 @@ mod tests {
         }
         s.aim = None;
         s.aim_velocity = [0.0; 3];
-        cmd = drive.command(2.0, TICK, &s);
+        let cmd = drive.command(2.0, TICK, &s);
         s.eye = Angles {
             pitch: cmd.pitch,
             yaw: cmd.yaw,
