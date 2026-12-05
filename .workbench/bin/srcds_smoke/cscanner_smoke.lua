@@ -1,9 +1,9 @@
 -- A live smoke run of nextbot_cscanner on a bare server (no Wetsands): installed as an addon's
 -- lua/autorun/server file beside the foundation and nextsoldier addons and
--- gmsv_nextbot2_win64.dll and gmsv_nextsoldier_win64.dll (run_cscanner_smoke.sh). It loads
--- foundation's indexes, NextBot2 and NextSoldier as Wetsands' shared_loader.lua does, installs a
--- NextBot's host of its own, spawns the scanner
--- over the map's first player start, and keeps, every half second for 16 seconds, whether its
+-- gmsv_nextbot2_win64.dll and gmsv_nextsoldier_win64.dll (run_cscanner_smoke.sh). The addons'
+-- autoruns have loaded foundation, NextBot2 and NextSoldier before it; it loads them again, as a
+-- live reload does (each must survive it), installs a NextBot's host of its own, spawns the
+-- scanner over the map's first player start, and keeps, every half second for WATCHED seconds, whether its
 -- physics object flies it: its height over the floor (HL2's hover is 72), its physics velocity
 -- against the velocity its locomotion wants, its goal and the action it runs. Every line it keeps starts
 -- "[smoke]", in data/cscanner_smoke.txt (under Wine the console stops reaching the terminal once
@@ -19,6 +19,18 @@
 -- HL2's scanner hates) on the floor 200 units off, so each watch's "enemy" says whether its
 -- vision took HL2's relationships up; "enemyfree" the same with its motor's push left at the
 -- base flyer's limit in place of HL2's scanner's (the force in its locomotion's config dropped).
+--
+-- Three scenes take the place of the run's own spawn:
+--   "takeoff" puts it, with no behaviour, and HL2's own npc_cscanner side by side 24 over the
+--     floor and keeps both heights every half second, each one's peak over TAKEOFF seconds and the
+--     room above it, to say whether HL2's overshoots its 72 as ours does;
+--   "hostile" puts a passive citizen (citizens_passive) near it, alone for CALM seconds so it
+--     inspects and photographs them, then a bot player facing it farther off, its enemy, whom it
+--     pre-flashes, flashes and blinds; every inspection, photograph, flash and fade is kept as an
+--     "event" line;
+--   "routes" gives it no behaviour, puts it on one of the map graph's air nodes and orders it to
+--     another, the straight way between them blocked to its hull, keeping how near it comes to
+--     each point of the route the graph gives, and to the straight line's middle.
 
 local function Say (...)
 	local line = table.concat ({ "[smoke]", ... }, "\t")
@@ -46,7 +58,8 @@ hook.Add ("OnLuaError", "cscanner_smoke", function (err, realm, stack) Say ("LUA
 
 -------------------------------------------------------------------------------
 -- The loader: foundation's require for its module(...) files, as WS.require is, and its indexes
--- in core.namespace's environment, in shared_loader.lua's order; then NextBot2 and NextSoldier.
+-- in core.namespace's environment, in shared_loader.lua's order; then NextBot2 and NextSoldier,
+-- each a second time.
 
 local CHUNK_ENV = setmetatable ({}, { __index = _G })
 local function Require (name)
@@ -225,6 +238,160 @@ local function Watch (bot, label)
 		"doing", Doing (bot))
 end
 
+-- Scenes
+
+local SCENES = {}
+
+-- How long the takeoff is watched, how long the hostile scene's players are ignored, and how long
+-- a scene is watched in all.
+local TAKEOFF, CALM, WATCHED = 10, 16, 40
+
+local function Spawn (class, at)
+	local ent = ents.Create (class)
+	ent:SetPos (at)
+	ent:Spawn ()
+	return ent
+end
+
+-- A point on the floor beneath p, raised by height.
+local function Ground (p, height) return Vector (p.x, p.y, Floor (p + Vector (0, 0, 64)) + (height or 8)) end
+
+local function Every (seconds, count, fn)
+	for i = 1, count do timer.Simple (i * seconds, function () fn (i * seconds) end) end
+end
+
+function SCENES.takeoff (class, at)
+	-- ours with nothing to do but its locomotion's own hold, as HL2's has no target
+	class.InitialAction = function () end
+	local bodies = { ours = Spawn ("nextbot_cscanner", at), hl2 = Spawn ("npc_cscanner", at + Vector (0, 160, 0)) }
+	local peak, peakAt = {}, {}
+	Every (0.1, TAKEOFF * 10, function (t)
+		for name, bot in pairs (bodies) do
+			if IsValid (bot) then
+				local pos = bot:GetPos ()
+				local height = pos.z - Floor (pos)
+				if height > (peak [name] or -math.huge) then peak [name], peakAt [name] = height, t end
+				if math.Round (t * 10) % 5 == 0 then
+					Say ("height", name, string.format ("%.1f", t), string.format ("%.1f", height))
+				end
+			end
+		end
+	end)
+	timer.Simple (TAKEOFF + 0.5, function ()
+		for name, bot in pairs (bodies) do
+			local pos = IsValid (bot) and bot:GetPos () or at
+			local up = util.TraceLine ({ start = pos, endpos = pos + Vector (0, 0, 4096), mask = MASK_SOLID_BRUSHONLY })
+			Say ("peak", name, string.format ("%.1f", peak [name] or -1), "at", string.format ("%.1f", peakAt [name] or -1),
+				"room above", string.format ("%.0f", up.HitPos.z - pos.z), "sky", tostring (up.HitSky))
+		end
+	end)
+	return bodies.ours
+end
+
+-- What its port's calls say: whom, how far across the ground, how fast it flies, how far it
+-- turns from them.
+local function Describe (bot, who)
+	if not IsValid (who) then return "-" end
+	local a, b = bot:GetPos (), who:GetPos ()
+	return string.format ("%s d2 %.0f speed %.0f yaw %.1f", tostring (who), Vector (a.x - b.x, a.y - b.y, 0):Length (),
+		bot:Speed (), bot:YawTo (b))
+end
+
+-- owner [name] in place, keeping an "event" line of each call describe says something of.
+local function Logged (owner, name, describe)
+	local method = owner [name]
+	owner [name] = function (self, ...)
+		local results = { method (self, ...) }
+		local said = describe (self, results, ...)
+		if said then Say ("event", name, string.format ("%.2f", CurTime ()), said) end
+		return unpack (results)
+	end
+end
+
+function SCENES.hostile (class, at)
+	game.SetGlobalState ("citizens_passive", GLOBAL_ON)
+	for _, name in ipairs ({ "Photograph", "PreFlash", "Flash" }) do
+		Logged (class, name, function (bot, _, who) return Describe (bot, who) end)
+	end
+	Logged (class, "Inspect", function (bot, results) return results [1] and Describe (bot, results [1]) end)
+	Logged (class, "Release", function () return "" end)
+	Logged (FindMetaTable ("Player"), "ScreenFade", function (ply, _, _, color)
+		return tostring (ply) .. " alpha " .. tostring (color.a)
+	end)
+	local bot = Spawn ("nextbot_cscanner", at)
+	local citizen = Spawn ("npc_citizen", Ground (at + Vector (160, 0, 0)))
+	Watched = citizen
+	Say ("citizen", tostring (citizen), "class", tostring (citizen:Classify ()),
+		"passive", tostring (CLASS_CITIZEN_PASSIVE))
+	-- the player only once it has had CALM seconds with the citizen alone: ai_ignoreplayers, a
+	-- cheat, is not set without sv_cheats
+	local hostile
+	timer.Simple (CALM, function ()
+		hostile = player.CreateNextBot ("hostile")
+		Say ("phase", "a player comes", "ai_ignoreplayers", GetConVar ("ai_ignoreplayers"):GetString ())
+	end)
+	timer.Simple (CALM + 0.5, function ()
+		if not IsValid (hostile) then return Say ("FAIL", "no bot player") end
+		hostile:SetPos (Ground (at + Vector (-400, 0, 0), 0))
+		Say ("player", tostring (hostile), "suit", tostring (hostile:IsSuitEquipped ()))
+	end)
+	hook.Add ("StartCommand", "cscanner_smoke", function (ply, cmd)
+		if ply ~= hostile or not IsValid (bot) then return end
+		local angles = (bot:GetPos () - ply:EyePos ()):Angle ()
+		cmd:SetViewAngles (angles)
+		ply:SetEyeAngles (angles)
+	end)
+	return bot
+end
+
+function SCENES.routes (class)
+	class.InitialAction = function () end
+	local graph = nodegraph.Decode (file.Read ("maps/graphs/" .. game.GetMap () .. ".ain", "GAME"))
+	local air = {}
+	for _, node in ipairs (graph.nodes) do
+		if node.type == nodegraph.NODE_AIR then air [#air + 1] = Vector (node.pos.x, node.pos.y, node.pos.z) end
+	end
+	local routes = nextbot2.locomotion.flight.Routes (HULL_TINY_CENTERED)
+	local mins, maxs = class.HULL_MINS, class.HULL_MAXS
+	-- the pair whose straight way its hull cannot fly and whose route has the most points, within
+	-- what it flies in the time watched
+	local from, to, route
+	for i = 1, #air do
+		for j = 1, #air do
+			local length = air [i]:Distance (air [j])
+			if i ~= j and length > 600 and length < 2500 then
+				local tr = util.TraceHull ({ start = air [i], endpos = air [j], mins = mins, maxs = maxs, mask = MASK_NPCSOLID })
+				local points = tr.Hit and routes:Route (air [i], air [j], mins, maxs)
+				if points and (route == nil or #points > #route) then from, to, route = air [i], air [j], points end
+			end
+		end
+	end
+	if not route then return Say ("FAIL", "no blocked pair of air nodes with a route") end
+	local shown = {}
+	for _, p in ipairs (route) do shown [#shown + 1] = Format (p) end
+	Say ("route", "from", Format (from), "to", Format (to), "points", tostring (#route), table.concat (shown, " | "))
+	local bot = Spawn ("nextbot_cscanner", from)
+	-- how near it came to each of the route's points, and to the straight line's middle, which its
+	-- hull cannot reach
+	local nearest, middle = {}, (from + to) / 2
+	local nearestMiddle = math.huge
+	timer.Simple (1, function () if IsValid (bot) then bot.state.loco:Cmd_FlyTo (to) end end)
+	hook.Add ("Think", "cscanner_smoke", function ()
+		if not IsValid (bot) then return end
+		local pos = bot:GetPos ()
+		for i, p in ipairs (route) do nearest [i] = math.min (nearest [i] or math.huge, pos:Distance (p)) end
+		nearestMiddle = math.min (nearestMiddle, pos:Distance (middle))
+	end)
+	timer.Simple (WATCHED - 1, function ()
+		local came = {}
+		for i, p in ipairs (route) do came [#came + 1] = Format (p) .. " " .. string.format ("%.0f", nearest [i] or -1) end
+		Say ("came within", table.concat (came, " | "))
+		Say ("straight line's middle", Format (middle), "came within", string.format ("%.0f", nearestMiddle))
+		if IsValid (bot) then Say ("left", string.format ("%.0f", bot:GetPos ():Distance (to)), "from its goal") end
+	end)
+	return bot
+end
+
 local function Run ()
 	local variant = string.Trim (file.Read ("cscanner_smoke_variant.txt", "DATA") or "")
 	Say ("variant", variant)
@@ -236,20 +403,20 @@ local function Run ()
 	if VARIANTS [variant] then VARIANTS [variant] (class) end
 	local start = ents.FindByClass ("info_player_start") [1]
 	local at = start and start:GetPos () or Vector (0, 0, 0)
-	at = Vector (at.x, at.y, Floor (at + Vector (0, 0, 64)) + 24)
+	at = Ground (at, 24)
 	Say ("spawn at", Format (at), "floor", string.format ("%.1f", Floor (at)))
-	local bot = ents.Create (variant == "plain" and "base_nextbot2" or "nextbot_cscanner")
-	if not IsValid (bot) then return Say ("FAIL", "not created") end
-	bot:SetPos (at)
-	bot:Spawn ()
-	if not IsValid (bot) then return Say ("FAIL", "removed as it spawned") end
+	local bot
+	if SCENES [variant] then
+		bot = SCENES [variant] (class, at)
+	else
+		bot = Spawn (variant == "plain" and "base_nextbot2" or "nextbot_cscanner", at)
+	end
+	if not IsValid (bot) then return Say ("FAIL", "not created, or removed as it spawned") end
 	local flyer = Locomotor (bot)
 	if variant == "readonly" and flyer then flyer.Update = function () end end
 	if variant == "enemy" or variant == "enemyfree" then
-		local spot = Vector (at.x + 200, at.y, Floor (at + Vector (200, 0, 0)) + 8)
-		local citizen = ents.Create ("npc_citizen")
-		citizen:SetPos (spot)
-		citizen:Spawn ()
+		local spot = Ground (at + Vector (200, 0, 0))
+		local citizen = Spawn ("npc_citizen", spot)
 		Watched = citizen
 		Say ("citizen", tostring (citizen), "at", Format (spot), "class", tostring (citizen:Classify ()))
 	end
@@ -257,7 +424,7 @@ local function Run ()
 	Say ("spawned", tostring (bot), "flight", tostring (flyer and flyer.engine_flight ~= nil),
 		"routes", routes and tostring (routes:Count ()) or "none",
 		"doing", Doing (bot))
-	for i = 1, 32 do timer.Simple (i * 0.5, function () Watch (bot, tostring (i * 0.5)) end) end
+	Every (0.5, WATCHED * 2, function (t) Watch (bot, tostring (t)) end)
 end
 
 hook.Add ("InitPostEntity", "cscanner_smoke", function ()
