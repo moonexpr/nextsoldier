@@ -22,11 +22,6 @@ ANSWER_NO, ANSWER_YES, ANSWER_UNDEFINED = 0, 1, 2
 local Base = setmetatable ({}, StateChart.Action)
 Base.__index = Base
 
--- The root class of action_registry's, which every registered action derives from: its
--- results and answers below. Where the registry is not loaded (a test of this file alone),
--- only Extend's classes have them.
-if Registry then Registry.Register (Registry.ROOT, Base) end
-
 -- The hooks every action inherits from the Lua twin without its class defining them: the
 -- engine is told them (engine.Defaults), so a class without an Update of its own costs no call
 -- into Lua on each of the engine's updates.
@@ -122,6 +117,13 @@ function Base:ReleaseLegs (me)
 	local engine = Engine ()
 	if engine and engine.Event then engine.Event (BotOf (me), LEGS_RELEASE, self) end
 end
+
+-- The root class of action_registry's, which every registered action derives from: its
+-- results and answers above. Registered once whole: loaded again, the registry refills the root
+-- from this Base, and what a method defined after it would leave out every action loses (New's
+-- fields). Where the registry is not loaded (a test of this file alone), only Extend's classes
+-- have them.
+if Registry then Registry.Register (Registry.ROOT, Base) end
 
 -- A class that holds the legs while it runs: from its start to its end, let go while something
 -- suspends it (what covers it may move the body) and held again as it resumes. Its own OnStart,
