@@ -24,8 +24,8 @@
 --   "takeoff" puts it, with no behaviour, and HL2's own npc_cscanner side by side 24 over the
 --     floor and keeps both heights every half second, each one's peak over TAKEOFF seconds and the
 --     room above it, to say whether HL2's overshoots its 72 as ours does;
---   "hostile" puts a passive citizen (citizens_passive) near it, alone for CALM seconds so it
---     inspects and photographs them, then a bot player facing it farther off, its enemy, whom it
+--   "hostile" puts a passive citizen (citizens_passive) near it, alone until it inspects and
+--     photographs them (CALM seconds at most), then a bot player facing it farther off, its enemy, whom it
 --     pre-flashes, flashes and blinds; every inspection, photograph, flash and fade is kept as an
 --     "event" line;
 --   "routes" gives it no behaviour, puts it on one of the map graph's air nodes and orders it to
@@ -242,9 +242,9 @@ end
 
 local SCENES = {}
 
--- How long the takeoff is watched, how long the hostile scene's players are ignored, and how long
--- a scene is watched in all.
-local TAKEOFF, CALM, WATCHED = 10, 16, 40
+-- How long the takeoff is watched, the longest the hostile scene's player waits for the citizen's
+-- photograph, how long it comes after it, and how long a scene is watched in all.
+local TAKEOFF, CALM, AFTER_PHOTO, WATCHED = 10, 40, 2, 40
 
 local function Spawn (class, at)
 	local ent = ents.Create (class)
@@ -318,22 +318,35 @@ function SCENES.hostile (class, at)
 	Logged (FindMetaTable ("Player"), "ScreenFade", function (ply, _, _, color)
 		return tostring (ply) .. " alpha " .. tostring (color.a)
 	end)
+	-- wrapped before it is made: an entity takes its class's methods as it is made
+	local Comes
+	local photograph = class.Photograph
+	class.Photograph = function (self, ...)
+		timer.Simple (AFTER_PHOTO, function () Comes () end)
+		return photograph (self, ...)
+	end
 	local bot = Spawn ("nextbot_cscanner", at)
 	local citizen = Spawn ("npc_citizen", Ground (at + Vector (160, 0, 0)))
 	Watched = citizen
 	Say ("citizen", tostring (citizen), "class", tostring (citizen:Classify ()),
 		"passive", tostring (CLASS_CITIZEN_PASSIVE))
-	-- the player only once it has had CALM seconds with the citizen alone: ai_ignoreplayers, a
-	-- cheat, is not set without sv_cheats
+	-- the player only once the citizen is photographed (its INSPECT_DELAY and the way back from
+	-- where it patrolled to can take longer than either alone), or at CALM at the latest:
+	-- ai_ignoreplayers, a cheat, is not set without sv_cheats
 	local hostile
-	timer.Simple (CALM, function ()
+	function Comes ()
+		if hostile ~= nil then return end
 		hostile = player.CreateNextBot ("hostile")
 		Say ("phase", "a player comes", "ai_ignoreplayers", GetConVar ("ai_ignoreplayers"):GetString ())
-	end)
-	timer.Simple (CALM + 0.5, function ()
-		if not IsValid (hostile) then return Say ("FAIL", "no bot player") end
-		hostile:SetPos (Ground (at + Vector (-400, 0, 0), 0))
-		Say ("player", tostring (hostile), "suit", tostring (hostile:IsSuitEquipped ()))
+		timer.Simple (0.5, function ()
+			if not IsValid (hostile) then return Say ("FAIL", "no bot player") end
+			hostile:SetPos (Ground (at + Vector (-400, 0, 0), 0))
+			Say ("player", tostring (hostile), "suit", tostring (hostile:IsSuitEquipped ()))
+		end)
+	end
+	timer.Simple (CALM, function ()
+		if hostile == nil then Say ("FAIL", "no photograph in", tostring (CALM), "seconds") end
+		Comes ()
 	end)
 	hook.Add ("StartCommand", "cscanner_smoke", function (ply, cmd)
 		if ply ~= hostile or not IsValid (bot) then return end
