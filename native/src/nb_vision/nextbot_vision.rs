@@ -10,6 +10,7 @@
 //! noise it heard), by a line from its eyes to their centre or their eyes. What its PVS leaves
 //! out is not traced, except what it knows of and on every fifth look.
 
+use super::closest::near_threat_rank;
 use super::known::{
     scan_interval, Estimate, Event, Known, Track, Tuning, Unsettled, SCAN_MAX, SCAN_MIN, V3,
 };
@@ -509,19 +510,32 @@ impl CLuaNextBotVision {
         std::mem::take(&mut self.looks.borrow_mut())
     }
 
-    /// Whether `a` ranks above `b`: the pinned, then the higher priority
-    /// of its relations, then the nearer to it (one with no body is the farthest).
+    /// Whether `a` ranks above `b`: the pinned; then one close
+    /// ([`CLOSE_THREAT_RANGE`](super::closest::CLOSE_THREAT_RANGE)) over
+    /// one not, and of two close the one needing the smaller turn of the head (L4D2's
+    /// ThreatSelector: so close, the turn counts for more than the danger); then the higher
+    /// priority of its relations; then the nearer to it (one with no body is the farthest).
     fn ranks_above(&self, a: Entity, b: Entity) -> bool {
         match self.pin.get() {
             Some(p) if p == a => return true,
             Some(p) if p == b => return false,
             _ => {}
         }
+        let me = self.world.body_of(self.me);
+        if let (Some(me), Some(body_a), Some(body_b)) =
+            (me, self.world.body_of(a), self.world.body_of(b))
+        {
+            if let Some(above) =
+                near_threat_rank(me.eyes.0, me.facing.0, body_a.center.0, body_b.center.0)
+            {
+                return above;
+            }
+        }
         let (pa, pb) = (self.disposition(a).priority, self.disposition(b).priority);
         if pa != pb {
             return pa > pb;
         }
-        let Some(me) = self.world.body_of(self.me) else {
+        let Some(me) = me else {
             return false;
         };
         let away = |who| {
@@ -812,6 +826,7 @@ impl Vision for CLuaNextBotVision {
 mod tests {
     use super::*;
     use crate::engine::component_world::{Body, Disposition, Pvs, Urgency};
+    use crate::nb_vision::closest::CLOSE_THREAT_RANGE;
     use std::collections::HashSet;
 
     fn who(n: usize) -> Entity {
@@ -1654,6 +1669,57 @@ mod tests {
                 priority: 5,
             }),
         );
+        look_at(&vision, &world, 0.0);
+        look_at(&vision, &world, 1.0);
+        assert_eq!(vision.enemy(), Some(who(2)));
+    }
+
+    #[test]
+    fn test_ranked_threats_a_close_one_outranks_a_higher_priority_farther_off() {
+        let world = Table::new();
+        let vision = bot(&world);
+        world.put(who(2), at(900.0, 0.0));
+        world.put(who(3), at(-150.0, 0.0));
+        vision.relate(
+            who(2),
+            Some(Relation {
+                disposition: Disposition::Hate,
+                priority: 5,
+            }),
+        );
+        look_at(&vision, &world, 0.0);
+        look_at(&vision, &world, 1.0);
+        assert_eq!(
+            vision.enemy(),
+            Some(who(3)),
+            "within CLOSE_THREAT_RANGE, behind it"
+        );
+        assert!(150.0 < CLOSE_THREAT_RANGE);
+    }
+
+    #[test]
+    fn test_ranked_threats_of_two_close_the_smaller_turn_of_the_head_outranks_the_nearer() {
+        let world = Table::new();
+        let vision = bot(&world);
+        // the table's bodies all face +x
+        world.put(who(2), at(0.0, 150.0));
+        world.put(who(3), at(-100.0, 0.0));
+        look_at(&vision, &world, 0.0);
+        look_at(&vision, &world, 1.0);
+        assert_eq!(
+            vision.enemy(),
+            Some(who(2)),
+            "beside it, not the nearer one behind it"
+        );
+    }
+
+    #[test]
+    fn test_ranked_threats_the_pinned_outranks_a_close_one() {
+        let world = Table::new();
+        let vision = bot(&world);
+        world.put(who(2), at(900.0, 0.0));
+        world.put(who(3), at(100.0, 0.0));
+        vision.pin(Some(who(2)));
         look_at(&vision, &world, 0.0);
         look_at(&vision, &world, 1.0);
         assert_eq!(vision.enemy(), Some(who(2)));
