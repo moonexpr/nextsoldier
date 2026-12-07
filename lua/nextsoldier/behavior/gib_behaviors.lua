@@ -38,7 +38,9 @@
 --
 -- A member on orders is told them by LegsOrder(), senses its group by LegsSense() each
 -- update, and heads where its action says by LegsHeadFor(spot, gait[, keepOut]) (keepOut: nav area ids
--- its way there keeps out of). Its place is
+-- its way there keeps out of), its mode's gait held to its pace (nextsoldier.behavior.pace, chosen
+-- from LegsPace(), its situation: the slower of the two wins, so a rest still rests and a run is
+-- held to a walk where its pace says). Its place is
 -- LegsPlace(), where it stands LegsAt(), its clock Now(), its draws LegsDraw() (0 to 1),
 -- LegsAdmit(around) the map's word on a spot near around, as Places takes it,
 -- LegsSeats(place, radius) the spots near its place it could rest at, LegsDanger(point) a
@@ -57,6 +59,8 @@ local Select = list.select
 local pi, atan2 = math.pi, math.atan2
 local ipairs, getmetatable, next, pairs = ipairs, getmetatable, next, pairs
 local Registry = action_registry
+-- read when asked: pace reads this module's gaits as it loads, after it
+local function PaceRules () return nextsoldier.behavior.pace end
 module ("nextsoldier.behavior.gib_behaviors")
 
 local MODE = GroupIdentity.MODE
@@ -459,19 +463,36 @@ local function Kept (self, me, place, rest, draw)
 	return self.spot
 end
 
+-- The slower of two gaits: REST, then WALK, then RUN.
+local SLOWNESS = { [GAIT.REST] = 0, [GAIT.WALK] = 1, [GAIT.RUN] = 2 }
+
+local function SlowerGait (a, b)
+	return SLOWNESS [a] <= SLOWNESS [b] and a or b
+end
+
+-- Its mode's gait held to its pace (L4D2's GetPace): the slower wins.
+local function PacedGait (me, gait)
+	local Pace = PaceRules ()
+	return SlowerGait (gait, Pace.GaitOf (Pace.Choose (me:LegsPace ())))
+end
+
 -- The modes' template: kept to its order and its squad's mode, a member strayed from the point
--- regroups (where its mode does), else heads where its mode says (Head(me, place) -> spot, gait).
+-- regroups (where its mode does), else heads where its mode says (Head(me, place) -> spot, gait),
+-- at that gait or its pace's, the slower.
 local function OnMode (self, me)
 	local order = self.order
 	if me:LegsOrder () ~= order then return self:Continue () end
 	local class = MODE_ACTIONS [order.mode]
-	if class ~= getmetatable (self) then return self:ChangeTo (class:New ({ order = order }), "Squad " .. MODE [order.mode]) end
+	if class ~= getmetatable (self) then
+		return self:ChangeTo (class:New ({ order = order }), "Squad " .. MODE [order.mode])
+	end
 	local place = me:LegsPlace ()
 	if not place then return self:Continue () end
 	if self.regroups and Geometry.Distance2D (me:LegsAt (), order.point) > REGROUP_RANGE then
 		return self:SuspendFor (LegsRegroup:New ({ order = order }), "Strayed")
 	end
-	me:LegsHeadFor (self:Head (me, place))
+	local spot, gait = self:Head (me, place)
+	me:LegsHeadFor (spot, PacedGait (me, gait))
 	return self:Continue ()
 end
 
