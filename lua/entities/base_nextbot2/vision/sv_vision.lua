@@ -13,7 +13,7 @@
 --   :Recognized(ent, now)    ent has been in sight for its reaction time, or was
 --   :Estimate(ent, at)       where it believes ent is at, and how fast it goes: { x, y, z } x 2
 --   :Violence(now)           how violent it is about it, from 0 to 1
---   :Hurt(ent)  :Hear(ent, pos)  :Forget(ent)  :Reset()
+--   :Hurt(ent)  :Hear(ent, pos[, chanceDraw, delayDraw])  :Forget(ent)  :Reset()
 --
 -- The bodies it may look at are the engine's roster, kept by nextbot2.senses.sight once a
 -- game tick for every bot; the line traced and the PVS tested are the engine's own, from Rust.
@@ -459,11 +459,13 @@ end
 
 -- A noise heard (DrGBase's OnSound: sound = { Entity, Pos, SoundLevel,
 -- Volume }): a hostile source is known where it was heard, noticed for its
--- next looks wherever it stands, and one with no enemy turns toward it.
+-- next looks wherever it stands, and one with no enemy turns toward it. Whether
+-- it is heard at its range, and how long it takes to be recognized, are the
+-- vision's rules (L4D2's) over two draws made here, the one place chance enters.
 function ENT:OnSound(ent, sound)
 	if not IsValid(ent) or not Hostile(self:Disposition(ent)) then return end
 	if not self:HasEnemy() then self:FaceTowards(sound.Pos) end
-	self.vision:Hear(ent, sound.Pos)
+	self.vision:Hear(ent, sound.Pos, math.random(), math.random())
 end
 
 return {

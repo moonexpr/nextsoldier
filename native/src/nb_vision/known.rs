@@ -5,6 +5,10 @@
 //! remembered when none is in sight; a bot that pursues takes the most dangerous it remembers
 //! when none is in sight.
 //!
+//! An enemy heard (L4D2's `SurvivorIntention::OnSound`) is known where it was heard and
+//! recognized only after a reaction its host draws; one never seen is forgotten `audible_memory`
+//! after it was first heard, where a seen one lasts the memory out of sight.
+//!
 //! Each look also reads where an enemy in sight is going, as an eye does: an alpha-beta-gamma
 //! filter (a steady-state Kalman filter of position, velocity and acceleration) over its
 //! looks, its gains the bot's. An enemy first seen, back in sight or heard is read afresh,
@@ -59,6 +63,8 @@ pub struct Tuning {
     pub reaction: f64,
     /// Seconds out of sight before a recognized enemy is forgotten.
     pub memory: f64,
+    /// Seconds after it was first heard that an enemy heard but never seen is forgotten.
+    pub audible_memory: f64,
     /// Whether it pursues an enemy out of sight (the most dangerous it remembers).
     pub unseen: bool,
     /// How it reads where an enemy goes.
@@ -162,6 +168,12 @@ struct Entry {
     /// When it came into sight, none out of it.
     since: Option<f64>,
     recognized: bool,
+    /// Whether it has ever been in sight: one only heard is forgotten sooner.
+    ever_seen: bool,
+    /// When it was first heard, for one never seen.
+    heard_at: Option<f64>,
+    /// When one heard is recognized, while it waits to be.
+    recognize_at: Option<f64>,
     /// Its motion as read, at `seen_at`.
     at: V3,
     velocity: V3,
@@ -176,6 +188,9 @@ impl Entry {
             seen_at: now,
             since: None,
             recognized: false,
+            ever_seen: false,
+            heard_at: None,
+            recognize_at: None,
             at: pos,
             velocity: [0.0; 3],
             acceleration: [0.0; 3],
@@ -235,6 +250,7 @@ impl Known {
             e.recognized
                 || e.since
                     .is_some_and(|since| now - since >= self.tuning.reaction)
+                || e.recognize_at.is_some_and(|at| now >= at)
         })
     }
 
@@ -363,6 +379,11 @@ impl Known {
             }
             e.pos = pos;
             e.seen_at = now;
+            e.ever_seen = true;
+            // in sight, it is recognized by sight: a hearing's wait is over
+            if e.recognize_at.take().is_some_and(|at| now >= at) {
+                e.recognized = true;
+            }
             if !e.recognized && e.since.is_some_and(|since| now - since >= tuning.reaction) {
                 e.recognized = true;
             }
@@ -375,9 +396,19 @@ impl Known {
             if e.since.take().is_some() {
                 events.push(Event::LostSight(*who));
             }
-            // a glimpse not recognized is not remembered: seen again, it waits the reaction
-            // time again
-            if !e.recognized || now - e.seen_at >= tuning.memory {
+            // one heard is recognized once its reaction has passed
+            if e.recognize_at.is_some_and(|at| now >= at) {
+                e.recognize_at = None;
+                e.recognized = true;
+            }
+            let forgotten = match e.heard_at {
+                // only heard: for the audible memory from when it was first heard
+                Some(heard_at) if !e.ever_seen => now - heard_at >= tuning.audible_memory,
+                // a glimpse not recognized is not remembered: seen again, it waits the reaction
+                // time again
+                _ => !e.recognized || now - e.seen_at >= tuning.memory,
+            };
+            if forgotten {
                 gone.push(*who);
             }
         }
@@ -385,14 +416,26 @@ impl Known {
         self.unsettled(events)
     }
 
-    /// An enemy heard at `now`, at `pos` (TF2's OnSound adding a known entity): known to be
-    /// an enemy, remembered from now where it was heard, not in sight; its contact to be
-    /// picked again.
-    pub fn hear(&mut self, now: f64, who: Entity, pos: V3) -> Unsettled {
+    /// An enemy heard at `now`, at `pos` (TF2's OnSound adding a known entity, L4D2's audible
+    /// threats): known to be an enemy, remembered from now where it was heard, not in sight,
+    /// and recognized `reaction` seconds from now (at the look after; at once for 0) unless it
+    /// was already; one never seen before is forgotten the audible memory after this, its
+    /// first hearing. Its contact to be picked again.
+    pub fn hear(&mut self, now: f64, who: Entity, pos: V3, reaction: f64) -> Unsettled {
         let e = self.slot(who, now, pos);
         e.pos = pos;
         e.seen_at = now;
-        e.recognized = true;
+        if e.heard_at.is_none() {
+            e.heard_at = Some(now);
+        }
+        if !e.recognized {
+            if reaction <= 0.0 {
+                e.recognized = true;
+                e.recognize_at = None;
+            } else if e.recognize_at.is_none() {
+                e.recognize_at = Some(now + reaction);
+            }
+        }
         e.read_afresh(pos);
         self.unsettled(Vec::new())
     }
@@ -443,6 +486,7 @@ mod tests {
     const TUNING: Tuning = Tuning {
         reaction: 0.5,
         memory: 10.0,
+        audible_memory: 5.0,
         unseen: false,
         track: Track {
             alpha: 0.5,
@@ -484,7 +528,7 @@ mod tests {
             self.settle(unsettled.pick(&lower))
         }
         fn heard(&mut self, now: f64, who: Entity, pos: V3) -> Vec<Event> {
-            let unsettled = self.hear(now, who, pos);
+            let unsettled = self.hear(now, who, pos, 0.0);
             self.settle(unsettled.pick(&lower))
         }
         fn pruned(&mut self, alive: &dyn Fn(Entity) -> bool) -> Vec<Event> {
@@ -715,6 +759,79 @@ mod tests {
                 position: at(30.0),
                 at: 2.0
             })
+        );
+    }
+
+    #[test]
+    fn test_hear_with_a_reaction_is_recognized_only_once_it_has_passed() {
+        let mut known = Known::new(PURSUING);
+        let unsettled = known.hear(2.0, who(7), at(30.0), 0.5);
+        assert!(
+            known.settle(unsettled.pick(&lower)).is_empty(),
+            "no contact yet"
+        );
+        assert!(!known.recognized(who(7), 2.4));
+        assert!(known.recognized(who(7), 2.5));
+        assert!(
+            known.look(2.4, &[]).is_empty(),
+            "a look before: still waiting"
+        );
+        assert_eq!(
+            known.look(2.6, &[]),
+            [Event::Contact(who(7))],
+            "the look after"
+        );
+    }
+
+    #[test]
+    fn test_hear_an_enemy_never_seen_is_forgotten_after_the_audible_memory() {
+        let mut known = Known::new(TUNING);
+        known.heard(2.0, who(7), at(30.0));
+        known.look(2.0 + TUNING.audible_memory - 0.1, &[]);
+        assert_eq!(known.count(), 1, "still remembered");
+        known.look(2.0 + TUNING.audible_memory, &[]);
+        assert_eq!(known.count(), 0, "forgotten");
+    }
+
+    #[test]
+    fn test_hear_an_enemy_heard_again_keeps_its_first_hearing_for_the_audible_memory() {
+        let mut known = Known::new(TUNING);
+        known.heard(2.0, who(7), at(30.0));
+        known.heard(6.0, who(7), at(40.0));
+        known.look(7.0, &[]);
+        assert_eq!(known.count(), 0, "forgotten from the first hearing");
+    }
+
+    #[test]
+    fn test_hear_an_enemy_once_seen_lasts_the_memory_out_of_sight() {
+        let mut known = Known::new(TUNING);
+        known.heard(2.0, who(7), at(30.0));
+        known.look(2.5, &[(who(7), at(30.0))]);
+        known.look(3.0, &[]);
+        known.look(3.0 + TUNING.audible_memory, &[]);
+        assert_eq!(
+            known.count(),
+            1,
+            "seen once: the memory, not the audible one"
+        );
+        known.look(3.0 + TUNING.memory, &[]);
+        assert_eq!(known.count(), 0);
+    }
+
+    #[test]
+    fn test_hear_one_waiting_to_be_recognized_is_recognized_by_sight_in_its_own_time() {
+        let mut known = Known::new(TUNING);
+        let unsettled = known.hear(2.0, who(7), at(30.0), 3.0);
+        known.settle(unsettled.pick(&lower));
+        known.look(2.1, &[(who(7), at(30.0))]);
+        assert!(
+            !known.recognized(who(7), 2.1),
+            "seen, not for the reaction time yet"
+        );
+        known.look(2.1 + TUNING.reaction, &[(who(7), at(30.0))]);
+        assert!(
+            known.recognized(who(7), 2.1 + TUNING.reaction),
+            "by sight, before its hearing's wait"
         );
     }
 

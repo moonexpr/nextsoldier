@@ -43,6 +43,46 @@ pub const HEARD_VIOLENCE: f64 = 0.5;
 pub const FIGHT_VIOLENCE: f64 = 1.0;
 /// How long a hostile noise it heard keeps its source noticed.
 pub const HEARD_NOTICE: f64 = 2.0;
+/// Seconds an enemy heard but never seen is remembered from its first hearing (L4D2's
+/// audible timeout).
+pub const AUDIBLE_MEMORY: f64 = 5.0;
+/// A noise within `HEARING_NEAR` is always heard; one beyond `HEARING_FAR` never; between, the
+/// chance falls from 1 to 0 with the range (L4D2's sb_near_hearing_range, sb_far_hearing_range).
+pub const HEARING_NEAR: f32 = 500.0;
+/// See [`HEARING_NEAR`].
+pub const HEARING_FAR: f32 = 1500.0;
+/// Seconds after hearing an enemy before it is recognized: a reaction drawn between these
+/// (L4D2's 0.3 to 1.0).
+pub const HEARD_REACTION_MIN: f64 = 0.3;
+/// See [`HEARD_REACTION_MIN`].
+pub const HEARD_REACTION_MAX: f64 = 1.0;
+
+/// The host's draws for one hearing, each from 0 up to 1: whether the noise is heard at its
+/// range (`chance`, heard while below the chance of hearing) and how long the reaction takes
+/// (`delay`, the way from [`HEARD_REACTION_MIN`] to [`HEARD_REACTION_MAX`]). Zeroes: heard for
+/// sure, recognized after the least reaction.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct HeardDraws {
+    pub chance: f64,
+    pub delay: f64,
+}
+
+/// The chance of hearing a noise `range` away, from 1 within [`HEARING_NEAR`] to 0 at
+/// [`HEARING_FAR`].
+pub fn hearing_chance(range: f32) -> f64 {
+    if range < HEARING_NEAR {
+        return 1.0;
+    }
+    if range >= HEARING_FAR {
+        return 0.0;
+    }
+    1.0 - f64::from((range - HEARING_NEAR) / (HEARING_FAR - HEARING_NEAR))
+}
+
+/// How long a hearing's reaction takes, for a draw of `delay`.
+pub fn heard_reaction(delay: f64) -> f64 {
+    HEARD_REACTION_MIN + (HEARD_REACTION_MAX - HEARD_REACTION_MIN) * delay.clamp(0.0, 1.0)
+}
 /// Every this-many'th look is a full one, tracing for what its PVS leaves out.
 pub const FULL_LOOK: u64 = 5;
 /// Looks are phased over this many parts of the shortest interval.
@@ -140,6 +180,7 @@ impl Settings {
             tuning: Tuning {
                 reaction: REACTION,
                 memory: MEMORY,
+                audible_memory: AUDIBLE_MEMORY,
                 unseen: true,
                 track,
             },
@@ -460,14 +501,24 @@ impl CLuaNextBotVision {
         state.hurt_at = now;
     }
 
-    /// It heard `who`, a hostile source, at `at`: known where it was heard, noticed for its
-    /// next looks wherever it stands.
-    pub fn hear(&self, who: Entity, at: Vector) {
+    /// It heard `who`, a hostile source, at `at`, by `draws`: heard at all by its range
+    /// ([`hearing_chance`]; a bot with no body hears everything), then known where it was
+    /// heard, noticed for its next looks wherever it stands, and recognized after its reaction
+    /// ([`heard_reaction`]) unless it already was.
+    pub fn hear(&self, who: Entity, at: Vector, draws: HeardDraws) {
+        if let Some(me) = self.world.body_of(self.me) {
+            let chance = hearing_chance(length(minus(at, me.eyes)));
+            if draws.chance >= chance {
+                return;
+            }
+        }
         let now = self.world.now();
         let unsettled = {
             let mut state = self.state.borrow_mut();
             state.noticed.insert(who, now + HEARD_NOTICE);
-            state.known.hear(now, who, point(at))
+            state
+                .known
+                .hear(now, who, point(at), heard_reaction(draws.delay))
         };
         self.settle(unsettled);
     }
@@ -928,6 +979,82 @@ mod tests {
 
     const ME: usize = 1;
 
+    /// A hearing heard for sure, recognized after the least reaction.
+    const SURE: HeardDraws = HeardDraws {
+        chance: 0.0,
+        delay: 0.0,
+    };
+
+    #[test]
+    fn test_hearing_chance_is_sure_near_nil_far_and_falls_between() {
+        assert_eq!(hearing_chance(HEARING_NEAR - 1.0), 1.0);
+        assert_eq!(hearing_chance(HEARING_FAR), 0.0);
+        let half = (HEARING_NEAR + HEARING_FAR) / 2.0;
+        assert!((hearing_chance(half) - 0.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn test_heard_reaction_spans_l4d2s() {
+        assert_eq!(heard_reaction(0.0), HEARD_REACTION_MIN);
+        assert_eq!(heard_reaction(1.0), HEARD_REACTION_MAX);
+        assert_eq!(
+            heard_reaction(2.0),
+            HEARD_REACTION_MAX,
+            "a draw past 1 is held"
+        );
+    }
+
+    #[test]
+    fn test_hear_a_noise_beyond_the_far_hearing_range_is_not_heard() {
+        let world = Table::new();
+        let vision = bot(&world);
+        world.put(who(2), at(-2000.0, 0.0));
+        vision.hear(who(2), at(-2000.0, 0.0), SURE);
+        assert_eq!(vision.enemy(), None);
+        assert!(!vision.recognized(who(2), 0.0));
+    }
+
+    #[test]
+    fn test_hear_a_noise_between_the_ranges_is_heard_by_the_draw() {
+        let world = Table::new();
+        let vision = bot(&world);
+        world.put(who(2), at(-1000.0, 0.0));
+        // half way out: a chance of a half
+        let missed = HeardDraws {
+            chance: 0.6,
+            delay: 0.0,
+        };
+        vision.hear(who(2), at(-1000.0, 0.0), missed);
+        assert_eq!(vision.enemy(), None, "the draw above the chance: unheard");
+        let heard = HeardDraws {
+            chance: 0.4,
+            delay: 0.0,
+        };
+        vision.hear(who(2), at(-1000.0, 0.0), heard);
+        look_at(&vision, &world, HEARD_REACTION_MIN);
+        assert_eq!(vision.enemy(), Some(who(2)));
+    }
+
+    #[test]
+    fn test_hear_an_enemy_is_recognized_after_the_reaction_drawn() {
+        let world = Table::new();
+        let vision = bot(&world);
+        world.put(who(2), at(-5000.0, 0.0));
+        vision.hear(
+            who(2),
+            at(-400.0, 0.0),
+            HeardDraws {
+                chance: 0.0,
+                delay: 1.0,
+            },
+        );
+        assert_eq!(vision.enemy(), None, "heard, not yet recognized");
+        assert!(!vision.recognized(who(2), HEARD_REACTION_MAX - 0.1));
+        assert!(vision.recognized(who(2), HEARD_REACTION_MAX));
+        look_at(&vision, &world, HEARD_REACTION_MAX + 0.1);
+        assert_eq!(vision.enemy(), Some(who(2)), "pursued once recognized");
+    }
+
     /// The base's sight, hating anyone its relations do not name.
     fn hating() -> Settings {
         Settings::new(0.0, true, TRACK).with(Overrides {
@@ -1366,10 +1493,15 @@ mod tests {
         // two heard: the one more dangerous is its enemy, which it looks for wherever it walks
         world.put(who(2), at(-1000.0, 0.0));
         world.put(who(3), at(-1000.0, 50.0));
-        vision.hear(who(2), at(-900.0, 0.0));
-        vision.hear(who(3), at(-900.0, 50.0));
+        vision.hear(who(2), at(-900.0, 0.0), SURE);
+        vision.hear(who(3), at(-900.0, 50.0), SURE);
+        assert_eq!(
+            vision.enemy(),
+            None,
+            "heard, not recognized before the reaction"
+        );
+        look_at(&vision, &world, HEARD_REACTION_MIN);
         assert_eq!(vision.enemy(), Some(who(2)), "pursued out of sight");
-        look_at(&vision, &world, 0.0);
         assert!(vision.visible(who(3)), "noticed behind it");
         look_at(&vision, &world, 3.0);
         assert!(!vision.visible(who(3)), "its time has run out");
@@ -1445,7 +1577,7 @@ mod tests {
     fn test_violence_a_noise_heard_counts_for_half() {
         let world = Table::new();
         let vision = bot(&world);
-        vision.hear(who(2), at(1.0, 0.0));
+        vision.hear(who(2), at(1.0, 0.0), SURE);
         assert_eq!(vision.violence(0.0), HEARD_VIOLENCE);
     }
 
