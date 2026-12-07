@@ -59,6 +59,8 @@ Load("nextbot2/world.lua")
 Load("nextbot2/world/doors.lua")
 Load("nextbot2/world/portal.lua")
 LoadServer("nextbot2/world/annotations.lua")
+-- GMod's nav mesh as the Lua planners' port (nav_route, retreat_search)
+LoadServer("nextbot2/world/navmesh_port.lua")
 
 -- What a head attends to: native where the binary put it at its global (it keeps
 -- the twin's contract), else its Lua twin, on the server alone: no client reads it.

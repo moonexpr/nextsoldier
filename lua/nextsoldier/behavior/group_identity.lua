@@ -849,10 +849,10 @@ function InitialAction (kinds, first)
 end
 
 -- Puts the tree on ent by NextBot2's engine (nextbot2.engine), its root of the soldier's kinds
--- (nextsoldier.engine), telling its actions me. Whether it could: where either binary is not
--- bound, a soldier goes without.
-function Give (ent, engine, kinds, me)
+-- (nextsoldier.engine), telling its actions me, holding first (InitialAction's). Whether it could:
+-- where either binary is not bound, a soldier goes without.
+function Give (ent, engine, kinds, me, first)
 	if not (engine and engine.InsertGroup and kinds and kinds.NextLegs) then return false end
-	engine.InsertGroup (ent, InitialAction (kinds), me)
+	engine.InsertGroup (ent, InitialAction (kinds, first), me)
 	return true
 end

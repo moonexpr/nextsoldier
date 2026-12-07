@@ -16,6 +16,7 @@ local Player = nextbot2.player
 local Registry = action_registry
 local PathDelegate = nextbot2.locomotion.path_delegate
 local Route = nextbot2.locomotion.nav_route
+local NavmeshPort = nextbot2.world.navmesh_port
 local G, ipairs, tonumber = _G, ipairs, tonumber
 module ("nextbot2.player.nextbot_walker")
 
@@ -51,24 +52,9 @@ end
 -------------------------------------------------------------------------------
 -- Its walk
 
--- The nav mesh as nav_route's port: GMod's navmesh, on the server.
+-- The nav mesh as nav_route's port: GMod's navmesh, on the server (nextbot2.world.navmesh_port).
 function PLAYER:NavMesh ()
-	local navmesh, Vector = G.navmesh, G.Vector
-	local function Area (id) return navmesh.GetNavAreaByID (id) end
-	local function At (p) return Vector (p.x, p.y, p.z) end
-	local mesh = {}
-	function mesh:AreaAt (p)
-		local area = navmesh.GetNearestNavArea (At (p), false, AREA_REACH, false, true)
-		return area and area:GetID () or nil
-	end
-	function mesh:Neighbors (id)
-		local ids = {}
-		for i, area in ipairs (Area (id):GetAdjacentAreas ()) do ids [i] = area:GetID () end
-		return ids
-	end
-	function mesh:Center (id) return Area (id):GetCenter () end
-	function mesh:Closest (id, p) return Area (id):GetClosestPointOnArea (At (p)) end
-	return mesh
+	return NavmeshPort.MeshPort (G.navmesh, G.Vector, AREA_REACH)
 end
 
 -- Whether a straight walk from `from` to `to` is clear for its hull, lifted a step, with a floor
