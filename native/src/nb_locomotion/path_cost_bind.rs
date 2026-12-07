@@ -644,10 +644,11 @@ unsafe fn components(l: L, judged: c_int, key: f64) -> Vec<f64> {
     list
 }
 
-/// Whether two lists of components share one; `entered` None: any, so whether there is one.
+/// Whether two lists of components share one; `entered` None: any, so every link, a covered
+/// one too (navsearch's ANY: a start on no component leaves its area by any link).
 fn shares(entered: Option<&[f64]>, list: &[f64]) -> bool {
     match entered {
-        None => !list.is_empty(),
+        None => true,
         Some(entered) => entered.iter().any(|a| list.contains(a)),
     }
 }
@@ -720,8 +721,9 @@ unsafe fn hows(l: L, from: f64) -> Vec<u8> {
 }
 
 /// The parts' word on the move from `from` into `to` (the Lua twin's Admits): not refused, and
-/// by some way it crosses, out of a judged area by a component it was entered by, into the
-/// judged goal's area by the goal's component.
+/// by some way it crosses, out of a judged area by a component it was entered by, into a judged
+/// area by a link not covered (a covered one would claim it as its parent and leave it no way
+/// on), the judged goal's area by the goal's component.
 unsafe fn admits(l: L, parted: &Parted, (from, to): (f64, f64)) -> bool {
     let api = api();
     let top = (api.gettop)(l);
@@ -744,13 +746,9 @@ unsafe fn admits(l: L, parted: &Parted, (from, to): (f64, f64)) -> bool {
     if out.is_none() {
         (api.settop)(l, parts);
     }
-    let into = if to == parted.goal {
-        memo(l, parts, to);
-        let at = (api.gettop)(l);
-        ((api.type_of)(l, at) == TTABLE).then_some(at)
-    } else {
-        None
-    };
+    memo(l, parts, to);
+    let into = ((api.type_of)(l, -1) == TTABLE).then(|| (api.gettop)(l));
+    let goal = to == parted.goal;
     if out.is_none() && into.is_none() {
         (api.settop)(l, top);
         return true;
@@ -766,7 +764,8 @@ unsafe fn admits(l: L, parted: &Parted, (from, to): (f64, f64)) -> bool {
         };
         let back = REVERSE[usize::from(how)];
         let arrives = match into {
-            Some(into) => components(l, into, link_key(from, back)).contains(&parted.to),
+            Some(into) if goal => components(l, into, link_key(from, back)).contains(&parted.to),
+            Some(into) => !components(l, into, link_key(from, back)).is_empty(),
             None => true,
         };
         leaves && arrives
