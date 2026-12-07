@@ -39,6 +39,7 @@
 --                       yields how long until it wants another say
 
 local Gaze = nextbot2.body.gaze
+local AreaExposure = nextbot2.body.area_exposure
 local Watching = nextbot2.body.watching
 local ANSWER_YES = nextbot2.behavior.action.ANSWER_YES
 local Host = nextbot2.host
@@ -173,11 +174,35 @@ local function Say(strategy, bot)
 	end
 end
 
--- The key its strategy's say is kept under, apart from every entity's and the place's.
-local SAY = "say"
+-- The keys its strategy's say and its exposure are kept under, apart from every entity's and
+-- the place's.
+local SAY, EXPOSED = "say", "exposure"
+
+-- Exposure (nextbot2.body.area_exposure, L4D2's LookAround): every EXPOSURE_INTERVAL the bot reads
+-- the nav area it stands on (within AREA_REACH of its feet); a new one adds the areas completely
+-- visible from it, and the areas no longer potentially visible from it are pruned. With no enemy,
+-- its idle look goes to the newest exposed area, as a place at EXPOSED_PRIORITY (the lowest, with
+-- a path's hint), and an area looked at steadily is cleared. A mesh without visibility data
+-- (GetVisibleAreas empty) exposes nothing, so a bot on it looks as before.
+local EXPOSURE_INTERVAL, AREA_REACH, EXPOSED_PRIORITY = 0.5, 120, 0
+-- The eyes over an area's centre: this share of the hull's height (L4D2's 0.75).
+local EYE_SHARE = 0.75
+
+-- The areas completely visible from area, as the exposure holds them.
+local function VisibleAreasFrom(area)
+	local list = {}
+	if not area.GetVisibleAreas then return list end
+	for _, other in ipairs(area:GetVisibleAreas()) do
+		if other ~= area and IsValid(other) and area:IsCompletelyVisible(other) then
+			list[#list + 1] = { id = other:GetID(), center = other:GetCenter(), size = other:GetSizeX() * other:GetSizeY() }
+		end
+	end
+	return list
+end
 
 function Attending.New(bot)
 	local strategy = bot:AttentionStrategy()
+	local now = CurTime()
 	local attending = setmetatable({
 		bot = bot,
 		-- what asks, and how pressing each is
@@ -186,13 +211,53 @@ function Attending.New(bot)
 		runs = Watching.New(),
 		-- the enemy its class was told of last (VisionTell)
 		enemy = nil,
+		-- the areas it is exposed to and has not looked at, from the area it stands on
+		areaExposure = AreaExposure.New(EYE_SHARE * bot:OBBMaxs().z),
+		exposedFromArea = nil,
+		-- when its focus last changed: how long its head has been steady
+		focusChangedAt = now,
 	}, Attending)
 	-- its first say phased, so bots made together do not all look round on one tick
 	attending.runs:Start(SAY, function(now)
 		coroutine.yield(Phased(bot, strategy.interval) - now)
 		Say(strategy, bot)(CurTime())
-	end, CurTime())
+	end, now)
+	attending.runs:Start(EXPOSED, function(now)
+		coroutine.yield(Phased(bot, EXPOSURE_INTERVAL) - now)
+		while true do
+			attending:ReadExposure(CurTime())
+			coroutine.yield(EXPOSURE_INTERVAL)
+		end
+	end, now)
 	return attending
+end
+
+-- Where its head looks now: at its focus, else where its body faces.
+local function HeadView(bot)
+	local net = bot.state.net
+	if net.looking and net.lookAt then
+		local view = net.lookAt - bot:SightEyes()
+		if view:LengthSqr() > 0 then return view:GetNormalized() end
+	end
+	return bot:GetForward()
+end
+
+-- One reading of its exposure (see EXPOSURE_INTERVAL above).
+function Attending:ReadExposure(now)
+	local bot, exposure = self.bot, self.areaExposure
+	local area = navmesh.GetNearestNavArea(bot:GetPos(), false, AREA_REACH, false, true)
+	if not IsValid(area) then return end
+	if area ~= self.exposedFrom then
+		self.exposedFrom = area
+		exposure:EnterArea(VisibleAreasFrom(area))
+	end
+	exposure:PruneHidden(now, function(id)
+		local other = navmesh.GetNavAreaByID(id)
+		return IsValid(other) and area:IsPotentiallyVisible(other)
+	end)
+	if exposure:Size() == 0 or bot:HasEnemy() then return end
+	local spot = exposure:LookAround(now, bot:SightEyes(), HeadView(bot), now - self.focusChangedAt)
+	if spot then bot:AttendTo(Vector(spot.x, spot.y, spot.z), EXPOSED_PRIORITY, 2 * EXPOSURE_INTERVAL) end
 end
 
 -- Each tick: the runs that are due.
@@ -226,6 +291,8 @@ function Attending:Focused(event)
 		self.runs:Stop(key)
 		return
 	end
+	-- its head turns anew: steady from now
+	if not net.looking or net.look ~= look or net.lookAt ~= event.point then self.focusChangedAt = CurTime() end
 	net.looking, net.look, net.lookAt = true, look, event.point
 	net.urgent = event.priority >= self.strategy.urgent
 end
@@ -261,6 +328,11 @@ end
 
 -- Its runs due at the next tick, not their next look round: something pressing just asked.
 function ENT:Refocus() self.state.attention.runs:Wake() end
+
+-- How much ground it is exposed to and has not yet looked at, in square units (its pace reads
+-- it: a leader exposed to much walks), and the areas themselves, newest last.
+function ENT:ExposedArea() return self.state.attention.areaExposure:ExposedArea() end
+function ENT:ExposedAreas() return self.state.attention.areaExposure.areas end
 
 -- What its vision says of ent, as of its last look: in sight; in sight for its reaction time,
 -- or was; where it believes ent is at time at, and how fast it goes ({ x, y, z } x 2), or nil.

@@ -64,6 +64,7 @@ LoadServer("nextbot2/world/annotations.lua")
 -- the twin's contract), else its Lua twin, on the server alone: no client reads it.
 if not (nextbot2.body and nextbot2.body.attention) then LoadServer("nextbot2/body/attention.lua") end
 Load("nextbot2/body/gaze.lua")
+Load("nextbot2/body/area_exposure.lua")
 Load("nextbot2/body/noise.lua")
 Load("nextbot2/body/player_body.lua")
 LoadServer("nextbot2/body/sentences.lua")
