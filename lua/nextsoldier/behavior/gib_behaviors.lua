@@ -99,8 +99,10 @@ local TRIES = 6
 -- A timer is drawn between (1 - TIMER_SPREAD) and (1 + TIMER_SPREAD) times its constant.
 TIMER_SPREAD = 0.5
 -- A retreat: done this many ranges off the threat, or the threat out of sight this long; the threat
--- moved this far, it plans again (L4D2's SurvivorLegsRetreat).
-RETREAT_CLEAR, RETREAT_UNSEEN, RETREAT_MOVED = 1.5, 1, 50
+-- moved this far, or its spot reached (within RETREAT_REACH) and the danger still near, it plans
+-- again from where it stands (L4D2's SurvivorLegsRetreat, whose search is bounded by the range
+-- from the walker, so each plan carries it a range further).
+RETREAT_CLEAR, RETREAT_UNSEEN, RETREAT_MOVED, RETREAT_REACH = 1.5, 1, 50, 32
 -- Why a move failed (NextBot's MoveToFailureType), told to OnMoveToFailure.
 FAIL_NO_PATH_EXISTS, FAIL_STUCK, FAIL_FELL_OFF = 0, 1, 2
 
@@ -593,8 +595,9 @@ function LegsRegroup:OnMoveToFailure ()
 end
 
 -- Away from the danger near (L4D2's SurvivorLegsRetreat): to where the retreat search says, else
--- straight away by the threat's range, running; its spot kept until the threat moves RETREAT_MOVED.
--- Done RETREAT_CLEAR ranges off, the threat gone, or unseen RETREAT_UNSEEN.
+-- straight away by the threat's range, running; its spot kept until the threat moves RETREAT_MOVED
+-- or the spot is reached, then planned again from there. Done RETREAT_CLEAR ranges off, the threat
+-- gone, or unseen RETREAT_UNSEEN.
 function LegsRetreat:Update (me)
 	local threat = me:LegsThreat ()
 	if not threat then return self:Done ("Threat is gone") end
@@ -608,6 +611,7 @@ function LegsRetreat:Update (me)
 		self.hiddenSince = self.hiddenSince or now
 		if now - self.hiddenSince >= RETREAT_UNSEEN then return self:Done ("Retreated out of sight of threat") end
 	end
+	if self.spot and Geometry.Distance2D (at, self.spot) <= RETREAT_REACH then self.spot = nil end
 	if not self.spot or Geometry.Distance2D (threat.at, self.from) > RETREAT_MOVED then
 		self.from = { x = threat.at.x, y = threat.at.y, z = threat.at.z }
 		self.spot = not self.straight and me:LegsWayFrom (threat.at, threat.range)
