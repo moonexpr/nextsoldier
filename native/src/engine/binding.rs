@@ -937,6 +937,11 @@ unsafe extern "win64" fn on_command_string(
 
 /// The answer a hook named `name` gives on the action at IContextualQuery's `this`.
 unsafe fn query_answer(this: *mut u8, name: &CStr) -> i32 {
+    query_answer_with(this, name, |_| 0)
+}
+
+/// A query's answer from the Lua hook `name`, given `args` more arguments after the soldier.
+unsafe fn query_answer_with(this: *mut u8, name: &CStr, args: impl FnOnce(L) -> c_int) -> i32 {
     guarded(
         "a query",
         || {
@@ -944,7 +949,7 @@ unsafe fn query_answer(this: *mut u8, name: &CStr) -> i32 {
             let l = binding().lua;
             let top = (api().gettop)(l);
             let mut answer = ANSWER_UNDEFINED;
-            if hook(l, action, name, |_| 0) && (api().type_of)(l, -1) == foundation::lua::TNUMBER {
+            if hook(l, action, name, args) && (api().type_of)(l, -1) == foundation::lua::TNUMBER {
                 answer = (api().tonumber)(l, -1) as i32;
             }
             (api().settop)(l, top);
@@ -956,6 +961,20 @@ unsafe fn query_answer(this: *mut u8, name: &CStr) -> i32 {
 
 unsafe extern "win64" fn should_retreat(this: *mut u8, _me: *const c_void) -> i32 {
     query_answer(this, c"ShouldRetreat")
+}
+
+/// IsHindrance's slot: the Lua hook is given `true` when the engine asks whether any hindrance
+/// is possible at all (IS_ANY_HINDRANCE_POSSIBLE), else the blocker as Lua has it (nil for one
+/// the entity list does not hold).
+unsafe extern "win64" fn is_hindrance(this: *mut u8, _me: *const c_void, blocker: usize) -> i32 {
+    query_answer_with(this, c"IsHindrance", |l| {
+        if blocker == ANY_HINDRANCE_POSSIBLE {
+            (api().pushboolean)(l, 1);
+        } else {
+            push_entity(l, blocker);
+        }
+        1
+    })
 }
 
 // What a native action has of the binding ---------------------------------------------
@@ -2494,6 +2513,7 @@ unsafe fn bind(l: L) -> Result<Binding, String> {
     );
     query[SHOULD_HURRY] = should_hurry as *const () as usize;
     query[SHOULD_RETREAT] = should_retreat as *const () as usize;
+    query[IS_HINDRANCE] = is_hindrance as *const () as usize;
     let mut player_intention = absolute_slots(&base_slots);
     let base_intention_destructor = player_intention[DESTRUCTOR];
     main_nextbotplayer::install(&mut player_intention);

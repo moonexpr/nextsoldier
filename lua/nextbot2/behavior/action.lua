@@ -15,7 +15,7 @@ local Registry = action_registry
 local function Engine () return nextbot2.engine end
 module ("nextbot2.behavior.action")
 
-CONTINUE, CHANGE_TO, SUSPEND_FOR, DONE = 0, 1, 2, 3
+CONTINUE, CHANGE_TO, SUSPEND_FOR, DONE, SUSTAIN = 0, 1, 2, 3, 4
 RESULT_TRY, RESULT_IMPORTANT, RESULT_CRITICAL = 1, 2, 3
 ANSWER_NO, ANSWER_YES, ANSWER_UNDEFINED = 0, 1, 2
 

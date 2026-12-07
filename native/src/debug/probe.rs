@@ -3,7 +3,7 @@
 //! Built only with the `probe` feature: no shipped binary has it.
 
 use crate::memory::act_layout::HOOKS;
-use crate::nb_intention::act::{Act, Answer, Decision, Hook, MoveFailure, Response};
+use crate::nb_intention::act::{Act, Answer, Decision, Hindrance, Hook, MoveFailure, Response};
 use crate::utils::types::{ActionRef, Entity, Vector};
 use std::convert::Infallible;
 use std::ffi::CStr;
@@ -99,6 +99,11 @@ impl Act for EventProbe {
         port.heard("ShouldRetreat");
         Answer::Undefined
     }
+
+    fn is_hindrance(_: (), port: &mut Self::Port, _: Hindrance) -> Answer {
+        port.heard("IsHindrance");
+        Answer::Undefined
+    }
 }
 
 #[cfg(test)]
@@ -157,6 +162,7 @@ mod tests {
         EventProbe::on_command_string((), n, c"go");
         EventProbe::should_hurry((), n);
         EventProbe::should_retreat((), n);
+        EventProbe::is_hindrance((), n, Hindrance::Any);
         let expected: Vec<String> = HOOKS.iter().map(|h| engine_name(*h)).collect();
         assert_eq!(
             n.0, expected,

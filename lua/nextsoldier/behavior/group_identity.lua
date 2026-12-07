@@ -12,8 +12,8 @@
 -- number on its order (SetMode, MODE): STATIONARY, ALERT, CAUTIOUS, PANIC or CLOSE, each the
 -- action its members run (gib_behaviors). Its leader (Lead) calls the fall back once, when its
 -- casualties are heavy (Casualty, HeavyCasualties, Rout) or a danger is near (Endanger); its
--- members resting take seats apart
--- (Seat), given up as they leave it (Leave).
+-- members resting take seats apart (Seat), given up as they leave it (Leave); its cohesion is
+-- L4D2's team situation's (Coverage, Orphans, OwnedOrphan, OutOfTouch).
 local Enum = core.enum
 local Geometry = math.geometry
 local Select = list.select
@@ -849,10 +849,71 @@ function InitialAction (kinds, first)
 end
 
 -- Puts the tree on ent by NextBot2's engine (nextbot2.engine), its root of the soldier's kinds
--- (nextsoldier.engine), telling its actions me. Whether it could: where either binary is not
--- bound, a soldier goes without.
-function Give (ent, engine, kinds, me)
+-- (nextsoldier.engine), telling its actions me, holding first (InitialAction's). Whether it could:
+-- where either binary is not bound, a soldier goes without.
+function Give (ent, engine, kinds, me, first)
 	if not (engine and engine.InsertGroup and kinds and kinds.NextLegs) then return false end
-	engine.InsertGroup (ent, InitialAction (kinds), me)
+	engine.InsertGroup (ent, InitialAction (kinds, first), me)
 	return true
+end
+
+-- Cohesion, as L4D2's SurvivorTeamSituation keeps it: a member is covered by the teammates within
+-- NEIGHBOR_RANGE it has a clear line to; one with no other member within NEIGHBOR_RANGE is an
+-- orphan, owned by the one member nearest it by travel (so one breaks off to cover it, not all);
+-- one out of sight of every teammate for WORRY_TIME regroups.
+NEIGHBOR_RANGE, WORRY_TIME = 300, 3
+
+-- How many of teammates ({ at, visible }s) cover a member standing at at.
+function Coverage (at, teammates)
+	local count = 0
+	for _, teammate in ipairs (teammates) do
+		if teammate.visible and Geometry.Distance (at, teammate.at) < NEIGHBOR_RANGE then count = count + 1 end
+	end
+	return count
+end
+
+-- The members ({ who, at }s) with no other member within NEIGHBOR_RANGE.
+function Orphans (members)
+	local orphans = {}
+	for i, member in ipairs (members) do
+		local alone = true
+		for j, other in ipairs (members) do
+			if i ~= j and Geometry.Distance (member.at, other.at) < NEIGHBOR_RANGE then
+				alone = false
+				break
+			end
+		end
+		if alone then orphans [#orphans + 1] = member end
+	end
+	return orphans
+end
+
+-- The orphan among members that me (a who) owns: the nearest to me by travel(from, to) (a
+-- distance, or nil for unreachable) that no other member is nearer to; nil for none.
+function OwnedOrphan (me, members, travel)
+	local owned, nearest = nil, huge
+	for _, orphan in ipairs (Orphans (members)) do
+		if orphan.who ~= me then
+			local mine = travel (me, orphan.who)
+			if mine and mine < nearest then
+				local theirs = false
+				for _, other in ipairs (members) do
+					if other.who ~= me and other.who ~= orphan.who then
+						local range = travel (other.who, orphan.who)
+						if range and range < mine then
+							theirs = true
+							break
+						end
+					end
+				end
+				if not theirs then owned, nearest = orphan.who, mine end
+			end
+		end
+	end
+	return owned
+end
+
+-- Whether a member out of sight of every teammate for seconds should regroup.
+function OutOfTouch (seconds)
+	return seconds > WORRY_TIME
 end

@@ -25,7 +25,9 @@ use crate::nb_player::actors::Kind;
 use crate::nb_player::actors_bind::{ask, keep, number, truthy, unkeep};
 use crate::nb_player::component::{Actor, Body, Entity, Vector, Vision};
 use crate::nb_vision::known::{Estimate, Event, Track};
-use crate::nb_vision::nextbot_vision::{phase_of, CLuaNextBotVision, FocusChange, Settings};
+use crate::nb_vision::nextbot_vision::{
+    phase_of, CLuaNextBotVision, FocusChange, HeardDraws, Settings,
+};
 use crate::nb_vision::relations::{Faction, Factions, Relation};
 use crate::nb_vision::sight_host::{self, HostTable, HostValue};
 use foundation::lua::{
@@ -839,13 +841,20 @@ unsafe extern "C-unwind" fn vision_hurt(l: L) -> c_int {
     0
 }
 
+/// vision:Hear(ent, pos[, chanceDraw, delayDraw]): the host's draws, each from 0 up to 1, decide
+/// whether the noise is heard at its range and how long the reaction takes; left out, it is
+/// heard for sure and recognized after the least reaction.
 unsafe extern "C-unwind" fn vision_hear(l: L) -> c_int {
     let who = entity_arg(l, 2);
+    let draws = HeardDraws {
+        chance: if l.gettop() >= 4 { l.tonumber(4) } else { 0.0 },
+        delay: if l.gettop() >= 5 { l.tonumber(5) } else { 0.0 },
+    };
     l.pushvalue(3);
     let Some(at) = vector_top(l) else {
         raise_where(l, "argument 3 is not a Vector".into())
     };
-    vision_at(l).hear(who, at);
+    vision_at(l).hear(who, at, draws);
     0
 }
 

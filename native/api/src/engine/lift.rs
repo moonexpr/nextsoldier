@@ -593,6 +593,26 @@ mod hooks {
         query::<B>(this, "ShouldRetreat", B::should_retreat)
     }
 
+    /// IsHindrance(me, blocker): `blocker` is IS_ANY_HINDRANCE_POSSIBLE when the engine asks
+    /// whether any hindrance is possible at all, else the entity across the path.
+    unsafe extern "win64" fn is_hindrance<B: Bind>(
+        this: *mut u8,
+        _me: *const c_void,
+        blocker: usize,
+    ) -> i32 {
+        use crate::memory::action::ANY_HINDRANCE_POSSIBLE;
+        use crate::nb_intention::act::Hindrance;
+        use crate::utils::types::Entity;
+        let hindrance = if blocker == ANY_HINDRANCE_POSSIBLE {
+            Hindrance::Any
+        } else {
+            Hindrance::Blocker(Entity::from_raw(blocker))
+        };
+        query::<B>(this, "IsHindrance", |state, port| {
+            B::is_hindrance(state, port, hindrance)
+        })
+    }
+
     /// The hook answering `hook` for the act.
     pub(super) fn answer<B: Bind>(hook: Hook) -> usize {
         match hook {
@@ -623,6 +643,7 @@ mod hooks {
             Hook::OnCommandString => on_command_string::<B> as *const () as usize,
             Hook::ShouldHurry => should_hurry::<B> as *const () as usize,
             Hook::ShouldRetreat => should_retreat::<B> as *const () as usize,
+            Hook::IsHindrance => is_hindrance::<B> as *const () as usize,
         }
     }
 }

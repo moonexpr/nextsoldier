@@ -21,7 +21,7 @@ pub enum Slot {
 pub const RESPONDER_TO_ACTION: usize = ON_LEAVE_GROUND - 3;
 
 /// Every hook, in `Hook`'s order.
-pub const HOOKS: [Hook; 27] = [
+pub const HOOKS: [Hook; 28] = [
     Hook::InitialContained,
     Hook::OnStart,
     Hook::Update,
@@ -49,6 +49,7 @@ pub const HOOKS: [Hook; 27] = [
     Hook::OnCommandString,
     Hook::ShouldHurry,
     Hook::ShouldRetreat,
+    Hook::IsHindrance,
 ];
 
 /// The slot `hook` answers.
@@ -82,6 +83,7 @@ pub fn slot(hook: Hook) -> Slot {
         Hook::OnCommandString => Primary(ON_COMMAND_STRING),
         Hook::ShouldHurry => Query(SHOULD_HURRY),
         Hook::ShouldRetreat => Query(SHOULD_RETREAT),
+        Hook::IsHindrance => Query(IS_HINDRANCE),
     }
 }
 

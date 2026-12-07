@@ -94,8 +94,13 @@ module ("nextsoldier.behavior")
 --     walk from here to p, so never through a wall, door or gate; I am
 --     moved there over a moment, running, and MoveTo and Release wait
 --     until I arrive
+--   BlockerKind(ent) -> what an entity across my path is to me: "teammate",
+--     "enemy", or nil for anything else (a prop, a door); the engine's path
+--     follower asks my orders whether to wait for it (IsHindrance)
 --   Repath(): plan my way to my MoveTo target afresh from where I stand
 --     (my own path between waypoints, not the route)
+--   Scope(level) -> whether the gun in my hand is at that zoom (0: unscoped), its zoom
+--     stepped toward it as its scope key would (a sniper's); false for a gun with no scope
 --   Mark(kind, detail, to): tell whoever debugs me that my orders stepped
 --     in on my movement (a features.nbdebug.model MARK_* kind), what happened,
 --     and where I am sent (nil: nowhere)
@@ -126,6 +131,7 @@ METHODS =
 	"EnemyHealth",
 	"CoverSpot",
 	"HurtSince",
+	"BlockerKind",
 	"Hold",
 	"FollowCart",
 	"Unfollow",
@@ -145,7 +151,8 @@ METHODS =
 	"CallMedic",
 	"Announce",
 	"LookAt",
-	"Gesture"
+	"Gesture",
+	"Scope"
 }
 
 PORT = Port.New ("NextSoldier soldier", METHODS)

@@ -19,9 +19,11 @@ module ("nextbot2.behavior")
 EVENTS = { "OnInjured", "OnSight", "OnLostSight", "OnContact", "OnContactLost", "OnNavAreaChanged", "OnHeard",
 	"OnOtherKilled" }
 
-QUERIES = { "ShouldAttack", "ShouldHurry", "ShouldRetreat", "ShouldPickUp", "ThreatToKeep" }
--- Those answered yes or no (ThreatToKeep answers a threat).
-YES_NO_QUERIES = { "ShouldAttack", "ShouldHurry", "ShouldRetreat", "ShouldPickUp" }
+QUERIES = { "ShouldAttack", "ShouldHurry", "ShouldRetreat", "ShouldPickUp", "IsHindrance", "ThreatToKeep" }
+-- Those answered yes or no (ThreatToKeep answers a threat). IsHindrance(me, blocker) is asked by
+-- the engine's path follower of an entity across the path, or with blocker true for whether any
+-- hindrance is possible at all, before it looks for one.
+YES_NO_QUERIES = { "ShouldAttack", "ShouldHurry", "ShouldRetreat", "ShouldPickUp", "IsHindrance" }
 
 -- A brain with no chart behind it (a soldier's Brain): it answers the
 -- yes-or-no queries as it is set, no until then, and hears events as nothing.
@@ -55,4 +57,3 @@ function ResponderClass:Query (name)
 end
 
 function ResponderClass:Event () end
-

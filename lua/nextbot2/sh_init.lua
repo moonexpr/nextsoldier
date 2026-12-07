@@ -59,11 +59,14 @@ Load("nextbot2/world.lua")
 Load("nextbot2/world/doors.lua")
 Load("nextbot2/world/portal.lua")
 LoadServer("nextbot2/world/annotations.lua")
+-- GMod's nav mesh as the Lua planners' port (nav_route, retreat_search)
+LoadServer("nextbot2/world/navmesh_port.lua")
 
 -- What a head attends to: native where the binary put it at its global (it keeps
 -- the twin's contract), else its Lua twin, on the server alone: no client reads it.
 if not (nextbot2.body and nextbot2.body.attention) then LoadServer("nextbot2/body/attention.lua") end
 Load("nextbot2/body/gaze.lua")
+Load("nextbot2/body/area_exposure.lua")
 Load("nextbot2/body/noise.lua")
 Load("nextbot2/body/player_body.lua")
 LoadServer("nextbot2/body/sentences.lua")
@@ -76,6 +79,8 @@ LoadServer("nextbot2/locomotion/path_delegate.lua")
 -- and the route it follows over the nav mesh, planned in Lua (Path:Compute plans for a NextBot)
 LoadServer("nextbot2/locomotion/nav_route.lua")
 
+-- and where it retreats to from a threat over that mesh (L4D2's RetreatPathBuilder)
+LoadServer("nextbot2/locomotion/retreat_search.lua")
 -- Extensions to GMod's libraries: the nav mesh's sprint jumps and ladders, and Path's
 -- followers calibrated by pursuit mode (each installs itself on the server).
 LoadServer("nextbot2/extensions/nav_ladder.lua")
