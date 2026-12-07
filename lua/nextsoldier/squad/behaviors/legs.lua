@@ -4,7 +4,8 @@
 --
 -- Speak(me, order, to, call, ...) -> the radio's entry, said aloud (me:LegsSay(text, entry)).
 -- OnOrders(self, me) -> a result: a new order (or none) changes the action back to ease, where the
--- base's leggings take it up; the first to see its leader lost takes the lead; the leader calls the
+-- base's leggings take it up; a danger near the member suspends it for the base's retreat
+-- (gib_behaviors' DangerRetreat); the first to see its leader lost takes the lead; the leader calls the
 -- fall back on a danger near or heavy casualties. Evacuating(self) -> a change to evacuating once
 -- the squad falls back, else nil.
 -- Floor(room, spacing, admit) -> the room's floor in a lattice spacing / 2 apart, ROOM_INSET clear
@@ -32,6 +33,8 @@ function OnOrders (self, me)
 	if order ~= self.order then
 		return self:ChangeTo (GIB.LegsAtEase:New (), order and ("Told to " .. order.kind) or "Dissolved")
 	end
+	local retreat = GIB.DangerRetreat (self, me)
+	if retreat then return retreat end
 	if order.leader == nil then order:Lead (me) end
 	if order.leader ~= me then return self:Continue () end
 	order:Recharge (me:Now ())

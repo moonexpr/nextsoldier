@@ -10,7 +10,19 @@
 -- A member strayed far from its squad's point suspends what it does for LegsRegroup, running
 -- back to its place. A full squad's leader calls the fall back once (FALL_BACK_LINE) and its
 -- squad evacuates: its casualties heavy, or a danger near its squad's point, which it evacuates
--- away from.
+-- away from. A danger near the member itself (LegsThreat) suspends its order's action, or its ease,
+-- for LegsRetreat, L4D2's SurvivorLegsRetreat: it runs where the retreat search says (LegsWayFrom),
+-- else straight away, until it is RETREAT_CLEAR ranges off, the threat is gone or out of its sight
+-- RETREAT_UNSEEN; the threat moved RETREAT_MOVED, it plans again.
+--
+-- The family answers failure as L4D2's legs do: stuck, every legs action asks a fresh route
+-- (LegsRepath) and stands; resumed, it asks one too, as L4D2 invalidates its path; ended, it lets the
+-- body go (LegsRelease), so the main tree's orders move it again; a move's failure (OnMoveToFailure,
+-- FAIL_*) makes a moving action give up what it cannot reach: a regroup is done, a member going in
+-- goes to its place, a retreat tries straight away then gives up, an evacuation another way out, a
+-- seat, a patrol's or a stay-close spot is drawn again, a stack is staged where it stands. A rest,
+-- a patience or a pause is drawn about its constant (TIMER_SPREAD, from LegsDraw), so a squad never
+-- moves in lockstep (L4D2's RandomFloat timers).
 --
 -- An assault comes first: under LegsAssault each member stages (LegsStage) at its place in the
 -- stack around the entrance, out of the room's sight, and waits there ready; its leader signals
@@ -30,8 +42,11 @@
 -- LegsPlace(), where it stands LegsAt(), its clock Now(), its draws LegsDraw() (0 to 1),
 -- LegsAdmit(around) the map's word on a spot near around, as Places takes it,
 -- LegsSeats(place, radius) the spots near its place it could rest at, LegsDanger(point) a
--- danger near point its squad should leave (nil for none), LegsContact() whether it is fighting
--- an enemy now, and LegsSay(line) what it calls out. An order kind of the squad's
+-- danger near point its squad should leave (nil for none), LegsThreat() the danger nearest the
+-- member itself ({ at, range (to clear), visible }, or nil), LegsWayFrom(at, range) where the mesh
+-- lets it retreat to from at within range (nextbot2.locomotion.retreat_search's; nil for nowhere),
+-- LegsRepath() its route asked afresh, LegsRelease() the body let go, LegsContact() whether it is
+-- fighting an enemy now, and LegsSay(line) what it calls out. An order kind of the squad's
 -- (nextsoldier.squad) runs the action it registered (nextsoldier.squad.orders).
 local Action = nextbot2.behavior.action
 local GroupIdentity = nextsoldier.behavior.group_identity
@@ -40,7 +55,7 @@ local Enum = core.enum
 local Geometry = math.geometry
 local Select = list.select
 local pi, atan2 = math.pi, math.atan2
-local ipairs, getmetatable, next = ipairs, getmetatable, next
+local ipairs, getmetatable, next, pairs = ipairs, getmetatable, next, pairs
 local Registry = action_registry
 module ("nextsoldier.behavior.gib_behaviors")
 
@@ -81,12 +96,48 @@ DECOY_PATIENCE = 4
 HOP_PAUSE = 1.5
 -- How many spots a member draws before it keeps to its place.
 local TRIES = 6
+-- A timer is drawn between (1 - TIMER_SPREAD) and (1 + TIMER_SPREAD) times its constant.
+TIMER_SPREAD = 0.5
+-- A retreat: done this many ranges off the threat, or the threat out of sight this long; the threat
+-- moved this far, it plans again (L4D2's SurvivorLegsRetreat).
+RETREAT_CLEAR, RETREAT_UNSEEN, RETREAT_MOVED = 1.5, 1, 50
+-- Why a move failed (NextBot's MoveToFailureType), told to OnMoveToFailure.
+FAIL_NO_PATH_EXISTS, FAIL_STUCK, FAIL_FELL_OFF = 0, 1, 2
+
+-- seconds drawn about itself by TIMER_SPREAD.
+local function DrawnTimer (me, seconds)
+	return seconds * (1 - TIMER_SPREAD + 2 * TIMER_SPREAD * me:LegsDraw ())
+end
 
 -- What every legs action derives from: held by its main tree (Held, below), it waits. Being held
 -- and let go are the family's responders, which every legs action answers (action_registry
 -- refuses one that does not as it is made); a file adding to the legs' state adds its own.
 Legs = Action.Extend ("Legs")
-if Registry then Registry.Responders ("Legs", { Action.LEGS_HOLD, Action.LEGS_RELEASE }) end
+if Registry then
+	Registry.Responders ("Legs", { Action.LEGS_HOLD, Action.LEGS_RELEASE, "OnStuck", "OnMoveToFailure" })
+end
+
+-- Stuck, a legs action asks its route afresh and stands as it is (L4D2's ResolveStuckSituation and
+-- TryToSustain); a move failed is carried on from, unless the action knows better (below).
+function Legs:OnStuck (me)
+	me:LegsRepath ()
+	return self:TryToSustain (Action.RESULT_TRY, "Stuck: a fresh route")
+end
+
+function Legs:OnMoveToFailure ()
+	return self:TryContinue ()
+end
+
+-- Resumed, it may have been moved far from where it was: its route asked afresh.
+function Legs:OnResume (me)
+	me:LegsRepath ()
+	return self:Continue ()
+end
+
+-- Ended, the body is the main tree's again.
+function Legs:OnEnd (me)
+	me:LegsRelease ()
+end
 
 -- Held by a main tree's action (Action's HoldLegs): stands its ground, issuing nothing, until
 -- every action holding it has let go. Holders are counted, not stacked: an event reaches only
@@ -138,6 +189,7 @@ LegsStage = Action.Extend ("LegsStage", "Legs")
 LegsEnter = Action.Extend ("LegsEnter", "Legs")
 LegsClear = Action.Extend ("LegsClear", "Legs")
 LegsDecoy = Action.Extend ("LegsDecoy", "Legs")
+LegsRetreat = Action.Extend ("LegsRetreat", "Legs")
 
 local ORDER_ACTIONS = { Muster = LegsMuster, FallBack = LegsFallBack, Assault = LegsAssault }
 
@@ -156,11 +208,21 @@ local function ActionFor (order)
 	return (ORDER_ACTIONS [order.kind] or SquadOrders.Action (order.kind)):New ({ order = order })
 end
 
+-- A danger near the member (LegsThreat, within its range): a suspension for a retreat from it, else
+-- nil. The order's action or ease asks each update, as L4D2's StayClose asks for its contained action.
+function DangerRetreat (self, me)
+	local threat = me:LegsThreat ()
+	if not threat or Geometry.Distance2D (me:LegsAt (), threat.at) > threat.range then return nil end
+	return self:SuspendFor (LegsRetreat:New (), "DangerRetreat from a danger")
+end
+
 local function Orders (self, me)
 	me:LegsSense ()
 	local order = me:LegsOrder ()
-	if order == self.order then return self:Continue () end
-	return self:ChangeTo (ActionFor (order), order and ("Told to " .. order.kind) or "Dissolved")
+	if order ~= self.order then
+		return self:ChangeTo (ActionFor (order), order and ("Told to " .. order.kind) or "Dissolved")
+	end
+	return DangerRetreat (self, me) or self:Continue ()
 end
 
 -- On orders, it hears whether they have changed; kept to them, its leader calls the fall back
@@ -192,7 +254,8 @@ function LegsAssault:Update (me)
 	local order = self.order
 	if order.leader ~= me or order:Signalled () or order.mode == MODE.PANIC then return result end
 	local since = order:StagedAt (me)
-	local staged = order:AllStaged () or (since and me:Now () - since >= STACK_PATIENCE)
+	self.patience = self.patience or DrawnTimer (me, STACK_PATIENCE)
+	local staged = order:AllStaged () or (since and me:Now () - since >= self.patience)
 	-- with a decoy, the rest go in only once it has drawn the enemy
 	if staged and (not order.decoy or order:Engaged ()) then
 		order:Signal ()
@@ -236,8 +299,8 @@ function LegsDecoy:Update (me)
 	if not order:Engaged () then
 		if order:StagedAt (me) and order:AllStaged () and part.show then
 			if Geometry.Distance2D (at, part.show) <= STAGE_REACH then
-				self.shownAt = self.shownAt or now
-				if now - self.shownAt >= DECOY_PATIENCE then order:Engage () end
+				if not self.shownAt then self.shownAt, self.patience = now, DrawnTimer (me, DECOY_PATIENCE) end
+				if now - self.shownAt >= self.patience then order:Engage () end
 			end
 			if not order:Engaged () then
 				me:LegsHeadFor (part.show, GAIT.RUN, KeepOut (order))
@@ -266,6 +329,13 @@ function LegsDecoy:Update (me)
 	return self:Continue ()
 end
 
+-- Its hiding place out of reach, the decoy hides where it stands.
+function LegsDecoy:OnMoveToFailure (me)
+	local part = self.order:DecoyOf (me:LegsPlace ())
+	if part then part.hide, part.show = me:LegsAt (), part.show and me:LegsAt () end
+	return self:TryContinue ()
+end
+
 -- To its place in the stack, walking, and there staged, ready; with none, staged where it stands.
 -- Signalled, it goes in.
 function LegsStage:Update (me)
@@ -276,7 +346,7 @@ function LegsStage:Update (me)
 	if order:Signalled () then return self:ChangeTo (LegsEnter:New ({ order = order }), "Signalled") end
 	local place = me:LegsPlace ()
 	local at = me:LegsAt ()
-	local staging = place and order:StagingOf (place)
+	local staging = place and not self.unreachable and order:StagingOf (place)
 	if not staging then
 		order:Staged (me, me:Now ())
 		me:LegsHeadFor (at, GAIT.REST, KeepOut (order))
@@ -292,8 +362,8 @@ function LegsStage:Update (me)
 	local hop = hops [self.hop or 1]
 	if hop and Geometry.Distance2D (at, hop.point) <= STAGE_REACH then
 		if hop.pause then
-			self.pausedAt = self.pausedAt or now
-			if now - self.pausedAt < HOP_PAUSE then
+			if not self.pausedAt then self.pausedAt, self.pause = now, DrawnTimer (me, HOP_PAUSE) end
+			if now - self.pausedAt < self.pause then
 				me:LegsHeadFor (hop.point, GAIT.REST, KeepOut (order))
 				return self:Continue ()
 			end
@@ -307,6 +377,12 @@ function LegsStage:Update (me)
 		me:LegsHeadFor (staging, GAIT.WALK, KeepOut (order))
 	end
 	return self:Continue ()
+end
+
+-- Its stack out of reach, a member is staged where it stands.
+function LegsStage:OnMoveToFailure ()
+	self.unreachable = true
+	return self:TryContinue ()
 end
 
 -- Into the room, running for its assault point, and there holding it until the room is clear;
@@ -327,6 +403,13 @@ function LegsEnter:Update (me)
 	me:LegsHeadFor (goal, GAIT.RUN)
 	return self:Continue ()
 end
+
+-- Its point out of reach, a member going in, or holding, goes to its place and its squad's mode's.
+local function ToItsPlace (self)
+	return self:TryChangeTo (ModeAction (self), Action.RESULT_CRITICAL, "Its point unreachable")
+end
+
+LegsEnter.OnMoveToFailure, LegsClear.OnMoveToFailure = ToItsPlace, ToItsPlace
 
 -- On its assault point, ready, telling of any enemy met, until every member holds its own and
 -- none has met one for CLEAR_GRACE: then the leader calls the room clear, and each goes on to its
@@ -364,11 +447,12 @@ local function Side (point, place)
 	return atan2 (place.y - point.y, place.x - point.x)
 end
 
--- The spot it keeps to rest seconds, then draws again (draw() -> a spot, nil: its place).
+-- The spot it keeps to rest seconds (drawn about rest), then draws again (draw() -> a spot, nil:
+-- its place).
 local function Kept (self, me, place, rest, draw)
 	local now = me:Now ()
 	if not self.spot or now >= self.spotUntil then
-		self.spot, self.spotUntil = draw () or place, now + rest
+		self.spot, self.spotUntil = draw () or place, now + DrawnTimer (me, rest)
 	end
 	return self.spot
 end
@@ -394,6 +478,20 @@ for _, class in ipairs ({ LegsStationary, LegsPatrol, LegsWander, LegsEvacuate, 
 end
 LegsStationary.regroups, LegsPatrol.regroups, LegsWander.regroups = true, true, true
 
+-- A spot out of reach is given up: the next update draws another (Kept, StayClose's Head).
+local function GiveUpSpot (self)
+	self.spot = nil
+	return self:TryContinue ()
+end
+
+for _, class in ipairs ({ LegsPatrol, LegsWander, LegsStayClose }) do class.OnMoveToFailure = GiveUpSpot end
+
+-- Its seat out of reach, a member rests at its place.
+function LegsStationary:OnMoveToFailure (me)
+	self.seat = me:LegsPlace ()
+	return self:TryContinue ()
+end
+
 function LegsStationary:Head (me, place)
 	if not self.seat then
 		self.seat = self.order:Seat (me, me:LegsSeats (place, REST_RADIUS), place) or place
@@ -416,8 +514,10 @@ end
 
 -- The way out from at furthest from the threat, beyond it the nearer, and past it, clear of the
 -- room (EXIT_CLEARANCE out from the squad's point, where the map admits it), else the way out
--- itself; with none the map admits, straight away from the threat, nearer each try.
-local function WayOut (me, order, at, admit)
+-- itself, and that way out, leaving out the ways out found unreachable (failed); with none the map
+-- admits, where the retreat search says (LegsWayFrom), else straight away from the threat, nearer
+-- each try.
+local function WayOut (me, order, at, admit, failed)
 	local threat, exits = order.from or order.point, order.exits or {}
 	local ranked = Select.Order (exits, function (a, b)
 		return Geometry.Distance2D (threat, a) - Geometry.Distance2D (at, a)
@@ -425,14 +525,16 @@ local function WayOut (me, order, at, admit)
 	end)
 	for _, i in ipairs (ranked) do
 		local exit = exits [i]
-		local spot = admit (exit)
+		local spot = not failed [exit] and admit (exit)
 		if spot then
 			local hideout = order:Hideout (me, exit, HIDE_APART, function (around) return me:LegsAdmit (around) end)
 			if hideout then return hideout end
 			local past = me:LegsAdmit (exit) (Geometry.Offset2D (exit, order.point, EXIT_CLEARANCE, 0))
-			return past or spot
+			return past or spot, exit
 		end
 	end
+	local way = me:LegsWayFrom (threat, EVACUATE_DISTANCE)
+	if way then return way end
 	for try = 0, TRIES - 1 do
 		local spot = admit (Geometry.Offset2D (at, threat, EVACUATE_DISTANCE / 2 ^ try, 0))
 		if spot then return spot end
@@ -443,9 +545,19 @@ end
 function LegsEvacuate:Head (me, place)
 	if not self.exit then
 		local at = me:LegsAt ()
-		self.exit = WayOut (me, self.order, at, me:LegsAdmit (at)) or place
+		self.failed = self.failed or {}
+		self.exit, self.exitBy = WayOut (me, self.order, at, me:LegsAdmit (at), self.failed)
+		self.exit = self.exit or place
 	end
 	return self.exit, GAIT.RUN
+end
+
+-- Its way out unreachable, a member takes another.
+function LegsEvacuate:OnMoveToFailure ()
+	self.failed = self.failed or {}
+	if self.exitBy then self.failed [self.exitBy] = true end
+	self.exit = nil
+	return self:TryContinue ()
 end
 
 -- Near its leader, where it stands or the spot it last ran to; too far, a spot near the leader
@@ -473,4 +585,42 @@ function LegsRegroup:Update (me)
 	if Geometry.Distance2D (me:LegsAt (), place) <= REGROUP_NEAR then return self:Done ("Regrouped") end
 	me:LegsHeadFor (place, GAIT.RUN)
 	return self:Continue ()
+end
+
+-- Its place out of reach, a member gives up regrouping.
+function LegsRegroup:OnMoveToFailure ()
+	return self:TryDone (Action.RESULT_CRITICAL, "Unreachable")
+end
+
+-- Away from the danger near (L4D2's SurvivorLegsRetreat): to where the retreat search says, else
+-- straight away by the threat's range, running; its spot kept until the threat moves RETREAT_MOVED.
+-- Done RETREAT_CLEAR ranges off, the threat gone, or unseen RETREAT_UNSEEN.
+function LegsRetreat:Update (me)
+	local threat = me:LegsThreat ()
+	if not threat then return self:Done ("Threat is gone") end
+	local at, now = me:LegsAt (), me:Now ()
+	if Geometry.Distance2D (at, threat.at) > RETREAT_CLEAR * threat.range then
+		return self:Done ("Retreated a safe distance")
+	end
+	if threat.visible then
+		self.hiddenSince = nil
+	else
+		self.hiddenSince = self.hiddenSince or now
+		if now - self.hiddenSince >= RETREAT_UNSEEN then return self:Done ("Retreated out of sight of threat") end
+	end
+	if not self.spot or Geometry.Distance2D (threat.at, self.from) > RETREAT_MOVED then
+		self.from = { x = threat.at.x, y = threat.at.y, z = threat.at.z }
+		self.spot = not self.straight and me:LegsWayFrom (threat.at, threat.range)
+			or Geometry.Offset2D (at, threat.at, threat.range, 0)
+	end
+	me:LegsHeadFor (self.spot, GAIT.RUN)
+	return self:Continue ()
+end
+
+-- Its way out unreachable, a retreat goes straight away from the threat; that unreachable too, it
+-- gives up (its orders find it somewhere to be).
+function LegsRetreat:OnMoveToFailure ()
+	if self.straight then return self:TryDone (Action.RESULT_CRITICAL, "No way out") end
+	self.straight, self.spot = true, nil
+	return self:TryContinue ()
 end

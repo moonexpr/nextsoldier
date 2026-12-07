@@ -76,6 +76,8 @@ LoadServer("nextbot2/locomotion/path_delegate.lua")
 -- and the route it follows over the nav mesh, planned in Lua (Path:Compute plans for a NextBot)
 LoadServer("nextbot2/locomotion/nav_route.lua")
 
+-- and where it retreats to from a threat over that mesh (L4D2's RetreatPathBuilder)
+LoadServer("nextbot2/locomotion/retreat_search.lua")
 -- Extensions to GMod's libraries: the nav mesh's sprint jumps and ladders, and Path's
 -- followers calibrated by pursuit mode (each installs itself on the server).
 LoadServer("nextbot2/extensions/nav_ladder.lua")
