@@ -11,10 +11,12 @@
 -- the clock is the caller's, and the areas come through the areasNear port.
 -- The props' parts (docs/navgenplus-obstacles-plan.md §3) its host judges are told every bot,
 -- disabled or not (facts of the floor, not guidance): SetParts (parts, component), parts as
--- wetsands.navsearch's told.parts, plain data, component (id, pos) -> the component under pos
--- in the judged area id, or nil where it has none; Parted (told, start, startPos, goal,
--- goalPos) -> what a compute's path cost takes of them (its spec's parts, start, from, goal,
--- to, refused), nil with none told.
+-- wetsands.navsearch's told.parts, plain data, component (id, pos) -> the component a position
+-- in the judged area id takes (the host's to say: WetSands' the one under it, else the nearest),
+-- nil where the area has none (wholly covered). A told is not plain data: its component is a
+-- function, kept in Lua; only its parts cross to the native cost. Parted (told, start,
+-- startPos, goal, goalPos) -> what a compute's path cost takes of them (its spec's parts,
+-- start, from, goal, to, refused), nil with none told.
 local error, ipairs, pairs, setmetatable, tostring, type = error, ipairs, pairs, setmetatable, tostring, type
 local ANY = wetsands.navsearch.ANY
 local table_remove = table.remove
