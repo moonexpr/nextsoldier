@@ -47,6 +47,9 @@
 -- danger near point its squad should leave (nil for none), LegsThreat() the danger nearest the
 -- member itself ({ at, range (to clear), visible }, or nil), LegsWayFrom(at, range) where the mesh
 -- lets it retreat to from at within range (nextbot2.locomotion.retreat_search's; nil for nowhere),
+-- LegsTeammates() its squad's other members near enough to matter ({ at, visible }s: where each
+-- stands, and whether it has a clear line to it; a member covered by none within reach keeps
+-- closer to its leader, one out of sight of all for GroupIdentity.WORRY_TIME regroups),
 -- LegsRepath() its route asked afresh, LegsRelease() the body let go, LegsContact() whether it is
 -- fighting an enemy now, and LegsSay(line) what it calls out. An order kind of the squad's
 -- (nextsoldier.squad) runs the action it registered (nextsoldier.squad.orders).
@@ -476,9 +479,31 @@ local function PacedGait (me, gait)
 	return SlowerGait (gait, Pace.GaitOf (Pace.Choose (me:LegsPace ())))
 end
 
+-- Whether any of teammates ({ at, visible }s) is in a clear line.
+local function AnyVisible (teammates)
+	for _, teammate in ipairs (teammates) do
+		if teammate.visible then return true end
+	end
+	return false
+end
+
+-- Whether a member with teammates has had none in sight for GroupIdentity.WORRY_TIME (L4D2's
+-- GetTimeSinceAnyFriendVisible): its last touch is kept on the action, and taken as now again
+-- when it regroups, so it waits the worry time before it regroups once more.
+local function LostTouch (self, me)
+	local teammates, now = me:LegsTeammates (), me:Now ()
+	if #teammates == 0 or self.touchAt == nil or AnyVisible (teammates) then
+		self.touchAt = now
+		return false
+	end
+	if not GroupIdentity.OutOfTouch (now - self.touchAt) then return false end
+	self.touchAt = now
+	return true
+end
+
 -- The modes' template: kept to its order and its squad's mode, a member strayed from the point
--- regroups (where its mode does), else heads where its mode says (Head(me, place) -> spot, gait),
--- at that gait or its pace's, the slower.
+-- regroups (where its mode does), as does one that has lost sight of its squad (LostTouch), else
+-- heads where its mode says (Head(me, place) -> spot, gait), at that gait or its pace's, the slower.
 local function OnMode (self, me)
 	local order = self.order
 	if me:LegsOrder () ~= order then return self:Continue () end
@@ -490,6 +515,9 @@ local function OnMode (self, me)
 	if not place then return self:Continue () end
 	if self.regroups and Geometry.Distance2D (me:LegsAt (), order.point) > REGROUP_RANGE then
 		return self:SuspendFor (LegsRegroup:New ({ order = order }), "Strayed")
+	end
+	if self.regroups and LostTouch (self, me) then
+		return self:SuspendFor (LegsRegroup:New ({ order = order }), "Lost sight of the squad")
 	end
 	local spot, gait = self:Head (me, place)
 	me:LegsHeadFor (spot, PacedGait (me, gait))
@@ -589,9 +617,14 @@ function LegsStayClose:Head (me, place)
 	local leader = self.order.leader
 	if not leader or leader == me then return place, GAIT.WALK end
 	local near = leader:LegsAt ()
-	if self.spot and Geometry.Distance2D (self.spot, near) <= STAY_CLOSE_RANGE then return self.spot, self.gait end
 	local at = me:LegsAt ()
-	if Geometry.Distance2D (at, near) <= STAY_CLOSE_RANGE then
+	-- near the leader yet covered by no teammate it can see: closer still (L4D2's coverage count)
+	local teammates = me:LegsTeammates ()
+	local uncovered = #teammates > 0 and GroupIdentity.Coverage (at, teammates) == 0
+	if self.spot and not uncovered and Geometry.Distance2D (self.spot, near) <= STAY_CLOSE_RANGE then
+		return self.spot, self.gait
+	end
+	if not uncovered and Geometry.Distance2D (at, near) <= STAY_CLOSE_RANGE then
 		self.spot, self.gait = at, GAIT.WALK
 	else
 		self.spot = Drawn (me, me:LegsAdmit (near), near, near.z, Side (near, at), 0, STAY_CLOSE_RADIUS) or near

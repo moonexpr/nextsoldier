@@ -857,17 +857,17 @@ function Give (ent, engine, kinds, me, first)
 	return true
 end
 
--- Cohesion, as L4D2's SurvivorTeamSituation keeps it: a member is covered by the friends within
+-- Cohesion, as L4D2's SurvivorTeamSituation keeps it: a member is covered by the teammates within
 -- NEIGHBOR_RANGE it has a clear line to; one with no other member within NEIGHBOR_RANGE is an
 -- orphan, owned by the one member nearest it by travel (so one breaks off to cover it, not all);
--- one out of sight of every friend for WORRY_TIME regroups.
+-- one out of sight of every teammate for WORRY_TIME regroups.
 NEIGHBOR_RANGE, WORRY_TIME = 300, 3
 
--- How many of friends ({ at, visible }s) cover a member standing at at.
-function Coverage (at, friends)
+-- How many of teammates ({ at, visible }s) cover a member standing at at.
+function Coverage (at, teammates)
 	local count = 0
-	for _, friend in ipairs (friends) do
-		if friend.visible and Geometry.Distance (at, friend.at) < NEIGHBOR_RANGE then count = count + 1 end
+	for _, teammate in ipairs (teammates) do
+		if teammate.visible and Geometry.Distance (at, teammate.at) < NEIGHBOR_RANGE then count = count + 1 end
 	end
 	return count
 end
@@ -913,7 +913,7 @@ function OwnedOrphan (me, members, travel)
 	return owned
 end
 
--- Whether a member out of sight of every friend for seconds should regroup.
+-- Whether a member out of sight of every teammate for seconds should regroup.
 function OutOfTouch (seconds)
 	return seconds > WORRY_TIME
 end
