@@ -40,9 +40,15 @@ pub const ON_PICK_UP: usize = 73;
 pub const ON_DROP: usize = 74;
 pub const ON_COMMAND_STRING: usize = 82;
 
-// IContextualQuery's slots, in the vtable at +8.
+// IContextualQuery's slots, in the vtable at +8, in TF2's order (GMod's NextBot is TF2's): the
+// destructor, ShouldPickUp, ShouldHurry, ShouldRetreat, ShouldAttack, IsHindrance,
+// SelectTargetPoint, IsPositionAllowed, SelectMoreDangerousThreat: QUERY_SLOTS of them.
 pub const SHOULD_HURRY: usize = 2;
 pub const SHOULD_RETREAT: usize = 3;
+pub const IS_HINDRANCE: usize = 5;
+/// IsHindrance's blocker when the engine asks whether any hindrance is possible at all
+/// (IS_ANY_HINDRANCE_POSSIBLE: `(CBaseEntity*)0xFFFFFFFF`), before it looks for one.
+pub const ANY_HINDRANCE_POSSIBLE: usize = 0xFFFF_FFFF;
 
 // INextBotEventResponder's OnCommandString, on an INextBot: the event's way in.
 pub const RESPONDER_COMMAND_STRING: usize = 34;

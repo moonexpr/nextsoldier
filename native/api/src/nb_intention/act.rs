@@ -67,6 +67,7 @@ pub enum Hook {
     // IContextualQuery's, those whose slots the binding holds to the binary
     ShouldHurry,
     ShouldRetreat,
+    IsHindrance,
 }
 
 /// An IContextualQuery's answer (QueryResultType).
@@ -315,6 +316,22 @@ pub trait Act {
         let _ = (state, port);
         Answer::Undefined
     }
+
+    /// Whether it should wait for `blocker`, across its path up ahead (the path follower asks
+    /// first whether any hindrance is possible at all, then of each entity in its way).
+    fn is_hindrance(state: Self::State, port: &mut Self::Port, blocker: Hindrance) -> Answer {
+        let _ = (state, port, blocker);
+        Answer::Undefined
+    }
+}
+
+/// What IsHindrance is asked about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hindrance {
+    /// Whether any hindrance is possible at all (IS_ANY_HINDRANCE_POSSIBLE).
+    Any,
+    /// The entity across the path, none for one the engine's list does not hold.
+    Blocker(Option<Entity>),
 }
 
 #[cfg(test)]
