@@ -20,7 +20,7 @@ use crate::nb_intention::main_nextbotplayer::Soldier;
 use crate::nb_player::actors::Kind;
 use crate::nb_player::actors_bind::{adopt_player, player_component, unadopt};
 use crate::nb_player::component::Actor;
-use crate::nb_player::drive::{presses, Angles, Drive, Pan, Sense, Weapon, V3};
+use crate::nb_player::drive::{lifted, presses, Angles, Drive, Pan, Sense, Weapon, V3};
 use crate::nb_player::input::{button_named, OFFSET, SET_BUTTON_SCALE};
 use crate::nb_player::locomotion::PlayerLocomotion;
 use crate::nb_player::posture::PlayerPosture;
@@ -145,6 +145,7 @@ unsafe fn orders_at(l: L) -> (Sense, f32, f64, f64) {
         look_priority: flag(l, t, c"lookPriority"),
         aim: None,
         aim_velocity: [0.0; 3],
+        aim_lift: number(l, t, c"aimLift").unwrap_or(0.0),
         pan,
         aim_radius: number(l, t, c"aimRadius").unwrap_or(0.0),
         chase: number(l, t, c"chase"),
@@ -181,6 +182,7 @@ unsafe fn soldier_at(l: L) -> (usize, usize) {
 /// next: `now` (game time), `interval` (a tick), `speed` (its gait's), `target` (where it is
 /// sent, or nil), `crouchArea`, `jumpArea`, `hop`, `lowBlocked`, `headBlocked`, `doorAhead`,
 /// `look` (or nil) and `lookPriority`, `pan` ({ frequency, damping, pursuit }), `aimRadius`,
+/// `aimLift` (how far above the enemy's centre it aims, or nil: 0),
 /// `chase` and `avoid` (or nil), `fire`, `weapon` ({ automatic, melee, reach, clip, reserve },
 /// or nil). Its locomotion answers `GetRunSpeed` with `speed` from the first.
 pub(crate) unsafe extern "C-unwind" fn drive(l: L) -> c_int {
@@ -278,7 +280,7 @@ pub(crate) unsafe fn upkeep(intention: usize, entity: usize) {
             .filter(|&enemy| vision.visible(enemy) && vision.recognized(enemy, driven.now));
         if let Some(estimate) = engaged.and_then(|enemy| vision.estimate(enemy, driven.now)) {
             let moving = estimate.velocity;
-            sense.aim = Some(estimate.position);
+            sense.aim = Some(lifted(estimate.position, sense.aim_lift));
             sense.aim_velocity = [
                 moving[0] - velocity[0],
                 moving[1] - velocity[1],

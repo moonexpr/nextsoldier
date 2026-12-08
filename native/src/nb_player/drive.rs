@@ -118,6 +118,9 @@ pub struct Sense {
     pub aim: Option<V3>,
     /// How fast that moves, relative to the eye.
     pub aim_velocity: V3,
+    /// How far above that centre it aims ([`lifted`]): its head, where a sniper has a clear line to
+    /// it; 0 its centre.
+    pub aim_lift: f64,
     /// Its hand.
     pub pan: Pan,
     /// The enemy's width, half across.
@@ -130,6 +133,11 @@ pub struct Sense {
     pub fire: bool,
     /// What it holds, or nothing.
     pub weapon: Option<Weapon>,
+}
+
+/// The point it aims at: an enemy's `centre` raised by `lift`.
+pub fn lifted(centre: V3, lift: f64) -> V3 {
+    [centre[0], centre[1], centre[2] + lift]
 }
 
 /// A tick's command.
@@ -543,6 +551,7 @@ mod tests {
             look_priority: false,
             aim: None,
             aim_velocity: [0.0; 3],
+            aim_lift: 0.0,
             pan: PAN,
             aim_radius: 0.0,
             chase: None,
@@ -1268,6 +1277,27 @@ mod tests {
                 keys.reload
             ),
             (true, true, true, true, false)
+        );
+    }
+
+    #[test]
+    fn test_lifted_raises_the_centre_by_the_lift() {
+        assert_eq!(lifted([10.0, 20.0, 30.0], 28.0), [10.0, 20.0, 58.0]);
+        assert_eq!(lifted(EAST, 0.0), EAST);
+    }
+
+    #[test]
+    fn test_command_aims_at_the_lifted_point() {
+        let mut lifted_sense = aiming(EAST);
+        lifted_sense.aim_lift = 28.0;
+        lifted_sense.aim = Some(lifted(EAST, lifted_sense.aim_lift));
+        let level = Drive::new().command(0.0, TICK, &aiming(EAST));
+        let raised = Drive::new().command(0.0, TICK, &lifted_sense);
+        assert!(
+            raised.pitch < level.pitch,
+            "aimed higher: {} vs {}",
+            raised.pitch,
+            level.pitch
         );
     }
 }
