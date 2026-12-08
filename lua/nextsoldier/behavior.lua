@@ -99,8 +99,8 @@ module ("nextsoldier.behavior")
 --     follower asks my orders whether to wait for it (IsHindrance)
 --   Repath(): plan my way to my MoveTo target afresh from where I stand
 --     (my own path between waypoints, not the route)
---   Scope(level) -> whether the gun in my hand is at that zoom (0: unscoped), its zoom
---     stepped toward it as its scope key would (a sniper's); false for a gun with no scope
+--   Scope(level) -> whether the gun in my hand is at that zoom or deeper (0: unscoped), its
+--     zoom stepped toward it as its scope key would (a sniper's); false for a gun with no scope
 --   Mark(kind, detail, to): tell whoever debugs me that my orders stepped
 --     in on my movement (a features.nbdebug.model MARK_* kind), what happened,
 --     and where I am sent (nil: nowhere)
