@@ -12,41 +12,42 @@ nextsoldier = nextsoldier or {}
 -- nextsoldier): gmsv_nextsoldier adds TacticalMonitor, ScenarioMonitor and NextLegs to NextBot2's
 -- engine (required before it, by nextbot2/sh_init.lua) and publishes their constructors at
 -- nextsoldier.engine, or that table refused, saying why.
-if SERVER and util.IsBinaryModuleInstalled("nextsoldier") then require("nextsoldier") end
+if SERVER and util.IsBinaryModuleInstalled ("nextsoldier") then require ("nextsoldier") end
 
-local function Load(path)
+local function Load (path)
 	-- TODO(Claude): Only send what the client absolutely needs to know about. Clients do not need the entire library available as this may result in system tampering.
-	if SERVER then AddCSLuaFile(path) end
-	include(path)
+	if SERVER then AddCSLuaFile (path) end
+	include (path)
 end
 
-if SERVER then AddCSLuaFile("nextsoldier/sh_init.lua") end
+if SERVER then AddCSLuaFile ("nextsoldier/sh_init.lua") end
 
-Load("nextsoldier/host.lua")
+Load ("nextsoldier/host.lua")
 
-Load("nextsoldier/body/gestures.lua")
-Load("nextsoldier/body/responserules.lua")
-Load("nextsoldier/body/weapons.lua")
+Load ("nextsoldier/body/gestures.lua")
+Load ("nextsoldier/body/responserules.lua")
+Load ("nextsoldier/body/weapons.lua")
 
-Load("nextsoldier/behavior.lua")
-Load("nextsoldier/behavior/ctfbot.lua")
+Load ("nextsoldier/behavior.lua")
+Load ("nextsoldier/behavior/ctfbot.lua")
 -- the squad above the leggings: the seam they look up its kinds of order in first, then its radio,
 -- interactions and behaviours, each registering what it adds
-Load("nextsoldier/squad/orders.lua")
-Load("nextsoldier/behavior/group_identity.lua")
-Load("nextsoldier/behavior/gib_behaviors.lua")
-Load("nextsoldier/behavior/pace.lua")
-Load("nextsoldier/behavior/danger.lua")
-Load("nextsoldier/squad/comms/radio.lua")
-Load("nextsoldier/squad/interactions/director.lua")
-Load("nextsoldier/squad/interactions/command.lua")
-Load("nextsoldier/squad/behaviors/legs.lua")
-Load("nextsoldier/squad/behaviors/assault.lua")
-Load("nextsoldier/squad/behaviors/ambush.lua")
-Load("nextsoldier/squad/behaviors/occupy.lua")
-Load("nextsoldier/squad/behaviors/fortify.lua")
-Load("nextsoldier/squad/behaviors/member.lua")
+Load ("nextsoldier/squad/orders.lua")
+Load ("nextsoldier/behavior/group_identity.lua")
+Load ("nextsoldier/behavior/gib_behaviors.lua")
+Load ("nextsoldier/behavior/pace.lua")
+Load ("nextsoldier/behavior/danger.lua")
+Load ("nextsoldier/squad/comms/radio.lua")
+Load ("nextsoldier/squad/interactions/director.lua")
+Load ("nextsoldier/squad/interactions/command.lua")
+Load ("nextsoldier/squad/behaviors/legs.lua")
+Load ("nextsoldier/squad/behaviors/assault.lua")
+Load ("nextsoldier/squad/behaviors/ambush.lua")
+Load ("nextsoldier/squad/behaviors/occupy.lua")
+Load ("nextsoldier/squad/behaviors/fortify.lua")
+Load ("nextsoldier/squad/behaviors/snipe.lua")
+Load ("nextsoldier/squad/behaviors/member.lua")
 
 -- Every action NextSoldier registers answers its families' responders (action_registry.Responders):
 -- one that does not is refused here, at load, naming it, before any soldier runs it
-action_registry.Check()
+action_registry.Check ()

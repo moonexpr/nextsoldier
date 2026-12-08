@@ -173,8 +173,10 @@ function LegsWait:OnLegsRelease (_, holder)
 	return self:TryContinue ()
 end
 
--- Every other legs action, held: suspended for a wait, resumed where it was once released.
-function Legs:OnLegsHold (_, holder)
+-- Every other legs action, held: it lets the body go to the main tree's action holding it, and is
+-- suspended for a wait, resumed where it was once released (its route asked afresh: OnResume).
+function Legs:OnLegsHold (me, holder)
+	me:LegsRelease ()
 	return self:TrySuspendFor (LegsWait:New ({ holders = { [holder] = true } }), Action.RESULT_IMPORTANT, "Held")
 end
 
