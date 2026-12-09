@@ -13,7 +13,8 @@
 --                 gamemode's, as any player's; its class hears of them
 --   its life      a player's: alive while the player is (IsAlive), each life begun again
 --                 (Reset, from PlayerSpawn), hurt (OnInjured) and killed (OnKilled, OnDeath) by
---                 the game's own hooks, which hand it the damage
+--                 the game's own hooks, which hand it the damage; told after the game has done
+--                 each (OnHurt from PlayerHurt, OnDied from PlayerDeath)
 --   components    its locomotion, body and vision answer the engine from its actors
 --                 (Actor(kind), nextbot2.player.actors), which keep what it means to do on
 --                 self.state.{loco, body, vision}
@@ -168,13 +169,13 @@ function PLAYER:Initialize ()
 	self:ActorComponents (engine)
 	local root = self:RootAction ()
 	if engine.Insert then
-		engine.Insert (self, root, self)
+		if root then engine.Insert (self, root, self) end
 		local legs = self:LegsAction ()
 		if legs then engine.InsertGroup (self, legs, self) end
 		self.state.debug = Action.DebugNpc (self, engine.Stack, engine.GroupStack)
 	else
 		self.state.unbound = engine.refused or "nextbot2.engine is not bound"
-		self.state.root = { action = root }
+		self.state.root = root and { action = root }
 	end
 end
 
@@ -213,7 +214,8 @@ end
 function PLAYER:Actor (kind) return Actors.DEFAULTS [kind] end
 
 -- Its behaviour (PLAYER.Behavior), one per bot: a class whose root takes more than its name
--- returns its own.
+-- returns its own, and one whose mode inserts each life's tree itself (engine.End, then
+-- engine.Insert: the AI war's soldiers) returns none, so none is in the way.
 function PLAYER:RootAction () return Registry.New (self.Behavior) end
 
 -- Its legs' first action (PLAYER.Legs), or none: a class whose legs take more than a name (a
@@ -469,6 +471,11 @@ function PLAYER:OnLost (ent) end
 function PLAYER:OnComputePath (from, to, ladder) return nil end
 function PLAYER:OnUpdateAnimation () return nil end
 function PLAYER:OnDeath (dmg) end
+-- After the game has done it (PlayerHurt, PlayerDeath), where OnInjured (EntityTakeDamage) and
+-- OnKilled (DoPlayerDeath) come before: hurt, only by damage the game let through; dead, among the
+-- death hooks, in no order of theirs.
+function PLAYER:OnHurt (attacker, healthLeft, damage) end
+function PLAYER:OnDied (inflictor, attacker) end
 function PLAYER:OnStuck () end
 -- A console command run as it, before any other hears it: true when the class handled it.
 function PLAYER:OnCommand (name, args, argStr) return nil end

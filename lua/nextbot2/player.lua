@@ -154,6 +154,15 @@ local HOOKS =
 		local bot = Bot (ply)
 		if bot then bot:OnKilled (dmg) end
 	end,
+	-- after the game has done it: damage it let through, and the death among the death hooks
+	PlayerHurt = function (ply, attacker, healthLeft, damage)
+		local bot = Bot (ply)
+		if bot then bot:OnHurt (attacker, healthLeft, damage) end
+	end,
+	PlayerDeath = function (ply, inflictor, attacker)
+		local bot = Bot (ply)
+		if bot then bot:OnDied (inflictor, attacker) end
+	end,
 	Think = function ()
 		local now = current.Now ()
 		for ply in pairs (bots) do
