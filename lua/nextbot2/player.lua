@@ -46,7 +46,8 @@ local bots = setmetatable ({}, { __mode = "k" })
 -- Classes
 
 -- Registers class under name; Base names its base (none: the root's own). A name registered
--- again is replaced, so a reloaded class takes effect for bots made after.
+-- again is replaced, so a reloaded class takes effect for bots made after, and for those already
+-- made once it is refreshed (Refresh).
 function Register (name, class)
 	if type (name) ~= "string" then error ("a class is registered by a name, not " .. tostring (name), 2) end
 	if type (class) ~= "table" then error ("class " .. name .. " is not a table", 2) end
@@ -113,6 +114,27 @@ function Attach (ply, name)
 	bots [ply] = name
 	ply:Initialize ()
 	return ply
+end
+
+-- A class registered again (its file reloaded) reaches the live bots of it: its methods, base
+-- first, go in each one's entity table again, over the ones Attach put there; what is each bot's
+-- own (its profile's copies, its state) is kept, and Initialize does not run again. How many.
+function Refresh (name)
+	local chain = Chain (name)
+	Get (name)
+	local count = 0
+	for ply, class in pairs (bots) do
+		if class == name then
+			local own = ply:GetTable ()
+			for i = #chain, 1, -1 do
+				for key, value in pairs (chain [i]) do
+					if type (value) == "function" then own [key] = value end
+				end
+			end
+			count = count + 1
+		end
+	end
+	return count
 end
 
 -- A bot of the class named, called botName, a regular player in the game: nil when the game made
