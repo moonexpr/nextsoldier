@@ -23,9 +23,8 @@ if SERVER and util.IsBinaryModuleInstalled("nextbot2") then require("nextbot2") 
 
 -- The actions a NextBot's engine runs, registered by name as player classes are
 -- (base_nextbot2's ENT.Behavior and ENT.Legs): a global, before the action contract
--- registers its root.
-if SERVER then AddCSLuaFile("includes/modules/action_registry.lua") end
-require("action_registry")
+-- registers its root. The server's alone: no client runs a bot's actions.
+if not CLIENT then require("action_registry") end
 
 -- The live bots on this base, which others' noises reach; and, read through its metatable so
 -- it is no key among them, ACTIVE_TARGET: how many agents active at once NextBot2 is built and
@@ -33,8 +32,10 @@ require("action_registry")
 -- Nothing is refused past it.
 nextbot2.bots = nextbot2.bots or setmetatable({}, { __mode = "k", __index = { ACTIVE_TARGET = 32 } })
 
+-- A file clients run too: only what a client's own files read (it draws bots, hears their steps,
+-- shows the nb2_* view), since clients simulate no bot's brain and what is sent them can be read
+-- and tampered with there (tests/nextbot2_client_files_test.lua holds the list).
 local function Load(path)
-	-- TODO(Claude): Only send what the client absolutely needs to know about. Clients do not need the entire library available as this may result in system tampering.
 	if SERVER then AddCSLuaFile(path) end
 	include(path)
 end
@@ -55,9 +56,9 @@ if SERVER then AddCSLuaFile("nextbot2/sh_init.lua") end
 
 Load("nextbot2/host.lua")
 
-Load("nextbot2/world.lua")
-Load("nextbot2/world/doors.lua")
-Load("nextbot2/world/portal.lua")
+LoadServer("nextbot2/world.lua")
+LoadServer("nextbot2/world/doors.lua")
+LoadServer("nextbot2/world/portal.lua")
 LoadServer("nextbot2/world/annotations.lua")
 -- GMod's nav mesh as the Lua planners' port (nav_route, retreat_search)
 LoadServer("nextbot2/world/navmesh_port.lua")
@@ -66,9 +67,9 @@ LoadServer("nextbot2/world/navmesh_port.lua")
 -- the twin's contract), else its Lua twin, on the server alone: no client reads it.
 if not (nextbot2.body and nextbot2.body.attention) then LoadServer("nextbot2/body/attention.lua") end
 Load("nextbot2/body/gaze.lua")
-Load("nextbot2/body/area_exposure.lua")
+LoadServer("nextbot2/body/area_exposure.lua")
 Load("nextbot2/body/noise.lua")
-Load("nextbot2/body/player_body.lua")
+LoadServer("nextbot2/body/player_body.lua")
 LoadServer("nextbot2/body/sentences.lua")
 LoadServer("nextbot2/body/melee_interval.lua")
 LoadServer("nextbot2/body/watching.lua")
@@ -86,18 +87,18 @@ LoadServer("nextbot2/locomotion/retreat_search.lua")
 LoadServer("nextbot2/extensions/nav_ladder.lua")
 LoadServer("nextbot2/extensions/nav_area.lua")
 LoadServer("nextbot2/extensions/navmesh.lua")
-Load("nextbot2/extensions/pursuit.lua")
+LoadServer("nextbot2/extensions/pursuit.lua")
 LoadServer("nextbot2/extensions/path.lua")
 -- A physics flyer's locomotion, the binary's flight on its physics box, on pursuit's modes
 LoadServer("nextbot2/locomotion/flight.lua")
 
-Load("nextbot2/senses.lua")
+LoadServer("nextbot2/senses.lua")
 LoadServer("nextbot2/senses/sight.lua")
 
 Load("nextbot2/behavior.lua")
-Load("nextbot2/behavior/intention.lua")
-Load("nextbot2/behavior/battery.lua")
-Load("nextbot2/behavior/action.lua")
+LoadServer("nextbot2/behavior/intention.lua")
+LoadServer("nextbot2/behavior/battery.lua")
+LoadServer("nextbot2/behavior/action.lua")
 
 -- The debug layer (nb2_*, and a context menu on every bot): its rules and wire on both realms,
 -- its controller on the server, its view and menu on clients

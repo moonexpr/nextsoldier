@@ -75,7 +75,12 @@ batteries, [docs/batteries.md](docs/batteries.md).
    (`native/nextsoldier/src/engine/open.rs`).
 3. The loader then includes the Lua collections. The native `attention`, if
    present, is used in place of its Lua twin
-   ([sh_init.lua L42-L51](lua/nextsoldier/sh_init.lua#L42-L51)).
+   ([sh_init.lua L42-L51](lua/nextsoldier/sh_init.lua#L42-L51)). Most files
+   load by `LoadServer`, on the server alone: clients simulate no bot's brain.
+   Only what a client's own files read loads by `Load`, sent to clients and run
+   there: the two hosts, gaze, noise, `nextbot2.behavior`'s queries and the
+   nb2_* view's model and wire. `action_registry` and its check are the
+   server's too.
 
 Clients always run Lua. The binary is server-only and win64-only. The Linux
 build loads but does not bind ([unbound.rs](native/src/engine/unbound.rs#L1-L7)).
