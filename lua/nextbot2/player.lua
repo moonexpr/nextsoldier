@@ -13,8 +13,11 @@
 -- A class is a table registered by name (Register), its Base another's name; the root of them all
 -- is base_nextbot_player. Its file is in a nextbots/ folder (LoadFolders): an addon's
 -- lua/nextbots/, a gamemode's <folder>/entities/nextbots/, beside its entities/ and weapons/ but
--- not an entity's: a class to a file (<class>.lua) or to a folder (<class>/: init.lua, shared.lua,
--- cl_init.lua), run with the global BOT its table and registered under its name. A bot is made of one
+-- not an entity's: a class to a file (<class>.lua) or to a folder (<class>/init.lua and what it
+-- includes), run with the global BOT its table and registered under its name. A brain is the
+-- server's alone: clients simulate no bot's brain, so this module, its parts and its classes run on
+-- the server and nothing of them is sent; a class that draws something on clients sends its own
+-- files from its init.lua, as any addon does. A bot is made of one
 -- (Create), or an existing bot player made one (Attach), on a server where the binary has
 -- given bot players an intention (player.CreateNextBot2), else a plain bot player run from Lua
 -- alone. Either is a regular player in the game: its team, spawns, health, loadout and death are
@@ -48,17 +51,16 @@ ROOT_CLASS = "base_nextbot_player"
 -- own folder, beside its entities/ and weapons/.
 FOLDER = "nextbots/"
 GAMEMODE_FOLDER = "/entities/nextbots/"
--- A folder class's files, by realm, laid out as GMod lays out a folder of Lua it loads: what the
--- server runs, what both do, what a client runs.
-FILES = { server = "init.lua", shared = "shared.lua", client = "cl_init.lua" }
+-- The file a folder class runs, as a folder entity's server runs its init.lua.
+INIT = "init.lua"
 -- The global a class's files fill while they run: the brain's class.
 GLOBAL = "BOT"
 
--- What the folders are read through, GMod's own on the server and a client:
+-- What the folders are read through, GMod's own on the server:
 --   Find(dir) -> the files, then the folders, in dir (a LUA path ending in /: file.Find(dir .. "*",
 --     "LUA"))
---   Include(path) runs a file (include); Send(path) sends it to clients (AddCSLuaFile)
-LOADER = Port.New ("NextBotPlayer folders", { "Find", "Include", "Send" })
+--   Include(path) runs a file (include)
+LOADER = Port.New ("NextBotPlayer folders", { "Find", "Include" })
 
 -- The installed services are read as nextbot2.player.current.
 
@@ -134,33 +136,28 @@ local function Contains (list, wanted)
 	return false
 end
 
--- The file that runs a class in realm ("server" or "client"), and whether the server sends it
--- first; nil when the class has none for the realm. A folder's init.lua sends its client files
--- itself; a file of its own, or a folder's shared.lua alone, is sent here.
-local function Entry (loader, root, name, realm)
+-- The file that runs a class: its own file, or its folder's init.lua. A name both a file and a
+-- folder, or a folder without init.lua, is refused.
+local function Entry (loader, root, name)
 	local files, folders = loader.Find (root)
 	local file, folder = Contains (files, name .. ".lua"), Contains (folders, name)
 	if file and folder then
 		error ("NextBotPlayer class " .. name .. " is both " .. root .. name .. ".lua and " .. root .. name .. "/", 3)
 	end
-	if file then return root .. name .. ".lua", true end
+	if file then return root .. name .. ".lua" end
 	if not folder then error ("no NextBotPlayer class " .. name .. " in " .. root, 3) end
 	local dir = root .. name .. "/"
-	local own = loader.Find (dir)
-	local first = realm == "server" and FILES.server or FILES.client
-	if Contains (own, first) then return dir .. first, false end
-	if Contains (own, FILES.shared) then return dir .. FILES.shared, true end
-	return nil
+	if not Contains (loader.Find (dir), INIT) then
+		error ("NextBotPlayer class " .. name .. " has no " .. dir .. INIT .. " to run", 3)
+	end
+	return dir .. INIT
 end
 
--- Loads the class name in root for realm ("server" or "client") through loader (LOADER): its file
--- run with BOT a fresh table (its Folder the class's path from the LUA root), then registered under
--- name and refreshed in its live bots' brains (Refresh), BOT given back as it was. The class, or nil
--- when it has no file for the realm.
-function LoadClass (loader, root, name, realm)
-	local path, send = Entry (loader, root, name, realm)
-	if not path then return nil end
-	if send and realm == "server" then loader.Send (path) end
+-- Loads the class name in root through loader (LOADER): its file run with BOT a fresh table (its
+-- Folder the class's path from the LUA root), then registered under name and refreshed in its live
+-- bots' brains (Refresh), BOT given back as it was. The class.
+function LoadClass (loader, root, name)
+	local path = Entry (loader, root, name)
 	local previous = G [GLOBAL]
 	local class = { Folder = root .. name }
 	G [GLOBAL] = class
@@ -185,15 +182,16 @@ local function Names (loader, root)
 	return names
 end
 
--- Loads every class in the folders (Roots) for realm ("server" or "client") through loader
--- (LOADER), in order and each folder's in name order; a class's base is read when the class is
--- used (Get), so a class may come before it. The names loaded, in order.
-function LoadFolders (loader, gamemode, realm)
+-- Loads every class in the folders (Roots) through loader (LOADER), in order and each folder's in
+-- name order; a class's base is read when the class is used (Get), so a class may come before it.
+-- The names loaded, in order.
+function LoadFolders (loader, gamemode)
 	LOADER:Check (loader)
 	local loaded = {}
 	for _, root in ipairs (Roots (gamemode)) do
 		for _, name in ipairs (Names (loader, root)) do
-			if LoadClass (loader, root, name, realm) then loaded [#loaded + 1] = name end
+			LoadClass (loader, root, name)
+			loaded [#loaded + 1] = name
 		end
 	end
 	return loaded

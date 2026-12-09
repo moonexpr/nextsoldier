@@ -15,7 +15,7 @@
 local Player = nextbot2.player
 -- base_nextbot2's locomotion model, whose rules a bot player steers by as base_nextbot2's own
 -- bodies do: a server's alone (no client walks a bot).
-local Model = not CLIENT and include ("entities/base_nextbot2/locomotion/sv_model.lua") or nil
+local Model = include ("entities/base_nextbot2/locomotion/sv_model.lua")
 local G, setmetatable = _G, setmetatable
 module ("nextbot2.player.actors")
 
