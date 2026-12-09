@@ -5,11 +5,16 @@
 -- (base_nextbot_player's ComposeUserCmd), bound or not. It climbs no higher than a stair step
 -- (it does not jump) and falls no further than its profile's death drop.
 --
---   ply:WalkTo(goal) -> its route's points, or nil (WalkStatus UNREACHABLE)
---   ply:WalkStatus() -> MOVING, REACHED, STUCK (path_delegate's), UNREACHABLE, or nil (sent
+--   brain:WalkTo(me, goal) -> its route's points, or nil (WalkStatus UNREACHABLE)
+--   brain:WalkStatus(me) -> MOVING, REACHED, STUCK (path_delegate's), UNREACHABLE, or nil (sent
 --     nowhere, or its walk ended by a death or a new life)
+-- where brain is the bot's (nextbot2.player.Brain(me)) and me the player.
 --
--- Its console commands (InstallCommands), for superadmins and the server's console:
+-- Its file is a folder of init.lua alone in NextBot2's nextbots/: the server's, no client has it.
+-- Its constants are its class's fields (nextbot2.player.Get("nextbot_walker").UNREACHABLE).
+--
+-- Its console commands (InstallCommands, which NextBot2 calls once the folders are loaded), for
+-- superadmins and the server's console:
 --   nb2_walker_add [name]       a walker in the game
 --   nb2_walker_goto [x y z]     every walker sent to the point, else where its caller looks
 local Player = nextbot2.player
@@ -17,35 +22,39 @@ local Registry = action_registry
 local PathDelegate = nextbot2.locomotion.path_delegate
 local Route = nextbot2.locomotion.nav_route
 local NavmeshPort = nextbot2.world.navmesh_port
-local G, ipairs, tonumber = _G, ipairs, tonumber
-module ("nextbot2.player.nextbot_walker")
+local G, ipairs, pairs, tonumber = _G, ipairs, pairs, tonumber
 
 -- Its class's name, and its root's.
-NAME = "nextbot_walker"
-ROOT_NAME = "NextBotWalker"
+local NAME = "nextbot_walker"
+local ROOT_NAME = "NextBotWalker"
+BOT.NAME, BOT.ROOT_NAME = NAME, ROOT_NAME
 
 -- No route to where it was sent.
-UNREACHABLE = "unreachable"
+local UNREACHABLE = "unreachable"
+BOT.UNREACHABLE = UNREACHABLE
 
 -- How far below a straight walk's line the floor is looked for under it.
-FOOTING_DROP = 64
+local FOOTING_DROP = 64
+BOT.FOOTING_DROP = FOOTING_DROP
 
 -- How far from a point the mesh's area under it is looked for (navmesh.GetNearestNavArea's).
-AREA_REACH = 200
+local AREA_REACH = 200
+BOT.AREA_REACH = AREA_REACH
 
-local PLAYER = { Base = Player.ROOT_CLASS, Behavior = ROOT_NAME }
-CLASS = PLAYER
+BOT.Base = Player.ROOT_CLASS
+BOT.Behavior = ROOT_NAME
 
 -------------------------------------------------------------------------------
 -- Its root: base_nextbot_player's, then a tick of its walk.
 
 local Base = Registry.Get ("NextBotPlayer")
 local Root = Registry.Register (ROOT_NAME, {}, "NextBotPlayer")
-ROOT = Root
+BOT.ROOT = Root
 
 function Root:Update (me, interval)
 	Base.Update (self, me, interval)
-	if me:IsAlive () then me:UpdateWalk (Player.current.Now ()) end
+	local brain = Player.Brain (me)
+	if brain:IsAlive (me) then brain:UpdateWalk (me, Player.current.Now ()) end
 	return self:Continue ()
 end
 
@@ -53,17 +62,17 @@ end
 -- Its walk
 
 -- The nav mesh as nav_route's port: GMod's navmesh, on the server (nextbot2.world.navmesh_port).
-function PLAYER:NavMesh ()
+function BOT:NavMesh (me)
 	return NavmeshPort.MeshPort (G.navmesh, G.Vector, AREA_REACH)
 end
 
 -- Whether a straight walk from `from` to `to` is clear for its hull, lifted a step, with a floor
 -- all along it (path_delegate's Footing).
-function PLAYER:WalkClear (from, to)
+function BOT:WalkClear (me, from, to)
 	local util, Vector = G.util, G.Vector
 	local step = self.LocomotionDefaults.StepHeight
 	local up = Vector (0, 0, step)
-	local mins, maxs = self:GetHull ()
+	local mins, maxs = me:GetHull ()
 	local hull = util.TraceHull (
 		{
 			start = Vector (from.x, from.y, from.z) + up,
@@ -71,7 +80,7 @@ function PLAYER:WalkClear (from, to)
 			mins = mins,
 			maxs = maxs - up,
 			mask = G.MASK_PLAYERSOLID,
-			filter = self
+			filter = me
 		}
 	)
 	if hull.Hit then return false end
@@ -81,7 +90,7 @@ function PLAYER:WalkClear (from, to)
 				start = Vector (p.x, p.y, p.z + step),
 				endpos = Vector (p.x, p.y, p.z - FOOTING_DROP),
 				mask = G.MASK_PLAYERSOLID,
-				filter = self
+				filter = me
 			}
 		)
 		if not floor.Hit then return false end
@@ -90,39 +99,40 @@ function PLAYER:WalkClear (from, to)
 end
 
 -- The point it makes for on its way from pos to point: its locomotion's steering.
-function PLAYER:WalkSteer (pos, point)
-	local way = self:Actor ("locomotion"):Steer (self, pos, point)
+function BOT:WalkSteer (me, pos, point)
+	local way = self:ActorOf (me, "locomotion"):Steer (me, pos, point)
 	return way
 end
 
--- What its path delegate asks of it.
-function PLAYER:PathWalker ()
-	local me = self
-	return {
+-- What its path delegate asks of it: the player's position, its brain's walk and its locomotion.
+function BOT:PathWalker (me)
+	local brain = self
+	return
+	{
 		Position = function () return me:GetPos () end,
-		Clear = function (_, from, to) return me:WalkClear (from, to) end,
-		Steer = function (_, pos, point) return me:WalkSteer (pos, point) end,
-		Approach = function (_, point) me:Actor ("locomotion"):Approach (me, point) end
+		Clear = function (_, from, to) return brain:WalkClear (me, from, to) end,
+		Steer = function (_, pos, point) return brain:WalkSteer (me, pos, point) end,
+		Approach = function (_, point) brain:ActorOf (me, "locomotion"):Approach (me, point) end
 	}
 end
 
-function PLAYER:WalkTo (goal)
+function BOT:WalkTo (me, goal)
 	local state, profile = self.state, self.LocomotionDefaults
 	local limits = { climb = profile.StepHeight, drop = profile.DeathDropHeight }
-	local points = Route.Plan (self:NavMesh (), self:GetPos (), goal, limits)
+	local points = Route.Plan (self:NavMesh (me), me:GetPos (), goal, limits)
 	state.loco.goal = nil
 	if not points then
 		state.walk, state.walked = nil, UNREACHABLE
 		return nil
 	end
-	state.walk, state.walked = PathDelegate.New (points, self:PathWalker ()), PathDelegate.MOVING
+	state.walk, state.walked = PathDelegate.New (points, self:PathWalker (me)), PathDelegate.MOVING
 	return points
 end
 
-function PLAYER:WalkStatus () return self.state.walked end
+function BOT:WalkStatus (me) return self.state.walked end
 
 -- A tick of its walk: over (reached or stuck), it stops.
-function PLAYER:UpdateWalk (now)
+function BOT:UpdateWalk (me, now)
 	local state = self.state
 	local walk = state.walk
 	if not walk then return end
@@ -132,16 +142,14 @@ function PLAYER:UpdateWalk (now)
 end
 
 -- A death, or a new life, ends its walk.
-local function Halt (self) self.state.walk, self.state.walked = nil, nil end
+local function Halt (brain) brain.state.walk, brain.state.walked = nil, nil end
 
-function PLAYER:OnDeath (dmg) Halt (self) end
+function BOT:OnDeath (me, dmg) Halt (self) end
 
-function PLAYER:OnSpawn ()
-	Player.Get (Player.ROOT_CLASS).OnSpawn (self)
+function BOT:OnSpawn (me)
+	Player.Get (Player.ROOT_CLASS).OnSpawn (self, me)
 	Halt (self)
 end
-
-Player.Register (NAME, PLAYER)
 
 -------------------------------------------------------------------------------
 -- Console commands
@@ -154,7 +162,8 @@ local function Walkers ()
 	return list
 end
 
-COMMANDS = {}
+local COMMANDS = {}
+BOT.COMMANDS = COMMANDS
 
 function COMMANDS.nb2_walker_add (ply, args, tell)
 	local name = args [1] or ("Walker " .. (#Walkers () + 1))
@@ -183,7 +192,7 @@ function COMMANDS.nb2_walker_goto (ply, args, tell)
 	end
 	local walkers, routed = Walkers (), 0
 	for _, bot in ipairs (walkers) do
-		if bot:WalkTo (goal) then routed = routed + 1 end
+		if Player.Brain (bot):WalkTo (bot, goal) then routed = routed + 1 end
 	end
 	tell (ply, "nb2_walker_goto: " .. routed .. " of " .. #walkers .. " walkers have a route")
 end
@@ -191,8 +200,8 @@ end
 -- Adds each command (add: concommand.Add's), run only for a caller allowed(ply), its answers
 -- told to the caller (tell(ply, text)). The server's console calls with no player (GMod's NULL
 -- entity), which reaches a command as nil.
-function InstallCommands (add, allowed, tell)
-	for name, run in G.pairs (COMMANDS) do
+function BOT.InstallCommands (add, allowed, tell)
+	for name, run in pairs (COMMANDS) do
 		add (name, function (ply, _, args)
 			if not allowed (ply) then return end
 			if ply ~= nil and ply.IsValid and not ply:IsValid () then ply = nil end

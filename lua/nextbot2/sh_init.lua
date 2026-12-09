@@ -125,9 +125,6 @@ Load("nextbot2/player.lua")
 Load("nextbot2/player/usercmd.lua")
 Load("nextbot2/player/commands.lua")
 Load("nextbot2/player/actors.lua")
-Load("nextbot2/player/base_nextbot_player.lua")
--- the bot player any gamemode can put in the game, walking where it is sent (nb2_walker_*)
-LoadServer("nextbot2/player/nextbot_walker.lua")
 
 -- What its bots reach the game through, on the server: the engine's bot players where the binary
 -- is bound, else plain ones run from Lua alone
@@ -140,11 +137,26 @@ if SERVER then
 		RunConCommand = concommand.Run,
 		AddHook = hook.Add,
 	})
-	nextbot2.player.nextbot_walker.InstallCommands(
-		concommand.Add,
-		function(ply) return not IsValid(ply) or ply:IsSuperAdmin() end,
-		function(ply, text)
-			if IsValid(ply) then ply:PrintMessage(HUD_PRINTCONSOLE, text) else print(text) end
-		end
-	)
 end
+
+-- The bot player classes, in the nextbots/ folders as entities are in entities/ (an addon's
+-- lua/nextbots/, the gamemode's and its bases' <folder>/entities/nextbots/), loaded once the
+-- gamemode is up, which says which folders are its own: base_nextbot_player, the root of them all,
+-- and nextbot_walker, the bot player any gamemode can put in the game (nb2_walker_*), among them.
+-- A folder scan, as GMod's own of entities/, where NextBot2's own files are each a line above.
+hook.Add("Initialize", "nextbot2.player", function()
+	nextbot2.player.LoadFolders({
+		Find = function(dir) return file.Find(dir .. "*", "LUA") end,
+		Include = include,
+		Send = AddCSLuaFile,
+	}, gmod.GetGamemode(), SERVER and "server" or "client")
+	if SERVER then
+		nextbot2.player.Get("nextbot_walker").InstallCommands(
+			concommand.Add,
+			function(ply) return not IsValid(ply) or ply:IsSuperAdmin() end,
+			function(ply, text)
+				if IsValid(ply) then ply:PrintMessage(HUD_PRINTCONSOLE, text) else print(text) end
+			end
+		)
+	end
+end)
