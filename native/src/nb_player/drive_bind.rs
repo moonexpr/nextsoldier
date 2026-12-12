@@ -294,7 +294,7 @@ pub(crate) unsafe fn upkeep(intention: usize, entity: usize) {
     driven.posture.set_crouched(keys.crouch);
     let turned = [cmd.pitch as f32, cmd.yaw as f32, 0.0];
     if turned[0] != was.pitch || turned[1] != was.yaw {
-        let set: unsafe extern "win64" fn(usize, *const [f32; 3]) =
+        let set: unsafe extern "C" fn(usize, *const [f32; 3]) =
             std::mem::transmute(b.set_eye_angles);
         set(entity, &turned);
     }
@@ -302,7 +302,7 @@ pub(crate) unsafe fn upkeep(intention: usize, entity: usize) {
         let input = (entity + OFFSET) as *mut u8;
         if *(input as *const usize) == vtable {
             let slot = |n: usize| *(*(input as *const *const usize)).add(n);
-            let scale: unsafe extern "win64" fn(*mut u8, f32, f32) =
+            let scale: unsafe extern "C" fn(*mut u8, f32, f32) =
                 std::mem::transmute(slot(SET_BUTTON_SCALE));
             scale(input, keys.forward as f32, keys.right as f32);
             for (name, wanted) in [
@@ -316,11 +316,11 @@ pub(crate) unsafe fn upkeep(intention: usize, entity: usize) {
                     continue;
                 };
                 if wanted {
-                    let press: unsafe extern "win64" fn(*mut u8, f32) =
+                    let press: unsafe extern "C" fn(*mut u8, f32) =
                         std::mem::transmute(slot(button.press));
                     press(input, -1.0);
                 } else {
-                    let release: unsafe extern "win64" fn(*mut u8) =
+                    let release: unsafe extern "C" fn(*mut u8) =
                         std::mem::transmute(slot(button.release));
                     release(input);
                 }

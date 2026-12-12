@@ -21,13 +21,6 @@ const COMPARES_TEAM_ANY: [u8; 4] = [0x41, 0x83, 0xFE, 0xFE];
 /// `and ecx, 0x3fff`, `shr edx, 14`: GetEntity's decoding of the handle.
 const HANDLE_MASK: [u8; 6] = [0x81, 0xE1, 0xFF, 0x3F, 0x00, 0x00];
 const HANDLE_SERIAL: [u8; 3] = [0xC1, 0xEA, HANDLE_INDEX_BITS as u8];
-/// `lea rax, [rcx + 0xc]; ret`: the last known position, a field.
-const RETURNS_POSITION: [u8; 5] = x86::returns_address_of(KNOWN_LAST_POSITION);
-/// `movss xmm0, [rcx + 0x260]; ret` and `movss [rcx + 0x260], xmm1; ret`.
-const GETS_RANGE: [u8; 9] = x86::returns_float_at(VISION_RANGE);
-const SETS_RANGE: [u8; 9] = x86::stores_float_at(VISION_RANGE, x86::XMM1);
-/// `mov al, 1; ret`: IBody's head is always steady, as it never turns.
-const ALWAYS_YES: [u8; 3] = [0xB0, 0x01, 0xC3];
 const CODE_BYTES: usize = 400;
 
 fn contains(code: &[u8], wanted: &[u8]) -> bool {
@@ -63,11 +56,13 @@ fn holds(class: &str, slot: usize, ok: bool, what: &str) -> Result<(), String> {
 }
 
 pub fn read(image: &Image) -> Result<Components, String> {
+    nextbot2_api::memory::platform::ported("a NextBot's vision and body")?;
     let vision = slots_of(image, VISION_CLASS, VISION_SLOTS)?;
     let lua_vision = slots_of(image, LUA_VISION_CLASS, LUA_VISION_SLOTS)?;
     let body = slots_of(image, BODY_CLASS, BODY_SLOTS)?;
     slots_of(image, LUA_BODY_CLASS, BODY_SLOTS)?;
     let known = slots_of(image, KNOWN_CLASS, KNOWN_SLOTS)?;
+    let only = |function: usize, instruction: &[u8]| image.is_only(function, &[instruction]);
     let v = |slot| code(image, &vision, slot);
     let pairs = [
         (VISION_ABLE_TO_SEE, VISION_IN_FOV, "sees an entity"),
@@ -102,26 +97,32 @@ pub fn read(image: &Image) -> Result<Components, String> {
     holds(
         KNOWN_CLASS,
         KNOWN_POSITION,
-        image.code(known[KNOWN_POSITION], RETURNS_POSITION.len()) == Some(&RETURNS_POSITION[..]),
+        // `lea rax, [this + 0xc]; ret`: the last known position, a field
+        only(known[KNOWN_POSITION], &x86::address_of(KNOWN_LAST_POSITION)),
         "returns its position",
     )?;
-    let range = |slot, wanted: &[u8]| image.code(lua_vision[slot], wanted.len()) == Some(wanted);
+    // `movss xmm0, [this + 0x260]; ret` and `movss [this + 0x260], range; ret`
+    let range = |slot: usize, wanted: &[u8]| only(lua_vision[slot], wanted);
     holds(
         LUA_VISION_CLASS,
         VISION_MAX_RANGE,
-        range(VISION_MAX_RANGE, &GETS_RANGE),
+        range(VISION_MAX_RANGE, &x86::load_float(VISION_RANGE)),
         "reads its range",
     )?;
     holds(
         LUA_VISION_CLASS,
         VISION_SET_MAX_RANGE,
-        range(VISION_SET_MAX_RANGE, &SETS_RANGE),
+        range(
+            VISION_SET_MAX_RANGE,
+            &x86::store_float(VISION_RANGE, x86::FIRST_FLOAT),
+        ),
         "sets its range",
     )?;
     holds(
         BODY_CLASS,
         BODY_HEAD_STEADY,
-        image.code(body[BODY_HEAD_STEADY], ALWAYS_YES.len()) == Some(&ALWAYS_YES[..]),
+        // answering true and nothing else: IBody's head is always steady, as it never turns
+        only(body[BODY_HEAD_STEADY], x86::TRUE),
         "is a stub: the head is ours",
     )?;
     let lua_vision = image
@@ -205,6 +206,8 @@ mod tests {
     }
 
     #[test]
+    // MSVC's reading: this part refuses on linux64 until it is read from GCC's code
+    #[cfg(not(engine = "linux64"))]
     fn test_read_refuses_an_image_without_the_classes_by_name() {
         let image = Image::new(0x1_8000_0000, crate::memory::image::Abi::Msvc, vec![]);
         let why = read(&image).unwrap_err();

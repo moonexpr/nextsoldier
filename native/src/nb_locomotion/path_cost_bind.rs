@@ -52,19 +52,19 @@ use std::sync::OnceLock;
 
 /// The engine's functions as the binding calls them: win64's ABI where there is a binding; a
 /// stand-in elsewhere, where none is ever set.
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(engine_bound)]
 mod abi {
-    pub type GetArea = unsafe extern "win64" fn(std::ffi::c_int) -> *const u8;
-    pub type HeightChange = unsafe extern "win64" fn(*const u8, *const u8) -> f32;
+    pub type GetArea = unsafe extern "C" fn(std::ffi::c_int) -> *const u8;
+    pub type HeightChange = unsafe extern "C" fn(*const u8, *const u8) -> f32;
 }
-#[cfg(not(all(windows, target_arch = "x86_64")))]
+#[cfg(not(engine_bound))]
 mod abi {
     pub type GetArea = unsafe extern "C" fn(std::ffi::c_int) -> *const u8;
     pub type HeightChange = unsafe extern "C" fn(*const u8, *const u8) -> f32;
 }
 
 /// The engine's areas as the binding read them: GMod's getter, the engine's rise, the fields.
-#[cfg_attr(not(all(windows, target_arch = "x86_64")), allow(dead_code))]
+#[cfg_attr(not(engine_bound), allow(dead_code))]
 pub(crate) struct Direct {
     get_area: abi::GetArea,
     pub(crate) height_change: abi::HeightChange,
@@ -79,7 +79,7 @@ static DIRECT: OnceLock<Result<Direct, String>> = OnceLock::new();
 ///
 /// # Safety
 /// `base` is server.dll's load address, the layout read from that same image.
-#[cfg_attr(not(all(windows, target_arch = "x86_64")), allow(dead_code))]
+#[cfg_attr(not(engine_bound), allow(dead_code))]
 pub(crate) unsafe fn set_direct(base: usize, layout: Result<AreaLayout, String>) {
     let direct = layout.map(|layout| Direct {
         get_area: std::mem::transmute::<usize, abi::GetArea>(base + layout.get_area),

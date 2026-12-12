@@ -282,9 +282,14 @@ impl<'a> Image<'a> {
     }
 
     /// The C function of the Lua method `name`, as an RVA: its entry in a class's static
-    /// table holds a pointer to its name, an empty string, then the function.
+    /// table holds a pointer to its name, an empty string, then the function. MSVC stores the
+    /// tables in the image; GCC fills them as the library loads, so only a loaded server.so's
+    /// image has them.
     pub fn lua_method(&self, name: &str) -> Option<usize> {
         const FUNCTION_AFTER_NAME: usize = 16;
+        if self.abi == Abi::Itanium {
+            return self.lua_methods(name).into_iter().next();
+        }
         let wanted = [b"\0", name.as_bytes(), b"\0"].concat();
         for s in self.data() {
             let bytes = s.bytes;
@@ -337,6 +342,16 @@ impl<'a> Image<'a> {
         found
     }
 
+    /// Whether the function at `rva` is nothing but `instructions` and a return, as the
+    /// engine's compiler writes one (`x86::is_only`): a getter, a setter, a stub.
+    pub fn is_only(&self, rva: usize, instructions: &[&[u8]]) -> bool {
+        // a function near the image's end is shorter than the span: read what there is
+        (1..=crate::memory::x86::ONLY_SPAN)
+            .rev()
+            .find_map(|len| self.code(rva, len))
+            .is_some_and(|code| crate::memory::x86::is_only(code, instructions))
+    }
+
     /// The bytes at `rva`, for checking what a function does.
     pub fn code(&self, rva: usize, len: usize) -> Option<&[u8]> {
         self.read(rva, len)
@@ -346,11 +361,14 @@ impl<'a> Image<'a> {
     /// NUL too), in any section.
     pub fn strings(&self, text: &str) -> Vec<usize> {
         let needle: Vec<u8> = text.bytes().chain(std::iter::once(0)).collect();
+        // GNU ld keeps a string that ends another as that one's tail, so in an ELF nothing
+        // need come before it
+        let tails = self.abi == Abi::Itanium;
         let mut found = Vec::new();
         for s in &self.sections {
             let bytes = s.bytes;
             for at in 1..bytes.len().saturating_sub(needle.len()) {
-                if bytes[at - 1] == 0 && bytes[at..].starts_with(&needle) {
+                if (tails || bytes[at - 1] == 0) && bytes[at..].starts_with(&needle) {
                     found.push(s.rva + at);
                 }
             }
@@ -391,6 +409,27 @@ impl<'a> Image<'a> {
         self.code(rva, len)
             .is_some_and(|code| lea_targets(code, rva).contains(&target))
     }
+
+    /// Whether the `len` bytes of code at `rva` call or jump to `target` (an RVA), as a
+    /// derived class's destructor passes on to its base's.
+    pub fn passes_on_to(&self, rva: usize, len: usize, target: usize) -> bool {
+        self.code(rva, len)
+            .is_some_and(|code| relative_targets(code, rva).contains(&target))
+    }
+}
+
+/// Where the relative calls and jumps in `code`, found at `rva`, land (RVAs): `call rel32`
+/// (0xE8) and `jmp rel32` (0xE9), the displacement from the instruction's end. A scan, as
+/// `lea_targets` is.
+pub fn relative_targets(code: &[u8], rva: usize) -> Vec<usize> {
+    code.windows(5)
+        .enumerate()
+        .filter(|(_, w)| w[0] == 0xE8 || w[0] == 0xE9)
+        .map(|(at, w)| {
+            let relative = i32::from_le_bytes([w[1], w[2], w[3], w[4]]);
+            (rva as i64 + at as i64 + 5 + relative as i64) as usize
+        })
+        .collect()
 }
 
 /// The addresses (RVAs) the RIP-relative `lea`s in `code`, found at `rva`, load: `lea r64,
@@ -417,6 +456,9 @@ pub fn lea_targets(code: &[u8], rva: usize) -> Vec<usize> {
 /// under CrossOver; none on a machine with neither, and those tests pass without reading it.
 #[cfg(test)]
 pub(crate) fn server_dll() -> Option<Vec<u8>> {
+    if cfg!(engine = "linux64") {
+        return None;
+    }
     if let Ok(path) = std::env::var("NEXTSOLDIER_SERVER_DLL") {
         return Some(
             std::fs::read(&path).unwrap_or_else(|e| panic!("NEXTSOLDIER_SERVER_DLL {path}: {e}")),
@@ -429,6 +471,35 @@ pub(crate) fn server_dll() -> Option<Vec<u8>> {
         ))
         .ok()
     })
+}
+
+/// The server binary of the engine this build is for, when this machine has it: win64's
+/// server.dll (`server_dll`) or linux64's server.so (`elf::server_so`), for the tests that
+/// hold what was read to the binary itself. They pass without it.
+#[cfg(test)]
+pub(crate) enum ServerBinary {
+    Pe(Vec<u8>),
+    Elf(crate::memory::elf::Elf, Vec<u8>),
+}
+
+#[cfg(test)]
+impl ServerBinary {
+    pub(crate) fn find() -> Option<Self> {
+        if let Some(file) = crate::memory::elf::server_so() {
+            let (elf, loaded) = crate::memory::elf::map(&file).expect("server.so is an ELF");
+            return Some(Self::Elf(elf, loaded));
+        }
+        server_dll().map(Self::Pe)
+    }
+
+    /// The binary laid out as loaded. An ELF's is the file's alone: what its static
+    /// constructors write at load (GMod's Lua method tables) is not in it.
+    pub(crate) fn image(&self) -> Image<'_> {
+        match self {
+            Self::Pe(bytes) => Image::parse(bytes, None).expect("server.dll is a PE"),
+            Self::Elf(elf, loaded) => elf.image(loaded, crate::memory::elf::FILE_BASE),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -548,10 +619,10 @@ mod tests {
     /// The server's own binary, when this machine has it: what the layout was read from.
     #[test]
     fn the_servers_binary_has_the_classes_the_engine_binding_needs() {
-        let Some(bytes) = server_dll() else {
+        let Some(binary) = ServerBinary::find() else {
             return;
         };
-        let image = Image::parse(&bytes, None).unwrap();
+        let image = binary.image();
         let action = image.vtables(crate::memory::layout::ACTION_CLASS).unwrap();
         assert_eq!(
             image.slots(action[0].0).len(),
@@ -565,10 +636,12 @@ mod tests {
             .vtables(crate::memory::layout::INTENTION_CLASS)
             .unwrap();
         let first = image.slots(intention[0].0)[crate::memory::layout::FIRST_CONTAINED];
-        assert_eq!(
-            image.code(first, 5),
-            Some(&crate::memory::layout::RETURNS_BEHAVIOR[..])
-        );
+        assert!(image.is_only(
+            first,
+            &[&crate::memory::x86::load_qword(
+                crate::memory::layout::INTENTION_BEHAVIOR
+            )]
+        ));
         let bot = image.vtables(crate::memory::layout::BOT_CLASS).unwrap();
         assert_eq!(bot[1].1, crate::memory::layout::INEXTBOT_OFFSET);
         assert!(image
@@ -584,10 +657,12 @@ mod tests {
             .unwrap();
         let slots = image.slots(base[0].0);
         assert_eq!(slots.len(), crate::memory::layout::INTENTION_SLOTS);
-        assert_eq!(
-            image.code(slots[crate::memory::layout::COMPONENT_GET_BOT], 5),
-            Some(&crate::memory::layout::RETURNS_BOT[..])
-        );
+        assert!(image.is_only(
+            slots[crate::memory::layout::COMPONENT_GET_BOT],
+            &[&crate::memory::x86::load_qword(
+                crate::memory::layout::COMPONENT_BOT
+            )]
+        ));
         assert_eq!(base[1].1, crate::memory::layout::INTENTION_QUERY);
         assert_eq!(
             image
@@ -596,6 +671,13 @@ mod tests {
                 .len(),
             2
         );
+    }
+
+    #[test]
+    fn test_relative_targets_reads_calls_and_jumps_from_their_ends() {
+        // call +0x10 at 0x1000, then jmp -0x20 at 0x1005
+        let code = [0xE8, 0x10, 0, 0, 0, 0xE9, 0xE0, 0xFF, 0xFF, 0xFF];
+        assert_eq!(relative_targets(&code, 0x1000), [0x1015, 0xFEA]);
     }
 
     #[test]

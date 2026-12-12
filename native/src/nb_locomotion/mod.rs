@@ -10,7 +10,7 @@ pub mod group;
 pub mod nextbot_flight;
 pub mod node_routes;
 pub mod path_compute;
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(engine_bound)]
 pub(crate) mod path_compute_bind;
 pub mod path_cost;
 pub(crate) mod path_cost_bind;

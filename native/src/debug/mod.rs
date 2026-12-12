@@ -3,5 +3,5 @@
 
 #[cfg(feature = "probe")]
 pub mod probe;
-#[cfg(all(windows, target_arch = "x86_64", feature = "probe"))]
+#[cfg(all(engine_bound, feature = "probe"))]
 pub(crate) mod probe_bind;

@@ -11,15 +11,32 @@
 //! of ours they are called on, and with Action's own destructor. `check` holds a running
 //! binary to that, slot by slot, before the binding is made.
 
+use crate::memory::image::Image;
 use crate::memory::layout::{
-    ACTION_SLOTS, DESTRUCTOR, GET_NAME, INITIAL_CONTAINED, ON_COMMAND_STRING, ON_END, ON_RESUME,
-    ON_START, ON_SUSPEND, UPDATE,
+    ACTION_SLOTS, DESTRUCTOR, GET_NAME, INITIAL_CONTAINED, ON_COMMAND_STRING, ON_CONTACT, ON_END,
+    ON_IGNITE, ON_INJURED, ON_KILLED, ON_LAND_ON_GROUND, ON_LEAVE_GROUND, ON_LOST_SIGHT,
+    ON_NAV_AREA_CHANGED, ON_OTHER_KILLED, ON_RESUME, ON_SIGHT, ON_START, ON_STUCK, ON_SUSPEND,
+    ON_UNSTUCK, UPDATE,
 };
+use nextbot2_api::memory::platform::DELETING_DESTRUCTOR;
 
 /// CLuaBehaviour's handlers, which call the bot's `NEXTBOT` hooks: OnLeaveGround,
 /// OnLandOnGround, OnContact, OnStuck, OnUnStuck, OnIgnite, OnInjured, OnKilled,
 /// OnOtherKilled, OnSight (OnEntitySight), OnLostSight (OnEntitySightLost), OnNavAreaChanged.
-pub const LUA_HANDLERS: [usize; 12] = [51, 52, 53, 56, 57, 62, 63, 64, 65, 66, 67, 71];
+pub const LUA_HANDLERS: [usize; 12] = [
+    ON_LEAVE_GROUND,
+    ON_LAND_ON_GROUND,
+    ON_CONTACT,
+    ON_STUCK,
+    ON_UNSTUCK,
+    ON_IGNITE,
+    ON_INJURED,
+    ON_KILLED,
+    ON_OTHER_KILLED,
+    ON_SIGHT,
+    ON_LOST_SIGHT,
+    ON_NAV_AREA_CHANGED,
+];
 
 /// The rest of what CLuaBehaviour overrides: its name, and its OnStart and Update, which call
 /// `BehaveStart` and `BehaveUpdate`. The root answers these itself.
@@ -38,11 +55,67 @@ pub const OURS: [usize; 9] = [
     ON_COMMAND_STRING,
 ];
 
-/// Holds CLuaBehaviour's slots (`root`) to Action<CLuaNextBot>'s (`action`), both as read
-/// from the binary: as many, and differing exactly at the handlers and lifecycle read above.
-/// A GMod update that overrides any other slot, or gives CLuaBehaviour a destructor of its
-/// own (fields to free), is refused by name, so the binding is not made over it.
-pub fn check(action: &[usize], root: &[usize]) -> Result<(), String> {
+/// How far into a destructor of CLuaBehaviour's its pass to Action's is looked for: it sets
+/// its two vtables first (0x1A bytes in GMod's linux64 build 27328237, 0x21 when it frees).
+const DESTRUCTOR_SCAN: usize = 0x30;
+
+/// Whether CLuaBehaviour destroys nothing of its own, by its slots (`root`) and Action's
+/// (`action`) as read from `image`. MSVC gives a class with nothing to destroy its base's
+/// destructor, so the slot is Action's own. Under Itanium every class has its own pair, which
+/// set its vtables and pass on to the base's complete one: each must reach Action's.
+pub fn destroys_as_action(image: &Image, action: &[usize], root: &[usize]) -> bool {
+    let (Some(&base), Some(complete), Some(deleting)) = (
+        action.get(DESTRUCTOR),
+        root.get(DESTRUCTOR),
+        root.get(DELETING_DESTRUCTOR),
+    ) else {
+        return false;
+    };
+    if DELETING_DESTRUCTOR == DESTRUCTOR {
+        return *complete == base;
+    }
+    [complete, deleting]
+        .iter()
+        .all(|own| image.passes_on_to(**own, DESTRUCTOR_SCAN, base))
+}
+
+/// The longest function `folded` reads as one of Action's stubs (they are 0x26 bytes in
+/// GMod's linux64 build 27328237: an EventDesiredResult of "continue" written and returned).
+const STUB_SPAN: usize = 0x40;
+
+/// The function at `rva` to its return, if it is short and position-independent: no call,
+/// jump or RIP-relative load, whose bytes would mean something else at another address.
+fn stub<'a>(image: &'a Image, rva: usize) -> Option<&'a [u8]> {
+    let code = image.code(rva, STUB_SPAN)?;
+    let body = &code[..=code.iter().position(|byte| *byte == 0xC3)?];
+    let fixed = crate::memory::image::relative_targets(body, rva).is_empty()
+        && crate::memory::image::lea_targets(body, rva).is_empty();
+    fixed.then_some(body)
+}
+
+/// CLuaBehaviour's slots (`root`) with each that is byte for byte Action's own function
+/// (`action`) given as Action's. CLuaBehaviour's source overrides every event to GMod's
+/// `OnDrop`, most with the base's own body: MSVC's linker folds those into the base's, so
+/// win64's vtable shows only the overrides that do something, and GCC's keeps a copy of each,
+/// which this folds as that linker does.
+pub fn folded(image: &Image, action: &[usize], root: &[usize]) -> Vec<usize> {
+    root.iter()
+        .zip(action)
+        .map(
+            |(own, base)| match (stub(image, *own), stub(image, *base)) {
+                (Some(a), Some(b)) if a == b => *base,
+                _ => *own,
+            },
+        )
+        .collect()
+}
+
+/// Holds CLuaBehaviour's slots (`root`, `folded`) to Action<CLuaNextBot>'s (`action`), both
+/// as read from the binary: as many, and differing exactly at the handlers and lifecycle read above.
+/// A GMod update that overrides any other slot, or gives CLuaBehaviour something of its own
+/// to destroy (`destroys_as_action` is false: fields to free), is refused by name, so the
+/// binding is not made over it.
+pub fn check(action: &[usize], root: &[usize], destroys_as_action: bool) -> Result<(), String> {
     if action.len() != ACTION_SLOTS || root.len() != ACTION_SLOTS {
         return Err(format!(
             "CLuaBehaviour has {} slots and Action<CLuaNextBot> {}, not {ACTION_SLOTS}",
@@ -50,10 +123,10 @@ pub fn check(action: &[usize], root: &[usize]) -> Result<(), String> {
             action.len()
         ));
     }
-    if root[DESTRUCTOR] != action[DESTRUCTOR] {
+    if !destroys_as_action {
         return Err("CLuaBehaviour has a destructor of its own: it has fields".into());
     }
-    for slot in 0..ACTION_SLOTS {
+    for slot in DELETING_DESTRUCTOR + 1..ACTION_SLOTS {
         let expected = LUA_HANDLERS.contains(&slot) || LUA_LIFECYCLE.contains(&slot);
         let overridden = root[slot] != action[slot];
         if overridden != expected {
@@ -83,7 +156,6 @@ pub fn compose(root: &[usize], ours: &[(usize, usize)]) -> Box<[usize]> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::memory::image::Image;
     use crate::memory::layout::{
         ACTION_CLASS, INTENTION_CLASS, INTENTION_RESET, RESET_SCAN, ROOT_CLASS,
     };
@@ -101,36 +173,38 @@ mod tests {
     #[test]
     fn test_check_accepts_clua_behaviour_as_read() {
         let (action, root) = read();
-        assert_eq!(check(&action, &root), Ok(()));
+        assert_eq!(check(&action, &root, true), Ok(()));
     }
 
     #[test]
     fn test_check_refuses_a_slot_overridden_since() {
         let (action, mut root) = read();
         root[ON_END] = 0xDEAD;
-        let why = check(&action, &root).unwrap_err();
+        let why = check(&action, &root, true).unwrap_err();
         assert!(why.contains(&format!("overrides slot {ON_END}")), "{why}");
     }
 
     #[test]
     fn test_check_refuses_a_handler_no_longer_overridden() {
         let (action, mut root) = read();
-        root[63] = action[63];
-        let why = check(&action, &root).unwrap_err();
-        assert!(why.contains("no longer overrides slot 63"), "{why}");
+        root[ON_INJURED] = action[ON_INJURED];
+        let why = check(&action, &root, true).unwrap_err();
+        assert!(
+            why.contains(&format!("no longer overrides slot {ON_INJURED}")),
+            "{why}"
+        );
     }
 
     #[test]
     fn test_check_refuses_a_destructor_of_its_own() {
-        let (action, mut root) = read();
-        root[DESTRUCTOR] = 0xBEEF;
-        assert!(check(&action, &root).unwrap_err().contains("fields"));
+        let (action, root) = read();
+        assert!(check(&action, &root, false).unwrap_err().contains("fields"));
     }
 
     #[test]
     fn test_check_refuses_another_count() {
         let (action, root) = read();
-        assert!(check(&action, &root[..ACTION_SLOTS - 1]).is_err());
+        assert!(check(&action, &root[..ACTION_SLOTS - 1], true).is_err());
     }
 
     #[test]
@@ -160,16 +234,16 @@ mod tests {
     /// intention's Reset is what builds one (what unloading leans on).
     #[test]
     fn test_check_holds_against_the_servers_binary() {
-        let Some(bytes) = crate::memory::image::server_dll() else {
+        let Some(binary) = crate::memory::image::ServerBinary::find() else {
             return;
         };
-        let image = Image::parse(&bytes, None).unwrap();
+        let image = binary.image();
         let action = image.vtables(ACTION_CLASS).unwrap();
         let root = image.vtables(ROOT_CLASS).unwrap();
-        assert_eq!(
-            check(&image.slots(action[0].0), &image.slots(root[0].0)),
-            Ok(())
-        );
+        let (action_slots, root_slots) = (image.slots(action[0].0), image.slots(root[0].0));
+        let plain = destroys_as_action(&image, &action_slots, &root_slots);
+        let root_slots = folded(&image, &action_slots, &root_slots);
+        assert_eq!(check(&action_slots, &root_slots, plain), Ok(()));
         let intention = image.vtables(INTENTION_CLASS).unwrap();
         // main_nextbot copies all of it for a bot's legs
         assert_eq!(
@@ -276,7 +350,7 @@ mod tests {
         let image = Image::parse(&bytes, None).unwrap();
         let mut handles = Vec::new();
         for class in [
-            ".?AVCBaseEntity@@",
+            crate::memory::layout::BASE_ENTITY_CLASS,
             crate::memory::layout::BOT_CLASS,
             crate::memory::layout::PLAYER_CLASS,
         ] {

@@ -13,10 +13,11 @@
 //! engine, never across one: a hook that re-enters the binding (a Lua hook calling
 //! engine.Event) finds nothing held.
 
+use crate::engine::module::{self, Library};
 use crate::memory::action_layout::ActionLayout;
 use crate::memory::hook::{guard, Swap};
-use crate::memory::image::Image;
 use crate::memory::layout::*;
+use crate::memory::x86;
 use crate::nb_body::look::{Angles, Kind as SourceKind, Look, Point, Priority, Source, Tuning};
 use crate::nb_intention::kinds::{self, Kinds};
 use crate::nb_intention::main_nextbot::{self, Legs};
@@ -32,6 +33,8 @@ use nextbot2_api::engine::interface::{
     self, ActionFields, Engine, Kind, EVENT_MARK, KEY, NATIVE_KIND, REGISTRY, UNBOUND,
 };
 use nextbot2_api::engine::lift;
+use nextbot2_api::memory::platform::{self, Destructors};
+use nextbot2_api::{install_destructor, sret};
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
@@ -48,10 +51,6 @@ const DEFAULTS: &CStr = c"nextbot2.engine.defaults";
 /// The function engine.Observe was given, in the registry: told each action's start, end,
 /// suspension and resumption, with why.
 const OBSERVER: &CStr = c"nextbot2.engine.observer";
-
-extern "system" {
-    fn GetModuleHandleA(name: *const c_char) -> *mut c_void;
-}
 
 pub(crate) struct Binding {
     pub(crate) lua: L,
@@ -81,7 +80,7 @@ pub(crate) struct Binding {
     observing: Cell<bool>,
     pub(crate) player_vtable: usize,
     pub(crate) base_intention_vtable: usize,
-    pub(crate) base_intention_destructor: usize,
+    pub(crate) base_intention_destructor: Destructors,
     pub(crate) player_intention: Box<[usize]>,
     pub(crate) intention_update: usize,
     pub(crate) set_eye_angles: usize,
@@ -108,7 +107,7 @@ pub(crate) struct Binding {
     /// CLuaNextBotIntention's slots with the legs' over them (main_nextbot::install).
     npc_intention: Box<[usize]>,
     /// CLuaNextBotIntention's own destructor, which a bot with legs ends by.
-    pub(crate) intention_destructor: usize,
+    pub(crate) intention_destructor: Destructors,
     event: RefCell<Option<EventCall>>,
     /// Where an Action's fields are: compiled, or as a gamedata file moves them (action_layout).
     pub(crate) action: ActionLayout,
@@ -627,15 +626,14 @@ unsafe fn event_result(
 
 // The hooks, in the engine's calling convention ---------------------------------------
 
-unsafe extern "win64" fn destructor(this: *mut LuaAction, flags: u32) -> *mut LuaAction {
+/// Our actions' destructor, as MSVC calls one: `install_destructor!` fits it to the engine's.
+unsafe fn destructor(this: *mut LuaAction, flags: u32) -> *mut LuaAction {
     guarded("Action destructor", || destroy_action(this, flags), || this)
 }
 
 unsafe fn destroy_action(this: *mut LuaAction, flags: u32) -> *mut LuaAction {
     let b = binding();
-    let original: unsafe extern "win64" fn(*mut LuaAction, u32) -> *mut LuaAction =
-        std::mem::transmute(b.original_destructor);
-    original(this, 0);
+    platform::destroy_in_place(b.original_destructor, this as usize);
     let (l, id) = (b.lua, tail(this).id);
     let top = (api().gettop)(l);
     push_actions(l);
@@ -657,7 +655,7 @@ unsafe fn destroy_action(this: *mut LuaAction, flags: u32) -> *mut LuaAction {
     this
 }
 
-unsafe extern "win64" fn get_name(this: *mut LuaAction) -> *const c_char {
+unsafe extern "C" fn get_name(this: *mut LuaAction) -> *const c_char {
     guarded(
         "GetName",
         || {
@@ -673,49 +671,53 @@ unsafe extern "win64" fn get_name(this: *mut LuaAction) -> *const c_char {
     )
 }
 
-unsafe extern "win64" fn on_start(
-    this: *mut LuaAction,
-    ret: *mut ActionResult,
-    _me: *mut c_void,
-    prior: *mut Action,
-) -> *mut ActionResult {
-    let result = guarded(
-        "OnStart",
-        || {
-            let from = crate::nb_intention::outcome::started_from(this.cast(), prior);
-            observe(this, "start", tail(this).entered, from);
-            action_result(this, c"OnStart", |l| {
-                push_table(l, prior);
-                1
-            })
-        },
-        || Outcome::Continue.action_result(),
-    );
-    ret.write(result);
-    ret
+sret! {
+    unsafe fn on_start(
+        this: *mut LuaAction,
+        ret: *mut ActionResult,
+        _me: *mut c_void,
+        prior: *mut Action,
+    ) -> *mut ActionResult {
+        let result = guarded(
+            "OnStart",
+            || {
+                let from = crate::nb_intention::outcome::started_from(this.cast(), prior);
+                observe(this, "start", tail(this).entered, from);
+                action_result(this, c"OnStart", |l| {
+                    push_table(l, prior);
+                    1
+                })
+            },
+            || Outcome::Continue.action_result(),
+        );
+        ret.write(result);
+        ret
+    }
 }
 
-unsafe extern "win64" fn update(
-    this: *mut LuaAction,
-    ret: *mut ActionResult,
-    _me: *mut c_void,
-    interval: f32,
-) -> *mut ActionResult {
-    let result = guarded(
-        "Update",
-        || {
-            action_result(this, c"Update", |l| {
-                (api().pushnumber)(l, interval as f64);
-                1
-            })
-        },
-        || Outcome::Continue.action_result(),
-    );
-    ret.write(result);
-    ret
+sret! {
+    unsafe fn update(
+        this: *mut LuaAction,
+        ret: *mut ActionResult,
+        _me: *mut c_void,
+        interval: f32,
+    ) -> *mut ActionResult {
+        let result = guarded(
+            "Update",
+            || {
+                action_result(this, c"Update", |l| {
+                    (api().pushnumber)(l, interval as f64);
+                    1
+                })
+            },
+            || Outcome::Continue.action_result(),
+        );
+        ret.write(result);
+        ret
+    }
 }
 
-unsafe extern "win64" fn on_end(this: *mut LuaAction, _me: *mut c_void, next: *mut Action) {
+unsafe extern "C" fn on_end(this: *mut LuaAction, _me: *mut c_void, next: *mut Action) {
     if tail(this).ended {
         return;
     }
@@ -735,55 +737,59 @@ unsafe extern "win64" fn on_end(this: *mut LuaAction, _me: *mut c_void, next: *m
     )
 }
 
-unsafe extern "win64" fn on_suspend(
-    this: *mut LuaAction,
-    ret: *mut ActionResult,
-    _me: *mut c_void,
-    other: *mut Action,
-) -> *mut ActionResult {
-    let result = guarded(
-        "OnSuspend",
-        || {
-            observe(this, "suspend", tail(this).leaving, other);
-            action_result(this, c"OnSuspend", |l| {
-                push_table(l, other);
-                1
-            })
-        },
-        || Outcome::Continue.action_result(),
-    );
-    ret.write(result);
-    ret
+sret! {
+    unsafe fn on_suspend(
+        this: *mut LuaAction,
+        ret: *mut ActionResult,
+        _me: *mut c_void,
+        other: *mut Action,
+    ) -> *mut ActionResult {
+        let result = guarded(
+            "OnSuspend",
+            || {
+                observe(this, "suspend", tail(this).leaving, other);
+                action_result(this, c"OnSuspend", |l| {
+                    push_table(l, other);
+                    1
+                })
+            },
+            || Outcome::Continue.action_result(),
+        );
+        ret.write(result);
+        ret
+    }
 }
 
-unsafe extern "win64" fn on_resume(
-    this: *mut LuaAction,
-    ret: *mut ActionResult,
-    _me: *mut c_void,
-    other: *mut Action,
-) -> *mut ActionResult {
-    let result = guarded(
-        "OnResume",
-        || {
-            // why what covered it is done: its reason for leaving
-            let why = if ours(other) {
-                tail(other.cast()).leaving
-            } else {
-                Reason::NONE
-            };
-            observe(this, "resume", why, other);
-            action_result(this, c"OnResume", |l| {
-                push_table(l, other);
-                1
-            })
-        },
-        || Outcome::Continue.action_result(),
-    );
-    ret.write(result);
-    ret
+sret! {
+    unsafe fn on_resume(
+        this: *mut LuaAction,
+        ret: *mut ActionResult,
+        _me: *mut c_void,
+        other: *mut Action,
+    ) -> *mut ActionResult {
+        let result = guarded(
+            "OnResume",
+            || {
+                // why what covered it is done: its reason for leaving
+                let why = if ours(other) {
+                    tail(other.cast()).leaving
+                } else {
+                    Reason::NONE
+                };
+                observe(this, "resume", why, other);
+                action_result(this, c"OnResume", |l| {
+                    push_table(l, other);
+                    1
+                })
+            },
+            || Outcome::Continue.action_result(),
+        );
+        ret.write(result);
+        ret
+    }
 }
 
-unsafe extern "win64" fn initial_contained(this: *mut LuaAction, _me: *mut c_void) -> *mut Action {
+unsafe extern "C" fn initial_contained(this: *mut LuaAction, _me: *mut c_void) -> *mut Action {
     guarded("InitialContainedAction", || first_contained(this), null_mut)
 }
 
@@ -807,7 +813,7 @@ unsafe fn push_entity_pointer(l: L, entity: usize) -> c_int {
     let index = if entity == 0 {
         None
     } else {
-        let handle: unsafe extern "win64" fn(usize) -> *const u32 =
+        let handle: unsafe extern "C" fn(usize) -> *const u32 =
             std::mem::transmute(virtual_at(entity, ENTITY_REF_EHANDLE));
         crate::memory::actor_layout::handle_index(*handle(entity))
     };
@@ -826,22 +832,24 @@ unsafe fn push_entity_pointer(l: L, entity: usize) -> c_int {
 /// arguments the engine's), guarded, its Try result the engine's.
 macro_rules! event_hook {
     ($hook:ident, $name:literal, ($($arg:ident: $ty:ty),*), |$l:ident| $push:expr) => {
-        #[allow(unused_variables)] // an event's arguments a hook is not told
-        unsafe extern "win64" fn $hook(
-            this: *mut LuaAction,
-            ret: *mut EventResult,
-            _me: *mut c_void,
-            $($arg: $ty),*
-        ) -> *mut EventResult {
-            let name = CStr::from_bytes_with_nul(concat!($name, "\0").as_bytes())
-                .unwrap_or(c"OnEvent");
-            let result = guarded(
-                $name,
-                || event_result(this, name, |$l| $push),
-                || Outcome::Continue.event_result(0),
-            );
-            ret.write(result);
-            ret
+        sret! {
+            #[allow(unused_variables)] // an event's arguments a hook is not told
+            unsafe fn $hook(
+                this: *mut LuaAction,
+                ret: *mut EventResult,
+                _me: *mut c_void,
+                $($arg: $ty),*
+            ) -> *mut EventResult {
+                let name = CStr::from_bytes_with_nul(concat!($name, "\0").as_bytes())
+                    .unwrap_or(c"OnEvent");
+                let result = guarded(
+                    $name,
+                    || event_result(this, name, |$l| $push),
+                    || Outcome::Continue.event_result(0),
+                );
+                ret.write(result);
+                ret
+            }
         }
     };
 }
@@ -864,75 +872,81 @@ event_hook!(on_pick_up, "OnPickUp", (item: usize, giver: usize), |l| {
 });
 event_hook!(on_drop, "OnDrop", (item: usize), |l| push_entity_pointer(l, item));
 
-unsafe extern "win64" fn on_stuck(
-    this: *mut LuaAction,
-    ret: *mut EventResult,
-    _me: *mut c_void,
-) -> *mut EventResult {
-    let result = guarded(
-        "OnStuck",
-        || event_result(this, c"OnStuck", |_| 0),
-        || Outcome::Continue.event_result(0),
-    );
-    ret.write(result);
-    ret
+sret! {
+    unsafe fn on_stuck(
+        this: *mut LuaAction,
+        ret: *mut EventResult,
+        _me: *mut c_void,
+    ) -> *mut EventResult {
+        let result = guarded(
+            "OnStuck",
+            || event_result(this, c"OnStuck", |_| 0),
+            || Outcome::Continue.event_result(0),
+        );
+        ret.write(result);
+        ret
+    }
 }
 
-unsafe extern "win64" fn on_injured(
-    this: *mut LuaAction,
-    ret: *mut EventResult,
-    _me: *mut c_void,
-    _info: *const c_void,
-) -> *mut EventResult {
-    let result = guarded(
-        "OnInjured",
-        || event_result(this, c"OnInjured", |_| 0),
-        || Outcome::Continue.event_result(0),
-    );
-    ret.write(result);
-    ret
+sret! {
+    unsafe fn on_injured(
+        this: *mut LuaAction,
+        ret: *mut EventResult,
+        _me: *mut c_void,
+        _info: *const c_void,
+    ) -> *mut EventResult {
+        let result = guarded(
+            "OnInjured",
+            || event_result(this, c"OnInjured", |_| 0),
+            || Outcome::Continue.event_result(0),
+        );
+        ret.write(result);
+        ret
+    }
 }
 
 /// IContextualQuery's slot: `this` is 8 into the action.
-unsafe extern "win64" fn should_hurry(this: *mut u8, _me: *const c_void) -> i32 {
+unsafe extern "C" fn should_hurry(this: *mut u8, _me: *const c_void) -> i32 {
     query_answer(this, c"ShouldHurry")
 }
 
-unsafe extern "win64" fn on_command_string(
-    this: *mut LuaAction,
-    ret: *mut EventResult,
-    _me: *mut c_void,
-    command: *const c_char,
-) -> *mut EventResult {
-    let result = guarded(
-        "OnCommandString",
-        || {
-            if CStr::from_ptr(command) == EVENT_MARK {
-                // copied out: its hooks may send an event of their own (engine.Event)
-                let call = binding()
-                    .event
-                    .borrow()
-                    .as_ref()
-                    .map(|call| (call.name.clone(), call.first, call.last));
-                if let Some((name, first, last)) = call {
-                    return event_result(this, &name, |l| {
-                        for at in first..=last {
-                            (api().pushvalue)(l, at);
-                        }
-                        last - first + 1
-                    });
+sret! {
+    unsafe fn on_command_string(
+        this: *mut LuaAction,
+        ret: *mut EventResult,
+        _me: *mut c_void,
+        command: *const c_char,
+    ) -> *mut EventResult {
+        let result = guarded(
+            "OnCommandString",
+            || {
+                if CStr::from_ptr(command) == EVENT_MARK {
+                    // copied out: its hooks may send an event of their own (engine.Event)
+                    let call = binding()
+                        .event
+                        .borrow()
+                        .as_ref()
+                        .map(|call| (call.name.clone(), call.first, call.last));
+                    if let Some((name, first, last)) = call {
+                        return event_result(this, &name, |l| {
+                            for at in first..=last {
+                                (api().pushvalue)(l, at);
+                            }
+                            last - first + 1
+                        });
+                    }
                 }
-            }
-            event_result(this, c"OnCommandString", |l| {
-                let text = CStr::from_ptr(command).to_bytes();
-                (api().pushlstring)(l, text.as_ptr().cast(), text.len());
-                1
-            })
-        },
-        || Outcome::Continue.event_result(0),
-    );
-    ret.write(result);
-    ret
+                event_result(this, c"OnCommandString", |l| {
+                    let text = CStr::from_ptr(command).to_bytes();
+                    (api().pushlstring)(l, text.as_ptr().cast(), text.len());
+                    1
+                })
+            },
+            || Outcome::Continue.event_result(0),
+        );
+        ret.write(result);
+        ret
+    }
 }
 
 /// The answer a hook named `name` gives on the action at IContextualQuery's `this`.
@@ -959,14 +973,14 @@ unsafe fn query_answer_with(this: *mut u8, name: &CStr, args: impl FnOnce(L) -> 
     )
 }
 
-unsafe extern "win64" fn should_retreat(this: *mut u8, _me: *const c_void) -> i32 {
+unsafe extern "C" fn should_retreat(this: *mut u8, _me: *const c_void) -> i32 {
     query_answer(this, c"ShouldRetreat")
 }
 
 /// IsHindrance's slot: the Lua hook is given `true` when the engine asks whether any hindrance
 /// is possible at all (IS_ANY_HINDRANCE_POSSIBLE), else the blocker as Lua has it (nil for one
 /// the entity list does not hold).
-unsafe extern "win64" fn is_hindrance(this: *mut u8, _me: *const c_void, blocker: usize) -> i32 {
+unsafe extern "C" fn is_hindrance(this: *mut u8, _me: *const c_void, blocker: usize) -> i32 {
     query_answer_with(this, c"IsHindrance", |l| {
         if blocker == ANY_HINDRANCE_POSSIBLE {
             (api().pushboolean)(l, 1);
@@ -1049,7 +1063,7 @@ pub(crate) unsafe fn intention_answer(me: *mut u8, slot: usize) -> i32 {
     }
     let query = (intention + INTENTION_QUERY) as *mut u8;
     let table = *(query as *const *const usize);
-    let ask: unsafe extern "win64" fn(*mut u8, *const c_void) -> i32 =
+    let ask: unsafe extern "C" fn(*mut u8, *const c_void) -> i32 =
         std::mem::transmute(*table.add(slot));
     ask(query, nextbot.cast())
 }
@@ -1116,8 +1130,7 @@ pub(crate) unsafe fn push_vector(l: L, at: *const [f32; 3]) {
 /// The INextBot at `nextbot`'s intention.
 pub(crate) unsafe fn intention_of(nextbot: usize) -> usize {
     let table = *(nextbot as *const *const usize);
-    let get: unsafe extern "win64" fn(usize) -> usize =
-        std::mem::transmute(*table.add(GET_INTENTION));
+    let get: unsafe extern "C" fn(usize) -> usize = std::mem::transmute(*table.add(GET_INTENTION));
     get(nextbot)
 }
 
@@ -1177,11 +1190,7 @@ pub(crate) unsafe fn virtual_at(entity: usize, slot: usize) -> usize {
 }
 
 pub(crate) unsafe fn eye_position(entity: usize) -> Point {
-    let get: unsafe extern "win64" fn(usize, *mut Point) -> *mut Point =
-        std::mem::transmute(virtual_at(entity, EYE_POSITION));
-    let mut at = [0.0; 3];
-    get(entity, &mut at);
-    at
+    platform::call_returning_vector(virtual_at(entity, EYE_POSITION), entity)
 }
 
 /// m_fFlags' FL_NOTARGET (GMod's, `1 << 16`): nothing may target it.
@@ -1210,15 +1219,14 @@ pub(crate) unsafe fn on_ground(entity: usize) -> bool {
 /// date first when m_iEFlags says it is dirty.
 pub(crate) unsafe fn abs_velocity(entity: usize) -> Point {
     if *((entity + ENTITY_EFLAGS) as *const u32) & EFL_DIRTY_ABSVELOCITY != 0 {
-        let calc: unsafe extern "win64" fn(usize) =
-            std::mem::transmute(binding().calc_abs_velocity);
+        let calc: unsafe extern "C" fn(usize) = std::mem::transmute(binding().calc_abs_velocity);
         calc(entity);
     }
     *((entity + ENTITY_ABS_VELOCITY) as *const Point)
 }
 
 pub(crate) unsafe fn eye_angles(entity: usize) -> Angles {
-    let get: unsafe extern "win64" fn(usize) -> *const [f32; 3] =
+    let get: unsafe extern "C" fn(usize) -> *const [f32; 3] =
         std::mem::transmute(virtual_at(entity, EYE_ANGLES));
     let angles = *get(entity);
     Angles {
@@ -1233,7 +1241,7 @@ pub(crate) unsafe fn is_alive(entity: usize) -> bool {
     if binding().alive_is_field {
         return *((entity + ENTITY_LIFE_STATE) as *const u8) == 0;
     }
-    let get: unsafe extern "win64" fn(usize) -> bool =
+    let get: unsafe extern "C" fn(usize) -> bool =
         std::mem::transmute(virtual_at(entity, IS_ALIVE));
     get(entity)
 }
@@ -1245,7 +1253,7 @@ unsafe fn is_player(entity: usize) -> bool {
     if !tables.is_empty() {
         return tables.contains(&*(entity as *const usize));
     }
-    let get: unsafe extern "win64" fn(usize) -> bool =
+    let get: unsafe extern "C" fn(usize) -> bool =
         std::mem::transmute(virtual_at(entity, IS_PLAYER));
     get(entity)
 }
@@ -1277,9 +1285,7 @@ pub(crate) unsafe fn teammates(me: usize) -> Vec<Point> {
 
 pub(crate) unsafe fn release_tree(tree: Tree) {
     let table = *(tree.behavior as *const *const usize);
-    let destroy: unsafe extern "win64" fn(*mut u64, u32) -> *mut u64 =
-        std::mem::transmute(*table.add(DESTRUCTOR));
-    destroy(tree.behavior, 0);
+    platform::destroy_in_place(*table.add(DESTRUCTOR), tree.behavior as usize);
     drop(Box::from_raw(std::ptr::slice_from_raw_parts_mut(
         tree.behavior,
         BEHAVIOR_WORDS,
@@ -1340,9 +1346,7 @@ unsafe fn is_ended(action: *mut Action) -> bool {
 
 /// The engine's own deleting destructor, which takes what the action holds with it.
 unsafe fn delete_action(action: *mut Action) {
-    let destroy: unsafe extern "win64" fn(*mut Action, u32) -> *mut Action =
-        std::mem::transmute(virtual_at(action as usize, DESTRUCTOR));
-    destroy(action, 1);
+    platform::delete(action as usize);
 }
 
 /// engine.Insert(bot, action[, me]): action, a table of hooks, runs from the bot's next
@@ -1496,7 +1500,7 @@ unsafe fn push_frames(l: L, action: *mut Action, depth: f64, frames: c_int, coun
     while !at.is_null() {
         (api.createtable)(l, 0, 5);
         if ours(at) {
-            let get: unsafe extern "win64" fn(*mut LuaAction) -> *const c_char = get_name;
+            let get: unsafe extern "C" fn(*mut LuaAction) -> *const c_char = get_name;
             push_str(l, &CStr::from_ptr(get(at.cast())).to_string_lossy());
         } else {
             push_str(l, "CLuaBehaviour");
@@ -1535,7 +1539,7 @@ pub(crate) unsafe extern "C-unwind" fn query_hurry(l: L) -> c_int {
     let behavior = behavior_of(l, 1).0;
     let query = behavior.add(8);
     let table = *(query as *const *const usize);
-    let ask: unsafe extern "win64" fn(*mut u8, *const c_void) -> i32 =
+    let ask: unsafe extern "C" fn(*mut u8, *const c_void) -> i32 =
         std::mem::transmute(*table.add(SHOULD_HURRY));
     (api.pushnumber)(l, ask(query, std::ptr::null()) as f64);
     1
@@ -1608,7 +1612,7 @@ unsafe fn send_command(l: L, bot: c_int, command: *const c_char) {
     };
     let nextbot = entity + offset;
     let table = *(nextbot as *const *const usize);
-    let send: unsafe extern "win64" fn(usize, *const c_char) =
+    let send: unsafe extern "C" fn(usize, *const c_char) =
         std::mem::transmute(*table.add(RESPONDER_COMMAND_STRING));
     send(nextbot, command);
 }
@@ -1632,12 +1636,12 @@ pub(crate) unsafe extern "C-unwind" fn probe_responder(l: L) -> c_int {
     let table = *(nextbot as *const *const usize);
     match string_at(l, 2) {
         Some(b"OnSound") => {
-            let send: unsafe extern "win64" fn(usize, usize, *const [f32; 3], usize) =
+            let send: unsafe extern "C" fn(usize, usize, *const [f32; 3], usize) =
                 std::mem::transmute(*table.add(ON_SOUND - RESPONDER_TO_ACTION));
             send(nextbot, 0, &[0.0; 3], 0);
         }
         Some(b"OnWeaponFired") => {
-            let send: unsafe extern "win64" fn(usize, usize, usize) =
+            let send: unsafe extern "C" fn(usize, usize, usize) =
                 std::mem::transmute(*table.add(ON_WEAPON_FIRED - RESPONDER_TO_ACTION));
             send(nextbot, 0, 0);
         }
@@ -1715,7 +1719,7 @@ unsafe fn end_actions(l: L, action: *mut Action) {
             if started_of(at) {
                 if native(at) {
                     // its act's OnEnd, through its own slot (act_bind::on_end)
-                    let end: unsafe extern "win64" fn(*mut Action, *mut c_void, *mut Action) =
+                    let end: unsafe extern "C" fn(*mut Action, *mut c_void, *mut Action) =
                         std::mem::transmute(*(*at).vtable.add(ON_END));
                     end(
                         at,
@@ -1796,8 +1800,7 @@ unsafe fn press_button(l: L, slot: usize) -> c_int {
         (api.tonumber)(l, 2) as f32
     };
     let input = player_input_at(l);
-    let press: unsafe extern "win64" fn(*mut u8, f32) =
-        std::mem::transmute(input_slot(input, slot));
+    let press: unsafe extern "C" fn(*mut u8, f32) = std::mem::transmute(input_slot(input, slot));
     press(input, seconds);
     push_buttons(l, input)
 }
@@ -1806,7 +1809,7 @@ unsafe fn press_button(l: L, slot: usize) -> c_int {
 /// pushes the buttons it holds after.
 unsafe fn release_button(l: L, slot: usize) -> c_int {
     let input = player_input_at(l);
-    let release: unsafe extern "win64" fn(*mut u8) = std::mem::transmute(input_slot(input, slot));
+    let release: unsafe extern "C" fn(*mut u8) = std::mem::transmute(input_slot(input, slot));
     release(input);
     push_buttons(l, input)
 }
@@ -1843,7 +1846,7 @@ pub(crate) unsafe extern "C-unwind" fn set_button_scale(l: L) -> c_int {
     let forward = (api.checknumber)(l, 2) as f32;
     let right = (api.checknumber)(l, 3) as f32;
     let input = player_input_at(l);
-    let scale: unsafe extern "win64" fn(*mut u8, f32, f32) =
+    let scale: unsafe extern "C" fn(*mut u8, f32, f32) =
         std::mem::transmute(input_slot(input, crate::nb_player::input::SET_BUTTON_SCALE));
     scale(input, forward, right);
     0
@@ -1878,7 +1881,7 @@ pub(crate) unsafe extern "C-unwind" fn update_now(l: L) -> c_int {
         return 0;
     };
     *(shadow.cast::<u8>().add(COMPONENT_INTERVAL).cast::<f32>()) = interval;
-    let run: unsafe extern "win64" fn(*mut u64) = std::mem::transmute(binding().intention_update);
+    let run: unsafe extern "C" fn(*mut u64) = std::mem::transmute(binding().intention_update);
     run(shadow);
     0
 }
@@ -2328,16 +2331,6 @@ unsafe fn publish_interface(l: L, b: &Binding) {
 
 // Open and close -------------------------------------------------------------------
 
-unsafe fn module_bytes<'a>() -> Option<(&'a [u8], u64)> {
-    let base = GetModuleHandleA(c"server.dll".as_ptr()).cast::<u8>();
-    if base.is_null() {
-        return None;
-    }
-    let pe = *base.add(0x3C).cast::<u32>() as usize;
-    let size = *base.add(pe + 24 + 56).cast::<u32>() as usize;
-    Some((std::slice::from_raw_parts(base, size), base as u64))
-}
-
 /// Where a gamedata file moving Action's fields lies, in GMod's DATA path (action_layout).
 const ACTION_GAMEDATA: &CStr = c"nextsoldier/action_layout.json";
 
@@ -2377,8 +2370,9 @@ unsafe fn action_layout(l: L) -> Result<ActionLayout, String> {
 /// Reads and checks the running binary: the classes, their shapes.
 unsafe fn bind(l: L) -> Result<Binding, String> {
     let fields = action_layout(l)?;
-    let (bytes, base) = module_bytes().ok_or("server.dll is not loaded")?;
-    let image = Image::parse(bytes, Some(base)).map_err(|e| format!("{e:?}"))?;
+    let server = Library::find(module::SERVER)?;
+    let image = server.image()?;
+    let base = server.base as u64;
     let classes = image.classes(&[
         ACTION_CLASS,
         ROOT_CLASS,
@@ -2415,14 +2409,16 @@ unsafe fn bind(l: L) -> Result<Binding, String> {
     }
     let root_rva = vtable(ROOT_CLASS, 0)?;
     let root_slots = image.slots(root_rva);
-    crate::nb_intention::root::check(&primary, &root_slots)?;
+    let plain = crate::nb_intention::root::destroys_as_action(&image, &primary, &root_slots);
+    let folded = crate::nb_intention::root::folded(&image, &primary, &root_slots);
+    crate::nb_intention::root::check(&primary, &folded, plain)?;
     let intention = vtable(INTENTION_CLASS, 0)?;
     let reset = image.slots(intention)[INTENTION_RESET];
     if !image.loads_address(reset, RESET_SCAN, root_rva) {
         return Err("CLuaNextBotIntention's Reset no longer builds a CLuaBehaviour".into());
     }
     let first = image.slots(intention)[FIRST_CONTAINED];
-    if image.code(first, RETURNS_BEHAVIOR.len()) != Some(&RETURNS_BEHAVIOR[..]) {
+    if !image.is_only(first, &[&x86::load_qword(INTENTION_BEHAVIOR)]) {
         return Err("CLuaNextBotIntention no longer holds its Behavior at +0x28".into());
     }
     let bots = tables(BOT_CLASS)?;
@@ -2439,7 +2435,10 @@ unsafe fn bind(l: L) -> Result<Binding, String> {
     let base_intention = tables(BASE_INTENTION_CLASS)?;
     let base_slots = image.slots(base_intention[0].0);
     if base_slots.len() != INTENTION_SLOTS
-        || image.code(base_slots[COMPONENT_GET_BOT], RETURNS_BOT.len()) != Some(&RETURNS_BOT[..])
+        || !image.is_only(
+            base_slots[COMPONENT_GET_BOT],
+            &[&x86::load_qword(COMPONENT_BOT)],
+        )
     {
         return Err("IIntention is not as it was read".into());
     }
@@ -2463,7 +2462,7 @@ unsafe fn bind(l: L) -> Result<Binding, String> {
             npc_intention.len()
         ));
     }
-    let intention_destructor = npc_intention[DESTRUCTOR];
+    let intention_destructor = Destructors::of(&npc_intention);
     main_nextbot::install(&mut npc_intention);
 
     let absolute_slots =
@@ -2474,10 +2473,10 @@ unsafe fn bind(l: L) -> Result<Binding, String> {
     // each native kind's start from the base Action's, our destructor and name in them, and
     // the engine's own queries, not the Lua ones: a native kind's config has no hooks
     let mut native_primary = primary.clone();
-    native_primary[DESTRUCTOR] = destructor as *const () as usize;
+    install_destructor!(native_primary, destructor, *mut LuaAction);
     native_primary[GET_NAME] = get_name as *const () as usize;
     let natives = RefCell::new(Kinds::new(native_primary, query.clone()));
-    primary[DESTRUCTOR] = destructor as *const () as usize;
+    install_destructor!(primary, destructor, *mut LuaAction);
     primary[GET_NAME] = get_name as *const () as usize;
     primary[ON_START] = on_start as *const () as usize;
     primary[UPDATE] = update as *const () as usize;
@@ -2497,10 +2496,9 @@ unsafe fn bind(l: L) -> Result<Binding, String> {
     primary[ON_INJURED] = on_injured as *const () as usize;
     primary[ON_COMMAND_STRING] = on_command_string as *const () as usize;
     primary[GET_NAME] = get_name as *const () as usize;
-    let root_primary = crate::nb_intention::root::compose(
+    let mut root_primary = crate::nb_intention::root::compose(
         &absolute_slots(&root_slots),
         &[
-            (DESTRUCTOR, destructor as *const () as usize),
             (GET_NAME, get_name as *const () as usize),
             (ON_START, on_start as *const () as usize),
             (UPDATE, update as *const () as usize),
@@ -2511,11 +2509,12 @@ unsafe fn bind(l: L) -> Result<Binding, String> {
             (ON_COMMAND_STRING, on_command_string as *const () as usize),
         ],
     );
+    install_destructor!(root_primary, destructor, *mut LuaAction);
     query[SHOULD_HURRY] = should_hurry as *const () as usize;
     query[SHOULD_RETREAT] = should_retreat as *const () as usize;
     query[IS_HINDRANCE] = is_hindrance as *const () as usize;
     let mut player_intention = absolute_slots(&base_slots);
-    let base_intention_destructor = player_intention[DESTRUCTOR];
+    let base_intention_destructor = Destructors::of(&player_intention);
     main_nextbotplayer::install(&mut player_intention);
     let reach = crate::nb_body::reach::read(&image)?;
     let components =
@@ -2696,7 +2695,7 @@ unsafe fn unbind() {
     // an adopted root has no parent for the loop below to find it by; Reset deletes the
     // Behavior through the destructors still loaded and builds its own with the engine's
     // allocator, which is the only one a CLuaBehaviour may come from
-    let reset: unsafe extern "win64" fn(usize) = std::mem::transmute(b.intention_reset);
+    let reset: unsafe extern "C" fn(usize) = std::mem::transmute(b.intention_reset);
     let adopted = std::mem::take(&mut *b.adopted.borrow_mut());
     for entity in adopted {
         if *(entity as *const usize) != b.bot_vtable {

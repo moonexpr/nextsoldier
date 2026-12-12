@@ -241,6 +241,9 @@ pub fn map(file: &[u8]) -> Result<(Elf, Vec<u8>), ImageError> {
 /// `bin/linux64/server.so`); none where it is not set, and those tests pass without reading it.
 #[cfg(test)]
 pub(crate) fn server_so() -> Option<Vec<u8>> {
+    if !cfg!(engine = "linux64") {
+        return None;
+    }
     let path = std::env::var("NEXTSOLDIER_SERVER_SO").ok()?;
     Some(std::fs::read(&path).unwrap_or_else(|e| panic!("NEXTSOLDIER_SERVER_SO {path}: {e}")))
 }

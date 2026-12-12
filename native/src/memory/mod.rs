@@ -10,7 +10,7 @@ pub mod actor_layout;
 pub mod area_layout;
 pub mod elf;
 // only the win64 binding hooks the engine; other builds compile it for its tests
-#[cfg_attr(not(all(windows, target_arch = "x86_64")), allow(dead_code))]
+#[cfg_attr(not(engine_bound), allow(dead_code))]
 pub(crate) mod hook;
 pub mod image;
 pub mod layout;

@@ -14,11 +14,12 @@ pub enum Slot {
     Query(usize),
 }
 
-/// How far Action's own event slots sit past INextBotEventResponder's: the responder's events
-/// start at 3 (after its destructor and two contained-responder accessors), Action's at
-/// `ON_LEAVE_GROUND` (51), both in the SDK's order, so an event's Action slot is its responder
-/// slot plus this. `RESPONDER_COMMAND_STRING` (34) and `ON_COMMAND_STRING` (82) hold it.
-pub const RESPONDER_TO_ACTION: usize = ON_LEAVE_GROUND - 3;
+/// How far Action's own event slots sit past INextBotEventResponder's: both lists are in the
+/// SDK's order, the responder's after its destructor and two contained-responder accessors
+/// (from 3 in win64's server.dll), Action's from `ON_LEAVE_GROUND` (51 there), so an event's
+/// Action slot is its responder slot plus this. Itanium's second destructor slot moves both
+/// by one, and leaves this as it is.
+pub const RESPONDER_TO_ACTION: usize = ON_COMMAND_STRING - RESPONDER_COMMAND_STRING;
 
 /// Every hook, in `Hook`'s order.
 pub const HOOKS: [Hook; 28] = [

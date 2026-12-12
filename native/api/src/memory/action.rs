@@ -1,57 +1,64 @@
-//! An Action<CLuaNextBot> as GMod's win64 server.dll lays it out, and what its hooks answer: the
+//! An Action<CLuaNextBot> as GMod's server binary lays it out (win64's and linux64's, a column
+//! each where they differ), and what its hooks answer: the
 //! SDK's NextBotBehavior.h with Dota's #ifdef block out. What every binary on NextBot2's engine
 //! shares to implement an action's hooks; the engine reads the rest of the binary itself.
 
 use std::ffi::{c_char, c_void};
 
-/// INextBotEventResponder's 42, then Action's own.
-pub const ACTION_SLOTS: usize = 91;
-pub const QUERY_SLOTS: usize = 9;
+// Where the builds differ: Itanium gives every class a second destructor slot (the deleting
+// one, after the complete one), so each slot past a destructor is MSVC's and one. Neither
+// compiler moves any other of these: none is an overloaded virtual.
+crate::platform_constants! {
+    /// INextBotEventResponder's 42, then Action's own.
+    ACTION_SLOTS: usize = 91, 92;
+    QUERY_SLOTS: usize = 9, 10;
 
-// Action's slots.
-pub const DESTRUCTOR: usize = 0;
-pub const GET_NAME: usize = 42;
-pub const ON_START: usize = 45;
-pub const UPDATE: usize = 46;
-pub const ON_END: usize = 47;
-pub const ON_SUSPEND: usize = 48;
-pub const ON_RESUME: usize = 49;
-pub const INITIAL_CONTAINED: usize = 50;
-// INextBotEventResponder's events on Action, in the SDK's order (NextBotBehavior.h): the twelve
-// CLuaBehaviour overrides (51, 52, 53, 56, 57, 62, 63, 64, 65, 66, 67, 71, which root.rs holds to
-// the binary) are GMod's NEXTBOT hooks, and fall where the SDK's order puts those events.
-pub const ON_LEAVE_GROUND: usize = 51;
-pub const ON_LAND_ON_GROUND: usize = 52;
-pub const ON_CONTACT: usize = 53;
-pub const ON_MOVE_TO_SUCCESS: usize = 54;
-pub const ON_MOVE_TO_FAILURE: usize = 55;
-pub const ON_STUCK: usize = 56;
-pub const ON_UNSTUCK: usize = 57;
-pub const ON_IGNITE: usize = 62;
-pub const ON_INJURED: usize = 63;
-pub const ON_KILLED: usize = 64;
-pub const ON_OTHER_KILLED: usize = 65;
-pub const ON_SIGHT: usize = 66;
-pub const ON_LOST_SIGHT: usize = 67;
-pub const ON_SOUND: usize = 68;
-pub const ON_WEAPON_FIRED: usize = 70;
-pub const ON_NAV_AREA_CHANGED: usize = 71;
-pub const ON_PICK_UP: usize = 73;
-pub const ON_DROP: usize = 74;
-pub const ON_COMMAND_STRING: usize = 82;
+    // Action's slots.
+    DESTRUCTOR: usize = 0, 0;
+    GET_NAME: usize = 42, 43;
+    ON_START: usize = 45, 46;
+    UPDATE: usize = 46, 47;
+    ON_END: usize = 47, 48;
+    ON_SUSPEND: usize = 48, 49;
+    ON_RESUME: usize = 49, 50;
+    INITIAL_CONTAINED: usize = 50, 51;
+    // INextBotEventResponder's events on Action, in the SDK's order (NextBotBehavior.h): the twelve
+    // CLuaBehaviour overrides (51, 52, 53, 56, 57, 62, 63, 64, 65, 66, 67, 71, which root.rs holds to
+    // the binary) are GMod's NEXTBOT hooks, and fall where the SDK's order puts those events.
+    ON_LEAVE_GROUND: usize = 51, 52;
+    ON_LAND_ON_GROUND: usize = 52, 53;
+    ON_CONTACT: usize = 53, 54;
+    ON_MOVE_TO_SUCCESS: usize = 54, 55;
+    ON_MOVE_TO_FAILURE: usize = 55, 56;
+    ON_STUCK: usize = 56, 57;
+    ON_UNSTUCK: usize = 57, 58;
+    ON_IGNITE: usize = 62, 63;
+    ON_INJURED: usize = 63, 64;
+    ON_KILLED: usize = 64, 65;
+    ON_OTHER_KILLED: usize = 65, 66;
+    ON_SIGHT: usize = 66, 67;
+    ON_LOST_SIGHT: usize = 67, 68;
+    ON_SOUND: usize = 68, 69;
+    ON_WEAPON_FIRED: usize = 70, 71;
+    ON_NAV_AREA_CHANGED: usize = 71, 72;
+    ON_PICK_UP: usize = 73, 74;
+    ON_DROP: usize = 74, 75;
+    ON_COMMAND_STRING: usize = 82, 83;
 
-// IContextualQuery's slots, in the vtable at +8, in TF2's order (GMod's NextBot is TF2's): the
-// destructor, ShouldPickUp, ShouldHurry, ShouldRetreat, ShouldAttack, IsHindrance,
-// SelectTargetPoint, IsPositionAllowed, SelectMoreDangerousThreat: QUERY_SLOTS of them.
-pub const SHOULD_HURRY: usize = 2;
-pub const SHOULD_RETREAT: usize = 3;
-pub const IS_HINDRANCE: usize = 5;
+    // IContextualQuery's slots, in the vtable at +8, in TF2's order (GMod's NextBot is TF2's): the
+    // destructor, ShouldPickUp, ShouldHurry, ShouldRetreat, ShouldAttack, IsHindrance,
+    // SelectTargetPoint, IsPositionAllowed, SelectMoreDangerousThreat: QUERY_SLOTS of them.
+    SHOULD_HURRY: usize = 2, 3;
+    SHOULD_RETREAT: usize = 3, 4;
+    IS_HINDRANCE: usize = 5, 6;
+
+    // INextBotEventResponder's OnCommandString, on an INextBot: the event's way in.
+    RESPONDER_COMMAND_STRING: usize = 34, 35;
+}
+
 /// IsHindrance's blocker when the engine asks whether any hindrance is possible at all
 /// (IS_ANY_HINDRANCE_POSSIBLE: `(CBaseEntity*)0xFFFFFFFF`), before it looks for one.
 pub const ANY_HINDRANCE_POSSIBLE: usize = 0xFFFF_FFFF;
-
-// INextBotEventResponder's OnCommandString, on an INextBot: the event's way in.
-pub const RESPONDER_COMMAND_STRING: usize = 34;
 
 // ActionResultType, EventResultPriorityType, QueryResultType
 pub const CONTINUE: i32 = 0;

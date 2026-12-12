@@ -3,5 +3,4 @@
 
 pub mod act_bind;
 pub mod open;
-#[cfg(windows)]
 mod pin;

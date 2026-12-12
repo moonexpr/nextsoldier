@@ -93,6 +93,7 @@ fn area_method<'a>(
 
 /// The layout as the binary has it, or what it no longer holds.
 pub fn read(image: &Image) -> Result<AreaLayout, String> {
+    nextbot2_api::memory::platform::ported("a nav area's layout")?;
     let cost = image
         .lua_method("GetCostSoFar")
         .ok_or("no NavArea:GetCostSoFar")?;

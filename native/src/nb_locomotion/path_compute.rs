@@ -71,6 +71,7 @@ fn body<'a>(image: &'a Image) -> Result<(usize, &'a [u8]), String> {
 
 /// The layout as the binary has it, or what it no longer holds.
 pub fn read(image: &Image) -> Result<ComputeLayout, String> {
+    nextbot2_api::memory::platform::ported("Path:Compute's layout")?;
     let (rva, code) = body(image)?;
     // mov edx, 1; lea rcx, [rip + path_type]; call get_userdata
     let lea = find(code, 0, &[0x48, 0x8D, 0x0D]).ok_or("no path type")?;
