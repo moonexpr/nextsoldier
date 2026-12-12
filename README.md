@@ -77,8 +77,14 @@ batteries, [docs/batteries.md](docs/batteries.md).
    present, is used in place of its Lua twin
    ([sh_init.lua L42-L51](lua/nextsoldier/sh_init.lua#L42-L51)).
 
-Clients always run Lua. The binary is server-only and win64-only. The Linux
-build loads but does not bind ([unbound.rs](native/src/engine/unbound.rs#L1-L7)).
+Clients always run Lua. The binary is server-only: win64 binds whole, and
+linux64 (GMod's x86-64 branch, `bin/linux64/server.so`) binds the engine's
+statechart (actions, the root, legs, native kinds) while the parts not yet
+read from GCC's code refuse by name. Each engine's layout is one column of
+the tables in [layout.rs](native/src/memory/layout.rs) and its calling
+convention is [platform.rs](native/api/src/memory/platform.rs)'s. Any other
+build (32-bit Linux) loads but does not bind
+([unbound.rs](native/src/engine/unbound.rs#L1-L7)).
 
 ## Using it
 
@@ -212,7 +218,12 @@ under plain LuaJIT from the repository root: `luajit tests/lua/components_test.l
   (`engine.actor_refused.locomotion`) until that class's slot order (103 slots, the SDK's 102)
   is read from the binary ([gmod-player-bot.md](docs/gmod-player-bot.md)). No
   CLuaNextBotPlayer has run on a live server yet ([ARCHITECTURE §1.1](docs/ARCHITECTURE.md#11-adopting-the-cluanextbotplayer)).
-- Only win64 binds. A GMod update can move a checked offset, and the binding
+- On linux64 a NextBot's vision and body (`engine.NextBotVision`, `NextBotBody`), the engine's
+  traces and PVS, a flyer's physics, a bot player's components and keys, and the native
+  `Path:Compute` and area costs are not ported: each refuses saying so. Its offsets are read
+  from one build (27328237), and the live smoke run
+  (`.workbench/bin/run_srcds_smoke_linux.sh`) has run on that build alone.
+- A GMod update can move a checked offset, and the binding
   then refuses at load
   ([layout.rs L1-L5](native/src/memory/layout.rs#L1-L5)).
 - The engine delivers `OnInjured`, `OnStuck` and `OnCommandString` to Lua
