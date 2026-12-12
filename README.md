@@ -218,8 +218,7 @@ under plain LuaJIT from the repository root: `luajit tests/lua/components_test.l
   (`engine.actor_refused.locomotion`) until that class's slot order (103 slots, the SDK's 102)
   is read from the binary ([gmod-player-bot.md](docs/gmod-player-bot.md)). No
   CLuaNextBotPlayer has run on a live server yet ([ARCHITECTURE §1.1](docs/ARCHITECTURE.md#11-adopting-the-cluanextbotplayer)).
-- On linux64 a NextBot's vision and body (`engine.NextBotVision`, `NextBotBody`), the engine's
-  traces and PVS, a flyer's physics, a bot player's components and keys, and the native
+- On linux64 a NextBot's vision and body (`engine.NextBotVision`, `NextBotBody`), a flyer's physics, a bot player's components and keys, and the native
   `Path:Compute` and area costs are not ported: each refuses saying so. Its offsets are read
   from one build (27328237), and the live smoke run
   (`.workbench/bin/run_srcds_smoke_linux.sh`) has run on that build alone.

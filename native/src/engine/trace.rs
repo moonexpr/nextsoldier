@@ -5,8 +5,8 @@
 //! The layouts are the Source SDK's on a 64-bit server (win64's and linux64's are one: both
 //! have four-byte ints and eight-byte pointers here), so a pointer in them is written `u64` and
 //! the module compiles, unused, where the engine is not bound (a 32-bit build). One thing was
-//! found live: `Ray_t` is four 16-byte aligned vectors, two flags and a pointer, 80 bytes (this
-//! build has the flags first); `trace_t` begins with `CBaseTrace` (its fraction at 44, its
+//! found live: `Ray_t` is four 16-byte aligned vectors, two flags and a pointer, 80 bytes (the
+//! flags first on win64, last on linux64: `RAY_FLAGS`); `trace_t` begins with `CBaseTrace` (its fraction at 44, its
 //! `allsolid` and `startsolid` flags at 54 and 55) and `CGameTrace` ends with the entity hit,
 //! a pointer at 88. They are what the smoke run checks the engine's own traces against
 //! (`ns_smoke.lua`), not something read from the binary.
@@ -23,14 +23,26 @@ pub struct Ray {
     delta: [f32; 4],
     start_offset: [f32; 4],
     extents: [f32; 4],
-    /// At 64 and 65, before the transform: found by writing the two flags at each byte past the
-    /// vectors and holding a trace to `util.TraceLine` (the SDK's header has them after it).
-    is_ray: bool,
-    is_swept: bool,
-    /// What a 64-bit compiler leaves before the pointer, written out so a 32-bit build of this
-    /// module lays the ray out the same.
-    padding: [u8; 6],
-    world_axis_transform: u64,
+    /// The transform (a pointer, null here) and the two flags, `m_IsRay` then `m_IsSwept`, in
+    /// the order the built engine has them (`RAY_FLAGS`), written as bytes so every build of
+    /// this module lays the ray out the same.
+    tail: [u8; 16],
+}
+
+nextbot2_api::platform_constants! {
+    /// Where the flags stand in the ray's last 16 bytes. win64's engine.dll has them first
+    /// (at 64 and 65 of the ray, found by writing them at each byte past the vectors and
+    /// holding a trace to `util.TraceLine`); linux64's engine.so after the transform, as the
+    /// SDK's header does (`cmp byte ptr [ray + 0x48], 0` in its TraceRay).
+    RAY_FLAGS: usize = 0, 8;
+}
+
+/// The ray's tail: a null transform and its flags.
+fn tail(is_ray: bool, is_swept: bool) -> [u8; 16] {
+    let mut tail = [0; 16];
+    tail[RAY_FLAGS] = is_ray as u8;
+    tail[RAY_FLAGS + 1] = is_swept as u8;
+    tail
 }
 
 const _: () = assert!(std::mem::size_of::<Ray>() == 80);
@@ -45,11 +57,18 @@ impl Ray {
             delta: [delta[0], delta[1], delta[2], 0.0],
             start_offset: [0.0; 4],
             extents: [0.0; 4],
-            padding: [0; 6],
-            world_axis_transform: 0,
-            is_ray: true,
-            is_swept: delta != [0.0; 3],
+            tail: tail(true, delta != [0.0; 3]),
         }
+    }
+
+    /// Whether it is a line, with no extent.
+    pub fn is_ray(&self) -> bool {
+        self.tail[RAY_FLAGS] != 0
+    }
+
+    /// Whether it moves.
+    pub fn is_swept(&self) -> bool {
+        self.tail[RAY_FLAGS + 1] != 0
     }
 
     /// The ray of a box from `mins` to `maxs` about a point, swept from `from` to `to`:
@@ -71,10 +90,10 @@ impl Ray {
             delta: [delta[0], delta[1], delta[2], 0.0],
             start_offset: [-offset[0], -offset[1], -offset[2], 0.0],
             extents: [extents[0], extents[1], extents[2], 0.0],
-            padding: [0; 6],
-            world_axis_transform: 0,
-            is_ray: extents.iter().map(|e| e * e).sum::<f32>() < 1e-6,
-            is_swept: delta != [0.0; 3],
+            tail: tail(
+                extents.iter().map(|e| e * e).sum::<f32>() < 1e-6,
+                delta != [0.0; 3],
+            ),
         }
     }
 }
@@ -162,6 +181,29 @@ impl Trace {
 mod tests {
     use super::*;
 
+    /// The bytes of a ray as the engine reads it.
+    fn bytes(ray: &Ray) -> [u8; 80] {
+        // SAFETY: Ray is 80 bytes of plain values with no padding left unwritten
+        unsafe { std::mem::transmute_copy(ray) }
+    }
+
+    #[test]
+    fn test_ray_line_sets_its_flags_where_the_built_engine_reads_them() {
+        // win64's engine.dll has the two flags before the transform (64, 65); linux64's
+        // engine.so reads them after it, as the SDK's header has them (72, 73)
+        let flags = if cfg!(engine = "linux64") { 72 } else { 64 };
+        let swept = bytes(&Ray::line([0.0; 3], [1.0, 0.0, 0.0]));
+        assert_eq!(swept[flags..flags + 2], [1, 1]);
+        let still = bytes(&Ray::line([0.0; 3], [0.0; 3]));
+        assert_eq!(still[flags..flags + 2], [1, 0]);
+        let mut rest = swept[64..].to_vec();
+        rest.drain(flags - 64..flags - 62);
+        assert!(
+            rest.iter().all(|b| *b == 0),
+            "a null transform, no stray bytes"
+        );
+    }
+
     #[test]
     fn test_ray_hull_starts_at_its_centre_offset_back_to_the_point() {
         let ray = Ray::hull(
@@ -174,7 +216,7 @@ mod tests {
         assert_eq!(ray.start_offset, [0.0, 0.0, -2.0, 0.0], "back to the point");
         assert_eq!(ray.extents, [8.0, 8.0, 2.0, 0.0]);
         assert_eq!(ray.delta, [100.0, 0.0, 0.0, 0.0]);
-        assert!(!ray.is_ray && ray.is_swept);
+        assert!(!ray.is_ray() && ray.is_swept());
     }
 
     #[test]
@@ -198,23 +240,13 @@ mod tests {
         assert_eq!(ray.start, [1.0, 2.0, 3.0, 0.0]);
         assert_eq!(ray.delta, [3.0, 4.0, 0.0, 0.0]);
         assert_eq!(ray.extents, [0.0; 4], "a line has no extent");
-        assert!(ray.is_ray && ray.is_swept);
-        assert_eq!(ray.world_axis_transform, 0);
-    }
-
-    #[test]
-    fn test_ray_the_flags_are_at_64_and_65_and_the_transform_at_72() {
-        let ray = Ray::line([0.0; 3], [1.0, 0.0, 0.0]);
-        let at = |field: *const u8| field as usize - &ray as *const Ray as usize;
-        assert_eq!(at(&ray.is_ray as *const bool as *const u8), 64);
-        assert_eq!(at(&ray.is_swept as *const bool as *const u8), 65);
-        assert_eq!(at(&ray.world_axis_transform as *const u64 as *const u8), 72);
+        assert!(ray.is_ray() && ray.is_swept());
     }
 
     #[test]
     fn test_ray_line_of_no_length_is_not_swept() {
         let ray = Ray::line([5.0, 5.0, 5.0], [5.0, 5.0, 5.0]);
-        assert!(ray.is_ray && !ray.is_swept);
+        assert!(ray.is_ray() && !ray.is_swept());
     }
 
     #[test]

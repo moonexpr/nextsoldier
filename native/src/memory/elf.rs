@@ -248,6 +248,18 @@ pub(crate) fn server_so() -> Option<Vec<u8>> {
     Some(std::fs::read(&path).unwrap_or_else(|e| panic!("NEXTSOLDIER_SERVER_SO {path}: {e}")))
 }
 
+/// The engine's linux64 `engine.so`, beside `server_so`'s file in the same download; none
+/// where that is not set.
+#[cfg(test)]
+pub(crate) fn engine_so() -> Option<Vec<u8>> {
+    if !cfg!(engine = "linux64") {
+        return None;
+    }
+    let server = std::env::var("NEXTSOLDIER_SERVER_SO").ok()?;
+    let path = std::path::Path::new(&server).with_file_name("engine.so");
+    Some(std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display())))
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;

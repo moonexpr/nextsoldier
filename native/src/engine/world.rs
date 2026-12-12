@@ -6,6 +6,9 @@
 //! `EngineTraceServer003` and `VEngineServer021`, which GMod's build names. Each is held to
 //! the engine's own class (its vtable is the RTTI-named class's, and its slots are as many as
 //! the SDK header's), so a build that has moved them is refused at bind, not called wrong.
+//! The slots are one number for both engines: neither interface declares a virtual destructor
+//! or an overload before a slot called here, so GCC's order is MSVC's, and linux64's
+//! `engine.so` was read to hold them (the filter's three virtuals too, at +0, +8 and +0x10).
 //!
 //! Compute: a look makes one PVS (a cluster and its bytes), then tests each candidate with a
 //! cluster lookup and a bit; it traces with one filter, a static vtable and a pointer, and a
@@ -51,7 +54,6 @@ pub(crate) struct Engine {
 /// Takes the interfaces and holds them to the engine's own classes; the reason when it
 /// cannot.
 pub(crate) unsafe fn open() -> Result<Engine, String> {
-    nextbot2_api::memory::platform::ported("the engine's traces and PVS")?;
     let engine = Library::find(module::ENGINE)?;
     let create = engine.export(c"CreateInterface")?;
     let create: unsafe extern "C" fn(*const c_char, *mut c_int) -> usize =
@@ -73,21 +75,33 @@ pub(crate) unsafe fn open() -> Result<Engine, String> {
         (SERVER_CLASS, server, SERVER_SLOTS, true),
     ];
     for (class, object, slots, exactly) in checks {
-        let table = image
-            .vtables(class)
-            .map_err(|_| format!("{class} is not in {}", module::ENGINE))?
-            .first()
-            .map(|t| t.0)
-            .ok_or_else(|| format!("{class} has no vtable"))?;
+        let table = class_table(&image, class, slots, exactly)?;
         if *(object as *const usize) != base + table {
             return Err(format!("the interface is not a {class}"));
         }
-        let have = image.slots(table).len();
-        if (exactly && have != slots) || have < slots {
-            return Err(format!("{class} has {have} slots, not {slots}"));
-        }
     }
     Ok(Engine { trace, server })
+}
+
+/// The vtable (RVA) of the engine's `class`, held to `slots` slots: as many when `exactly`,
+/// else at least; the reason when the image has no such class or it is another size.
+fn class_table(
+    image: &crate::memory::image::Image,
+    class: &str,
+    slots: usize,
+    exactly: bool,
+) -> Result<usize, String> {
+    let table = image
+        .vtables(class)
+        .map_err(|_| format!("{class} is not in {}", module::ENGINE))?
+        .first()
+        .map(|t| t.0)
+        .ok_or_else(|| format!("{class} has no vtable"))?;
+    let have = image.slots(table).len();
+    if (exactly && have != slots) || have < slots {
+        return Err(format!("{class} has {have} slots, not {slots}"));
+    }
+    Ok(table)
 }
 
 unsafe fn slot<T>(object: usize, index: usize) -> T {
@@ -307,5 +321,51 @@ impl World for EngineWorld {
     fn culls_by_pvs(&self) -> bool {
         // SAFETY: Lua's one thread, while the binding is open
         unsafe { crate::engine::binding() }.cull_by_pvs.get()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_class_table_refuses_a_class_the_image_lacks_by_name() {
+        let image = crate::memory::image::Image::new(0, crate::memory::image::Abi::Itanium, vec![]);
+        let why = class_table(&image, SERVER_CLASS, SERVER_SLOTS, true).unwrap_err();
+        assert!(why.contains(SERVER_CLASS), "{why}");
+    }
+
+    /// GMod's linux64 engine.so (build 27328237) has the classes with the slots the SDK's
+    /// headers give them: neither interface has a virtual destructor or an overload before
+    /// the slots called, so GCC numbers them as MSVC does.
+    #[test]
+    fn test_class_table_the_engines_binary_has_the_interfaces_as_the_sdk_declares_them() {
+        let Some(file) = crate::memory::elf::engine_so() else {
+            return;
+        };
+        let (elf, loaded) = crate::memory::elf::map(&file).expect("engine.so is an ELF");
+        let image = elf.image(&loaded, crate::memory::elf::FILE_BASE);
+        let server = class_table(&image, SERVER_CLASS, SERVER_SLOTS, true).unwrap();
+        let trace = class_table(&image, TRACE_CLASS, TRACE_SLOTS_AT_LEAST, false).unwrap();
+        assert_eq!(image.slots(trace).len(), 23, "the SDK's 18 and GMod's own");
+        assert!(
+            class_table(&image, SERVER_CLASS, SERVER_SLOTS + 1, true).is_err(),
+            "a server interface of another size is refused"
+        );
+        // GetClusterCount reads the map's count and calls nothing; GetPVSForCluster rounds
+        // the clusters up to bytes: `lea ebx, [rax + 7]; sar ebx, 3`
+        let slots = image.slots(server);
+        let count = image.code(slots[CLUSTER_COUNT], 0x24).unwrap();
+        assert!(!count.contains(&0xE8), "GetClusterCount calls nothing");
+        let fill = image.code(slots[PVS_FOR_CLUSTER], 0x40).unwrap();
+        let to_bytes = [0x8D, 0x58, 0x07, 0xC1, 0xFB, 0x03];
+        assert!(fill.windows(6).any(|w| w == to_bytes), "GetPVSForCluster");
+    }
+
+    #[test]
+    fn test_open_is_not_refused_as_unported() {
+        // with no engine loaded in a test process, it gets as far as looking for one
+        let why = unsafe { open() }.unwrap_err();
+        assert!(why.contains("is not loaded"), "{why}");
     }
 }
