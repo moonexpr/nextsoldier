@@ -2,8 +2,11 @@
 //! `Ray_t` of a line and the `trace_t` it fills, and whether a line reached its target.
 //! `engine_world` calls the engine with them; nothing here touches it.
 //!
-//! The layouts are the Source SDK's on win64, but for the one thing found live: `Ray_t` is four
-//! 16-byte aligned vectors, two flags and a pointer, 80 bytes (this build has the flags first); `trace_t` begins with `CBaseTrace` (its fraction at 44, its
+//! The layouts are the Source SDK's on a 64-bit server (win64's and linux64's are one: both
+//! have four-byte ints and eight-byte pointers here), so a pointer in them is written `u64` and
+//! the module compiles, unused, where the engine is not bound (a 32-bit build). One thing was
+//! found live: `Ray_t` is four 16-byte aligned vectors, two flags and a pointer, 80 bytes (this
+//! build has the flags first); `trace_t` begins with `CBaseTrace` (its fraction at 44, its
 //! `allsolid` and `startsolid` flags at 54 and 55) and `CGameTrace` ends with the entity hit,
 //! a pointer at 88. They are what the smoke run checks the engine's own traces against
 //! (`ns_smoke.lua`), not something read from the binary.
@@ -24,7 +27,10 @@ pub struct Ray {
     /// vectors and holding a trace to `util.TraceLine` (the SDK's header has them after it).
     is_ray: bool,
     is_swept: bool,
-    world_axis_transform: usize,
+    /// What a 64-bit compiler leaves before the pointer, written out so a 32-bit build of this
+    /// module lays the ray out the same.
+    padding: [u8; 6],
+    world_axis_transform: u64,
 }
 
 const _: () = assert!(std::mem::size_of::<Ray>() == 80);
@@ -39,6 +45,7 @@ impl Ray {
             delta: [delta[0], delta[1], delta[2], 0.0],
             start_offset: [0.0; 4],
             extents: [0.0; 4],
+            padding: [0; 6],
             world_axis_transform: 0,
             is_ray: true,
             is_swept: delta != [0.0; 3],
@@ -64,6 +71,7 @@ impl Ray {
             delta: [delta[0], delta[1], delta[2], 0.0],
             start_offset: [-offset[0], -offset[1], -offset[2], 0.0],
             extents: [extents[0], extents[1], extents[2], 0.0],
+            padding: [0; 6],
             world_axis_transform: 0,
             is_ray: extents.iter().map(|e| e * e).sum::<f32>() < 1e-6,
             is_swept: delta != [0.0; 3],
@@ -139,7 +147,8 @@ impl Trace {
     pub fn entity(&self) -> usize {
         let mut bytes = [0u8; 8];
         bytes.copy_from_slice(&self.0[ENTITY..ENTITY + 8]);
-        usize::from_le_bytes(bytes)
+        // the layout's pointer is eight bytes; only a 64-bit server fills one
+        u64::from_le_bytes(bytes) as usize
     }
 
     /// Whether the line reached `target` or nothing: it got all the way, or what stopped it was
@@ -199,10 +208,7 @@ mod tests {
         let at = |field: *const u8| field as usize - &ray as *const Ray as usize;
         assert_eq!(at(&ray.is_ray as *const bool as *const u8), 64);
         assert_eq!(at(&ray.is_swept as *const bool as *const u8), 65);
-        assert_eq!(
-            at(&ray.world_axis_transform as *const usize as *const u8),
-            72
-        );
+        assert_eq!(at(&ray.world_axis_transform as *const u64 as *const u8), 72);
     }
 
     #[test]
@@ -221,7 +227,7 @@ mod tests {
     fn trace(fraction: f32, entity: usize) -> Trace {
         let mut t = Trace::default();
         t.0[FRACTION..FRACTION + 4].copy_from_slice(&fraction.to_le_bytes());
-        t.0[ENTITY..ENTITY + 8].copy_from_slice(&entity.to_le_bytes());
+        t.0[ENTITY..ENTITY + 8].copy_from_slice(&(entity as u64).to_le_bytes());
         t
     }
 

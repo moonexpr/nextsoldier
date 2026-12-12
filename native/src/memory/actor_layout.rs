@@ -206,7 +206,7 @@ mod tests {
 
     #[test]
     fn test_read_refuses_an_image_without_the_classes_by_name() {
-        let image = Image::new(&[], 0x1_8000_0000, vec![]);
+        let image = Image::new(0x1_8000_0000, crate::memory::image::Abi::Msvc, vec![]);
         let why = read(&image).unwrap_err();
         assert!(why.contains("IVision"), "{why}");
     }

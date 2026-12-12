@@ -262,6 +262,8 @@ mod tests {
     use super::*;
     use std::mem::{offset_of, size_of};
 
+    // the engine's 64-bit layout: a 32-bit build binds no engine and lays these out otherwise
+    #[cfg(target_pointer_width = "64")]
     #[test]
     fn an_action_is_laid_out_as_the_binary_constructs_it() {
         assert_eq!(offset_of!(Action, query_vtable), 0x08);
@@ -281,6 +283,8 @@ mod tests {
         );
     }
 
+    // the engine's 64-bit layout: a 32-bit build binds no engine and lays these out otherwise
+    #[cfg(target_pointer_width = "64")]
     #[test]
     fn a_result_is_laid_out_as_the_hooks_fill_it() {
         assert_eq!(size_of::<ActionResult>(), 0x18);
@@ -289,6 +293,8 @@ mod tests {
         assert_eq!(offset_of!(EventResult, priority), 0x18);
     }
 
+    // the engine's 64-bit layout: a 32-bit build binds no engine and lays these out otherwise
+    #[cfg(target_pointer_width = "64")]
     #[test]
     fn our_fields_come_after_the_engines() {
         assert_eq!(offset_of!(LuaAction, id), 0x68);

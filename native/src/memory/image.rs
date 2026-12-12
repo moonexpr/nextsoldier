@@ -1,19 +1,34 @@
-//! A win64 image's C++ classes from its MSVC RTTI: server.dll exports no
-//! symbols, but each class names itself in a type descriptor, and a vtable is
-//! preceded by a pointer to its complete object locator. Works on a file's bytes
-//! (the tests) and a mapped module's (the server), which differ only in where a
-//! section starts.
+//! A server image's C++ classes from its RTTI, and what the binding reads of its code and data.
+//! The server exports no symbols for them, but each class names itself: in win64's `server.dll`
+//! (MSVC) a type descriptor, each vtable preceded by a pointer to its complete object locator;
+//! in linux64's `server.so` (Itanium) a typeinfo object naming the class, each vtable preceded
+//! by its offset-to-top and a pointer to that typeinfo. Works on a file's bytes (the tests) and
+//! a mapped module's (the server): an image is its sections, each the bytes it holds.
 
 use std::collections::{HashMap, HashSet};
-use std::ops::Range;
 
+/// A run of an image's bytes at an address relative to its base.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Section {
+pub struct Section<'a> {
     pub rva: usize,
-    pub size: usize,
-    /// Where it starts in the image's bytes.
-    pub start: usize,
     pub executable: bool,
+    pub bytes: &'a [u8],
+}
+
+impl Section<'_> {
+    fn contains(&self, rva: usize) -> bool {
+        (self.rva..self.rva + self.bytes.len()).contains(&rva)
+    }
+}
+
+/// Whose C++ ABI laid the image's classes out: how a class is found by name and where its
+/// vtables are.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Abi {
+    /// win64's: classes named as `.?AVCLuaNextBot@@`.
+    Msvc,
+    /// linux64's: classes named as `11CLuaNextBot`.
+    Itanium,
 }
 
 /// Why an image could not be read.
@@ -21,14 +36,15 @@ pub struct Section {
 pub enum ImageError {
     NotPe,
     NotWin64,
+    NotElf(&'static str),
     NoClass(String),
 }
 
 pub struct Image<'a> {
-    bytes: &'a [u8],
     /// What its absolute pointers are relative to.
     pub base: u64,
-    sections: Vec<Section>,
+    pub abi: Abi,
+    sections: Vec<Section<'a>>,
 }
 
 fn u16_at(b: &[u8], at: usize) -> Option<u16> {
@@ -43,11 +59,16 @@ fn u64_at(b: &[u8], at: usize) -> Option<u64> {
     Some(u64::from_le_bytes(b.get(at..at + 8)?.try_into().ok()?))
 }
 
+/// An Itanium vtable's offset-to-top is zero or a small negative number: the object its
+/// subobject sits in begins that far before it.
+const FARTHEST_SUBOBJECT: i64 = 0x10_0000;
+
 impl<'a> Image<'a> {
-    pub fn new(bytes: &'a [u8], base: u64, sections: Vec<Section>) -> Self {
+    /// An image of `sections` laid out by `abi`, its pointers relative to `base`.
+    pub fn new(base: u64, abi: Abi, sections: Vec<Section<'a>>) -> Self {
         Self {
-            bytes,
             base,
+            abi,
             sections,
         }
     }
@@ -73,40 +94,50 @@ impl<'a> Image<'a> {
             let raw_size = u32_at(bytes, at + 16).ok_or(ImageError::NotPe)? as usize;
             let raw = u32_at(bytes, at + 20).ok_or(ImageError::NotPe)? as usize;
             let flags = u32_at(bytes, at + 36).ok_or(ImageError::NotPe)?;
+            // a mapped section runs its whole virtual size from its RVA; a file's only what it
+            // stores, from its raw offset
+            let (start, size) = match mapped {
+                Some(_) => (rva, virtual_size),
+                None => (raw, virtual_size.min(raw_size)),
+            };
+            let end = (start + size).min(bytes.len());
             sections.push(Section {
                 rva,
-                size: if mapped.is_some() {
-                    virtual_size
-                } else {
-                    virtual_size.min(raw_size)
-                },
-                start: if mapped.is_some() { rva } else { raw },
                 executable: flags & 0x2000_0000 != 0,
+                bytes: bytes.get(start..end).unwrap_or(&[]),
             });
         }
-        Ok(Self::new(bytes, mapped.unwrap_or(preferred), sections))
+        Ok(Self::new(mapped.unwrap_or(preferred), Abi::Msvc, sections))
     }
 
-    fn at(&self, rva: usize) -> Option<usize> {
-        let s = self
-            .sections
-            .iter()
-            .find(|s| (s.rva..s.rva + s.size).contains(&rva))?;
-        Some(s.start + rva - s.rva)
+    /// The `len` bytes at `rva`, where one section holds them all.
+    fn read(&self, rva: usize, len: usize) -> Option<&'a [u8]> {
+        let s = self.sections.iter().find(|s| s.contains(rva))?;
+        s.bytes.get(rva - s.rva..rva - s.rva + len)
     }
 
-    fn range(&self, s: &Section) -> Range<usize> {
-        s.start..(s.start + s.size).min(self.bytes.len())
+    /// The pointer-sized word at `rva`.
+    fn word(&self, rva: usize) -> Option<u64> {
+        u64_at(self.read(rva, 8)?, 0)
+    }
+
+    /// The RVA `address` is at, when it is at or past the base.
+    fn rva_of(&self, address: u64) -> Option<usize> {
+        address.checked_sub(self.base).map(|rva| rva as usize)
+    }
+
+    fn data(&self) -> impl Iterator<Item = &Section<'a>> {
+        self.sections.iter().filter(|s| !s.executable)
     }
 
     pub fn is_code(&self, rva: usize) -> bool {
         self.sections
             .iter()
-            .any(|s| s.executable && (s.rva..s.rva + s.size).contains(&rva))
+            .any(|s| s.executable && s.contains(rva))
     }
 
-    /// The vtables of the class whose decorated name is `name`
-    /// (`.?AVCLuaNextBot@@`): (RVA, the offset in the object it sits at).
+    /// The vtables of the class whose name in the image's ABI is `name` (`.?AVCLuaNextBot@@`,
+    /// `11CLuaNextBot`): (RVA of its first slot, the offset in the object it sits at).
     pub fn vtables(&self, name: &str) -> Result<Vec<(usize, usize)>, ImageError> {
         self.classes(&[name])
             .remove(name)
@@ -117,11 +148,20 @@ impl<'a> Image<'a> {
     /// its three layers (descriptors, locators, the pointers to them), whatever
     /// their number: a server reads this as a map loads.
     pub fn classes(&self, names: &[&str]) -> HashMap<String, Vec<(usize, usize)>> {
-        let data: Vec<&Section> = self.sections.iter().filter(|s| !s.executable).collect();
+        match self.abi {
+            Abi::Msvc => self.msvc_classes(names),
+            Abi::Itanium => self.itanium_classes(names),
+        }
+    }
+
+    /// MSVC's: a type descriptor holds the name, a complete object locator points at the
+    /// descriptor and names itself, and the word before a vtable points at its locator.
+    fn msvc_classes(&self, names: &[&str]) -> HashMap<String, Vec<(usize, usize)>> {
+        let data: Vec<&Section> = self.data().collect();
         let wanted: HashSet<&[u8]> = names.iter().map(|n| n.as_bytes()).collect();
         let mut named: HashMap<u32, &str> = HashMap::new();
         for s in &data {
-            let bytes = &self.bytes[self.range(s)];
+            let bytes = s.bytes;
             for at in 0..bytes.len().saturating_sub(4) {
                 if &bytes[at..at + 3] != b".?A" {
                     continue;
@@ -140,7 +180,7 @@ impl<'a> Image<'a> {
         // locator -> (its class, the offset of its vtable in the object)
         let mut located: HashMap<u64, (&str, usize)> = HashMap::new();
         for s in &data {
-            let bytes = &self.bytes[self.range(s)];
+            let bytes = s.bytes;
             for at in (0..bytes.len().saturating_sub(24)).step_by(4) {
                 if u32_at(bytes, at) != Some(1) {
                     continue;
@@ -158,7 +198,7 @@ impl<'a> Image<'a> {
         }
         let mut found: HashMap<String, Vec<(usize, usize)>> = HashMap::new();
         for s in &data {
-            let bytes = &self.bytes[self.range(s)];
+            let bytes = s.bytes;
             for at in (0..bytes.len().saturating_sub(8)).step_by(8) {
                 if let Some(&(class, offset)) = u64_at(bytes, at).and_then(|v| located.get(&v)) {
                     let tables = found.entry(class.to_string()).or_default();
@@ -174,11 +214,64 @@ impl<'a> Image<'a> {
         found
     }
 
+    /// Itanium's: a typeinfo object's second word points at the class's name, and a vtable is
+    /// preceded by its offset-to-top and a pointer to that typeinfo. A typeinfo's base list
+    /// points at a typeinfo too, but what comes before such a pointer is a name's address or a
+    /// base's flags, never an offset-to-top followed by a function.
+    fn itanium_classes(&self, names: &[&str]) -> HashMap<String, Vec<(usize, usize)>> {
+        let data: Vec<&Section> = self.data().collect();
+        // the address of each name wherever it stands (the linker may keep one as a longer
+        // name's tail), then of each typeinfo naming one
+        let mut named: HashMap<u64, &str> = HashMap::new();
+        for name in names {
+            let needle: Vec<u8> = name.bytes().chain(std::iter::once(0)).collect();
+            for s in &data {
+                for at in 0..s.bytes.len().saturating_sub(needle.len() - 1) {
+                    if s.bytes[at..].starts_with(&needle) {
+                        named.insert(self.base + (s.rva + at) as u64, name);
+                    }
+                }
+            }
+        }
+        let mut typeinfos: HashMap<u64, &str> = HashMap::new();
+        for s in &data {
+            for at in (8..s.bytes.len().saturating_sub(7)).step_by(8) {
+                if let Some(class) = u64_at(s.bytes, at).and_then(|v| named.get(&v)) {
+                    typeinfos.insert(self.base + (s.rva + at - 8) as u64, class);
+                }
+            }
+        }
+        let mut found: HashMap<String, Vec<(usize, usize)>> = HashMap::new();
+        for s in &data {
+            for at in (8..s.bytes.len().saturating_sub(15)).step_by(8) {
+                let Some(class) = u64_at(s.bytes, at).and_then(|v| typeinfos.get(&v)) else {
+                    continue;
+                };
+                let top = u64_at(s.bytes, at - 8).map_or(1, |v| v as i64);
+                let first = u64_at(s.bytes, at + 8).and_then(|v| self.rva_of(v));
+                if !(-FARTHEST_SUBOBJECT < top && top <= 0)
+                    || !first.is_some_and(|rva| self.is_code(rva))
+                {
+                    continue;
+                }
+                let tables = found.entry(class.to_string()).or_default();
+                let offset = -top as usize;
+                if !tables.iter().any(|t| t.1 == offset) {
+                    tables.push((s.rva + at + 8, offset));
+                }
+            }
+        }
+        for tables in found.values_mut() {
+            tables.sort_by_key(|&(_, offset)| offset);
+        }
+        found
+    }
+
     /// The first place in the image's data holding a pointer to `rva`.
     pub fn pointer_to(&self, rva: usize) -> Option<usize> {
         let value = self.base + rva as u64;
-        for s in self.sections.iter().filter(|s| !s.executable) {
-            let bytes = &self.bytes[self.range(s)];
+        for s in self.data() {
+            let bytes = s.bytes;
             for at in (0..bytes.len().saturating_sub(8)).step_by(8) {
                 if u64_at(bytes, at) == Some(value) {
                     return Some(s.rva + at);
@@ -193,13 +286,13 @@ impl<'a> Image<'a> {
     pub fn lua_method(&self, name: &str) -> Option<usize> {
         const FUNCTION_AFTER_NAME: usize = 16;
         let wanted = [b"\0", name.as_bytes(), b"\0"].concat();
-        for s in self.sections.iter().filter(|s| !s.executable) {
-            let bytes = &self.bytes[self.range(s)];
+        for s in self.data() {
+            let bytes = s.bytes;
             let Some(at) = bytes.windows(wanted.len()).position(|w| w == wanted) else {
                 continue;
             };
             let entry = self.pointer_to(s.rva + at + 1)?;
-            let function = u64_at(self.bytes, self.at(entry + FUNCTION_AFTER_NAME)?)?;
+            let function = self.word(entry + FUNCTION_AFTER_NAME)?;
             return Some(function.wrapping_sub(self.base) as usize);
         }
         None
@@ -213,8 +306,8 @@ impl<'a> Image<'a> {
         let mut found = Vec::new();
         for string in self.strings(name) {
             let value = self.base + string as u64;
-            for s in self.sections.iter().filter(|s| !s.executable) {
-                let bytes = &self.bytes[self.range(s)];
+            for s in self.data() {
+                let bytes = s.bytes;
                 for at in (0..bytes.len().saturating_sub(8)).step_by(8) {
                     if u64_at(bytes, at) != Some(value) {
                         continue;
@@ -235,14 +328,10 @@ impl<'a> Image<'a> {
     /// The slots of the vtable at `rva`, as RVAs, up to the first not in code.
     pub fn slots(&self, rva: usize) -> Vec<usize> {
         let mut found = Vec::new();
-        while let Some(value) = self
-            .at(rva + 8 * found.len())
-            .and_then(|at| u64_at(self.bytes, at))
-        {
-            let target = value.wrapping_sub(self.base) as usize;
-            if !self.is_code(target) {
+        while let Some(value) = self.word(rva + 8 * found.len()) {
+            let Some(target) = self.rva_of(value).filter(|rva| self.is_code(*rva)) else {
                 break;
-            }
+            };
             found.push(target);
         }
         found
@@ -250,8 +339,7 @@ impl<'a> Image<'a> {
 
     /// The bytes at `rva`, for checking what a function does.
     pub fn code(&self, rva: usize, len: usize) -> Option<&[u8]> {
-        let at = self.at(rva)?;
-        self.bytes.get(at..at + len)
+        self.read(rva, len)
     }
 
     /// The RVAs of the NUL-terminated string `text` wherever it stands whole (its byte before a
@@ -260,7 +348,7 @@ impl<'a> Image<'a> {
         let needle: Vec<u8> = text.bytes().chain(std::iter::once(0)).collect();
         let mut found = Vec::new();
         for s in &self.sections {
-            let bytes = &self.bytes[self.range(s)];
+            let bytes = s.bytes;
             for at in 1..bytes.len().saturating_sub(needle.len()) {
                 if bytes[at - 1] == 0 && bytes[at..].starts_with(&needle) {
                     found.push(s.rva + at);
@@ -277,7 +365,7 @@ impl<'a> Image<'a> {
         let targets = self.strings(name);
         let mut offsets = Vec::new();
         for s in self.sections.iter().filter(|s| s.executable) {
-            let code = &self.bytes[self.range(s)];
+            let code = s.bytes;
             for at in 0..code.len().saturating_sub(23) {
                 if code[at..at + 3] != [0x48, 0x8D, 0x15] {
                     continue;
@@ -369,27 +457,26 @@ mod tests {
         b
     }
 
-    fn sections() -> Vec<Section> {
-        vec![
+    fn image(bytes: &[u8]) -> Image<'_> {
+        let sections = vec![
             Section {
                 rva: 0x1000,
-                size: 0x1000,
-                start: 0x1000,
                 executable: true,
+                bytes: &bytes[0x1000..0x2000],
             },
             Section {
                 rva: 0x2000,
-                size: 0x1000,
-                start: 0x2000,
                 executable: false,
+                bytes: &bytes[0x2000..0x3000],
             },
-        ]
+        ];
+        Image::new(BASE, Abi::Msvc, sections)
     }
 
     #[test]
     fn a_class_is_found_by_its_name_with_its_vtable_and_slots() {
         let bytes = widget();
-        let image = Image::new(&bytes, BASE, sections());
+        let image = image(&bytes);
         assert_eq!(image.vtables(NAME).unwrap(), vec![(0x2208, 0x40)]);
         assert_eq!(
             image.slots(0x2208),
@@ -401,7 +488,7 @@ mod tests {
     #[test]
     fn several_classes_come_from_one_pass_and_a_missing_one_is_left_out() {
         let bytes = widget();
-        let image = Image::new(&bytes, BASE, sections());
+        let image = image(&bytes);
         let found = image.classes(&[NAME, ".?AVGadget@@"]);
         assert_eq!(found[NAME], vec![(0x2208, 0x40)]);
         assert!(!found.contains_key(".?AVGadget@@"));
@@ -410,7 +497,7 @@ mod tests {
     #[test]
     fn a_class_it_does_not_hold_is_refused_by_name() {
         let bytes = widget();
-        let image = Image::new(&bytes, BASE, sections());
+        let image = image(&bytes);
         assert_eq!(
             image.vtables(".?AVGadget@@"),
             Err(ImageError::NoClass(".?AVGadget@@".into()))
@@ -421,7 +508,7 @@ mod tests {
     fn a_locator_must_name_itself() {
         let mut bytes = widget();
         bytes[0x2114..0x2118].copy_from_slice(&0x9999u32.to_le_bytes());
-        let image = Image::new(&bytes, BASE, sections());
+        let image = image(&bytes);
         assert!(image.vtables(NAME).is_err());
     }
 
@@ -447,12 +534,15 @@ mod tests {
         header[section + 12..section + 16].copy_from_slice(&0x1000u32.to_le_bytes()); // RVA
         header[section + 16..section + 20].copy_from_slice(&0x200u32.to_le_bytes()); // raw size
         header[section + 20..section + 24].copy_from_slice(&0x400u32.to_le_bytes()); // raw offset
+        header.resize(0x4000, 0);
+        header[0x400] = 0xAA; // the first byte the file stores of it
+        header[0x1000] = 0xBB; // its first byte once mapped
         let file = Image::parse(&header, None).unwrap();
-        assert_eq!(file.sections[0].size, 0x200);
-        assert_eq!(file.sections[0].start, 0x400);
+        assert_eq!(file.sections[0].bytes.len(), 0x200);
+        assert_eq!(file.sections[0].bytes[0], 0xAA);
         let mapped = Image::parse(&header, Some(BASE)).unwrap();
-        assert_eq!(mapped.sections[0].size, 0x3000);
-        assert_eq!(mapped.sections[0].start, 0x1000);
+        assert_eq!(mapped.sections[0].bytes.len(), 0x3000);
+        assert_eq!(mapped.sections[0].bytes[0], 0xBB);
     }
 
     /// The server's own binary, when this machine has it: what the layout was read from.
