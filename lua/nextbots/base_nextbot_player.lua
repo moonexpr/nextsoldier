@@ -1,7 +1,7 @@
--- base_nextbot_player: the class every CLuaNextBotPlayer's brain comes to (nextbot2.player), with
--- base_nextbot2's interface for a player. A bot's brain is an instance of it (or of a class
+-- base_nextbot_player: the class every CLuaNextBotPlayer's input controller comes to (nextbot2.player), with
+-- base_nextbot2's interface for a player. A bot's input controller is an instance of it (or of a class
 -- deriving from it), and the player is handed to each of its methods as me, as the engine's stack
--- hands an action its bot: self is the brain, which holds what the bot means to do (self.state), me
+-- hands an action its bot: self is the input controller, which holds what the bot means to do (self.state), me
 -- the player, whose own state (its health, team, weapons) is the game's. Its file is NextBot2's
 -- nextbots/base_nextbot_player.lua, run with BOT its table (nextbot2.player.LoadFolders).
 --   its profile   NextBotDefaults, LocomotionDefaults, BodyDefaults and VisionDefaults, each
@@ -20,8 +20,8 @@
 --                 the game's own hooks, which hand it the damage; told after the game has done
 --                 each (OnHurt from PlayerHurt, OnDied from PlayerDeath)
 --   components    its locomotion, body and vision answer the engine from its actors
---                 (Actor(me, kind), nextbot2.player.actors), each its brain's, which keep what
---                 it means to do on the brain's state.{loco, body, vision}
+--                 (Actor(me, kind), nextbot2.player.actors), each its input controller's, which keep what
+--                 it means to do on the input controller's state.{loco, body, vision}
 -- and what a player has besides:
 --   commands      RunCommand(me, text) runs console commands as it, as a client's typed ones: its
 --                 class's OnCommand first, then +/- keys held, a player's own (say, say_team,
@@ -98,7 +98,7 @@ BOT.Legs = nil
 
 -------------------------------------------------------------------------------
 -- Its root: NextBotPlayer, the action at its Behavior's top, as base_nextbot2's NextBot2, handed
--- the player (me), whose brain it reaches by nextbot2.player.Brain. A class with more to do each
+-- the player (me), whose input controller it reaches by nextbot2.player.InputController. A class with more to do each
 -- update registers its own, deriving from this one, and names it:
 --
 --   local Base = action_registry.Get("NextBotPlayer")
@@ -110,20 +110,20 @@ BOT.Legs = nil
 --   end
 --   BOT.Behavior = "Mine"
 
-local Brain = Player.Brain
+local InputController = Player.InputController
 local Root = Registry.Register ("NextBotPlayer", {})
 BOT.ROOT = Root
 
 -- Alive, its pace: the class's, held to its walk while its battery is exhausted; faster than its
 -- walk, a sprint, which its battery pays for by the second.
 function Root:Update (me, interval)
-	local brain = Brain (me)
-	if brain:IsAlive (me) then
-		local walk = brain.LocomotionDefaults.WalkSpeed
-		local speed = brain:CalcDesiredSpeed (me)
-		if brain:IsExhausted (me) then speed = math_min (speed, walk) end
-		if speed > walk then brain:SpendBattery (me, "SprintCost", interval) end
-		brain.state.loco.pace = speed
+	local inputController = InputController (me)
+	if inputController:IsAlive (me) then
+		local walk = inputController.LocomotionDefaults.WalkSpeed
+		local speed = inputController:CalcDesiredSpeed (me)
+		if inputController:IsExhausted (me) then speed = math_min (speed, walk) end
+		if speed > walk then inputController:SpendBattery (me, "SprintCost", interval) end
+		inputController.state.loco.pace = speed
 	end
 	return self:Continue ()
 end
@@ -131,26 +131,26 @@ end
 -- Its battery exhausted, it would rather retreat a while: asked last, so what it runs answers
 -- first.
 function Root:ShouldRetreat (me)
-	if Brain (me):IsExhausted (me) then return Action.ANSWER_YES end
+	if InputController (me):IsExhausted (me) then return Action.ANSWER_YES end
 end
 
-function Root:InitialContainedAction (me) return Brain (me):InitialAction (me) end
+function Root:InitialContainedAction (me) return InputController (me):InitialAction (me) end
 
 -- nb_command: the command is one it runs.
 function Root:OnCommandString (me, command)
-	Brain (me):RunCommand (me, command)
+	InputController (me):RunCommand (me, command)
 	return self:TryContinue ()
 end
 
 function Root:OnStuck (me)
-	Brain (me):OnStuck (me)
+	InputController (me):OnStuck (me)
 	return self:TryContinue ()
 end
 
 -------------------------------------------------------------------------------
 -- The bot: setup, life
 
--- Gives the brain its own copy of each profile table, under the same name, reading through to its
+-- Gives the input controller its own copy of each profile table, under the same name, reading through to its
 -- class's (each class's to its base's).
 function BOT:SetupProfile (me)
 	local class = Player.Get (self.ClassName)
@@ -196,16 +196,17 @@ function BOT:UpdateUnbound (me, now)
 	root.at = now
 end
 
--- Its components answer the engine from its actors, each the brain's own (its brain field, reading
--- through to the class's actor: state.actors.of[kind], ActorOf); one the binary does not actor is
--- driven from Lua alone through it, and state.actors.refused[kind] says why.
+-- Its components answer the engine from its actors, each the input controller's own (its
+-- inputController field, reading through to the class's actor: state.actors.of[kind], ActorOf);
+-- one the binary does not actor is driven from Lua alone through it, and state.actors.refused[kind]
+-- says why.
 function BOT:ActorComponents (me, engine)
 	local actors = self.state.actors
 	local refused = engine.actor_refused or {}
 	actors.refused, actors.of = {}, {}
 	for _, kind in ipairs (KINDS) do
 		local actor = self:Actor (me, kind)
-		local own = actor and setmetatable ({ brain = self }, { __index = actor })
+		local own = actor and setmetatable ({ inputController = self }, { __index = actor })
 		actors.of [kind] = own
 		local why = not engine.Actor and "nextbot2.engine has no Actor" or refused [kind]
 		if why then
@@ -219,7 +220,7 @@ end
 -- The actor its component of kind answers from (nil: the component's own): the base's.
 function BOT:Actor (me, kind) return Actors.DEFAULTS [kind] end
 
--- Its own actor of kind, the brain's (ActorComponents), bound or not; nil when its class has none.
+-- Its own actor of kind, the input controller's (ActorComponents), bound or not; nil when its class has none.
 function BOT:ActorOf (me, kind) return self.state.actors.of [kind] end
 
 -- Its behaviour (BOT.Behavior), one per bot: a class whose root takes more than its name
@@ -325,8 +326,8 @@ end
 -- The text after a command's name, its quotes left off when it is all one quoted.
 local function Text (argStr) return argStr:match ('^"(.*)"$') or argStr end
 
--- A player's own commands, which a bot's client would have sent its server: (brain, me, args,
--- argStr).
+-- A player's own commands, which a bot's client would have sent its server: (inputController, me,
+-- args, argStr).
 local BUILTINS =
 {
 	say = function (_, me, _, argStr) me:Say (Text (argStr), false) end,

@@ -51,7 +51,7 @@ function ENT:Initialize ()
 		behavior = "Idle",
 		goal = nil,
 		-- what it answers the yes-or-no queries
-		brain = Behavior.Responder (),
+		responder = Behavior.Responder (),
 		-- its task (a console's), its path as last sent its clients, and when it next tells
 		-- them the way it heads
 		task = nil,
@@ -76,8 +76,8 @@ function ENT:WantedBehavior () return self.state.follower.behavior end
 -- It runs: a tool's only while it answers ShouldHurry yes.
 function ENT:CalcDesiredSpeed ()
 	local locomotion = self.LocomotionDefaults
-	if self.ToolManaged and not self.state.follower.brain:Answers ("ShouldHurry") then return locomotion.WalkSpeed end
-	return locomotion.RunSpeed
+	local hurries = not self.ToolManaged or self.state.follower.responder:Answers ("ShouldHurry")
+	return hurries and locomotion.RunSpeed or locomotion.WalkSpeed
 end
 
 function ENT:OnUpdateAnimation ()
@@ -91,7 +91,7 @@ end
 
 -- What it answers a query (a stool's box), and shows it answers.
 function ENT:Respond (name, yes)
-	self.state.follower.brain:Set (name, yes)
+	self.state.follower.responder:Set (name, yes)
 	self.state.net ["query" .. name] = yes
 end
 

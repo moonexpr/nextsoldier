@@ -15,7 +15,7 @@ nextsoldier = nextsoldier or {}
 if SERVER and util.IsBinaryModuleInstalled ("nextsoldier") then require ("nextsoldier") end
 
 -- A file clients run too: only what a client's own files read (the host, which a soldier's view
--- reads), since clients simulate no soldier's brain and what is sent them can be read and
+-- reads), since clients simulate no soldier's input controller and what is sent them can be read and
 -- tampered with there (tests/nextbot2_client_files_test.lua holds the list).
 local function Load (path)
 	if SERVER then AddCSLuaFile (path) end

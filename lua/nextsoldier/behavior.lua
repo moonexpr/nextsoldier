@@ -68,8 +68,8 @@ module ("nextsoldier.behavior")
 --     name, or nil
 --   Watch(p): while I stand with no enemy in sight, face p, where the
 --     threat is (nil: face as I will); moving or fighting comes first
---   HealthKits() -> the health kits I may take now: { pos, handle }
---   Burning() -> whether I am on fire
+--   FindHealthKits() -> the health kits I may take now: { pos, handle }
+--   IsBurning() -> whether I am on fire
 --   CallMedic(): call for a medic: my side's medics answer me first a
 --     while, and my teammates see that I called
 --   Announce(concept): call out what I am doing (a nextsoldier.body.responserules
@@ -132,8 +132,8 @@ METHODS =
 	"UseGadget",
 	"Heal",
 	"Watch",
-	"HealthKits",
-	"Burning",
+	"FindHealthKits",
+	"IsBurning",
 	"CallMedic",
 	"Announce",
 	"LookAt",

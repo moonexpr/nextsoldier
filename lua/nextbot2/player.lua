@@ -1,24 +1,25 @@
--- The CLuaNextBotPlayer: a bot player run by a brain. GMod's NextBotPlayer<CGMOD_Player> is to it
--- what NextBotPlayer<CTFPlayer> is to TF2's CTFBot: the player with an INextBot in it, which this
--- gives a brain, an instance of a BOT class. The brain coordinates the bot: base_nextbot2's
--- interface for it (its profile, its root in the engine's Behavior, its life and hooks) and what a
--- player has besides: the console commands it runs (its parts commands) and the user command it
--- is given each tick (usercmd). The player is handed to it as me, as the engine's stack hands an
--- action its bot: every method of a brain is (brain, me, ...), and nothing of the brain is put in
+-- The CLuaNextBotPlayer: a bot player run by an input controller. GMod's
+-- NextBotPlayer<CGMOD_Player> is to it what NextBotPlayer<CTFPlayer> is to TF2's CTFBot: the
+-- player with an INextBot in it, which this gives an input controller, an instance of a BOT class.
+-- The input controller coordinates the bot: base_nextbot2's interface for it (its profile, its
+-- root in the engine's Behavior, its life and hooks) and what a player has besides: the console
+-- commands it runs (its parts commands) and the user command it is given each tick (usercmd). The
+-- player is handed to it as me, as the engine's stack hands an action its bot: every method of an
+-- input controller is (inputController, me, ...), and nothing of the input controller is put in
 -- the player, whose own methods (GMod's Player and Entity) stay its own. Its components
 -- (ILocomotion, IBody, IVision) answer the engine from Lua actors (actors, nextbot2.engine.Actor),
--- each its brain's, so what the engine asks of them (a path follower's Approach, an action's
--- AimHeadTowards) becomes the keys it presses.
+-- each its input controller's, so what the engine asks of them (a path follower's Approach, an
+-- action's AimHeadTowards) becomes the keys it presses.
 --
 -- A class is a table registered by name (Register), its Base another's name; the root of them all
 -- is base_nextbot_player. Its file is in a nextbots/ folder (LoadFolders): an addon's
 -- lua/nextbots/, a gamemode's <folder>/entities/nextbots/, beside its entities/ and weapons/ but
 -- not an entity's: a class to a file (<class>.lua) or to a folder (<class>/init.lua and what it
--- includes), run with the global BOT its table and registered under its name. A brain is the
--- server's alone: clients simulate no bot's brain, so this module, its parts and its classes run on
--- the server and nothing of them is sent; a class that draws something on clients sends its own
--- files from its init.lua, as any addon does. A bot is made of one
--- (Create), or an existing bot player made one (Attach), on a server where the binary has
+-- includes), run with the global BOT its table and registered under its name. An input
+-- controller is the server's alone: clients simulate no bot's input controller, so this module,
+-- its parts and its classes run on the server and nothing of them is sent; a class that draws
+-- something on clients sends its own files from its init.lua, as any addon does. A bot is made of
+-- one (Create), or an existing bot player made one (Attach), on a server where the binary has
 -- given bot players an intention (player.CreateNextBot2), else a plain bot player run from Lua
 -- alone. Either is a regular player in the game: its team, spawns, health, loadout and death are
 -- the gamemode's, as any player's, and its class hears of them. The mode hosting them installs
@@ -53,7 +54,7 @@ FOLDER = "nextbots/"
 GAMEMODE_FOLDER = "/entities/nextbots/"
 -- The file a folder class runs, as a folder entity's server runs its init.lua.
 INIT = "init.lua"
--- The global a class's files fill while they run: the brain's class.
+-- The global a class's files fill while they run: the input controller's class.
 GLOBAL = "BOT"
 
 -- What the folders are read through, GMod's own on the server:
@@ -65,8 +66,8 @@ LOADER = Port.New ("NextBotPlayer folders", { "Find", "Include" })
 -- The installed services are read as nextbot2.player.current.
 
 local classes = {}
--- The live bots, by player: each one's brain.
-local brains = setmetatable ({}, { __mode = "k" })
+-- The live bots, by player: each one's input controller.
+local inputControllers = setmetatable ({}, { __mode = "k" })
 
 -------------------------------------------------------------------------------
 -- Classes
@@ -155,7 +156,7 @@ end
 
 -- Loads the class name in root through loader (LOADER): its file run with BOT a fresh table (its
 -- Folder the class's path from the LUA root), then registered under name and refreshed in its live
--- bots' brains (Refresh), BOT given back as it was. The class.
+-- bots' input controllers (Refresh), BOT given back as it was. The class.
 function LoadClass (loader, root, name)
 	local path = Entry (loader, root, name)
 	local previous = G [GLOBAL]
@@ -202,51 +203,51 @@ end
 
 -- The class a player is a bot of, or nil.
 function Of (ply)
-	local brain = brains [ply]
-	return brain and brain.ClassName
+	local inputController = inputControllers [ply]
+	return inputController and inputController.ClassName
 end
 
--- A bot's brain, or nil for a player that is none: what an action handed the player (me) reaches
--- its brain by.
-function Brain (ply) return brains [ply] end
+-- A bot's input controller, or nil for a player that is none: what an action handed the player (me) reaches
+-- its input controller by.
+function InputController (ply) return inputControllers [ply] end
 
 -- The live bots, a list.
 function All ()
 	local list = {}
-	for ply in pairs (brains) do list [#list + 1] = ply end
+	for ply in pairs (inputControllers) do list [#list + 1] = ply end
 	return list
 end
 
--- A brain's class is what it reads through to, its profile's copies each to its class's table.
-local function Adopt (brain, class)
-	setmetatable (brain, { __index = class })
+-- An input controller's class is what it reads through to, its profile's copies each to its class's table.
+local function Adopt (inputController, class)
+	setmetatable (inputController, { __index = class })
 	for _, key in ipairs (class.ProfileTables or {}) do
-		local own = rawget (brain, key)
+		local own = rawget (inputController, key)
 		if own then setmetatable (own, { __index = class [key] }) end
 	end
 end
 
--- Makes an existing bot player (one made by services.CreateBot) a bot of the class named: a brain
+-- Makes an existing bot player (one made by services.CreateBot) a bot of the class named: an input controller
 -- of its own, an instance of the class (its ClassName the name), handed the player in its
 -- Initialize.
 function Attach (ply, name)
-	local brain = { ClassName = name }
-	Adopt (brain, Get (name))
-	brains [ply] = brain
-	brain:Initialize (ply)
+	local inputController = { ClassName = name }
+	Adopt (inputController, Get (name))
+	inputControllers [ply] = inputController
+	inputController:Initialize (ply)
 	return ply
 end
 
--- A class registered again (its file reloaded) reaches the live bots of it: each one's brain reads
--- through to the new class, its profile's copies to the new class's tables; what is the brain's
+-- A class registered again (its file reloaded) reaches the live bots of it: each one's input controller reads
+-- through to the new class, its profile's copies to the new class's tables; what is the input controller's
 -- own (its profile's values, its state) is kept, and Initialize does not run again. How many.
 function Refresh (name)
 	local class
 	local count = 0
-	for _, brain in pairs (brains) do
-		if brain.ClassName == name then
+	for _, inputController in pairs (inputControllers) do
+		if inputController.ClassName == name then
 			class = class or Get (name)
-			Adopt (brain, class)
+			Adopt (inputController, class)
 			count = count + 1
 		end
 	end
@@ -267,50 +268,50 @@ end
 -------------------------------------------------------------------------------
 -- The game's hooks, which reach only its bots
 
--- Each reaches a bot's brain, handing it the player.
+-- Each reaches a bot's input controller, handing it the player.
 local HOOKS =
 {
 	-- each tick's command, the bot's own
 	StartCommand = function (ply, cmd)
-		local brain = brains [ply]
-		if brain then brain:StartCommand (ply, cmd) end
+		local inputController = inputControllers [ply]
+		if inputController then inputController:StartCommand (ply, cmd) end
 	end,
 	-- each life
 	PlayerSpawn = function (ply)
-		local brain = brains [ply]
-		if brain then brain:OnSpawn (ply) end
+		local inputController = inputControllers [ply]
+		if inputController then inputController:OnSpawn (ply) end
 	end,
 	-- hurt, before the damage is taken, as a NextBot's OnInjured
 	EntityTakeDamage = function (target, dmg)
-		local brain = brains [target]
-		if brain then brain:OnInjured (target, dmg) end
+		local inputController = inputControllers [target]
+		if inputController then inputController:OnInjured (target, dmg) end
 	end,
 	DoPlayerDeath = function (ply, _, dmg)
-		local brain = brains [ply]
-		if brain then brain:OnKilled (ply, dmg) end
+		local inputController = inputControllers [ply]
+		if inputController then inputController:OnKilled (ply, dmg) end
 	end,
 	-- after the game has done it: damage it let through, and the death among the death hooks
 	PlayerHurt = function (ply, attacker, healthLeft, damage)
-		local brain = brains [ply]
-		if brain then brain:OnHurt (ply, attacker, healthLeft, damage) end
+		local inputController = inputControllers [ply]
+		if inputController then inputController:OnHurt (ply, attacker, healthLeft, damage) end
 	end,
 	PlayerDeath = function (ply, inflictor, attacker)
-		local brain = brains [ply]
-		if brain then brain:OnDied (ply, inflictor, attacker) end
+		local inputController = inputControllers [ply]
+		if inputController then inputController:OnDied (ply, inflictor, attacker) end
 	end,
 	Think = function ()
 		local now = current.Now ()
-		for ply, brain in pairs (brains) do
-			brain:UpdateUnbound (ply, now)
-			brain:Think (ply)
-			brain:BodyUpdate (ply)
+		for ply, inputController in pairs (inputControllers) do
+			inputController:UpdateUnbound (ply, now)
+			inputController:Think (ply)
+			inputController:BodyUpdate (ply)
 		end
 	end,
 	EntityRemoved = function (ent)
-		local brain = brains [ent]
-		if not brain then return end
-		brains [ent] = nil
-		brain:OnRemove (ent)
+		local inputController = inputControllers [ent]
+		if not inputController then return end
+		inputControllers [ent] = nil
+		inputController:OnRemove (ent)
 	end
 }
 
