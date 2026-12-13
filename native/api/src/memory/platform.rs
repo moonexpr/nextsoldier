@@ -297,11 +297,11 @@ mod tests {
 
     #[test]
     fn test_ported_refuses_by_name_only_on_linux64() {
-        let answer = ported("a bot player's keys");
+        let answer = ported("Path:Compute's layout");
         if cfg!(engine = "linux64") {
             assert_eq!(
                 answer,
-                Err("a bot player's keys is not ported to linux64 yet".to_string())
+                Err("Path:Compute's layout is not ported to linux64 yet".to_string())
             );
         } else {
             assert_eq!(answer, Ok(()));

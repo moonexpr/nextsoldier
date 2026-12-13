@@ -196,6 +196,60 @@ pub fn jump_through_vtable(slot: usize) -> Vec<u8> {
     )
 }
 
+/// `sub this, offset; jmp target`: GCC's thunk for a virtual of a base at `offset` in the
+/// object, overridden by the whole class: where it jumps to, the function itself (taking the
+/// whole object), when `code` (at `rva`) is one for that offset. The jump is short (`EB rel8`)
+/// where the function is near, as GCC lays a thunk right after it, else near (`E9 rel32`).
+pub fn thunk_target(code: &[u8], rva: usize, offset: usize) -> Option<usize> {
+    const SUB_IMM32: [u8; 2] = [0x81, modrm(DIRECT, 5, 0)];
+    const JMP_REL8: u8 = 0xEB;
+    const JMP_REL32: u8 = 0xE9;
+    let adjust = with(
+        &[REX_W, SUB_IMM32[0], SUB_IMM32[1] | THIS],
+        (offset as u32).to_le_bytes().to_vec(),
+        &[],
+    );
+    let jump = code.strip_prefix(adjust.as_slice())?;
+    let (relative, length) = match *jump.first()? {
+        JMP_REL8 => (i64::from(*jump.get(1)? as i8), 2),
+        JMP_REL32 => {
+            let bytes = jump.get(1..5)?;
+            let relative = i32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
+            (i64::from(relative), 5)
+        }
+        _ => return None,
+    };
+    usize::try_from(rva as i64 + adjust.len() as i64 + length + relative).ok()
+}
+
+/// `lea this, [this+field]`: `this` moved on to a member, which the code after addresses its
+/// neighbours from.
+pub fn advance_this(field: usize) -> Vec<u8> {
+    with(&[REX_W, LEA], at_field(THIS, field), &[])
+}
+
+/// GCC's tail call through the object's own vtable, its frame made and dropped around nothing:
+/// `mov rax, [this]; push rbp; mov rbp, rsp; pop rbp; mov rax, [rax+disp32]; jmp rax`. The slot
+/// it jumps through, when `code` is that.
+pub fn framed_jump_through_vtable(code: &[u8]) -> Option<usize> {
+    let head = [
+        REX_W,
+        MOV_LOAD,
+        modrm(INDIRECT, RAX, THIS),
+        0x55,
+        0x48,
+        0x89,
+        0xE5,
+        0x5D,
+    ];
+    let load = [REX_W, MOV_LOAD, modrm(DISP32, RAX, RAX)];
+    let rest = code.strip_prefix(&head)?.strip_prefix(&load)?;
+    let displacement =
+        u32::from_le_bytes([*rest.first()?, *rest.get(1)?, *rest.get(2)?, *rest.get(3)?]);
+    let jump = [JMP_INDIRECT.0, modrm(DIRECT, JMP_INDIRECT.1, RAX)];
+    (rest.get(4..6) == Some(&jump) && displacement % 8 == 0).then_some(displacement as usize / 8)
+}
+
 #[cfg(test)]
 mod tests {
 
@@ -331,5 +385,51 @@ mod tests {
             ];
             assert!(is_only(&player, &[TRUE]));
         }
+    }
+
+    #[test]
+    fn test_framed_jump_through_vtable_reads_gccs_tail_call() {
+        // server.so's PressAltFireButton (rva 0xC51450): on to slot 588, PressMeleeButton
+        let code = [
+            0x48, 0x8B, 0x07, 0x55, 0x48, 0x89, 0xE5, 0x5D, 0x48, 0x8B, 0x80, 0x60, 0x12, 0x00,
+            0x00, 0xFF, 0xE0,
+        ];
+        if cfg!(engine = "linux64") {
+            assert_eq!(super::framed_jump_through_vtable(&code), Some(588));
+        }
+        let mut called = code;
+        called[16] = 0xD0;
+        assert_eq!(super::framed_jump_through_vtable(&called), None, "a call");
+        assert_eq!(super::framed_jump_through_vtable(&code[..16]), None);
+    }
+
+    #[cfg(engine = "linux64")]
+    #[test]
+    fn test_thunk_target_follows_gccs_thunk_for_its_offset_alone() {
+        // server.so's thunk to PressFireButton (rva 0xC51990): sub rdi, 0x33a0; jmp 0xC51940
+        let thunk = [0x48, 0x81, 0xEF, 0xA0, 0x33, 0x00, 0x00, 0xEB, 0xA7];
+        assert_eq!(
+            super::thunk_target(&thunk, 0xC5_1990, 0x33A0),
+            Some(0xC5_1940)
+        );
+        assert_eq!(super::thunk_target(&thunk, 0xC5_1990, 0x3348), None);
+        assert_eq!(super::thunk_target(&thunk[..8], 0xC5_1990, 0x33A0), None);
+        // the same with a near jump, where the function is not within a byte's reach
+        let near = [
+            0x48, 0x81, 0xEF, 0xA0, 0x33, 0x00, 0x00, 0xE9, 0xA4, 0xFF, 0xFF, 0xFF,
+        ];
+        assert_eq!(
+            super::thunk_target(&near, 0xC5_1990, 0x33A0),
+            Some(0xC5_1940)
+        );
+        assert_eq!(super::thunk_target(&near[..11], 0xC5_1990, 0x33A0), None);
+        let mut called = near;
+        called[7] = 0xE8;
+        assert_eq!(super::thunk_target(&called, 0xC5_1990, 0x33A0), None);
+        assert_eq!(
+            super::advance_this(0x3408),
+            [0x48, 0x8D, 0xBF, 0x08, 0x34, 0x00, 0x00],
+            "SetButtonScale's lea rdi, [rdi + 0x3408]"
+        );
     }
 }

@@ -692,6 +692,7 @@ is a row of a TOML file, one file per crate:
 | | `[trace]` | [trace.rs](../native/src/engine/trace.rs) | where a `Ray_t` keeps its flags |
 | | `[world]` | [world.rs](../native/src/engine/world.rs) | the engine interfaces' class names |
 | | `[physics]` | [physics_layout.rs](../native/src/memory/physics_layout.rs) | `IPhysicsObject`'s slots a flyer's push calls, and its class where vphysics names it |
+| | `[input]` | [input.rs](../native/src/nb_player/input.rs) | where a bot player's `INextBotPlayerInput` sits, and what sits in it |
 
 A row is `NAME = { win64 = …, linux64 = … }`, with an optional `doc`, or a
 plain `NAME = …` where both engines agree. A whole number is a `usize`, a
@@ -745,7 +746,7 @@ reader has held it to the server that is actually loaded:
 | `physics::open` | `[physics]` | linux64: `CPhysicsObject`'s vtable in vphysics.so and its slot count, which each object's vtable must be; win64 (no RTTI for it): each object's vtable lying in vphysics.dll | the call that needs it raises, naming it |
 | `path_compute::read` | `Path:Compute`'s rows | its code's shape, win64 only so far | `engine.ComputePathRefused` |
 | `area_layout::read` | a nav area's fields | the getters' code, win64 only so far | `nextbot2.locomotion.path_cost.DirectRefused` |
-| `input::read` | a bot player's command slots | its code's shape, win64 only so far | a named error where a bot player's keys are asked for |
+| `input::read` | `[input]`, a bot player's button slots and bits | each press sets its bit and each release clears it, AltFire passes on to Melee, SetButtonScale keeps its scales: MSVC's slot is the function on the input, GCC's a thunk (`sub rdi, OFFSET; jmp`) to one on the whole player | a named error where a bot player's keys are asked for |
 
 `bind` either yields a whole `Binding` or a reason; the parts after it are
 `Result`s held on the `Binding`, so one part refusing leaves the others bound.

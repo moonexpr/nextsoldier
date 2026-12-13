@@ -175,3 +175,17 @@ WAKE = { win64 = 24, linux64 = 25, doc = "`void Wake()`." }
 GET_POSITION = { win64 = 47, linux64 = 49, doc = "`void GetPosition(Vector *worldPosition, QAngle *angles) const`." }
 GET_VELOCITY = { win64 = 51, linux64 = 53, doc = "`void GetVelocity(Vector *velocity, AngularImpulse *angularVelocity) const`." }
 ADD_VELOCITY = { win64 = 52, linux64 = 54, doc = "`void AddVelocity(const Vector *velocity, const AngularImpulse *angularVelocity)`." }
+
+# A bot player's INextBotPlayerInput (`nb_player::input`): the subobject of
+# NextBotPlayer<CGMOD_Player> whose slots press its buttons. Its 25 slots, their order and the
+# button bits are the same on both engines (the interface has no virtual destructor, so GCC adds
+# no slot); only where the subobject sits differs. Under GCC each slot is a thunk (`sub rdi,
+# OFFSET; jmp body`) and the body reads the whole player, so the buttons' word is at
+# `[player + OFFSET + BUTTONS]` there. input.rs's tests hold both to the binaries.
+[input]
+OFFSET = { win64 = 0x3348, linux64 = 0x33A0, doc = "Where `INextBotPlayerInput` sits in a NextBot player." }
+SLOTS = { win64 = 25, linux64 = 25, doc = "Its vtable's slots, the SDK's but for `SpecialFire` (slot 24 `SetButtonScale`)." }
+BUTTONS = { win64 = 8, linux64 = 8, doc = "Where the pressed buttons' word sits in it." }
+SCALE_TIMER = { win64 = 0x68, linux64 = 0x68, doc = "Where the timer SetButtonScale starts sits in it, which GCC's code addresses its scales from." }
+FORWARD_SCALE = { win64 = 0x74, linux64 = 0x74, doc = "Where SetButtonScale keeps its forward scale." }
+RIGHT_SCALE = { win64 = 0x78, linux64 = 0x78, doc = "Where SetButtonScale keeps its right scale." }
