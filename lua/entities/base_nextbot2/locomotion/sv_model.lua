@@ -397,7 +397,6 @@ local function PriceLink (twin, spec, soFar, area, fromArea, ladder, length)
 			rise = climbs and 0 or fromArea:ComputeAdjacentConnectionHeightChange (area),
 			soFar = soFar,
 			areaId = toId,
-			penalized = false,
 			ladder = climbs
 		}
 	)

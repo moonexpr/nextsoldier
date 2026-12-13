@@ -13,8 +13,9 @@ nextsoldier = nextsoldier or {}
 -- The soldier's kinds of action, where the server has the binary (addons/nextsoldier/native/
 -- nextsoldier): gmsv_nextsoldier adds TacticalMonitor, ScenarioMonitor and NextLegs to NextBot2's
 -- engine (required before it, by nextbot2/sh_init.lua) and publishes their constructors at
--- nextsoldier.engine, or that table refused, saying why; and CreatePathWalker, a strategy's
--- walker registered with NextBot2's path pricers.
+-- nextsoldier.engine, or that table refused, saying why; and CreatePathWalker and
+-- CreateSearchWalker, a strategy's walker registered with NextBot2's path pricers and with
+-- foundation's (wetsands.navsearch's).
 if SERVER and util.IsBinaryModuleInstalled ("nextsoldier") then require ("nextsoldier") end
 
 -- A file clients run too: only what a client's own files read (the host, which a soldier's view

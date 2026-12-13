@@ -2,9 +2,11 @@
 //! NextBot2's paths. The model is read once into a `Model` (each field as it was given), and
 //! becomes a `PathWalker` only whole: a model missing a number it needs, or giving one of another
 //! kind, is refused with the field's name, so a walker that exists prices. Its price of a step
-//! is foundation's `Walker`'s, the one the war's calculator prices by.
+//! is its `Walker`'s (`walker`), whichever search asks it: NextBot2's path cost through
+//! `nextbot2_api`'s `Price`, foundation's route search and calculator through foundation's.
 
-use foundation::wetsands::walker::{Jump, Limits, Preference, Rooms, Step, Walker};
+use crate::nb_locomotion::walker::{Jump, Limits, Preference, Rooms, Step, Walker};
+use foundation::wetsands::pricer;
 use nextbot2_api::nb_locomotion::path_pricer::{PathStep, Price};
 
 /// A model's field that is a number when given.
@@ -39,7 +41,7 @@ impl Given {
 
 /// A walker model as it was given: its numbers as they were found, its switches by Lua's
 /// truth.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Model {
     /// `stepHeight`, `jumpHeight`, `deathDropHeight`: the walker's limits.
     pub step_height: Given,
@@ -71,6 +73,9 @@ pub struct Model {
     pub now: Given,
     /// `lanePenalty`: what a penalised step is scaled by.
     pub lane_penalty: Given,
+    /// `penalized`: the ids of the areas a step into is penalised (none when not given); `None`
+    /// for a value that is no table.
+    pub penalized: Option<Vec<u32>>,
 }
 
 /// A strategy's walker as a path pricer.
@@ -117,6 +122,13 @@ impl PathWalker {
             rooms,
             preference,
             lane_penalty: model.lane_penalty.optional("lanePenalty")?,
+            penalized: model
+                .penalized
+                .as_ref()
+                .ok_or("a walker model's penalized is a table when given")?
+                .iter()
+                .copied()
+                .collect(),
         }))
     }
 }
@@ -135,8 +147,22 @@ impl Price for PathWalker {
             rise: step.rise,
             so_far: step.so_far,
             area_id: step.area_id,
-            // a path's links are none of a lane's: the lanes' penalty is the war's calculator's
-            penalized: false,
+            ladder: step.ladder,
+        })
+    }
+}
+
+impl pricer::Price for PathWalker {
+    fn price(&self, step: &pricer::Step) -> f64 {
+        self.0.price(&Step {
+            traversable: step.traversable,
+            // what a search is told of an area is, for a walker, its spawn room's team
+            room: step.mark,
+            attributes: step.attributes,
+            distance: step.distance,
+            rise: step.rise,
+            so_far: step.so_far,
+            area_id: step.area_id,
             ladder: step.ladder,
         })
     }
@@ -165,6 +191,7 @@ mod tests {
             ent_index: Given::Absent,
             now: Given::Absent,
             lane_penalty: Given::Absent,
+            penalized: Some(Vec::new()),
         }
     }
 
@@ -210,6 +237,59 @@ mod tests {
         assert_eq!(soldier.price(&theirs), IMPASSABLE, "their room");
         let ours = PathStep { room: 2, ..step() };
         assert_eq!(soldier.price(&ours), 150.0, "its own room");
+    }
+
+    fn search_step() -> pricer::Step {
+        pricer::Step {
+            so_far: 50.0,
+            distance: 100.0,
+            rise: 0.0,
+            mark: pricer::NO_MARK,
+            attributes: 0,
+            area_id: 7,
+            traversable: true,
+            ladder: false,
+        }
+    }
+
+    #[test]
+    fn test_search_price_is_the_walkers_too_an_areas_mark_its_spawn_room() {
+        let soldier = walker(&soldier());
+        assert_eq!(pricer::Price::price(&soldier, &search_step()), 150.0);
+        let theirs = pricer::Step {
+            mark: 3,
+            ..search_step()
+        };
+        assert_eq!(pricer::Price::price(&soldier, &theirs), IMPASSABLE);
+        let crouch = pricer::Step {
+            attributes: 1,
+            ..search_step()
+        };
+        let upright = Model {
+            crouches: false,
+            ..super::tests::soldier()
+        };
+        assert_eq!(pricer::Price::price(&walker(&upright), &crouch), IMPASSABLE);
+    }
+
+    #[test]
+    fn test_price_scales_a_step_into_a_penalised_area_by_the_lanes_penalty() {
+        let planner = Model {
+            lane_penalty: Given::Number(4.0),
+            penalized: Some(vec![7, 11]),
+            ..soldier()
+        };
+        let planner = walker(&planner);
+        assert_eq!(
+            pricer::Price::price(&planner, &search_step()),
+            50.0 + 100.0 * 4.0
+        );
+        let off = pricer::Step {
+            area_id: 8,
+            ..search_step()
+        };
+        assert_eq!(pricer::Price::price(&planner, &off), 150.0);
+        assert_eq!(planner.price(&step()), 50.0 + 100.0 * 4.0, "a path's too");
     }
 
     #[test]
@@ -313,6 +393,11 @@ mod tests {
             ..soldier()
         };
         assert!(refusal(&penalty).contains("lanePenalty"));
+        let areas = Model {
+            penalized: None,
+            ..soldier()
+        };
+        assert!(refusal(&areas).contains("penalized"));
         let roomless = Model {
             rooms: false,
             team: Given::Other,

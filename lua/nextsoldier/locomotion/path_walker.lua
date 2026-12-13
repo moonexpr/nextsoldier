@@ -11,7 +11,13 @@
 --   one of another kind, is refused with the field's name, as the binary refuses it.
 -- LimitsModel(limits, fields) -> a walker model: the limits, and a strategy's fields over them.
 -- Price(model, step) -> the total cost of the step on the model, or IMPASSABLE, where
---   step = { traversable, room, attributes, distance, rise, soFar, areaId, penalized, ladder }.
+--   step = { traversable, room, attributes, distance, rise, soFar, areaId, ladder }. A model
+--   with a lanePenalty scales a step into an area of its penalized (area id -> true) by it.
+-- NewPricer(model) -> the walker as wetsands.navsearch's pricer, what its route search and
+--   calculator price by (an area's mark is, for a walker, its spawn room's team): the handle
+--   of the walker the binary registered with foundation's pricers
+--   (nextsoldier.engine.CreateSearchWalker), which the native search calls link by link; or,
+--   where there is no such binary, a function pricing by the twin.
 local band = bit.band
 local cos = math.cos
 local error = error
@@ -79,6 +85,9 @@ local function CheckModel (model, level)
 		RequireNumber (model, "now",      level)
 	end
 	AllowNumber (model, "lanePenalty", level)
+	if model.penalized ~= nil and type (model.penalized) ~= "table" then
+		error ("a walker model's penalized is a table when given, not " .. tostring (model.penalized), level)
+	end
 end
 
 local function IsUncrossable (model, attributes)
@@ -113,8 +122,10 @@ end
 -- A checked model's price of the step; the lanes' penalty multiplies only the step's own cost.
 local function PriceStep (model, step)
 	local cost = BasePrice (model, step)
-	local penalty = model.lanePenalty
-	if penalty and cost ~= IMPASSABLE and step.penalized then return step.soFar + (cost - step.soFar) * penalty end
+	local penalty, penalized = model.lanePenalty, model.penalized
+	if penalty and cost ~= IMPASSABLE and penalized and penalized [step.areaId] then
+		return step.soFar + (cost - step.soFar) * penalty
+	end
 	return cost
 end
 
@@ -136,4 +147,17 @@ function New (model)
 		error ("path_walker.New: " .. tostring (engine.CreatePathWalkerRefused or "the binary has no CreatePathWalker"), 2)
 	end
 	return engine.CreatePathWalker (model), twin
+end
+
+function NewPricer (model)
+	CheckModel (model, 2)
+	local engine = NextSoldier.engine
+	if engine and engine.CreateSearchWalker then return engine.CreateSearchWalker (model) end
+	local walked = {}
+	return function (step)
+		walked.traversable, walked.room, walked.attributes = step.traversable, step.mark, step.attributes
+		walked.distance, walked.rise, walked.soFar = step.distance, step.rise, step.soFar
+		walked.areaId, walked.ladder = step.areaId, step.ladder
+		return PriceStep (model, walked)
+	end
 end

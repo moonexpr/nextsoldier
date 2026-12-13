@@ -4,9 +4,14 @@
 //! spec carries as `spec.pricer`. NextBot2 owns the walker from then, and frees it once; as this
 //! binary closes it has NextBot2 release every walker still registered (`close`), while the
 //! code that frees them is loaded.
+//!
+//! `nextsoldier.engine.CreateSearchWalker(model) -> handle`: the same walker registered with
+//! foundation's pricers (`foundation::wetsands::pricer`), whose handle its route search and
+//! calculator take as their pricer; owned and released by foundation the same way.
 
 use crate::nb_locomotion::path_walker::{Given, Model, PathWalker};
-use foundation::lua::{field_truthy, raise_where, set_function, L, TNIL, TNUMBER, TTABLE};
+use foundation::lua::{each, field_truthy, raise_where, set_function, L, TNIL, TNUMBER, TTABLE};
+use foundation::wetsands::pricer;
 use nextbot2_api::nb_locomotion::path_pricer;
 use std::ffi::{c_int, CStr};
 
@@ -21,6 +26,29 @@ unsafe fn given(l: L, index: c_int, name: &CStr) -> Given {
         TNIL => Given::Absent,
         _ => Given::Other,
     }
+}
+
+/// The ids `penalized` (the model's table, area id -> true) holds: its keys that are whole
+/// numbers and whose value holds; none where it is not given, and `None` for a value that is no
+/// table.
+unsafe fn penalized(l: L, index: c_int) -> Option<Vec<u32>> {
+    let mut ids = Vec::new();
+    l.getfield(index, c"penalized");
+    let kind = l.type_of(-1);
+    if kind == TTABLE {
+        let table = l.gettop();
+        each(l, table, |l| {
+            let id = l.tonumber(-2);
+            let whole = l.type_of(-2) == TNUMBER
+                && (0.0..=f64::from(u32::MAX)).contains(&id)
+                && id.fract() == 0.0;
+            if whole && l.toboolean(-1) != 0 {
+                ids.push(id as u32);
+            }
+        });
+    }
+    l.settop(-2);
+    (kind == TTABLE || kind == TNIL).then_some(ids)
 }
 
 /// The model table at `index`, each field as it was given.
@@ -41,16 +69,45 @@ unsafe fn read_model(l: L, index: c_int) -> Model {
         ent_index: given(l, index, c"entIndex"),
         now: given(l, index, c"now"),
         lane_penalty: given(l, index, c"lanePenalty"),
+        penalized: penalized(l, index),
     }
+}
+
+/// The walker the model table at 1 describes, or a Lua error naming `what` and the field.
+unsafe fn walker_at(l: L, what: &str) -> PathWalker {
+    if l.type_of(1) != TTABLE {
+        raise_where(l, format!("{what}: a walker model is a table"));
+    }
+    PathWalker::from_model(&read_model(l, 1))
+        .unwrap_or_else(|why| raise_where(l, format!("{what}: {why}")))
+}
+
+/// nextsoldier.engine.CreateSearchWalker(model) -> the handle of the walker, registered with
+/// foundation's pricers.
+unsafe extern "C-unwind" fn create_search_walker(l: L) -> c_int {
+    let walker = walker_at(l, "CreateSearchWalker");
+    let pricers =
+        pricer::find(l).unwrap_or_else(|why| raise_where(l, format!("CreateSearchWalker: {why}")));
+    pricer::push(l, pricers, walker);
+    1
+}
+
+/// Puts `CreateSearchWalker` on the table at `table`, where foundation's pricers are found; or
+/// why not.
+///
+/// # Safety
+/// `l` is a live state, after `foundation::lua::open`; `table` an absolute index.
+pub unsafe fn provide_search(l: L, table: c_int) -> Result<(), String> {
+    pricer::find(l)?;
+    l.pushvalue(table);
+    set_function(l, c"CreateSearchWalker", create_search_walker);
+    l.settop(-2);
+    Ok(())
 }
 
 /// nextsoldier.engine.CreatePathWalker(model) -> the handle of the walker, registered.
 unsafe extern "C-unwind" fn create_path_walker(l: L) -> c_int {
-    if l.type_of(1) != TTABLE {
-        raise_where(l, "CreatePathWalker: a walker model is a table".into());
-    }
-    let walker = PathWalker::from_model(&read_model(l, 1))
-        .unwrap_or_else(|why| raise_where(l, format!("CreatePathWalker: {why}")));
+    let walker = walker_at(l, "CreatePathWalker");
     let pricers = path_pricer::find(l)
         .unwrap_or_else(|why| raise_where(l, format!("CreatePathWalker: {why}")));
     path_pricer::push(l, pricers, walker);
@@ -71,7 +128,7 @@ pub unsafe fn provide(l: L, table: c_int) -> Result<(), String> {
 }
 
 /// This binary closing: every walker still registered released, while its code is loaded.
-/// Nothing to do where NextBot2 has closed already (it released them then).
+/// Nothing to do where NextBot2, or foundation, has closed already (it released its own then).
 ///
 /// # Safety
 /// `l` is the live state GMod closes the module with.
@@ -81,5 +138,8 @@ pub unsafe fn close(l: L) {
     }
     if let Ok(pricers) = path_pricer::find(l) {
         path_pricer::release_all::<PathWalker>(pricers);
+    }
+    if let Ok(pricers) = pricer::find(l) {
+        pricer::release_all::<PathWalker>(pricers);
     }
 }

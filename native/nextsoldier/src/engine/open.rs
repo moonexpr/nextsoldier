@@ -5,7 +5,8 @@
 //! `nextbot2` not required first) the table is published refused, saying why. Apart from the
 //! engine, which only a server it binds has, it registers nothing but offers
 //! `CreatePathWalker` (`path_walker_bind`) wherever NextBot2's path pricers are found, on every
-//! build; where they are not, `CreatePathWalkerRefused` says why.
+//! build; where they are not, `CreatePathWalkerRefused` says why. `CreateSearchWalker` is the
+//! same for foundation's pricers (`CreateSearchWalkerRefused`).
 //!
 //! `gmod13_close` unbinds the engine (`Engine::close`) while this binary's hooks are still
 //! loaded, then lets the engine's binary go: whichever binary GMod closes first, the engine
@@ -50,6 +51,10 @@ pub unsafe extern "C-unwind" fn gmod13_open(l: L) -> c_int {
     if let Err(why) = path_walker_bind::provide(l, table) {
         push_str(l, &why);
         (api.setfield)(l, table, c"CreatePathWalkerRefused".as_ptr());
+    }
+    if let Err(why) = path_walker_bind::provide_search(l, table) {
+        push_str(l, &why);
+        (api.setfield)(l, table, c"CreateSearchWalkerRefused".as_ptr());
     }
     foundation::module::provide(l, Some(c"nextsoldier"), c"engine");
     0
