@@ -32,6 +32,13 @@ level with GMod's own default cost:
 | goal in reach (37 segments), 200 searches | 0.226 | 0.920 | 1.058 | 0.246 |
 | goal out of reach (the whole mesh), 50 searches | 0.701 | 2.883 | 3.333 | 0.751 |
 
-**Not answered:** `passBeside` agreed but changed no route here (nothing on gm_construct rises
-past the jump toward either goal), so its pricing was not shown to bite. The slot at the
-server's exit was not read (the process is gone). One map, one build, one bot, an idle server.
+**`passBeside` bites, on the win64 build.** gm_construct has no rise past the jump toward either
+goal, so it agreed there but changed no route. On a win64 dev server (ctf_2fort, 896 areas, a
+bot player, the addon at b4efaaf) a search to each of the 18 areas above a link rising past the
+jump, with and without `passBeside` 40 on those areas: 17 routes changed (one goal out of reach
+without it was found with it), and ComputePath agreed with `Path:Compute` asking the native cost
+on all 18, both ways. The pricing (`price`, `rise_extra`) is the same code in both builds; the
+linux64 build itself has not run it on a map where it bites.
+
+**Not answered:** the slot at the server's exit was not read (the process is gone). One map,
+one build, one bot, an idle server for the linux64 runs.
