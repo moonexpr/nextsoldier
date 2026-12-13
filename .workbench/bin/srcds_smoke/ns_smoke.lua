@@ -427,6 +427,149 @@ local function flight_check(engine, at)
 	end) end)
 end
 
+-- The native path cost reading the engine's areas directly (area_layout): each link GMod's
+-- Path:Compute asks it is priced too by the base rule written here over the areas' own Lua
+-- methods, and the two held together.
+local function path_cost_check(origin)
+	local native = nextbot2.locomotion and nextbot2.locomotion.path_cost
+	if not native then
+		say("FAIL", "path cost", "no nextbot2.locomotion.path_cost")
+		return
+	end
+	say("path cost", "direct", tostring(native.Direct), "refused", tostring(native.DirectRefused),
+		"areas", tostring(navmesh.GetNavAreaCount()))
+	say("path cost", "ComputePath", tostring(nextbot2.engine.ComputePath),
+		"refused", tostring(nextbot2.engine.ComputePathRefused))
+	local jump, drop = 58, 200
+	local cost = native.New({ jumpHeight = jump, deathDropHeight = drop })
+	local function oracle(area, from, ladder, elevator, length)
+		if not IsValid(from) then return 0 end
+		local rise = from:ComputeAdjacentConnectionHeightChange(area)
+		if not (rise < jump and rise >= -drop) then return -1 end
+		local step
+		if IsValid(ladder) then
+			step = ladder:GetLength()
+		elseif length > 0 then
+			step = length
+		else
+			step = area:GetCenter():Distance(from:GetCenter())
+		end
+		return from:GetCostSoFar() + step
+	end
+	local links, off, refused, centred, shown = 0, 0, 0, 0, 0
+	local function both(area, from, ladder, elevator, length)
+		local ours, theirs = cost(area, from, ladder, elevator, length), oracle(area, from, ladder, elevator, length)
+		links = links + 1
+		if theirs < 0 then refused = refused + 1 end
+		if IsValid(from) and not IsValid(ladder) and length <= 0 then centred = centred + 1 end
+		if math.abs(ours - theirs) > 0.01 then
+			off = off + 1
+			if shown < 5 then
+				shown = shown + 1
+				say("path cost", "off", tostring(ours), tostring(theirs), tostring(area:GetID()),
+					tostring(IsValid(from) and from:GetID()), tostring(length))
+			end
+		end
+		return ours
+	end
+	local bot = spawn(origin + Vector(-300, 300, 10))
+	local areas = navmesh.GetAllNavAreas()
+	local far, farthest = nil, 0
+	for _, area in ipairs(areas) do
+		local d = area:GetCenter():DistToSqr(bot:GetPos())
+		if d > farthest then far, farthest = area, d end
+	end
+	-- a bot knows the area it stands on only once it has landed and thought
+	timer.Simple(1.5, function() try("path cost search", function()
+	local path = Path("Follow")
+	local found = path:Compute(bot, far:GetCenter(), both)
+	say("path cost", "found", tostring(found), "links", tostring(links), "off", tostring(off),
+		"refused by rise", tostring(refused), "priced by centres", tostring(centred),
+		"length", string.format("%.0f", path:GetLength()))
+	-- a second search priced by the native cost alone ends where the checked one did
+	local alone = Path("Follow")
+	local again = alone:Compute(bot, far:GetCenter(), cost)
+	say("path cost", "alone", tostring(again), "length", string.format("%.0f", alone:GetLength()))
+	-- engine.ComputePath: the engine's search priced in Rust, ending where those did
+	local compute = nextbot2.engine.ComputePath
+	if not compute then
+		say("FAIL", "path compute", tostring(nextbot2.engine.ComputePathRefused))
+		bot:Remove()
+		return
+	end
+	local spec = { jumpHeight = jump, deathDropHeight = drop }
+	local computed = Path("Follow")
+	local got = compute(computed, bot, far:GetCenter(), spec)
+	say("path compute", "found", tostring(got), "length", string.format("%.0f", computed:GetLength()),
+		"segments", tostring(#computed:GetAllSegments()), "of", tostring(#alone:GetAllSegments()),
+		"same", tostring(got == again and math.abs(computed:GetLength() - alone:GetLength()) < 0.01))
+	-- GMod's own Path:Compute after it: a Lua generator is still asked, and none still searches
+	links, off = 0, 0
+	local lua = Path("Follow")
+	local lua_found = lua:Compute(bot, far:GetCenter(), both)
+	local plain = Path("Follow")
+	local plain_found = plain:Compute(bot, far:GetCenter())
+	say("path compute", "generator after", tostring(lua_found), "links", tostring(links), "off", tostring(off),
+		"length", string.format("%.0f", lua:GetLength()),
+		"default", tostring(plain_found), string.format("%.0f", plain:GetLength()))
+	-- a search begun by Lua the cost called (a clearance asked of an area) is GMod's to price
+	local inner_links, inner_found, inner_length = 0, nil, 0
+	local clearance = { areas = {}, links = {} }
+	function clearance:Area(area)
+		if inner_found == nil then
+			local inner = Path("Follow")
+			inner_found = inner:Compute(bot, far:GetCenter(), function(...)
+				inner_links = inner_links + 1
+				return cost(...)
+			end)
+			inner_length = inner:GetLength()
+		end
+		return true
+	end
+	function clearance:Link() return true end
+	local outer = Path("Follow")
+	local outer_found = compute(outer, bot, far:GetCenter(),
+		{ jumpHeight = jump, deathDropHeight = drop, clearance = clearance })
+	say("path compute", "nested", tostring(inner_found), "links", tostring(inner_links),
+		"length", string.format("%.0f", inner_length),
+		"outer", tostring(outer_found), string.format("%.0f", outer:GetLength()))
+	-- the control: the same clearance with no search inside (the engine's search keeps its
+	-- state on the areas, so one begun inside another spoils the outer, whoever prices it)
+	local asked = 0
+	local open = { areas = {}, links = {} }
+	function open:Area() asked = asked + 1 return true end
+	function open:Link() return true end
+	local control = Path("Follow")
+	local control_found = compute(control, bot, far:GetCenter(),
+		{ jumpHeight = jump, deathDropHeight = drop, clearance = open })
+	say("path compute", "clearance alone", tostring(control_found), "asked", tostring(asked),
+		"length", string.format("%.0f", control:GetLength()))
+	local spoiled = Path("Follow")
+	local nested_lua = 0
+	local spoiled_found = spoiled:Compute(bot, far:GetCenter(), function(...)
+		if nested_lua == 0 then
+			nested_lua = 1
+			Path("Follow"):Compute(bot, far:GetCenter(), cost)
+		end
+		return cost(...)
+	end)
+	say("path compute", "GMod's own nested", tostring(spoiled_found), string.format("%.0f", spoiled:GetLength()))
+	-- what it refuses: no NextBot, a path already computing, an error in Lua it called
+	local ok, why = pcall(compute, Path("Follow"), game.GetWorld(), far:GetCenter(), spec)
+	say("path compute", "world", tostring(ok), tostring(why))
+	local broken = { areas = {}, links = {} }
+	function broken:Area() error("no clearance today") end
+	function broken:Link() return true end
+	ok, why = pcall(compute, Path("Follow"), bot, far:GetCenter(),
+		{ jumpHeight = jump, deathDropHeight = drop, clearance = broken })
+	say("path compute", "lua error", tostring(ok), tostring(why))
+	local last = Path("Follow")
+	say("path compute", "after errors", tostring(compute(last, bot, far:GetCenter(), spec)),
+		string.format("%.0f", last:GetLength()))
+	bot:Remove()
+	end) end)
+end
+
 local function run()
 	-- NextBot2's engine first, then the soldier's kinds added to it through its interface
 	local ok = try("require nextbot2", require, "nextbot2")
@@ -473,6 +616,8 @@ local function run()
 		d:Remove()
 		timer.Simple(1, function() say("components", "removed", tostring(IsValid(d))) end)
 	end)
+	say("stage", "path cost")
+	try("path cost", path_cost_check, origin)
 	-- F: a physics flyer
 	say("stage", "flight check")
 	try("flight check", flight_check, engine, origin + Vector(300, 300, 150))

@@ -201,17 +201,6 @@ pub unsafe fn delete_by(deleting: usize, this: usize) {
     }
 }
 
-/// Whether `what`, a part of the binding read from MSVC's code and not yet from GCC's, may be
-/// read on this engine: the reason it may not on linux64, where reading it would take one
-/// compiler's bytes for the other's.
-pub fn ported(what: &str) -> Result<(), String> {
-    if cfg!(engine = "linux64") {
-        Err(format!("{what} is not ported to linux64 yet"))
-    } else {
-        Ok(())
-    }
-}
-
 /// A class's own destructors, taken from its vtable before ours go over them: one function
 /// under MSVC (its flag says whether to free), the complete and the deleting one under Itanium.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -293,19 +282,6 @@ mod tests {
             unsafe { std::slice::from_raw_parts(first, 3) },
             [11, 21, 31]
         );
-    }
-
-    #[test]
-    fn test_ported_refuses_by_name_only_on_linux64() {
-        let answer = ported("Path:Compute's layout");
-        if cfg!(engine = "linux64") {
-            assert_eq!(
-                answer,
-                Err("Path:Compute's layout is not ported to linux64 yet".to_string())
-            );
-        } else {
-            assert_eq!(answer, Ok(()));
-        }
     }
 
     #[test]

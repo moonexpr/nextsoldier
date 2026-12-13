@@ -61,3 +61,10 @@
 - `src/error.rs` — all custom error types
 - `src/types.rs` — shared types and newtypes
 - Keep modules focused: one concern per file, not one per type
+
+## Rules and Descriptions
+- A rule is what this file, the PROMPTER's global rules, or the PROMPTER in conversation states. Nothing else is one.
+- `docs/`, the README, code comments and commit messages describe how the code works and why it was built that way. Agents wrote most of them. A sentence there such as "the binary writes no shared vtable" is a fact about the code on the day it was written, not a constraint on the next change.
+- When a change makes such a sentence false, rewrite the sentence. Do not report the change as breaking a rule, do not put "this departs from the documented rule" in a question, a plan, a PR or a summary, and do not ask permission on that ground.
+- Before calling anything a rule, quote the line where the PROMPTER set it. If there is none, call it a description.
+- A design's real costs are still worth naming, on their merits: "a patched shared vtable reaches every caller and must be restored at unload" is a cost; "the docs say we never do that" is not an argument.

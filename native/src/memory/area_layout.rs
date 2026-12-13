@@ -12,6 +12,10 @@
 //!                  mov ecx, 1; call get_area; mov rsi, rax; ...; mov ecx, 2; call get_area;
 //!                  ...; mov rcx, rsi; call height_change
 //!
+//! GCC's code reads the same but for its registers (the index in `edi`, a `mov rbp, rsp` at
+//! times between it and the call; the first area kept in `r12` and handed on as `mov rdi,
+//! r12`), and each method is a wrapper jumping to the body read here (`x86::jump_target`).
+//!
 //! `GetID` and `GetCenter` are other classes' names too (a nav ladder's): the area's are the
 //! ones calling the same getter as `GetCostSoFar`, which is the area's alone.
 
@@ -33,12 +37,64 @@ pub struct AreaLayout {
     pub center: usize,
 }
 
-/// `mov ecx, imm32` then `call rel32`: the getter asked for the area at stack index `index`.
-/// The call's target, and where the code after it begins.
+/// What differs in the methods' code by the engine's compiler.
+#[cfg(not(engine = "linux64"))]
+mod shape {
+    /// `mov ecx, imm32`: the stack index handed to the getter, its opcode.
+    pub(super) const INDEX: u8 = 0xB9;
+    /// What may stand between the index and the call: nothing.
+    pub(super) const BETWEEN: &[u8] = &[];
+    /// `mov rcx, rsi`: the first area, kept in `rsi`, as the rise's `this`.
+    pub(super) const FIRST_AS_THIS: [u8; 3] = [0x48, 0x8B, 0xCE];
+
+    /// Where the method registered at `rva` has its code: there.
+    pub(super) fn body(_: &crate::memory::image::Image, rva: usize) -> usize {
+        rva
+    }
+}
+
+/// What differs in the methods' code by the engine's compiler.
+#[cfg(engine = "linux64")]
+mod shape {
+    use crate::memory::x86;
+
+    /// `mov edi, imm32`: the stack index handed to the getter, its opcode.
+    pub(super) const INDEX: u8 = 0xBF;
+    /// What may stand between the index and the call: `mov rbp, rsp`, the frame GCC sets up
+    /// around it.
+    pub(super) const BETWEEN: &[u8] = &[0x48, 0x89, 0xE5];
+    /// `mov rdi, r12`: the first area, kept in `r12`, as the rise's `this`.
+    pub(super) const FIRST_AS_THIS: [u8; 3] = [0x4C, 0x89, 0xE7];
+    /// How much of a wrapper is read for its jump.
+    const WRAPPER_BYTES: usize = 0x40;
+
+    /// Where the method registered at `rva` has its code: where its wrapper jumps.
+    pub(super) fn body(image: &crate::memory::image::Image, rva: usize) -> usize {
+        image
+            .code(rva, WRAPPER_BYTES)
+            .map_or(rva, |wrapper| x86::jump_target(wrapper, rva))
+    }
+}
+
+/// The index `index` loaded as the getter's argument, then `call rel32` (after what the
+/// compiler may put between): the getter asked for the area at that stack index. The call's
+/// target, and where the code after it begins.
 fn getter_call(code: &[u8], rva: usize, index: u8) -> Option<(usize, usize)> {
-    let wanted = [0xB9, index, 0, 0, 0, 0xE8];
-    let at = code.windows(wanted.len()).position(|w| w == wanted)?;
-    let call = at + 5;
+    const CALL: u8 = 0xE8;
+    let load = [shape::INDEX, index, 0, 0, 0];
+    let call = code
+        .windows(load.len())
+        .enumerate()
+        .filter(|(_, w)| *w == load)
+        .find_map(|(at, _)| {
+            let rest = &code[at + load.len()..];
+            let between = if rest.starts_with(shape::BETWEEN) {
+                shape::BETWEEN.len()
+            } else {
+                0
+            };
+            (rest.get(between) == Some(&CALL)).then_some(at + load.len() + between)
+        })?;
     let rel = i32::from_le_bytes(code.get(call + 1..call + 5)?.try_into().ok()?);
     let after = call + 5;
     Some(((rva + after).wrapping_add_signed(rel as isize), after))
@@ -75,17 +131,23 @@ fn first_rax_operand(code: &[u8], from: usize, opcode: &[u8]) -> Option<usize> {
 /// How much of a method's code is read: these are all short.
 const METHOD_BYTES: usize = 0x100;
 
+/// A method's code: where it is (`shape::body` of where it was registered) and its bytes.
+fn method<'a>(image: &'a Image, registered: usize) -> Option<(usize, &'a [u8])> {
+    let rva = shape::body(image, registered);
+    Some((rva, image.code(rva, METHOD_BYTES)?))
+}
+
 /// The area's method `name`: the one of that name calling `get_area` for the area at index 1.
 fn area_method<'a>(
     image: &'a Image,
+    registered: &dyn Fn(&str) -> Vec<usize>,
     name: &str,
     get_area: usize,
 ) -> Result<(usize, &'a [u8]), String> {
-    image
-        .lua_methods(name)
+    registered(name)
         .into_iter()
         .find_map(|rva| {
-            let code = image.code(rva, METHOD_BYTES)?;
+            let (rva, code) = method(image, rva)?;
             (getter_call(code, rva, 1)?.0 == get_area).then_some((rva, code))
         })
         .ok_or_else(|| format!("no NavArea:{name} calling the area getter"))
@@ -93,30 +155,41 @@ fn area_method<'a>(
 
 /// The layout as the binary has it, or what it no longer holds.
 pub fn read(image: &Image) -> Result<AreaLayout, String> {
-    nextbot2_api::memory::platform::ported("a nav area's layout")?;
-    let cost = image
-        .lua_method("GetCostSoFar")
+    read_from(image, &|name| image.lua_methods(name))
+}
+
+/// `read`, with where each Lua method of a name is registered given by `registered`: GCC's
+/// build fills its method tables as it starts, so only a running server's image has them.
+pub fn read_from(
+    image: &Image,
+    registered: &dyn Fn(&str) -> Vec<usize>,
+) -> Result<AreaLayout, String> {
+    let (cost, code) = registered("GetCostSoFar")
+        .into_iter()
+        .find_map(|rva| method(image, rva))
         .ok_or("no NavArea:GetCostSoFar")?;
-    let code = image
-        .code(cost, METHOD_BYTES)
-        .ok_or("GetCostSoFar is not code")?;
     let (get_area, after) = getter_call(code, cost, 1).ok_or("GetCostSoFar asks no area getter")?;
-    // movss xmm1, [rax + disp]
+    // movss xmm, [rax + disp]
     let cost_so_far = first_rax_operand(code, after, &[0xF3, 0x0F, 0x10])
         .ok_or("GetCostSoFar reads no float from its area")?;
 
-    let (id_rva, code) = area_method(image, "GetID", get_area)?;
+    let (id_rva, code) = area_method(image, registered, "GetID", get_area)?;
     let (_, after) = getter_call(code, id_rva, 1).ok_or("GetID asks no area getter")?;
     // mov r32, [rax + disp]
     let id = first_rax_operand(code, after, &[0x8B]).ok_or("GetID reads no id from its area")?;
 
-    let (center_rva, code) = area_method(image, "GetCenter", get_area)?;
+    let (center_rva, code) = area_method(image, registered, "GetCenter", get_area)?;
     let (_, after) = getter_call(code, center_rva, 1).ok_or("GetCenter asks no area getter")?;
-    // lea rcx, [rax + disp]
+    // lea r64, [rax + disp]
     let center = first_rax_operand(code, after, &[0x48, 0x8D])
         .ok_or("GetCenter takes no address in its area")?;
 
-    let (rise_rva, code) = area_method(image, "ComputeAdjacentConnectionHeightChange", get_area)?;
+    let (rise_rva, code) = area_method(
+        image,
+        registered,
+        "ComputeAdjacentConnectionHeightChange",
+        get_area,
+    )?;
     let (second, after) = getter_call(code, rise_rva, 2)
         .ok_or("ComputeAdjacentConnectionHeightChange asks no second area")?;
     if second != get_area {
@@ -124,8 +197,8 @@ pub fn read(image: &Image) -> Result<AreaLayout, String> {
             "ComputeAdjacentConnectionHeightChange's second area is another getter's".into(),
         );
     }
-    // mov rcx, rsi (the first area as this), then within a few instructions call rel32
-    let this = [0x48, 0x8B, 0xCE];
+    // the first area as this, then within a few instructions call rel32
+    let this = shape::FIRST_AS_THIS;
     let at = code[after..]
         .windows(this.len())
         .position(|w| w == this)
@@ -186,6 +259,7 @@ mod tests {
     use super::*;
 
     /// GetCostSoFar's bytes from server.dll (2026.04.29), at 0x158dd0.
+    #[cfg(not(engine = "linux64"))]
     const COST_SO_FAR: [u8; 92] = [
         0x48, 0x83, 0xEC, 0x28, 0x48, 0x8B, 0xD1, 0x48, 0x8B, 0x49, 0x78, 0x48, 0x8B, 0x01, 0xFF,
         0x90, 0x90, 0x01, 0x00, 0x00, 0xFF, 0x05, 0x76, 0x26, 0xB2, 0x00, 0xB9, 0x01, 0x00, 0x00,
@@ -195,25 +269,56 @@ mod tests {
         0x48, 0x48, 0x8B, 0x11, 0x0F, 0x5A, 0xC9, 0xFF, 0x92, 0xF0, 0x00, 0x00, 0x00, 0xB8, 0x01,
         0x00, 0x00,
     ];
+    /// Where `COST_SO_FAR` is, the getter it calls, and where its code goes on after.
+    #[cfg(not(engine = "linux64"))]
+    const COST_SO_FAR_AT: (usize, usize, usize) = (0x158DD0, 0x15D550, 36);
+
+    /// GetCostSoFar's body from server.so (build 27328237), at 0xc5dc90: `push rbp; mov edi,
+    /// 1; mov rbp, rsp; call 0xc57f50; test rax, rax; je; mov rdx, [rip + ...]; movss xmm0,
+    /// [rax + 0x48]`.
+    #[cfg(engine = "linux64")]
+    const COST_SO_FAR: [u8; 31] = [
+        0x55, 0xBF, 0x01, 0x00, 0x00, 0x00, 0x48, 0x89, 0xE5, 0xE8, 0xB2, 0xA2, 0xFF, 0xFF, 0x48,
+        0x85, 0xC0, 0x74, 0x25, 0x48, 0x8B, 0x15, 0x76, 0xE5, 0xD8, 0x00, 0xF3, 0x0F, 0x10, 0x40,
+        0x48,
+    ];
+    /// Where `COST_SO_FAR` is, the getter it calls, and where its code goes on after.
+    #[cfg(engine = "linux64")]
+    const COST_SO_FAR_AT: (usize, usize, usize) = (0xC5_DC90, 0xC5_7F50, 14);
 
     #[test]
     fn test_getter_call_reads_the_getter_and_its_end() {
-        let (target, after) = getter_call(&COST_SO_FAR, 0x158DD0, 1).unwrap();
+        let (rva, getter, end) = COST_SO_FAR_AT;
+        let (target, after) = getter_call(&COST_SO_FAR, rva, 1).unwrap();
+        assert_eq!(target, getter, "the area getter every NavArea method calls");
+        assert_eq!(after, end);
         assert_eq!(
-            target, 0x15D550,
-            "the area getter every NavArea method calls"
-        );
-        assert_eq!(after, 36);
-        assert_eq!(
-            getter_call(&COST_SO_FAR, 0x158DD0, 2),
+            getter_call(&COST_SO_FAR, rva, 2),
             None,
             "it asks no second area"
         );
     }
 
+    /// An index loaded and not handed to a call at once is no getter call: the next one is.
+    #[test]
+    fn test_getter_call_passes_an_index_loaded_for_something_else() {
+        let load = [shape::INDEX, 1, 0, 0, 0];
+        let code = [
+            &load[..],
+            &[0x90],
+            &load,
+            shape::BETWEEN,
+            &[0xE8, 0x10, 0, 0, 0],
+        ]
+        .concat();
+        let after = code.len();
+        assert_eq!(getter_call(&code, 0x1000, 1), Some((0x1010 + after, after)));
+        assert_eq!(getter_call(&code[..after - 5], 0x1000, 1), None);
+    }
+
     #[test]
     fn test_the_cost_so_far_is_the_float_read_after_the_getter() {
-        let (_, after) = getter_call(&COST_SO_FAR, 0x158DD0, 1).unwrap();
+        let (_, after) = getter_call(&COST_SO_FAR, COST_SO_FAR_AT.0, 1).unwrap();
         assert_eq!(
             first_rax_operand(&COST_SO_FAR, after, &[0xF3, 0x0F, 0x10]),
             Some(0x48)
@@ -255,6 +360,7 @@ mod tests {
         .contains("overlap"));
     }
 
+    #[cfg(not(engine = "linux64"))]
     #[test]
     fn test_read_holds_the_running_binary() {
         let Some(bytes) = crate::memory::image::server_dll() else {
@@ -267,5 +373,54 @@ mod tests {
         assert_eq!(layout.center, 0x30);
         assert_eq!(layout.get_area, 0x15D550);
         assert_eq!(layout.height_change, 0x91B20);
+    }
+
+    /// What a running server (build 27328237) registered for each name, every class's: a nav
+    /// ladder has a GetID of its own.
+    #[cfg(engine = "linux64")]
+    fn registered(name: &str) -> Vec<usize> {
+        match name {
+            "GetCostSoFar" => vec![0xC5_DCF0],
+            "GetID" => vec![0xC6_11C0, 0xC5_8730],
+            "GetCenter" => vec![0xC5_ABB0],
+            "ComputeAdjacentConnectionHeightChange" => vec![0xC5_D530],
+            _ => vec![],
+        }
+    }
+
+    #[cfg(engine = "linux64")]
+    #[test]
+    fn test_read_from_holds_the_servers_binary() {
+        let Some(binary) = crate::memory::image::ServerBinary::find() else {
+            return;
+        };
+        let image = binary.image();
+        let layout = read_from(&image, &registered).unwrap();
+        assert_eq!(
+            layout,
+            AreaLayout {
+                get_area: 0xC5_7F50,
+                height_change: 0x110_E2B0,
+                id: 0xC0,
+                cost_so_far: 0x48,
+                center: 0x30,
+            }
+        );
+    }
+
+    /// The ladder's GetID alone, which calls another getter, is not the area's.
+    #[cfg(engine = "linux64")]
+    #[test]
+    fn test_read_from_refuses_a_method_of_another_class_alone() {
+        let Some(binary) = crate::memory::image::ServerBinary::find() else {
+            return;
+        };
+        let image = binary.image();
+        let ladders = |name: &str| match name {
+            "GetID" => vec![0xC6_11C0],
+            _ => registered(name),
+        };
+        let why = read_from(&image, &ladders).unwrap_err();
+        assert!(why.contains("GetID"), "{why}");
     }
 }

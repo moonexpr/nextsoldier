@@ -75,9 +75,11 @@ NextSoldier has two kinds of soldier:
   It appears in the game as a regular player, and it is to replace the bot
   players the modes make and drive by hand. §1.1 says how far that has got.
 
-The binary patches no engine code and writes no shared vtable. It changes one
-child link on a NextBot, one vtable pointer on a player's intention, and one
-vtable pointer on each component of a bot player that Lua actors
+The binary patches no engine code. It changes one child link on a NextBot,
+one vtable pointer on a player's intention, one vtable pointer on each
+component of a bot player that Lua actors, and, on linux64 alone, one slot of
+one shared vtable: the `operator()` of the IPathCost GMod's `Path:Compute`
+builds (below, `path_compute::read`)
 ([engine.rs L1-L9](../native/src/engine/binding.rs#L1-L9);
 [JM nextsoldier-engine-behaviors.md L31-L38](https://github.com/moonexpr/jaycemod/blob/e68ff5fd8128463b0f61543972d2b1dd021bb76e/docs/nextsoldier-engine-behaviors.md#L31-L38)).
 
@@ -744,19 +746,35 @@ reader has held it to the server that is actually loaded:
 | `actors_bind::read` | each component class and its slot count | the class exists with that many slots | `engine.actor_refused[kind]` |
 | `world::open` | `[world]`, `[trace]` | the interface exports and their vtables | the call that needs it raises, naming it |
 | `physics::open` | `[physics]` | linux64: `CPhysicsObject`'s vtable in vphysics.so and its slot count, which each object's vtable must be; win64 (no RTTI for it): each object's vtable lying in vphysics.dll | the call that needs it raises, naming it |
-| `path_compute::read` | `Path:Compute`'s rows | its code's shape, win64 only so far | `engine.ComputePathRefused` |
-| `area_layout::read` | a nav area's fields | the getters' code, win64 only so far | `nextbot2.locomotion.path_cost.DirectRefused` |
+| `path_compute::read` | `Path:Compute`'s rows | its code's shape: win64's calls a `Path::Compute` that takes any cost; linux64's (`path_compute_linux64.rs`) has it inlined, so what is read is the vtable of the cost it builds (one slot, one class with or without a generator, the reference read first) | `engine.ComputePathRefused` |
+| `area_layout::read` | a nav area's fields | the getters' code, MSVC's and GCC's (the wrapper's body, the index in `edi`) | `nextbot2.locomotion.path_cost.DirectRefused` |
 | `input::read` | `[input]`, a bot player's button slots and bits | each press sets its bit and each release clears it, AltFire passes on to Melee, SetButtonScale keeps its scales: MSVC's slot is the function on the input, GCC's a thunk (`sub rdi, OFFSET; jmp`) to one on the whole player | a named error where a bot player's keys are asked for |
 
 `bind` either yields a whole `Binding` or a reason; the parts after it are
 `Result`s held on the `Binding`, so one part refusing leaves the others bound.
-A part not yet read from GCC's code refuses on linux64 before it looks
-(`platform::ported`), with a sentence naming the part. A refusal is always a
+Every part is read from both compilers' code. A refusal is always a
 string a mode can show, and the Lua chart runs in the binary's place.
+
+One part binds differently by build. win64 has a `Path::Compute` that takes
+any `IPathCost`, so `engine.ComputePath` calls it with ours and nothing of
+the engine's is written. GCC inlined that function into GMod's Lua method,
+which builds its own cost on its stack: no object of ours can carry a hook.
+There the binding writes an operator of ours into the one slot of that
+cost's vtable (`hook::Patch`: a word of server.so's data, read-only once
+relocated, made writable for the write alone, written only over the function
+read, put back at unload only while still ours) and `engine.ComputePath`
+calls GMod's method in its own Lua frame. The slot is shared by every
+`Path:Compute` on the server, so the operator prices only the cost object
+the search ComputePath started asks through (the first to ask after its
+call; GMod's method runs no Lua before its search) and hands every other on
+to GMod's operator. What that costs: one compare and an indirect call a link
+on other addons' searches, and a GMod update that moves the slot refuses
+ComputePath rather than writing elsewhere.
 
 Only then does a number act. A hook goes into a copy of the engine's vtable
 at the slot the constant names, and the copy is what the object points at:
-the engine's own tables are never written. On linux64 a copy carries the two
+the engine's own tables are not written (the one exception is the path
+cost's slot on linux64, above). On linux64 a copy carries the two
 words that precede an Itanium vtable (offset-to-top and typeinfo), and a
 destructor of ours fills both destructor slots.
 

@@ -231,8 +231,13 @@ under plain LuaJIT from the repository root: `luajit tests/lua/components_test.l
   on a live server to GMod's own `PhysObj` methods, an order flown; `nextbot_cscanner` itself
   has not run there), and a bot player's keys (`engine.Press<X>Button`,
   `Release<X>Button`, `SetButtonScale`: pressed on a live server, carried by its commands,
-  and walked on where its locomotion answers a run speed); the native `Path:Compute` and
-  area costs are not ported: each refuses saying so. Its offsets are read
+  and walked on where its locomotion answers a run speed), and the native path cost reads a
+  nav area directly (`path_cost.Direct`: 8691 links of a live search priced as the areas' own
+  Lua methods price them). `engine.ComputePath` binds there another way: GCC inlined
+  `Path::Compute` into GMod's Lua method, which builds its own cost, so the binding writes an
+  operator of ours into the one slot of that cost's vtable (a word of server.so's read-only
+  data, put back as the module closes) and calls GMod's method; a live search ends where
+  `Path:Compute` with the native cost does, and GMod's own generators run as before. Its offsets are read
   from one build (27328237), and the live smoke run
   (`.workbench/bin/run_srcds_smoke_linux.sh`) has run on that build alone.
 - A GMod update can move a checked offset, and the binding

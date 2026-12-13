@@ -2671,6 +2671,7 @@ unsafe fn unbind() {
     let b = binding();
     crate::engine::nextbot_bind::close(b);
     crate::nb_player::actors_bind::close(b);
+    crate::nb_locomotion::path_compute_bind::close();
     let intentions: Vec<usize> = b.soldiers.borrow().keys().copied().collect();
     for intention in intentions {
         let soldier = b.soldiers.borrow_mut().remove(&intention);
