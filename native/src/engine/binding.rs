@@ -1624,7 +1624,7 @@ unsafe fn send_command(l: L, bot: c_int, command: *const c_char) {
 /// hear. For checking live that each event reaches its Action slot.
 #[cfg(feature = "probe")]
 pub(crate) unsafe extern "C-unwind" fn probe_responder(l: L) -> c_int {
-    use crate::memory::act_layout::RESPONDER_TO_ACTION;
+    use nextbot2_api::memory::action_layout::RESPONDER_TO_ACTION;
     let b = binding();
     let (entity, _) = entity_at(l, 1);
     let offset = if *(entity as *const usize) == b.bot_vtable {

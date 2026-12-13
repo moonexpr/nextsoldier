@@ -2,9 +2,9 @@
 //! that checks each hook's slot is the event it is named for (`.workbench/bin/run_srcds_smoke.sh`).
 //! Built only with the `probe` feature: no shipped binary has it.
 
-use crate::memory::act_layout::HOOKS;
 use crate::nb_intention::act::{Act, Answer, Decision, Hindrance, Hook, MoveFailure, Response};
 use crate::utils::types::{ActionRef, Entity, Vector};
+use nextbot2_api::memory::action_layout::HOOKS;
 use std::convert::Infallible;
 use std::ffi::CStr;
 

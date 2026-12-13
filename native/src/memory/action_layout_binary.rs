@@ -1,11 +1,11 @@
-//! `act_layout` (`nextbot2_api`'s) held to the running server.dll: the slot each event hook is
+//! `action_layout` (`nextbot2_api`'s) held to the running server.dll: the slot each event hook is
 //! answered in must be the one the engine's own responder calls. Here, in the engine's crate,
 //! because reading the binary (`image`) is the engine's and not the interface's.
 
-use crate::memory::act_layout::{slot, Slot, HOOKS, RESPONDER_TO_ACTION};
 use crate::memory::image::{lea_targets, Image, ServerBinary};
 use crate::memory::layout::{ACTION_CLASS, ACTION_SLOTS, ON_LEAVE_GROUND};
 use crate::nb_intention::act::Hook;
+use nextbot2_api::memory::action_layout::{slot, Slot, HOOKS, RESPONDER_TO_ACTION};
 
 /// The engine's name for an event hook, as the SDK's PROCESS_EVENT stringizes it.
 fn event_name(hook: Hook) -> String {

@@ -15,8 +15,8 @@
 //! `engine.End` has ended answers so too, as a Lua one does.
 
 use crate::engine::interface::{self, Engine, Kind, SlotAnswer, NATIVE_KIND, REGISTERED};
-use crate::memory::act_layout::{self, Slot};
 use crate::memory::action::{Action, LuaAction, Tail, ANSWER_NO, ANSWER_UNDEFINED, ANSWER_YES};
+use crate::memory::action_layout::{self, Slot};
 use crate::nb_intention::act::{Act, Answer, Hook};
 use crate::nb_intention::outcome::{Made, Reason};
 use foundation::lua::{api, raise_where, L, TTABLE};
@@ -102,7 +102,7 @@ pub fn slots<B: Bind>() -> Vec<SlotAnswer> {
     B::HOOKS
         .iter()
         .map(|hook| {
-            let (query, at) = match act_layout::slot(*hook) {
+            let (query, at) = match action_layout::slot(*hook) {
                 Slot::Primary(at) => (false, at),
                 Slot::Query(at) => (true, at),
             };
