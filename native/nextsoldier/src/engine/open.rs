@@ -2,13 +2,17 @@
 //! (`lift::open`), holds the engine's binary loaded for as long as this one is (`pin`, on
 //! Windows), registers the soldier's kinds and publishes their constructors at
 //! `nextsoldier.engine`; where there is no engine to find (none bound, another version, or
-//! `nextbot2` not required first) the table is published refused, saying why.
+//! `nextbot2` not required first) the table is published refused, saying why. Apart from the
+//! engine, which only a server it binds has, it registers nothing but offers
+//! `CreatePathWalker` (`path_walker_bind`) wherever NextBot2's path pricers are found, on every
+//! build; where they are not, `CreatePathWalkerRefused` says why.
 //!
 //! `gmod13_close` unbinds the engine (`Engine::close`) while this binary's hooks are still
 //! loaded, then lets the engine's binary go: whichever binary GMod closes first, the engine
-//! unbinds while both binaries' code is there, and the second close finds nothing to do.
+//! unbinds while both binaries' code is there, and the second close finds nothing to do. Its
+//! walkers go the same way: released through NextBot2 while this binary's code is loaded.
 
-use crate::engine::act_bind;
+use crate::engine::{act_bind, path_walker_bind};
 use foundation::lua::{api, push_str, L};
 use nextbot2_api::engine::lift;
 use std::ffi::c_int;
@@ -26,7 +30,8 @@ unsafe fn bind(l: L, table: c_int) -> Result<(), String> {
     act_bind::register_all(l, table)
 }
 
-/// GMod's entry point: `nextsoldier.engine`, its kinds' constructors or why there are none.
+/// GMod's entry point: `nextsoldier.engine`, its kinds' constructors or why there are none, and
+/// `CreatePathWalker` or why there is none.
 ///
 /// # Safety
 /// Called by GMod with a live state.
@@ -37,21 +42,27 @@ pub unsafe extern "C-unwind" fn gmod13_open(l: L) -> c_int {
     }
     let api = api();
     (api.createtable)(l, 0, 4);
-    if let Err(why) = bind(l, (api.gettop)(l)) {
+    let table = (api.gettop)(l);
+    if let Err(why) = bind(l, table) {
         push_str(l, &why);
-        (api.setfield)(l, -2, c"refused".as_ptr());
+        (api.setfield)(l, table, c"refused".as_ptr());
+    }
+    if let Err(why) = path_walker_bind::provide(l, table) {
+        push_str(l, &why);
+        (api.setfield)(l, table, c"CreatePathWalkerRefused".as_ptr());
     }
     foundation::module::provide(l, Some(c"nextsoldier"), c"engine");
     0
 }
 
-/// GMod's exit point: the engine unbound while the soldier's hooks are loaded, then its binary
-/// let go.
+/// GMod's exit point: its walkers released and the engine unbound while this binary's code is
+/// loaded, then the engine's binary let go.
 ///
 /// # Safety
 /// Called by GMod with a live state.
 #[no_mangle]
-pub unsafe extern "C-unwind" fn gmod13_close(_l: L) -> c_int {
+pub unsafe extern "C-unwind" fn gmod13_close(l: L) -> c_int {
+    path_walker_bind::close(l);
     if let Some(engine) = lift::found() {
         (engine.close)();
         lift::adopt(std::ptr::null());

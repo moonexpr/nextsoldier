@@ -2660,10 +2660,12 @@ pub unsafe extern "C-unwind" fn gmod13_open(l: L) -> c_int {
 /// The code the engine's Actions point at is about to unload: every NextSoldier's
 /// intention goes back as it was, every adopted bot gets a CLuaBehaviour back through its
 /// intention's own Reset, and every Action of ours goes, through the engine's own
-/// destructors, each one a tree's top.
+/// destructors, each one a tree's top. Then the path pricers other binaries registered are
+/// released, while those binaries are loaded.
 #[no_mangle]
-pub unsafe extern "C-unwind" fn gmod13_close(_l: L) -> c_int {
+pub unsafe extern "C-unwind" fn gmod13_close(l: L) -> c_int {
     interface_close();
+    crate::nb_locomotion::path_pricer_bind::close(l);
     0
 }
 

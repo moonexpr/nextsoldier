@@ -34,11 +34,13 @@ pub unsafe extern "C-unwind" fn gmod13_open(l: L) -> c_int {
     0
 }
 
-/// GMod's exit point: nothing was bound, so nothing goes back.
+/// GMod's exit point: nothing was bound, so nothing goes back but the path pricers other
+/// binaries registered, released while those binaries are loaded.
 ///
 /// # Safety
 /// Called by GMod with a live state.
 #[no_mangle]
-pub unsafe extern "C-unwind" fn gmod13_close(_l: L) -> c_int {
+pub unsafe extern "C-unwind" fn gmod13_close(l: L) -> c_int {
+    crate::nb_locomotion::path_pricer_bind::close(l);
     0
 }

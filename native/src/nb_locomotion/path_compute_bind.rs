@@ -10,9 +10,10 @@
 //! The spec is `nextbot2.locomotion.path_cost`'s, without `cost` or `extra`: what calls Lua a
 //! link is the Lua cost's to price (`Path:Compute` with path_cost or its twin), refused here.
 //! `spec.annotations` (the annotations binding the bot) is read raw, as path_cost reads it: a
-//! closed area refused, a step into a factored one scaled. `spec.walker` (a strategy's model,
-//! parsed once here) prices each move in place of the base rule, by `path_cost::price_link`,
-//! the function `path_cost`'s prices by, over `spec.rooms` and `spec.uncrossable`, read raw.
+//! closed area refused, a step into a factored one scaled. `spec.pricer` (the handle of a pricer
+//! another binary registered, `nextbot2_api`'s `path_pricer`) prices each move in place of the
+//! base rule, native to native, by `path_cost::price_link`, the function `path_cost`'s prices
+//! by, over `spec.rooms` and `spec.uncrossable`, read raw.
 //! As GMod's own method does, it refuses a path already computing, marks it computing, calls the
 //! path's method after, and deletes it then where Lua deleted it meanwhile.
 
@@ -24,13 +25,13 @@ use crate::nb_locomotion::path_cost::{
     base_price, link_length, past_bound, price_link, rise_extra, Limits, LinkFacts, IMPASSABLE,
 };
 use crate::nb_locomotion::path_cost_bind::{direct, Direct};
+use crate::nb_locomotion::path_pricer_bind::{self, handle_at};
+use crate::nb_locomotion::path_pricers;
 use foundation::lua::{
     api, push_str, raise_where, GLOBALSINDEX, L, TBOOLEAN, TFUNCTION, TNIL, TNUMBER, TTABLE,
 };
-use foundation::wetsands::model::walker_from_table;
-use foundation::wetsands::walker::{Walker, NO_ROOM};
+use nextbot2_api::nb_locomotion::path_pricer::{PathPricer, NO_ROOM};
 use std::ffi::{c_int, c_void, CStr};
-use std::rc::Rc;
 use std::sync::OnceLock;
 
 type GetUserdata = unsafe extern "win64" fn(*const c_void, c_int) -> *mut u8;
@@ -76,10 +77,11 @@ pub(crate) unsafe fn set_layout(base: usize, layout: Result<ComputeLayout, Strin
     let _ = ENGINE.set(engine);
 }
 
-/// What prices a link: the base rule within the walkable rise, or a strategy's walker.
+/// What prices a link: the base rule within the walkable rise, or a pricer another binary
+/// registered (registered for the whole search: the spec on the stack holds its handle).
 enum Pricing {
     Base(Limits),
-    Walker(Rc<Walker>),
+    Pricer(PathPricer),
 }
 
 /// Our IPathCost: the vtable the engine calls through, then what pricing a link needs.
@@ -104,9 +106,9 @@ struct NativeCost {
     /// The annotations binding the bot (spec.annotations): its closed areas and its factors.
     closed: c_int,
     factors: c_int,
-    /// The obstacles' tops the walker goes round, not over (spec.passBeside): the way round.
+    /// The obstacles' tops the bot goes round, not over (spec.passBeside): the way round.
     beside: c_int,
-    /// The walker's spawn rooms (spec.rooms) and the floor links it is refused
+    /// The spawn rooms a pricer is told of (spec.rooms) and the floor links refused under one
     /// (spec.uncrossable).
     rooms: c_int,
     uncrossable: c_int,
@@ -322,8 +324,8 @@ unsafe fn price(
     }
     let (from_id, to_id) = (field::<u32>(from, layout.id), field::<u32>(area, layout.id));
     let limits = match &cost.pricing {
-        Pricing::Walker(walker) => {
-            let walker = Rc::clone(walker);
+        Pricing::Pricer(pricer) => {
+            let pricer = *pricer;
             let mut facts = ComputeFacts {
                 cost,
                 area,
@@ -332,7 +334,10 @@ unsafe fn price(
                 length,
                 ids: (from_id, to_id),
             };
-            return price_link(&walker, so_far, &mut facts);
+            // SAFETY: registered when the search began and until it ends, its handle held by
+            // the spec on the stack: its binary is loaded and its state not freed.
+            let price = |step: &_| unsafe { pricer.price(step) };
+            return price_link(pricer.attributes, price, so_far, &mut facts);
         }
         Pricing::Base(limits) => *limits,
     };
@@ -608,14 +613,12 @@ unsafe extern "C-unwind" fn compute_path(l: L) -> c_int {
     let sprint_jump = spec_kind(l, 4, c"sprintJump");
     let annotated = spec_kind(l, 4, c"annotations");
     let beside = spec_kind(l, 4, c"passBeside");
-    let walker = spec_kind(l, 4, c"walker");
     let rooms = spec_kind(l, 4, c"rooms");
     let uncrossable = spec_kind(l, 4, c"uncrossable");
     if !matches!(clearance, TNIL | TTABLE)
         || !matches!(sprints, TNIL | TTABLE)
         || !matches!(annotated, TNIL | TTABLE)
         || !matches!(beside, TNIL | TTABLE)
-        || !matches!(walker, TNIL | TTABLE)
         || !matches!(rooms, TNIL | TTABLE)
         || !matches!(uncrossable, TNIL | TTABLE)
         || !matches!(sprint_jump, TNIL | TFUNCTION)
@@ -623,18 +626,35 @@ unsafe extern "C-unwind" fn compute_path(l: L) -> c_int {
         raise_where(
             l,
             "ComputePath: spec.clearance, spec.sprints, spec.annotations, spec.passBeside, \
-             spec.walker, spec.rooms and spec.uncrossable are tables, spec.sprintJump a function"
+             spec.rooms and spec.uncrossable are tables, spec.sprintJump a function"
                 .into(),
         );
     }
     let bound = spec_number(l, 4, c"bound", Some(f64::INFINITY));
     let links = spec_number(l, 4, c"links", Some(f64::INFINITY));
-    let pricing = if walker == TTABLE {
-        raw_string(l, 4, c"walker");
-        let parsed = walker_from_table(l, 5)
-            .unwrap_or_else(|why| raise_where(l, format!("ComputePath: spec.walker: {why}")));
-        (api.settop)(l, 4);
-        Pricing::Walker(Rc::new(parsed))
+    raw_string(l, 4, c"pricer");
+    let given = (api.type_of)(l, 5) != TNIL;
+    let handle = handle_at(l, 5);
+    (api.settop)(l, 4);
+    if given && handle.is_none() {
+        raise_where(
+            l,
+            format!("ComputePath: spec.pricer is {}", path_pricer_bind::WANTED),
+        );
+    }
+    if handle.is_none() && spec_kind(l, 4, c"pricerTwin") != TNIL {
+        raise_where(
+            l,
+            "ComputePath: spec.pricerTwin is the Lua twin of spec.pricer, which this prices by: \
+             give the handle too"
+                .into(),
+        );
+    }
+    let pricing = if let Some(handle) = handle {
+        let Some(pricer) = path_pricers::get(handle) else {
+            raise_where(l, path_pricer_bind::RELEASED.replace("{}", "ComputePath"));
+        };
+        Pricing::Pricer(pricer)
     } else {
         Pricing::Base(Limits {
             jump_height: spec_number(l, 4, c"jumpHeight", None),
@@ -669,8 +689,7 @@ unsafe extern "C-unwind" fn compute_path(l: L) -> c_int {
         (api.pushnil)(l);
     }
     (api.remove)(l, annotations);
-    // 12: the tops gone round, 13 the walker's spawn rooms, 14 its refused links (nil where
-    // absent)
+    // 12: the tops gone round, 13 the spawn rooms, 14 the refused links (nil where absent)
     raw_string(l, 4, c"passBeside");
     raw_string(l, 4, c"rooms");
     raw_string(l, 4, c"uncrossable");

@@ -29,16 +29,20 @@
 //!   passBeside       the obstacles' tops the walker goes round, not over: `passBeside[id]` the
 //!                    way round's length past the link's, for a rise past its jump into that
 //!                    area; read raw. The base rule's (nil: none)
-//!   walker           a strategy's model (`wetsands.path`'s `Model(limits, bot)`), parsed once
-//!                    here: it prices each move in place of the base rule, natively
-//!                    (`path_cost::price_link`); `cost` with it is refused (nil: the base rule)
-//!   rooms            the walker's spawn rooms, `rooms[id]` the team whose room the area is;
-//!                    read raw (nil: none)
-//!   uncrossable      the floor links the walker is refused, `uncrossable[fromId][toId]`; read
+//!   pricer           a path pricer's handle, which the binary registering the pricer gives
+//!                    (`nextbot2_api`'s `path_pricer`): it prices each move in place of the base
+//!                    rule, native to native (`path_cost::price_link`), and every move is
+//!                    refused once it has been released; `cost` with it is refused (nil: the
+//!                    base rule)
+//!   pricerTwin       the pricer's Lua twin, which the Lua twin of this prices by
+//!                    (`PricedInLua`): never read here, and refused without `pricer`
+//!   rooms            the spawn rooms a pricer is told of, `rooms[id]` the team whose room the
+//!                    area is; read raw (nil: none)
+//!   uncrossable      the floor links refused under a pricer, `uncrossable[fromId][toId]`; read
 //!                    raw (nil: none)
 //!
-//! Under a walker the base rule's `jumpHeight`, `deathDropHeight`, `sprints`, `extra` and
-//! `passBeside` are not read, as under `cost`: the walker's model holds its own limits.
+//! Under a pricer the base rule's `jumpHeight`, `deathDropHeight`, `sprints`, `extra` and
+//! `passBeside` are not read, as under `cost`: the pricer holds its own limits.
 //!
 //! An area is read one of two ways. Direct, where the binding read GMod's NavArea layout at bind
 //! (`area_layout`, win64's): GMod's own getter gives the CNavArea at the stack index, its id,
@@ -52,13 +56,14 @@ use crate::memory::area_layout::AreaLayout;
 use crate::nb_locomotion::path_cost::{
     base_price, link_length, past_bound, price_link, rise_extra, Limits, LinkFacts, IMPASSABLE,
 };
+use crate::nb_locomotion::path_pricer_bind::{self, handle_at};
+use crate::nb_locomotion::path_pricers::{self, Handle};
 use foundation::lua::{
     api, push_str, raise_where, CFunction, GLOBALSINDEX, L, TBOOLEAN, TFUNCTION, TNIL, TNUMBER,
     TTABLE,
 };
 use foundation::module;
-use foundation::wetsands::model::walker_from_table;
-use foundation::wetsands::walker::{Walker, NO_ROOM};
+use nextbot2_api::nb_locomotion::path_pricer::NO_ROOM;
 use std::ffi::{c_int, CStr};
 use std::sync::OnceLock;
 
@@ -119,18 +124,18 @@ struct Spec {
     extra: bool,
     annotations: bool,
     pass_beside: bool,
-    /// Its walker (in the WALKER upvalue) prices each move in place of the base rule.
-    walker: bool,
+    /// The registered pricer that prices each move in place of the base rule (its handle, kept
+    /// alive in the PRICER upvalue).
+    pricer: Option<Handle>,
     rooms: bool,
     uncrossable: bool,
 }
 
 /// The cost function's upvalues: its Spec, the spec table, the sprint jumps it has been told,
-/// its Walker (nil where it has none).
+/// its pricer's handle (nil where it has none).
 const SPEC: c_int = GLOBALSINDEX - 1;
 const TABLE: c_int = GLOBALSINDEX - 2;
 const SPRINTS_TOLD: c_int = GLOBALSINDEX - 3;
-const WALKER: c_int = GLOBALSINDEX - 4;
 
 /// The cost function's arguments, as `Path:Compute` passes them.
 const AREA: c_int = 1;
@@ -186,14 +191,34 @@ unsafe extern "C-unwind" fn new(l: L) -> c_int {
     let api = api();
     (api.checktype)(l, 1, TTABLE);
     let cost = spec_given(l, c"cost", TFUNCTION, "a function");
-    let walker = spec_given(l, c"walker", TTABLE, "a walker model");
-    if cost && walker {
+    (api.getfield)(l, 1, c"pricer".as_ptr());
+    let pricer = handle_at(l, 2);
+    let given = (api.type_of)(l, 2) != TNIL;
+    (api.settop)(l, 1);
+    if given && pricer.is_none() {
         raise_where(
             l,
-            "path_cost.New: spec.cost and spec.walker are two prices of one move: give one".into(),
+            format!("path_cost.New: spec.pricer is {}", path_pricer_bind::WANTED),
         );
     }
-    let limits = if cost || walker {
+    if pricer.is_some_and(|handle| path_pricers::get(handle).is_none()) {
+        raise_where(l, path_pricer_bind::RELEASED.replace("{}", "path_cost.New"));
+    }
+    if kind_of(l, 1, c"pricerTwin") != TNIL && pricer.is_none() {
+        raise_where(
+            l,
+            "path_cost.New: spec.pricerTwin is the Lua twin of spec.pricer, which this prices by: \
+             give the handle too"
+                .into(),
+        );
+    }
+    if cost && pricer.is_some() {
+        raise_where(
+            l,
+            "path_cost.New: spec.cost and spec.pricer are two prices of one move: give one".into(),
+        );
+    }
+    let limits = if cost || pricer.is_some() {
         None
     } else {
         Some(Limits {
@@ -212,7 +237,7 @@ unsafe extern "C-unwind" fn new(l: L) -> c_int {
         extra: spec_given(l, c"extra", TFUNCTION, "a function"),
         annotations: spec_given(l, c"annotations", TTABLE, "a table"),
         pass_beside: spec_given(l, c"passBeside", TTABLE, "a table"),
-        walker,
+        pricer,
         rooms: spec_given(l, c"rooms", TTABLE, "a table"),
         uncrossable: spec_given(l, c"uncrossable", TTABLE, "a table of tables"),
     };
@@ -223,29 +248,13 @@ unsafe extern "C-unwind" fn new(l: L) -> c_int {
         );
     }
     (api.settop)(l, 1);
-    let parsed = if walker {
-        (api.getfield)(l, 1, c"walker".as_ptr());
-        let parsed = walker_from_table(l, 2)
-            .unwrap_or_else(|why| raise_where(l, format!("path_cost.New: spec.walker: {why}")));
-        (api.settop)(l, 1);
-        Some(parsed)
-    } else {
-        None
-    };
     let data = (api.newuserdata)(l, std::mem::size_of::<Spec>()).cast::<Spec>();
     // SAFETY: a fresh userdata of Spec's size; Lua aligns it for any number, as Spec needs.
     data.write(spec);
     (api.pushvalue)(l, 1);
     (api.createtable)(l, 0, 0);
-    match parsed {
-        Some(parsed) => {
-            let held = (api.newuserdata)(l, std::mem::size_of::<Walker>()).cast::<Walker>();
-            // SAFETY: a fresh userdata of Walker's size, aligned as Spec's is; a Walker owns
-            // nothing to drop, so Lua collecting the memory loses nothing.
-            held.write(parsed);
-        }
-        None => (api.pushnil)(l),
-    }
+    // the handle itself, so the pricer stays registered while this function is held
+    (api.getfield)(l, 1, c"pricer".as_ptr());
     (api.pushcclosure)(l, price, 4);
     1
 }
@@ -537,15 +546,19 @@ unsafe extern "C-unwind" fn price(l: L) -> c_int {
     if past_bound(so_far, spec.bound) {
         return answer(l, IMPASSABLE);
     }
-    if spec.walker {
-        // SAFETY: the WALKER upvalue is the Walker `new` wrote, alive while this closure is.
-        let walker = &*(api.touserdata)(l, WALKER).cast::<Walker>();
+    if let Some(handle) = spec.pricer {
+        // released (its binary closed): it prices nothing
+        let Some(pricer) = path_pricers::get(handle) else {
+            return answer(l, IMPASSABLE);
+        };
         let mut facts = BindFacts {
             l,
             spec: &spec,
             areas: &areas,
         };
-        return answer(l, price_link(walker, so_far, &mut facts));
+        // SAFETY: registered still, so its binary is loaded and its state not freed.
+        let price = |step: &_| unsafe { pricer.price(step) };
+        return answer(l, price_link(pricer.attributes, price, so_far, &mut facts));
     }
     let ladder = valid(l, LADDER);
     let ids = if spec.clearance
@@ -847,7 +860,8 @@ unsafe fn subtable(l: L, name: &CStr) {
 }
 
 /// Publishes the module at `nextbot2.locomotion.path_cost` (the tables made when absent),
-/// `Direct` as the binding left it (`set_direct`, before this).
+/// `Direct` as the binding left it (`set_direct`, before this), and the path pricers'
+/// registration in the registry (`path_pricer_bind`).
 ///
 /// # Safety
 /// `l` is a live state, after `lua::open`.
@@ -866,4 +880,5 @@ pub unsafe fn provide(l: L) {
     }
     (api.setfield)(l, -2, c"path_cost".as_ptr());
     (api.settop)(l, -4);
+    path_pricer_bind::publish(l);
 }

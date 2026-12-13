@@ -131,8 +131,11 @@ passes, and the live map (§4).
    **Done as revised** (2026-12-13, `docs/aiwar-routes-plan.md` in the superproject, its §7.2).
    Navsearch's told gained no `factors`, and there is no `EngineKnown` to merge into: the war's
    soldiers left navsearch for their own routes. An enlisted NPC and a bot player are priced by
-   `engine.ComputePath` on a spec with a `walker` (their strategy's model as data), `rooms` and
-   `uncrossable`, and annotations price over the walker inside NextBot2, as for any bot. What
+   `engine.ComputePath` on a spec with a `pricer` (their strategy's model as a walker
+   NextSoldier's binary registers with NextBot2's path pricers:
+   `nextsoldier.engine.CreatePathWalker`; first built as a `walker` table NextBot2 parsed),
+   `rooms` and `uncrossable`, and annotations price over the pricer inside NextBot2, as for any
+   bot. What
    folded onto annotations is `sv_blockers`' own closures, published as named `no_pass` notes
    (`ws_door:<entindex>`, `ws_brush:<entindex>`, `ws_hazard`, `ws_engine:<team>`, and the doors
    the war notes shut, `ws_shut:<entindex>`); `sv_blockers` reads no `func_nav_*` entity, so

@@ -5,9 +5,8 @@ local Geometry = math.geometry
 local Noise = nextbot2.body.noise
 local Select = list.select
 local Walkable = wetsands.path.Walkable
-local Price = wetsands.path.Price
 local abs, error, ipairs, setmetatable, sqrt, huge = math.abs, error, ipairs, setmetatable, math.sqrt, math.huge
-local pcall, tostring, type = pcall, tostring, type
+local type = type
 local _M = {}
 setfenv (1, _M)
 
@@ -366,28 +365,14 @@ local function Valid (object)
 	return object:IsValid ()
 end
 
--- A step no model refuses for its shape, priced once to refuse a malformed model as it is given.
-WALKER_PROBE =
-{
-	traversable = true,
-	room = 0,
-	attributes = 0,
-	distance = 0,
-	rise = 0,
-	soFar = 0,
-	areaId = 1,
-	penalized = false,
-	ladder = false
-}
-
 local NO_ROOM = 0
 
--- A link's price under a strategy's walker (spec.walker), as the war's calculator prices it
--- (wetsands.navsearch's Calculator), operation for operation, and as the native's price_link
--- does: an area the annotations close, a floor link spec.uncrossable refuses, or a move the hull
--- does not fit, is refused; else the walker prices the step, and the annotations' factor on
+-- A link's price under a registered pricer, by its Lua twin (spec.pricerTwin: Price(step) and
+-- whether it reads a step's attributes), as the native's price_link prices it by the pricer
+-- itself: an area the annotations close, a floor link spec.uncrossable refuses, or a move the
+-- hull does not fit, is refused; else the pricer prices the step, and the annotations' factor on
 -- the area scales the step, never what was spent.
-local function PriceLink (walker, spec, soFar, area, fromArea, ladder, length)
+local function PriceLink (twin, spec, soFar, area, fromArea, ladder, length)
 	local fromId, toId = fromArea:GetID (), area:GetID ()
 	local climbs = Valid (ladder)
 	local annotations, uncrossable, clearance = spec.annotations, spec.uncrossable, spec.clearance
@@ -402,11 +387,11 @@ local function PriceLink (walker, spec, soFar, area, fromArea, ladder, length)
 	end
 	local rooms = spec.rooms
 	local room = rooms and rooms [toId]
-	local price = Price (walker,
+	local price = twin.Price (
 		{
 			traversable = true,
 			room = type (room) == "number" and room or NO_ROOM,
-			attributes = walker.attributeRule and area:GetAttributes () or 0,
+			attributes = twin.attributes and area:GetAttributes () or 0,
 			distance = climbs and ladder:GetLength ()
 				or length and length > 0 and length or area:GetCenter ():Distance (fromArea:GetCenter ()),
 			rise = climbs and 0 or fromArea:ComputeAdjacentConnectionHeightChange (area),
@@ -438,19 +423,21 @@ function PricedInLua (spec)
 		error ("path_cost: spec.annotations is the base rule's: a spec.cost prices its own", 2)
 	end
 	local closed, factors = annotations and annotations.closed, annotations and annotations.factors
-	-- a strategy's model, priced in place of the base rule (wetsands.path's Price), over the
-	-- walker's spawn rooms and the floor links it is refused
-	local walker, rooms, uncrossable = spec.walker, spec.rooms, spec.uncrossable
+	-- a pricer another binary registered (spec.pricer, its handle), priced here by its Lua twin
+	-- in place of the base rule, over the spawn rooms it is told of and the floor links refused
+	local twin, rooms, uncrossable = spec.pricerTwin, spec.rooms, spec.uncrossable
 	if rooms ~= nil and type (rooms) ~= "table" then error ("path_cost: spec.rooms is a table", 2) end
 	if uncrossable ~= nil and type (uncrossable) ~= "table" then
 		error ("path_cost: spec.uncrossable is a table of tables", 2)
 	end
-	if walker ~= nil then
-		if cost then error ("path_cost: spec.cost and spec.walker are two prices of one move: give one", 2) end
-		if type (walker) ~= "table" then error ("path_cost: spec.walker is a walker model", 2) end
-		-- the model refused as it is given, not at its first move
-		local ok, why = pcall (Price, walker, WALKER_PROBE)
-		if not ok then error ("path_cost: spec.walker: " .. tostring (why), 2) end
+	if spec.pricer ~= nil and twin == nil then
+		error ("path_cost: spec.pricer is priced in Lua by its twin: give spec.pricerTwin too", 2)
+	end
+	if twin ~= nil then
+		if cost then error ("path_cost: spec.cost and spec.pricer are two prices of one move: give one", 2) end
+		if type (twin) ~= "table" or type (twin.Price) ~= "function" then
+			error ("path_cost: spec.pricerTwin is a pricer's Lua twin: its Price (step) and whether it reads attributes", 2)
+		end
 	end
 	-- the links this search may still price (spec.links): past them each is refused
 	local links = spec.links or huge
@@ -475,7 +462,7 @@ function PricedInLua (spec)
 		links = links - 1
 		local soFar = fromArea:GetCostSoFar ()
 		if bound and soFar > bound then return -1 end
-		if walker then return PriceLink (walker, spec, soFar, area, fromArea, ladder, length) end
+		if twin then return PriceLink (twin, spec, soFar, area, fromArea, ladder, length) end
 		local climbs = Valid (ladder)
 		local fits
 		if clearance then
