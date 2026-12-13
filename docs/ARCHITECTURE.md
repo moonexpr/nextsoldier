@@ -744,14 +744,16 @@ reader has held it to the server that is actually loaded:
 | `actors_bind::read` | each component class and its slot count | the class exists with that many slots | `engine.actor_refused[kind]` |
 | `world::open` | `[world]`, `[trace]` | the interface exports and their vtables | the call that needs it raises, naming it |
 | `physics::open` | `[physics]` | linux64: `CPhysicsObject`'s vtable in vphysics.so and its slot count, which each object's vtable must be; win64 (no RTTI for it): each object's vtable lying in vphysics.dll | the call that needs it raises, naming it |
-| `path_compute::read` | `Path:Compute`'s rows | its code's shape, win64 only so far | `engine.ComputePathRefused` |
-| `area_layout::read` | a nav area's fields | the getters' code, win64 only so far | `nextbot2.locomotion.path_cost.DirectRefused` |
+| `path_compute::read` | `Path:Compute`'s rows | its code's shape on win64; linux64 has no `Path::Compute` to call (inlined into the Lua method) and refuses saying so | `engine.ComputePathRefused` |
+| `area_layout::read` | a nav area's fields | the getters' code, MSVC's and GCC's (the wrapper's body, the index in `edi`) | `nextbot2.locomotion.path_cost.DirectRefused` |
 | `input::read` | `[input]`, a bot player's button slots and bits | each press sets its bit and each release clears it, AltFire passes on to Melee, SetButtonScale keeps its scales: MSVC's slot is the function on the input, GCC's a thunk (`sub rdi, OFFSET; jmp`) to one on the whole player | a named error where a bot player's keys are asked for |
 
 `bind` either yields a whole `Binding` or a reason; the parts after it are
 `Result`s held on the `Binding`, so one part refusing leaves the others bound.
-A part not yet read from GCC's code refuses on linux64 before it looks
-(`platform::ported`), with a sentence naming the part. A refusal is always a
+Every part is read from both compilers' code but one: linux64's build has no
+`Path::Compute` to call (GCC inlined it into GMod's Lua method), so
+`path_compute::read` refuses there saying so, and a search is GMod's
+`Path:Compute` priced by the native `path_cost`. A refusal is always a
 string a mode can show, and the Lua chart runs in the binary's place.
 
 Only then does a number act. A hook goes into a copy of the engine's vtable

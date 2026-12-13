@@ -20,5 +20,5 @@ live process has them):
 
 Answered for build 27328237 (x86-64 branch of app 4020). The answers are the linux64 values of
 `native/layout.toml` and `native/api/layout.toml`, the GCC matchers in
-`native/src/memory/x86.rs` and `native/src/nb_body/reach.rs`, and their tests. Kept while the
-unported parts (Path:Compute, area layout) still need the same reading; delete once they are ported.
+`native/src/memory/x86.rs` and `native/src/nb_body/reach.rs`, and their tests. Every part is read now but `engine.ComputePath`, which this build cannot bind as win64's
+does (`Path::Compute` is inlined into GMod's Lua method); kept for the next build's reading.

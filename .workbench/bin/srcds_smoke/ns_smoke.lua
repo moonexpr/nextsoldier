@@ -427,6 +427,73 @@ local function flight_check(engine, at)
 	end) end)
 end
 
+-- The native path cost reading the engine's areas directly (area_layout): each link GMod's
+-- Path:Compute asks it is priced too by the base rule written here over the areas' own Lua
+-- methods, and the two held together.
+local function path_cost_check(origin)
+	local native = nextbot2.locomotion and nextbot2.locomotion.path_cost
+	if not native then
+		say("FAIL", "path cost", "no nextbot2.locomotion.path_cost")
+		return
+	end
+	say("path cost", "direct", tostring(native.Direct), "refused", tostring(native.DirectRefused),
+		"areas", tostring(navmesh.GetNavAreaCount()))
+	say("path cost", "ComputePath", tostring(nextbot2.engine.ComputePath),
+		"refused", tostring(nextbot2.engine.ComputePathRefused))
+	local jump, drop = 58, 200
+	local cost = native.New({ jumpHeight = jump, deathDropHeight = drop })
+	local function oracle(area, from, ladder, elevator, length)
+		if not IsValid(from) then return 0 end
+		local rise = from:ComputeAdjacentConnectionHeightChange(area)
+		if not (rise < jump and rise >= -drop) then return -1 end
+		local step
+		if IsValid(ladder) then
+			step = ladder:GetLength()
+		elseif length > 0 then
+			step = length
+		else
+			step = area:GetCenter():Distance(from:GetCenter())
+		end
+		return from:GetCostSoFar() + step
+	end
+	local links, off, refused, centred, shown = 0, 0, 0, 0, 0
+	local function both(area, from, ladder, elevator, length)
+		local ours, theirs = cost(area, from, ladder, elevator, length), oracle(area, from, ladder, elevator, length)
+		links = links + 1
+		if theirs < 0 then refused = refused + 1 end
+		if IsValid(from) and not IsValid(ladder) and length <= 0 then centred = centred + 1 end
+		if math.abs(ours - theirs) > 0.01 then
+			off = off + 1
+			if shown < 5 then
+				shown = shown + 1
+				say("path cost", "off", tostring(ours), tostring(theirs), tostring(area:GetID()),
+					tostring(IsValid(from) and from:GetID()), tostring(length))
+			end
+		end
+		return ours
+	end
+	local bot = spawn(origin + Vector(-300, 300, 10))
+	local areas = navmesh.GetAllNavAreas()
+	local far, farthest = nil, 0
+	for _, area in ipairs(areas) do
+		local d = area:GetCenter():DistToSqr(bot:GetPos())
+		if d > farthest then far, farthest = area, d end
+	end
+	-- a bot knows the area it stands on only once it has landed and thought
+	timer.Simple(1.5, function() try("path cost search", function()
+	local path = Path("Follow")
+	local found = path:Compute(bot, far:GetCenter(), both)
+	say("path cost", "found", tostring(found), "links", tostring(links), "off", tostring(off),
+		"refused by rise", tostring(refused), "priced by centres", tostring(centred),
+		"length", string.format("%.0f", path:GetLength()))
+	-- a second search priced by the native cost alone ends where the checked one did
+	local alone = Path("Follow")
+	local again = alone:Compute(bot, far:GetCenter(), cost)
+	say("path cost", "alone", tostring(again), "length", string.format("%.0f", alone:GetLength()))
+	bot:Remove()
+	end) end)
+end
+
 local function run()
 	-- NextBot2's engine first, then the soldier's kinds added to it through its interface
 	local ok = try("require nextbot2", require, "nextbot2")
@@ -473,6 +540,8 @@ local function run()
 		d:Remove()
 		timer.Simple(1, function() say("components", "removed", tostring(IsValid(d))) end)
 	end)
+	say("stage", "path cost")
+	try("path cost", path_cost_check, origin)
 	-- F: a physics flyer
 	say("stage", "flight check")
 	try("flight check", flight_check, engine, origin + Vector(300, 300, 150))

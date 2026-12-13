@@ -196,6 +196,19 @@ pub fn jump_through_vtable(slot: usize) -> Vec<u8> {
     )
 }
 
+/// Where the first `jmp rel32` in `code` (at `rva`) goes: the body of a Lua method GCC wrote as
+/// a wrapper that jumps to it. `rva` itself where it has none.
+pub fn jump_target(code: &[u8], rva: usize) -> usize {
+    code.windows(5)
+        .position(|w| w[0] == 0xE9)
+        .map(|at| {
+            let relative =
+                i32::from_le_bytes([code[at + 1], code[at + 2], code[at + 3], code[at + 4]]);
+            (rva as i64 + at as i64 + 5 + i64::from(relative)) as usize
+        })
+        .unwrap_or(rva)
+}
+
 /// `sub this, offset; jmp target`: GCC's thunk for a virtual of a base at `offset` in the
 /// object, overridden by the whole class: where it jumps to, the function itself (taking the
 /// whole object), when `code` (at `rva`) is one for that offset. The jump is short (`EB rel8`)

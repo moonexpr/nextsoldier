@@ -119,26 +119,6 @@ fn calc_abs_velocity_call(code: &[u8], from: usize) -> Option<usize> {
     Some((from as i64 + call as i64 + 12 + relative as i64) as usize)
 }
 
-/// Where a Lua method's registered function passes on to: GCC registers a wrapper that checks
-/// its argument and ends in `jmp body`, the body set before it. The wrapper itself when it
-/// jumps nowhere.
-#[cfg(engine = "linux64")]
-fn body_of(wrapper: &[u8], rva: usize) -> usize {
-    wrapper
-        .windows(5)
-        .position(|w| w[0] == 0xE9)
-        .map(|at| {
-            let relative = i32::from_le_bytes([
-                wrapper[at + 1],
-                wrapper[at + 2],
-                wrapper[at + 3],
-                wrapper[at + 4],
-            ]);
-            (rva as i64 + at as i64 + 5 + relative as i64) as usize
-        })
-        .unwrap_or(rva)
-}
-
 /// IsAlive as the field: `cmp byte ptr [this + ENTITY_LIFE_STATE], 0; sete al; ret`.
 fn alive_reads_field(code: &[u8]) -> bool {
     let [compare, set] = x86::byte_is_zero(ENTITY_LIFE_STATE);
@@ -339,7 +319,7 @@ fn method(
     registered
         .into_iter()
         .filter_map(|wrapper| {
-            let body = body_of(image.code(wrapper, WRAPPER_BYTES)?, wrapper);
+            let body = x86::jump_target(image.code(wrapper, WRAPPER_BYTES)?, wrapper);
             // a body stands right before its wrapper, which ends it
             let len = match wrapper.checked_sub(body) {
                 Some(len) if (1..=GLUE_BYTES).contains(&len) => len,
@@ -608,13 +588,17 @@ mod tests {
         }
 
         #[test]
-        fn test_body_of_follows_the_wrappers_jump() {
+        fn test_jump_target_follows_the_wrappers_jump() {
             // IsOnGround's wrapper from its `pop rbp` (rva 0xC9D0F5): `jmp 0xC9D080`
             let tail = [
                 0x5D, 0xE9, 0x85, 0xFF, 0xFF, 0xFF, 0x0F, 0x1F, 0x44, 0x00, 0x00,
             ];
-            assert_eq!(body_of(&tail, 0xC9_D0F5), 0xC9_D080);
-            assert_eq!(body_of(&tail[6..], 0xC9_D0FB), 0xC9_D0FB, "no jump: itself");
+            assert_eq!(x86::jump_target(&tail, 0xC9_D0F5), 0xC9_D080);
+            assert_eq!(
+                x86::jump_target(&tail[6..], 0xC9_D0FB),
+                0xC9_D0FB,
+                "no jump: itself"
+            );
         }
 
         #[test]
