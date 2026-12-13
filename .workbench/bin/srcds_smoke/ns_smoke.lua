@@ -259,6 +259,71 @@ end
 -- body and vision each take a table whose Update the engine must then call every tick, at the
 -- slot our hook took; Unactor gives the component back, and the player leaving destroys the
 -- rest through the destructors we took.
+-- A bot player's keys: its own INextBotPlayerInput pressed through the binding. Each press
+-- answers the word of buttons it holds; what its commands then carry is read where GMod hands
+-- them on (StartCommand and SetupMove), and Forward with a scale must move it.
+local function player_keys(engine)
+	say("stage", "player keys")
+	local ply = player.CreateNextBot("ns_smoke_keys")
+	if not IsValid(ply) then
+		say("FAIL", "player keys", "no bot player (maxplayers?)")
+		return
+	end
+	-- clear of the spawn point, which the other stage's bot player stands on
+	ply:SetPos(ply:GetPos() + Vector(-200, -200, 8))
+	local seen = { start = 0, move = 0, forward = 0, speed = 0 }
+	hook.Add("StartCommand", "ns_smoke_keys", function(who, cmd)
+		if who ~= ply then return end
+		seen.start = bit.bor(seen.start, cmd:GetButtons())
+		seen.forward = math.max(seen.forward, cmd:GetForwardMove())
+	end)
+	hook.Add("SetupMove", "ns_smoke_keys", function(who, mv)
+		if who ~= ply then return end
+		seen.move = bit.bor(seen.move, mv:GetButtons())
+		seen.speed = math.max(seen.speed, mv:GetVelocity():Length2D())
+	end)
+	local function held(word, key) return bit.band(word, key) ~= 0 end
+	local ok, word = try("PressFireButton", engine.PressFireButton, ply, 5)
+	say("player keys", "fire pressed", tostring(ok), tostring(word), tostring(ok and held(word, IN_ATTACK)))
+	ok, word = try("PressCrouchButton", engine.PressCrouchButton, ply, 5)
+	say("player keys", "crouch pressed", tostring(ok), tostring(word), tostring(ok and held(word, IN_DUCK)))
+	ok, word = try("ReleaseFireButton", engine.ReleaseFireButton, ply)
+	say("player keys", "fire released", tostring(ok), tostring(word),
+		tostring(ok and not held(word, IN_ATTACK) and held(word, IN_DUCK)))
+	ok, word = try("PressAltFireButton", engine.PressAltFireButton, ply, 5)
+	say("player keys", "alt fire pressed", tostring(ok), tostring(word), tostring(ok and held(word, IN_ATTACK2)))
+	ok, word = try("ReleaseAltFireButton", engine.ReleaseAltFireButton, ply)
+	say("player keys", "alt fire released", tostring(ok), tostring(word), tostring(ok and not held(word, IN_ATTACK2)))
+	local refused, why = pcall(engine.PressFireButton, Entity(0), 1)
+	say("player keys", "the world for a player", tostring(refused), tostring(why))
+	-- its move is its locomotion's run speed by the scale, and a plain bot player's locomotion
+	-- (the base ILocomotion) answers none: one of ours does
+	try("Actor locomotion", engine.Actor, ply, "locomotion", { GetRunSpeed = function() return 200 end })
+	local from = ply:GetPos()
+	hook.Add("Think", "ns_smoke_keys", function()
+		if not IsValid(ply) then return end
+		engine.SetButtonScale(ply, 1, 0)
+		engine.PressForwardButton(ply)
+	end)
+	timer.Simple(0.2, function() try("jump", engine.PressJumpButton, ply, 0.3) end)
+	timer.Simple(2, function() try("player keys moved", function()
+		hook.Remove("Think", "ns_smoke_keys")
+		hook.Remove("StartCommand", "ns_smoke_keys")
+		hook.Remove("SetupMove", "ns_smoke_keys")
+		local names = {}
+		for _, key in ipairs({ "IN_ATTACK", "IN_JUMP", "IN_DUCK", "IN_FORWARD", "IN_ATTACK2", "IN_BACK" }) do
+			names[#names + 1] = key .. "=" .. tostring(held(seen.start, _G[key])) .. "/" .. tostring(held(seen.move, _G[key]))
+		end
+		say("player keys", "commands carried (StartCommand/SetupMove)", table.concat(names, " "))
+		say("player keys", "walked", string.format("%.1f", ply:GetPos():Distance2D(from)),
+			"alive", tostring(ply:Alive()), "forwardmove", tostring(seen.forward),
+			"top speed", string.format("%.1f", seen.speed), "movetype", tostring(ply:GetMoveType()))
+		ply:Kick("smoke")
+		local panics, dropped = engine.Panics()
+		say("player keys", "panics", json(panics), tostring(dropped))
+	end) end)
+end
+
 local function player_actors(engine)
 	say("stage", "player actors")
 	local ply = player.CreateNextBot("ns_smoke_player")
@@ -498,6 +563,7 @@ local function run()
 		say("done")
 		-- last, since nothing has run a bot player on this engine before
 		try("player actors", player_actors, engine)
+		try("player keys", player_keys, engine)
 	end)
 end
 
