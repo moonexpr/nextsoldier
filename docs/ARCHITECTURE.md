@@ -691,6 +691,7 @@ is a row of a TOML file, one file per crate:
 | [`native/layout.toml`](../native/layout.toml) | `[layout]` | [layout.rs](../native/src/memory/layout.rs) | class names (RTTI), slot numbers and counts, subobject and field offsets |
 | | `[trace]` | [trace.rs](../native/src/engine/trace.rs) | where a `Ray_t` keeps its flags |
 | | `[world]` | [world.rs](../native/src/engine/world.rs) | the engine interfaces' class names |
+| | `[physics]` | [physics_layout.rs](../native/src/memory/physics_layout.rs) | `IPhysicsObject`'s slots a flyer's push calls, and its class where vphysics names it |
 
 A row is `NAME = { win64 = …, linux64 = … }`, with an optional `doc`, or a
 plain `NAME = …` where both engines agree. A whole number is a `usize`, a
@@ -740,7 +741,8 @@ reader has held it to the server that is actually loaded:
 | `reach::read` | entity slots and fields | the Lua glue's own code calls those slots and reads those fields | `engine.refused` |
 | `actor_layout::read` | vision, body and known-entity slots | slot counts, then what each checked slot's code does (the table in §2.1) | `engine.componentsRefused` |
 | `actors_bind::read` | each component class and its slot count | the class exists with that many slots | `engine.actor_refused[kind]` |
-| `world::open`, `physics::open` | `[world]`, `[trace]` | the interface exports and their vtables | the call that needs it raises, naming it |
+| `world::open` | `[world]`, `[trace]` | the interface exports and their vtables | the call that needs it raises, naming it |
+| `physics::open` | `[physics]` | linux64: `CPhysicsObject`'s vtable in vphysics.so and its slot count, which each object's vtable must be; win64 (no RTTI for it): each object's vtable lying in vphysics.dll | the call that needs it raises, naming it |
 | `path_compute::read` | `Path:Compute`'s rows | its code's shape, win64 only so far | `engine.ComputePathRefused` |
 | `area_layout::read` | a nav area's fields | the getters' code, win64 only so far | `nextbot2.locomotion.path_cost.DirectRefused` |
 | `input::read` | a bot player's command slots | its code's shape, win64 only so far | a named error where a bot player's keys are asked for |

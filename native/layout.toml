@@ -161,3 +161,17 @@ RAY_FLAGS = { win64 = 0, linux64 = 8, doc = "Where the flags stand in the ray's 
 [world]
 TRACE_CLASS = { win64 = ".?AVCEngineTraceServer@@", linux64 = "18CEngineTraceServer" }
 SERVER_CLASS = { win64 = ".?AVCVEngineServer@@", linux64 = "14CVEngineServer" }
+
+# IPhysicsObject's slots a physics flyer's push calls (`engine::physics`). win64's are the SDK's
+# vphysics_interface.h under MSVC (one destructor slot, then declaration order), held to what
+# server.dll's own PhysObj Lua methods call. linux64's are what server.so's PhysObj methods call
+# (Wake 25, Sleep 26, GetMass 30, GetPos 49, SetVelocity 51, GetVelocity 53, AddVelocity 54):
+# GCC's second destructor slot, and one more virtual before GetPosition than win64's count has.
+# physics_layout.rs's tests hold both to the binaries.
+[physics]
+PHYSICS_CLASS = { win64 = "", linux64 = "14CPhysicsObject", doc = "The physics object's class in vphysics' own RTTI, which an object's vtable is held to; empty where the build carries none for it (win64's vphysics.dll), and an object's vtable is held to lying in the library instead." }
+PHYSICS_OBJECT_SLOTS = { win64 = 83, linux64 = 92, doc = "`IPhysicsObject`'s virtuals: win64's the SDK's destructor and 82 more, linux64's what `CPhysicsObject`'s vtable has in vphysics.so." }
+WAKE = { win64 = 24, linux64 = 25, doc = "`void Wake()`." }
+GET_POSITION = { win64 = 47, linux64 = 49, doc = "`void GetPosition(Vector *worldPosition, QAngle *angles) const`." }
+GET_VELOCITY = { win64 = 51, linux64 = 53, doc = "`void GetVelocity(Vector *velocity, AngularImpulse *angularVelocity) const`." }
+ADD_VELOCITY = { win64 = 52, linux64 = 54, doc = "`void AddVelocity(const Vector *velocity, const AngularImpulse *angularVelocity)`." }

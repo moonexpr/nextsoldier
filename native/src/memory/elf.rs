@@ -285,11 +285,22 @@ pub(crate) fn server_so() -> Option<Vec<u8>> {
 /// where that is not set.
 #[cfg(test)]
 pub(crate) fn engine_so() -> Option<Vec<u8>> {
+    beside_server_so("engine.so")
+}
+
+/// The engine's linux64 `vphysics.so`, as `engine_so`.
+#[cfg(test)]
+pub(crate) fn vphysics_so() -> Option<Vec<u8>> {
+    beside_server_so("vphysics.so")
+}
+
+#[cfg(test)]
+fn beside_server_so(name: &str) -> Option<Vec<u8>> {
     if !cfg!(engine = "linux64") {
         return None;
     }
     let server = std::env::var("NEXTSOLDIER_SERVER_SO").ok()?;
-    let path = std::path::Path::new(&server).with_file_name("engine.so");
+    let path = std::path::Path::new(&server).with_file_name(name);
     Some(std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display())))
 }
 

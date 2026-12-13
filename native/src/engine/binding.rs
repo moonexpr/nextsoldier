@@ -124,7 +124,7 @@ pub(crate) struct Binding {
     /// The engine's own trace and PVS for a bot's sight (`engine_world`); or why not, which
     /// refuses engine.NextBotVision.
     pub(crate) world: Result<crate::engine::world::Engine, String>,
-    /// `vphysics.dll`, which a physics flyer's push calls (`flight_bind`); or why not, which
+    /// vphysics, which a physics flyer's push calls (`flight_bind`); or why not, which
     /// refuses a flight's `Update`.
     pub(crate) physics: Result<crate::engine::physics::Physics, String>,
     /// The bodies of this game time, shared by every bot that looks in it.

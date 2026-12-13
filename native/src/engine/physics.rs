@@ -1,34 +1,52 @@
-//! A physics object as the engine holds it (`IPhysicsObject`, `vphysics.dll`'s), called with no
+//! A physics object as the engine holds it (`IPhysicsObject`, vphysics' own), called with no
 //! Lua in between: what a physics flyer's push reads and adds to (`memory::physics_layout`'s
 //! slots). An object is taken from a Lua `PhysObj` as GMod's own methods take it: the userdata's
 //! block holds the object's address, then its GMod type, which must be `PhysObj`'s. Whether it is
 //! still valid is the caller's to say (Lua's `IsValid`, each call): GMod checks that against the
-//! physics environment's objects, which this does not reach. Its vtable must lie in
-//! `vphysics.dll` before any slot is called.
+//! physics environment's objects, which this does not reach. Its vtable must be vphysics' own
+//! (`physics_layout::Tables`) before any slot is called.
 
 use crate::engine::module::{self, Library};
 use crate::memory::physics_layout::{
-    holds_userdata_block, ADD_VELOCITY, GET_POSITION, GET_VELOCITY, PHYSICS_OBJECT_SLOTS,
-    PHYSOBJ_TYPE, TYPE_AT, WAKE,
+    self, holds_userdata_block, Tables, ADD_VELOCITY, GET_POSITION, GET_VELOCITY,
+    PHYSICS_OBJECT_SLOTS, PHYSOBJ_TYPE, TYPE_AT, WAKE,
 };
 use crate::nb_player::component::Vector;
 use foundation::lua::L;
 use std::ffi::c_int;
 
-/// `vphysics.dll` where it is mapped, which every physics object's vtable lies in.
+/// vphysics where it is mapped, as what a physics object's vtable is held to.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Physics {
-    start: usize,
-    end: usize,
+    tables: Tables,
 }
 
-/// Finds `vphysics.dll`; the reason when it cannot.
+/// Finds vphysics and what its objects' vtables are held to: the class's own where the build
+/// names it, else the library's span; the reason when it cannot.
 pub(crate) unsafe fn open() -> Result<Physics, String> {
-    nextbot2_api::memory::platform::ported("a flyer's physics")?;
     let library = Library::find(module::VPHYSICS)?;
+    let Some(class) = physics_layout::class() else {
+        let (start, end) = (library.base, library.end);
+        return Ok(Physics {
+            tables: Tables::Within { start, end },
+        });
+    };
+    let image = library.image()?;
+    let table = image
+        .vtables(class)
+        .map_err(|_| format!("{class} is not in {}", module::VPHYSICS))?
+        .into_iter()
+        .find(|table| table.1 == 0)
+        .map(|table| table.0)
+        .ok_or_else(|| format!("{class} has no vtable"))?;
+    let have = image.slots(table).len();
+    if have != PHYSICS_OBJECT_SLOTS {
+        return Err(format!(
+            "{class} has {have} slots, not {PHYSICS_OBJECT_SLOTS}"
+        ));
+    }
     Ok(Physics {
-        start: library.base,
-        end: library.end,
+        tables: Tables::Class(library.base + table),
     })
 }
 
@@ -54,10 +72,11 @@ impl Physics {
         if object == 0 {
             return Err(format!("argument {index} is a NULL PhysObj"));
         }
-        let table = *(object as *const usize);
-        let last = table + 8 * (PHYSICS_OBJECT_SLOTS - 1);
-        if !(self.start..self.end).contains(&table) || last >= self.end {
-            return Err(format!("argument {index}'s object is not vphysics.dll's"));
+        if !self.tables.admits(*(object as *const usize)) {
+            return Err(format!(
+                "argument {index}'s object is not {}'s",
+                module::VPHYSICS
+            ));
         }
         Ok(PhysicsObject(object))
     }
@@ -110,5 +129,17 @@ impl PhysicsObject {
     pub(crate) unsafe fn wake(self) {
         let wake: unsafe extern "C" fn(usize) = slot(self.0, WAKE);
         wake(self.0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_open_is_not_refused_as_unported() {
+        // with no engine loaded in a test process, it gets as far as looking for vphysics
+        let why = unsafe { open() }.unwrap_err();
+        assert!(why.contains("is not loaded"), "{why}");
     }
 }
