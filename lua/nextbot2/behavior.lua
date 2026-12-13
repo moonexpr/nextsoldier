@@ -25,7 +25,7 @@ QUERIES = { "ShouldAttack", "ShouldHurry", "ShouldRetreat", "ShouldPickUp", "IsH
 -- hindrance is possible at all, before it looks for one.
 YES_NO_QUERIES = { "ShouldAttack", "ShouldHurry", "ShouldRetreat", "ShouldPickUp", "IsHindrance" }
 
--- A brain with no chart behind it (a soldier's Brain): it answers the
+-- A responder with no chart behind it: it answers the
 -- yes-or-no queries as it is set, no until then, and hears events as nothing.
 -- The path follower tool's checkboxes set it.
 local ResponderClass = {}

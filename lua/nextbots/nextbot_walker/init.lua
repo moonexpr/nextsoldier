@@ -5,10 +5,10 @@
 -- (base_nextbot_player's ComposeUserCmd), bound or not. It climbs no higher than a stair step
 -- (it does not jump) and falls no further than its profile's death drop.
 --
---   brain:WalkTo(me, goal) -> its route's points, or nil (WalkStatus UNREACHABLE)
---   brain:WalkStatus(me) -> MOVING, REACHED, STUCK (path_delegate's), UNREACHABLE, or nil (sent
---     nowhere, or its walk ended by a death or a new life)
--- where brain is the bot's (nextbot2.player.Brain(me)) and me the player.
+--   inputController:WalkTo(me, goal) -> its route's points, or nil (WalkStatus UNREACHABLE)
+--   inputController:WalkStatus(me) -> MOVING, REACHED, STUCK (path_delegate's), UNREACHABLE, or
+--     nil (sent nowhere, or its walk ended by a death or a new life)
+-- where inputController is the bot's (nextbot2.player.InputController(me)) and me the player.
 --
 -- Its file is a folder of init.lua alone in NextBot2's nextbots/: the server's, no client has it.
 -- Its constants are its class's fields (nextbot2.player.Get("nextbot_walker").UNREACHABLE).
@@ -53,8 +53,8 @@ BOT.ROOT = Root
 
 function Root:Update (me, interval)
 	Base.Update (self, me, interval)
-	local brain = Player.Brain (me)
-	if brain:IsAlive (me) then brain:UpdateWalk (me, Player.current.Now ()) end
+	local inputController = Player.InputController (me)
+	if inputController:IsAlive (me) then inputController:UpdateWalk (me, Player.current.Now ()) end
 	return self:Continue ()
 end
 
@@ -104,15 +104,15 @@ function BOT:WalkSteer (me, pos, point)
 	return way
 end
 
--- What its path delegate asks of it: the player's position, its brain's walk and its locomotion.
+-- What its path delegate asks of it: the player's position, its input controller's walk and its locomotion.
 function BOT:PathWalker (me)
-	local brain = self
+	local inputController = self
 	return
 	{
 		Position = function () return me:GetPos () end,
-		Clear = function (_, from, to) return brain:WalkClear (me, from, to) end,
-		Steer = function (_, pos, point) return brain:WalkSteer (me, pos, point) end,
-		Approach = function (_, point) brain:ActorOf (me, "locomotion"):Approach (me, point) end
+		Clear = function (_, from, to) return inputController:WalkClear (me, from, to) end,
+		Steer = function (_, pos, point) return inputController:WalkSteer (me, pos, point) end,
+		Approach = function (_, point) inputController:ActorOf (me, "locomotion"):Approach (me, point) end
 	}
 end
 
@@ -142,7 +142,7 @@ function BOT:UpdateWalk (me, now)
 end
 
 -- A death, or a new life, ends its walk.
-local function Halt (brain) brain.state.walk, brain.state.walked = nil, nil end
+local function Halt (inputController) inputController.state.walk, inputController.state.walked = nil, nil end
 
 function BOT:OnDeath (me, dmg) Halt (self) end
 
@@ -192,7 +192,7 @@ function COMMANDS.nb2_walker_goto (ply, args, tell)
 	end
 	local walkers, routed = Walkers (), 0
 	for _, bot in ipairs (walkers) do
-		if Player.Brain (bot):WalkTo (bot, goal) then routed = routed + 1 end
+		if Player.InputController (bot):WalkTo (bot, goal) then routed = routed + 1 end
 	end
 	tell (ply, "nb2_walker_goto: " .. routed .. " of " .. #walkers .. " walkers have a route")
 end
