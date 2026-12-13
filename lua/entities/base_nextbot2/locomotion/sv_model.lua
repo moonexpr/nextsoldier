@@ -5,7 +5,9 @@ local Geometry = math.geometry
 local Noise = nextbot2.body.noise
 local Select = list.select
 local Walkable = wetsands.path.Walkable
+local Price = wetsands.path.Price
 local abs, error, ipairs, setmetatable, sqrt, huge = math.abs, error, ipairs, setmetatable, math.sqrt, math.huge
+local pcall, tostring, type = pcall, tostring, type
 local _M = {}
 setfenv (1, _M)
 
@@ -364,6 +366,62 @@ local function Valid (object)
 	return object:IsValid ()
 end
 
+-- A step no model refuses for its shape, priced once to refuse a malformed model as it is given.
+WALKER_PROBE =
+{
+	traversable = true,
+	room = 0,
+	attributes = 0,
+	distance = 0,
+	rise = 0,
+	soFar = 0,
+	areaId = 1,
+	penalized = false,
+	ladder = false
+}
+
+local NO_ROOM = 0
+
+-- A link's price under a strategy's walker (spec.walker), as the war's calculator prices it
+-- (wetsands.navsearch's Calculator), operation for operation, and as the native's price_link
+-- does: an area the annotations close, a floor link spec.uncrossable refuses, or a move the hull
+-- does not fit, is refused; else the walker prices the step, and the annotations' factor on
+-- the area scales the step, never what was spent.
+local function PriceLink (walker, spec, soFar, area, fromArea, ladder, length)
+	local fromId, toId = fromArea:GetID (), area:GetID ()
+	local climbs = Valid (ladder)
+	local annotations, uncrossable, clearance = spec.annotations, spec.uncrossable, spec.clearance
+	local closed = annotations and annotations.closed
+	if closed and closed [toId] then return -1 end
+	local refused = not climbs and uncrossable and uncrossable [fromId]
+	if refused and refused [toId] then return -1 end
+	if clearance then
+		local fits = clearance:Area (area)
+		if fits and not climbs then fits = clearance:Link (fromArea, area) end
+		if not fits then return -1 end
+	end
+	local rooms = spec.rooms
+	local room = rooms and rooms [toId]
+	local price = Price (walker,
+		{
+			traversable = true,
+			room = type (room) == "number" and room or NO_ROOM,
+			attributes = walker.attributeRule and area:GetAttributes () or 0,
+			distance = climbs and ladder:GetLength ()
+				or length and length > 0 and length or area:GetCenter ():Distance (fromArea:GetCenter ()),
+			rise = climbs and 0 or fromArea:ComputeAdjacentConnectionHeightChange (area),
+			soFar = soFar,
+			areaId = toId,
+			penalized = false,
+			ladder = climbs
+		}
+	)
+	local factors = annotations and annotations.factors
+	local factor = factors and factors [toId]
+	if type (factor) == "number" and price ~= -1 then return soFar + (price - soFar) * factor end
+	return price
+end
+
 -- A NextBot's path cost, a spec priced in Lua (base_nextbot2's PathCostSpec): the twin of
 -- nextbot2.locomotion.path_cost.New, which the binary publishes, and its oracle in the
 -- tests. Path:Compute's generator: (area, fromArea, ladder, elevator, length) -> the cost of the
@@ -380,6 +438,20 @@ function PricedInLua (spec)
 		error ("path_cost: spec.annotations is the base rule's: a spec.cost prices its own", 2)
 	end
 	local closed, factors = annotations and annotations.closed, annotations and annotations.factors
+	-- a strategy's model, priced in place of the base rule (wetsands.path's Price), over the
+	-- walker's spawn rooms and the floor links it is refused
+	local walker, rooms, uncrossable = spec.walker, spec.rooms, spec.uncrossable
+	if rooms ~= nil and type (rooms) ~= "table" then error ("path_cost: spec.rooms is a table", 2) end
+	if uncrossable ~= nil and type (uncrossable) ~= "table" then
+		error ("path_cost: spec.uncrossable is a table of tables", 2)
+	end
+	if walker ~= nil then
+		if cost then error ("path_cost: spec.cost and spec.walker are two prices of one move: give one", 2) end
+		if type (walker) ~= "table" then error ("path_cost: spec.walker is a walker model", 2) end
+		-- the model refused as it is given, not at its first move
+		local ok, why = pcall (Price, walker, WALKER_PROBE)
+		if not ok then error ("path_cost: spec.walker: " .. tostring (why), 2) end
+	end
 	-- the links this search may still price (spec.links): past them each is refused
 	local links = spec.links or huge
 	-- whether the bot makes the laid jump: told before (sprintTold, kept across its searches),
@@ -403,6 +475,7 @@ function PricedInLua (spec)
 		links = links - 1
 		local soFar = fromArea:GetCostSoFar ()
 		if bound and soFar > bound then return -1 end
+		if walker then return PriceLink (walker, spec, soFar, area, fromArea, ladder, length) end
 		local climbs = Valid (ladder)
 		local fits
 		if clearance then

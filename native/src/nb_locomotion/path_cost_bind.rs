@@ -29,6 +29,16 @@
 //!   passBeside       the obstacles' tops the walker goes round, not over: `passBeside[id]` the
 //!                    way round's length past the link's, for a rise past its jump into that
 //!                    area; read raw. The base rule's (nil: none)
+//!   walker           a strategy's model (`wetsands.path`'s `Model(limits, bot)`), parsed once
+//!                    here: it prices each move in place of the base rule, natively
+//!                    (`path_cost::price_link`); `cost` with it is refused (nil: the base rule)
+//!   rooms            the walker's spawn rooms, `rooms[id]` the team whose room the area is;
+//!                    read raw (nil: none)
+//!   uncrossable      the floor links the walker is refused, `uncrossable[fromId][toId]`; read
+//!                    raw (nil: none)
+//!
+//! Under a walker the base rule's `jumpHeight`, `deathDropHeight`, `sprints`, `extra` and
+//! `passBeside` are not read, as under `cost`: the walker's model holds its own limits.
 //!
 //! An area is read one of two ways. Direct, where the binding read GMod's NavArea layout at bind
 //! (`area_layout`, win64's): GMod's own getter gives the CNavArea at the stack index, its id,
@@ -40,13 +50,15 @@
 
 use crate::memory::area_layout::AreaLayout;
 use crate::nb_locomotion::path_cost::{
-    base_price, link_length, past_bound, rise_extra, Limits, IMPASSABLE,
+    base_price, link_length, past_bound, price_link, rise_extra, Limits, LinkFacts, IMPASSABLE,
 };
 use foundation::lua::{
     api, push_str, raise_where, CFunction, GLOBALSINDEX, L, TBOOLEAN, TFUNCTION, TNIL, TNUMBER,
     TTABLE,
 };
 use foundation::module;
+use foundation::wetsands::model::walker_from_table;
+use foundation::wetsands::walker::{Walker, NO_ROOM};
 use std::ffi::{c_int, CStr};
 use std::sync::OnceLock;
 
@@ -107,12 +119,18 @@ struct Spec {
     extra: bool,
     annotations: bool,
     pass_beside: bool,
+    /// Its walker (in the WALKER upvalue) prices each move in place of the base rule.
+    walker: bool,
+    rooms: bool,
+    uncrossable: bool,
 }
 
-/// The cost function's upvalues: its Spec, the spec table, the sprint jumps it has been told.
+/// The cost function's upvalues: its Spec, the spec table, the sprint jumps it has been told,
+/// its Walker (nil where it has none).
 const SPEC: c_int = GLOBALSINDEX - 1;
 const TABLE: c_int = GLOBALSINDEX - 2;
 const SPRINTS_TOLD: c_int = GLOBALSINDEX - 3;
+const WALKER: c_int = GLOBALSINDEX - 4;
 
 /// The cost function's arguments, as `Path:Compute` passes them.
 const AREA: c_int = 1;
@@ -168,7 +186,14 @@ unsafe extern "C-unwind" fn new(l: L) -> c_int {
     let api = api();
     (api.checktype)(l, 1, TTABLE);
     let cost = spec_given(l, c"cost", TFUNCTION, "a function");
-    let limits = if cost {
+    let walker = spec_given(l, c"walker", TTABLE, "a walker model");
+    if cost && walker {
+        raise_where(
+            l,
+            "path_cost.New: spec.cost and spec.walker are two prices of one move: give one".into(),
+        );
+    }
+    let limits = if cost || walker {
         None
     } else {
         Some(Limits {
@@ -187,6 +212,9 @@ unsafe extern "C-unwind" fn new(l: L) -> c_int {
         extra: spec_given(l, c"extra", TFUNCTION, "a function"),
         annotations: spec_given(l, c"annotations", TTABLE, "a table"),
         pass_beside: spec_given(l, c"passBeside", TTABLE, "a table"),
+        walker,
+        rooms: spec_given(l, c"rooms", TTABLE, "a table"),
+        uncrossable: spec_given(l, c"uncrossable", TTABLE, "a table of tables"),
     };
     if spec.cost && spec.annotations {
         raise_where(
@@ -195,11 +223,30 @@ unsafe extern "C-unwind" fn new(l: L) -> c_int {
         );
     }
     (api.settop)(l, 1);
+    let parsed = if walker {
+        (api.getfield)(l, 1, c"walker".as_ptr());
+        let parsed = walker_from_table(l, 2)
+            .unwrap_or_else(|why| raise_where(l, format!("path_cost.New: spec.walker: {why}")));
+        (api.settop)(l, 1);
+        Some(parsed)
+    } else {
+        None
+    };
     let data = (api.newuserdata)(l, std::mem::size_of::<Spec>()).cast::<Spec>();
+    // SAFETY: a fresh userdata of Spec's size; Lua aligns it for any number, as Spec needs.
     data.write(spec);
     (api.pushvalue)(l, 1);
     (api.createtable)(l, 0, 0);
-    (api.pushcclosure)(l, price, 3);
+    match parsed {
+        Some(parsed) => {
+            let held = (api.newuserdata)(l, std::mem::size_of::<Walker>()).cast::<Walker>();
+            // SAFETY: a fresh userdata of Walker's size, aligned as Spec's is; a Walker owns
+            // nothing to drop, so Lua collecting the memory loses nothing.
+            held.write(parsed);
+        }
+        None => (api.pushnil)(l),
+    }
+    (api.pushcclosure)(l, price, 4);
     1
 }
 
@@ -311,6 +358,17 @@ impl Areas {
                 let from = pop_number(l, "an area's GetID");
                 method(l, AREA, c"GetID", || 0);
                 (from, pop_number(l, "an area's GetID"))
+            }
+        }
+    }
+
+    /// The NAV_MESH_* attributes of the area moved into.
+    unsafe fn attributes(&self, l: L) -> u32 {
+        match self {
+            Areas::Direct { to, direct, .. } => Self::field::<u32>(*to, direct.layout.attributes),
+            Areas::Methods => {
+                method(l, AREA, c"GetAttributes", || 0);
+                pop_number(l, "an area's GetAttributes") as u32
             }
         }
     }
@@ -479,6 +537,16 @@ unsafe extern "C-unwind" fn price(l: L) -> c_int {
     if past_bound(so_far, spec.bound) {
         return answer(l, IMPASSABLE);
     }
+    if spec.walker {
+        // SAFETY: the WALKER upvalue is the Walker `new` wrote, alive while this closure is.
+        let walker = &*(api.touserdata)(l, WALKER).cast::<Walker>();
+        let mut facts = BindFacts {
+            l,
+            spec: &spec,
+            areas: &areas,
+        };
+        return answer(l, price_link(walker, so_far, &mut facts));
+    }
     let ladder = valid(l, LADDER);
     let ids = if spec.clearance
         || spec.annotations
@@ -566,6 +634,154 @@ unsafe extern "C-unwind" fn price(l: L) -> c_int {
     let length = ((api.type_of)(l, LENGTH) == TNUMBER).then(|| (api.tonumber)(l, LENGTH));
     let link = link_length(ladder_length, length, || areas.centres(l));
     answer(l, base_price(so_far, link + rise, extra, factor))
+}
+
+/// A move's facts as `path_cost`'s function reads them: the areas on its stack (directly or
+/// through their methods) and the spec table in its upvalue, raw.
+struct BindFacts<'a> {
+    l: L,
+    spec: &'a Spec,
+    areas: &'a Areas,
+}
+
+/// Pushes `TABLE[name][key]` raw, nil where `TABLE[name]` is no table; returns the top before.
+unsafe fn spec_entry(l: L, name: &CStr, key: f64) -> c_int {
+    let api = api();
+    let top = (api.gettop)(l);
+    (api.getfield)(l, TABLE, name.as_ptr());
+    if (api.type_of)(l, -1) == TTABLE {
+        memo(l, -1, key);
+    } else {
+        (api.pushnil)(l);
+    }
+    top
+}
+
+impl LinkFacts for BindFacts<'_> {
+    fn ids(&mut self) -> (u32, u32) {
+        // SAFETY: the cost function's stack, as `price` was called with it.
+        let (from, to) = unsafe { self.areas.ids(self.l) };
+        (from as u32, to as u32)
+    }
+
+    fn ladder(&mut self) -> bool {
+        // SAFETY: the cost function's stack, LADDER its argument.
+        unsafe { valid(self.l, LADDER) }
+    }
+
+    fn closed(&mut self, to: u32) -> bool {
+        // SAFETY: the cost function's stack and upvalues.
+        self.spec.annotations
+            && matches!(
+                unsafe { annotated(self.l, f64::from(to)) },
+                Annotated::Closed
+            )
+    }
+
+    fn uncrossable(&mut self, from: u32, to: u32) -> bool {
+        if !self.spec.uncrossable {
+            return false;
+        }
+        let l = self.l;
+        // SAFETY: the cost function's stack and upvalues; the stack put back as it was.
+        unsafe {
+            let api = api();
+            let top = spec_entry(l, c"uncrossable", f64::from(from));
+            let refused = (api.type_of)(l, -1) == TTABLE && {
+                memo(l, -1, f64::from(to));
+                (api.toboolean)(l, -1) != 0
+            };
+            (api.settop)(l, top);
+            refused
+        }
+    }
+
+    fn fits(&mut self, from: u32, to: u32, ladder: bool) -> bool {
+        if !self.spec.clearance {
+            return true;
+        }
+        let l = self.l;
+        // SAFETY: the cost function's stack and upvalues; the stack put back as it was.
+        unsafe {
+            let api = api();
+            (api.getfield)(l, TABLE, c"clearance".as_ptr());
+            let clearance = (api.gettop)(l);
+            let mut fits = area_fits(l, clearance, f64::from(to));
+            if fits && !ladder {
+                fits = link_fits(l, clearance, (f64::from(from), f64::from(to)));
+            }
+            (api.settop)(l, clearance - 1);
+            fits
+        }
+    }
+
+    fn room(&mut self, to: u32) -> i32 {
+        if !self.spec.rooms {
+            return NO_ROOM;
+        }
+        let l = self.l;
+        // SAFETY: the cost function's stack and upvalues; the stack put back as it was.
+        unsafe {
+            let api = api();
+            let top = spec_entry(l, c"rooms", f64::from(to));
+            let room = if (api.type_of)(l, -1) == TNUMBER {
+                (api.tonumber)(l, -1) as i32
+            } else {
+                NO_ROOM
+            };
+            (api.settop)(l, top);
+            room
+        }
+    }
+
+    fn attributes(&mut self) -> u32 {
+        // SAFETY: the cost function's stack, its areas read as `Areas::of` found them.
+        unsafe { self.areas.attributes(self.l) }
+    }
+
+    fn rise(&mut self) -> f64 {
+        // SAFETY: the cost function's stack, its areas read as `Areas::of` found them.
+        unsafe { self.areas.rise(self.l) }
+    }
+
+    fn length(&mut self) -> f64 {
+        let l = self.l;
+        // SAFETY: the cost function's stack, LADDER and LENGTH its arguments.
+        unsafe {
+            let api = api();
+            let ladder_length = if valid(l, LADDER) {
+                method(l, LADDER, c"GetLength", || 0);
+                Some(pop_number(l, "a ladder's GetLength"))
+            } else {
+                None
+            };
+            let length = ((api.type_of)(l, LENGTH) == TNUMBER).then(|| (api.tonumber)(l, LENGTH));
+            link_length(ladder_length, length, || self.areas.centres(l))
+        }
+    }
+
+    fn factor(&mut self, to: u32) -> Option<f64> {
+        if !self.spec.annotations {
+            return None;
+        }
+        let l = self.l;
+        // SAFETY: the cost function's stack and upvalues; the stack put back as it was.
+        unsafe {
+            let api = api();
+            let top = (api.gettop)(l);
+            (api.getfield)(l, TABLE, c"annotations".as_ptr());
+            (api.pushlstring)(l, c"factors".as_ptr(), c"factors".to_bytes().len());
+            (api.rawget)(l, -2);
+            let factor = if (api.type_of)(l, -1) == TTABLE {
+                memo(l, -1, f64::from(to));
+                ((api.type_of)(l, -1) == TNUMBER).then(|| (api.tonumber)(l, -1))
+            } else {
+                None
+            };
+            (api.settop)(l, top);
+            factor
+        }
+    }
 }
 
 /// The way round the top `to` past the link (spec.passBeside), or None where it names none.

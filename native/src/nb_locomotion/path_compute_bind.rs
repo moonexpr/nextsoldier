@@ -10,7 +10,9 @@
 //! The spec is `nextbot2.locomotion.path_cost`'s, without `cost` or `extra`: what calls Lua a
 //! link is the Lua cost's to price (`Path:Compute` with path_cost or its twin), refused here.
 //! `spec.annotations` (the annotations binding the bot) is read raw, as path_cost reads it: a
-//! closed area refused, a step into a factored one scaled.
+//! closed area refused, a step into a factored one scaled. `spec.walker` (a strategy's model,
+//! parsed once here) prices each move in place of the base rule, by `path_cost::price_link`,
+//! the function `path_cost`'s prices by, over `spec.rooms` and `spec.uncrossable`, read raw.
 //! As GMod's own method does, it refuses a path already computing, marks it computing, calls the
 //! path's method after, and deletes it then where Lua deleted it meanwhile.
 
@@ -19,13 +21,16 @@ use crate::memory::hook::guard;
 use crate::memory::layout::{INEXTBOT_OFFSET, PLAYER_INEXTBOT_OFFSET};
 use crate::nb_locomotion::path_compute::ComputeLayout;
 use crate::nb_locomotion::path_cost::{
-    base_price, link_length, past_bound, rise_extra, Limits, IMPASSABLE,
+    base_price, link_length, past_bound, price_link, rise_extra, Limits, LinkFacts, IMPASSABLE,
 };
 use crate::nb_locomotion::path_cost_bind::{direct, Direct};
 use foundation::lua::{
     api, push_str, raise_where, GLOBALSINDEX, L, TBOOLEAN, TFUNCTION, TNIL, TNUMBER, TTABLE,
 };
+use foundation::wetsands::model::walker_from_table;
+use foundation::wetsands::walker::{Walker, NO_ROOM};
 use std::ffi::{c_int, c_void, CStr};
+use std::rc::Rc;
 use std::sync::OnceLock;
 
 type GetUserdata = unsafe extern "win64" fn(*const c_void, c_int) -> *mut u8;
@@ -71,6 +76,12 @@ pub(crate) unsafe fn set_layout(base: usize, layout: Result<ComputeLayout, Strin
     let _ = ENGINE.set(engine);
 }
 
+/// What prices a link: the base rule within the walkable rise, or a strategy's walker.
+enum Pricing {
+    Base(Limits),
+    Walker(Rc<Walker>),
+}
+
 /// Our IPathCost: the vtable the engine calls through, then what pricing a link needs.
 #[repr(C)]
 struct NativeCost {
@@ -81,7 +92,7 @@ struct NativeCost {
     bound: f64,
     /// Links still to be priced before each is refused (spec.links; nil: no limit).
     links: f64,
-    limits: Limits,
+    pricing: Pricing,
     /// Absolute stack indices, resolved once a search (0: none): the spec, the sprint jumps
     /// the bot was asked of, the clearance and its two memos, the laid sprint links.
     spec: c_int,
@@ -95,6 +106,10 @@ struct NativeCost {
     factors: c_int,
     /// The obstacles' tops the walker goes round, not over (spec.passBeside): the way round.
     beside: c_int,
+    /// The walker's spawn rooms (spec.rooms) and the floor links it is refused
+    /// (spec.uncrossable).
+    rooms: c_int,
+    uncrossable: c_int,
     sprint_jump: bool,
     /// This search's own: whether the hull fits an area (by id: 0 unasked, 1 fits, 2 not), and
     /// whether an area leaves by any laid sprint jump (0 unasked, 1 none, 2 some).
@@ -306,6 +321,21 @@ unsafe fn price(
         return IMPASSABLE;
     }
     let (from_id, to_id) = (field::<u32>(from, layout.id), field::<u32>(area, layout.id));
+    let limits = match &cost.pricing {
+        Pricing::Walker(walker) => {
+            let walker = Rc::clone(walker);
+            let mut facts = ComputeFacts {
+                cost,
+                area,
+                from,
+                ladder,
+                length,
+                ids: (from_id, to_id),
+            };
+            return price_link(&walker, so_far, &mut facts);
+        }
+        Pricing::Base(limits) => *limits,
+    };
     if cost.clearance != 0 {
         if area_fits(l, cost, to_id) != Some(true) {
             return IMPASSABLE;
@@ -318,7 +348,7 @@ unsafe fn price(
         let beside = (cost.beside != 0).then(|| detour(l, cost, to_id)).flatten();
         match rise_extra(
             f64::from((cost.direct.height_change)(from, area)),
-            &cost.limits,
+            &limits,
             beside,
         ) {
             Some(rise) => rise,
@@ -343,6 +373,123 @@ unsafe fn price(
         f64::from(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt()
     });
     base_price(so_far, link + rise, None, factor)
+}
+
+/// A move's facts as the engine's search hands them: its areas read as fields, the spec's
+/// tables raw through the slots `compute_path` resolved.
+struct ComputeFacts<'a> {
+    cost: &'a mut NativeCost,
+    area: *const u8,
+    from: *const u8,
+    ladder: *const u8,
+    length: f32,
+    ids: (u32, u32),
+}
+
+/// The value at `table[key]` (an absolute index, 0: none), raw: whether it is truthy.
+unsafe fn raw_truthy(l: L, table: c_int, key: f64) -> bool {
+    if table == 0 {
+        return false;
+    }
+    let api = api();
+    raw_number(l, table, key);
+    let truthy = (api.toboolean)(l, -1) != 0;
+    (api.settop)(l, -2);
+    truthy
+}
+
+/// The number at `table[key]` (an absolute index, 0: none), raw, or None.
+unsafe fn raw_number_at(l: L, table: c_int, key: f64) -> Option<f64> {
+    if table == 0 {
+        return None;
+    }
+    let api = api();
+    raw_number(l, table, key);
+    let value = ((api.type_of)(l, -1) == TNUMBER).then(|| (api.tonumber)(l, -1));
+    (api.settop)(l, -2);
+    value
+}
+
+impl LinkFacts for ComputeFacts<'_> {
+    fn ids(&mut self) -> (u32, u32) {
+        self.ids
+    }
+
+    fn ladder(&mut self) -> bool {
+        !self.ladder.is_null()
+    }
+
+    fn closed(&mut self, to: u32) -> bool {
+        // SAFETY: the slot is the spec's closed table or 0, on the stack for the search.
+        unsafe { raw_truthy(self.cost.l, self.cost.closed, f64::from(to)) }
+    }
+
+    fn uncrossable(&mut self, from: u32, to: u32) -> bool {
+        if self.cost.uncrossable == 0 {
+            return false;
+        }
+        let l = self.cost.l;
+        // SAFETY: the slot is the spec's uncrossable table, on the stack for the search; the
+        // stack put back as it was.
+        unsafe {
+            let api = api();
+            let top = (api.gettop)(l);
+            raw_number(l, self.cost.uncrossable, f64::from(from));
+            let refused = (api.type_of)(l, -1) == TTABLE && raw_truthy(l, top + 1, f64::from(to));
+            (api.settop)(l, top);
+            refused
+        }
+    }
+
+    fn fits(&mut self, from: u32, to: u32, ladder: bool) -> bool {
+        if self.cost.clearance == 0 {
+            return true;
+        }
+        let l = self.cost.l;
+        // SAFETY: the clearance and its memos are on the stack for the search; Lua is asked only
+        // protected.
+        unsafe {
+            area_fits(l, self.cost, to) == Some(true)
+                && (ladder || link_fits(l, self.cost, from, to) == Some(true))
+        }
+    }
+
+    fn room(&mut self, to: u32) -> i32 {
+        // SAFETY: the slot is the spec's rooms table or 0, on the stack for the search.
+        unsafe { raw_number_at(self.cost.l, self.cost.rooms, f64::from(to)) }
+            .map_or(NO_ROOM, |room| room as i32)
+    }
+
+    fn attributes(&mut self) -> u32 {
+        // SAFETY: the engine's area, its layout read from the running binary.
+        unsafe { field::<u32>(self.area, self.cost.direct.layout.attributes) }
+    }
+
+    fn rise(&mut self) -> f64 {
+        // SAFETY: the engine's two adjacent areas, as its search passed them.
+        unsafe { f64::from((self.cost.direct.height_change)(self.from, self.area)) }
+    }
+
+    fn length(&mut self) -> f64 {
+        let layout = self.cost.direct.layout;
+        // SAFETY: the engine's ladder (when not null) and areas, their layouts read from the
+        // running binary.
+        unsafe {
+            let ladder_length = (!self.ladder.is_null())
+                .then(|| f64::from(field::<f32>(self.ladder, self.cost.ladder_length)));
+            link_length(ladder_length, Some(f64::from(self.length)), || {
+                let a: [f32; 3] = field(self.from, layout.center);
+                let b: [f32; 3] = field(self.area, layout.center);
+                let d = [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+                f64::from(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt()
+            })
+        }
+    }
+
+    fn factor(&mut self, to: u32) -> Option<f64> {
+        // SAFETY: the slot is the spec's factors table or 0, on the stack for the search.
+        unsafe { raw_number_at(self.cost.l, self.cost.factors, f64::from(to)) }
+    }
 }
 
 /// The way round the top `to` (spec.passBeside), or None where it names none. Read raw.
@@ -461,24 +608,38 @@ unsafe extern "C-unwind" fn compute_path(l: L) -> c_int {
     let sprint_jump = spec_kind(l, 4, c"sprintJump");
     let annotated = spec_kind(l, 4, c"annotations");
     let beside = spec_kind(l, 4, c"passBeside");
+    let walker = spec_kind(l, 4, c"walker");
+    let rooms = spec_kind(l, 4, c"rooms");
+    let uncrossable = spec_kind(l, 4, c"uncrossable");
     if !matches!(clearance, TNIL | TTABLE)
         || !matches!(sprints, TNIL | TTABLE)
         || !matches!(annotated, TNIL | TTABLE)
         || !matches!(beside, TNIL | TTABLE)
+        || !matches!(walker, TNIL | TTABLE)
+        || !matches!(rooms, TNIL | TTABLE)
+        || !matches!(uncrossable, TNIL | TTABLE)
         || !matches!(sprint_jump, TNIL | TFUNCTION)
     {
         raise_where(
             l,
-            "ComputePath: spec.clearance, spec.sprints, spec.annotations and spec.passBeside \
-             are tables, spec.sprintJump a function"
+            "ComputePath: spec.clearance, spec.sprints, spec.annotations, spec.passBeside, \
+             spec.walker, spec.rooms and spec.uncrossable are tables, spec.sprintJump a function"
                 .into(),
         );
     }
     let bound = spec_number(l, 4, c"bound", Some(f64::INFINITY));
     let links = spec_number(l, 4, c"links", Some(f64::INFINITY));
-    let limits = Limits {
-        jump_height: spec_number(l, 4, c"jumpHeight", None),
-        death_drop_height: spec_number(l, 4, c"deathDropHeight", None),
+    let pricing = if walker == TTABLE {
+        raw_string(l, 4, c"walker");
+        let parsed = walker_from_table(l, 5)
+            .unwrap_or_else(|why| raise_where(l, format!("ComputePath: spec.walker: {why}")));
+        (api.settop)(l, 4);
+        Pricing::Walker(Rc::new(parsed))
+    } else {
+        Pricing::Base(Limits {
+            jump_height: spec_number(l, 4, c"jumpHeight", None),
+            death_drop_height: spec_number(l, 4, c"deathDropHeight", None),
+        })
     };
     // resolved once a search: 5 the sprint jumps told (the bot's own, kept across its searches:
     // spec.sprintTold; else this search's), 6 the clearance, 7 and 8 its memos, 9 the laid
@@ -508,8 +669,11 @@ unsafe extern "C-unwind" fn compute_path(l: L) -> c_int {
         (api.pushnil)(l);
     }
     (api.remove)(l, annotations);
-    // 12: the tops gone round (nil where absent)
+    // 12: the tops gone round, 13 the walker's spawn rooms, 14 its refused links (nil where
+    // absent)
     raw_string(l, 4, c"passBeside");
+    raw_string(l, 4, c"rooms");
+    raw_string(l, 4, c"uncrossable");
     let slot = |index: c_int| {
         if (api.type_of)(l, index) == TTABLE {
             index
@@ -524,7 +688,7 @@ unsafe extern "C-unwind" fn compute_path(l: L) -> c_int {
         ladder_length: layout.ladder_length,
         bound,
         links,
-        limits,
+        pricing,
         spec: 4,
         told: 5,
         clearance: slot(6),
@@ -534,6 +698,8 @@ unsafe extern "C-unwind" fn compute_path(l: L) -> c_int {
         closed: slot(10),
         factors: slot(11),
         beside: slot(12),
+        rooms: slot(13),
+        uncrossable: slot(14),
         sprint_jump: sprint_jump == TFUNCTION,
         area_fits: Vec::new(),
         sprint_from: Vec::new(),

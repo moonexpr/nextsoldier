@@ -8,6 +8,7 @@
 //!   GetCostSoFar   mov ecx, 1; call get_area; ...; movss xmm1, [rax + cost_so_far]
 //!   GetID          mov ecx, 1; call get_area; ...; mov edx, [rax + id]
 //!   GetCenter      mov ecx, 1; call get_area; ...; lea rcx, [rax + center]
+//!   GetAttributes  mov ecx, 1; call get_area; ...; movd xmm1, [rax + attributes]
 //!   ComputeAdjacentConnectionHeightChange
 //!                  mov ecx, 1; call get_area; mov rsi, rax; ...; mov ecx, 2; call get_area;
 //!                  ...; mov rcx, rsi; call height_change
@@ -31,6 +32,8 @@ pub struct AreaLayout {
     pub cost_so_far: usize,
     /// `Vector m_center`.
     pub center: usize,
+    /// `int m_attributeFlags` (NAV_MESH_*).
+    pub attributes: usize,
 }
 
 /// `mov ecx, imm32` then `call rel32`: the getter asked for the area at stack index `index`.
@@ -115,6 +118,13 @@ pub fn read(image: &Image) -> Result<AreaLayout, String> {
     let center = first_rax_operand(code, after, &[0x48, 0x8D])
         .ok_or("GetCenter takes no address in its area")?;
 
+    let (attributes_rva, code) = area_method(image, "GetAttributes", get_area)?;
+    let (_, after) =
+        getter_call(code, attributes_rva, 1).ok_or("GetAttributes asks no area getter")?;
+    // movd xmm1, [rax + disp]: the flags as an int, made a double
+    let attributes = first_rax_operand(code, after, &[0x66, 0x0F, 0x6E])
+        .ok_or("GetAttributes reads no flags from its area")?;
+
     let (rise_rva, code) = area_method(image, "ComputeAdjacentConnectionHeightChange", get_area)?;
     let (second, after) = getter_call(code, rise_rva, 2)
         .ok_or("ComputeAdjacentConnectionHeightChange asks no second area")?;
@@ -150,6 +160,7 @@ pub fn read(image: &Image) -> Result<AreaLayout, String> {
         id,
         cost_so_far,
         center,
+        attributes,
     };
     layout.check()?;
     Ok(layout)
@@ -163,6 +174,7 @@ impl AreaLayout {
             ("id", self.id, 4),
             ("cost so far", self.cost_so_far, 4),
             ("centre", self.center, 12),
+            ("attributes", self.attributes, 4),
         ];
         for (name, at, _) in fields {
             if at < 8 || at % 4 != 0 {
@@ -235,6 +247,7 @@ mod tests {
             id: 0xC0,
             cost_so_far: 0x48,
             center: 0x30,
+            attributes: 0x64,
         };
         assert_eq!(good.check(), Ok(()));
         assert!(AreaLayout { id: 0x4, ..good }
@@ -252,6 +265,13 @@ mod tests {
         .check()
         .unwrap_err()
         .contains("overlap"));
+        assert!(AreaLayout {
+            attributes: 0x4A,
+            ..good
+        }
+        .check()
+        .unwrap_err()
+        .contains("not a field"));
     }
 
     #[test]
@@ -264,6 +284,10 @@ mod tests {
         assert_eq!(layout.id, 0xC0);
         assert_eq!(layout.cost_so_far, 0x48);
         assert_eq!(layout.center, 0x30);
+        assert_eq!(
+            layout.attributes, 0x64,
+            "m_attributeFlags, past the open list's links"
+        );
         assert_eq!(layout.get_area, 0x15D550);
         assert_eq!(layout.height_change, 0x91B20);
     }

@@ -7,6 +7,8 @@
 //!
 //! What it decides is here, apart from Lua: each verdict the link's facts give.
 
+use foundation::wetsands::walker::{Step, Walker};
+
 /// What a refused move costs, as NextBot's IPathCost has it.
 pub const IMPASSABLE: f64 = -1.0;
 
@@ -66,9 +68,248 @@ pub fn link_length(ladder: Option<f64>, length: Option<f64>, centres: impl FnOnc
     }
 }
 
+/// What a link's price under a walker reads, each fact asked only where the price needs it:
+/// each binding answers from its own areas (the engine's read directly, or their Lua methods)
+/// and the spec's tables (`annotations`, `uncrossable`, `rooms`, the clearance).
+pub trait LinkFacts {
+    /// The ids of the area moved from and the one moved into.
+    fn ids(&mut self) -> (u32, u32);
+    /// Whether the move climbs a nav ladder.
+    fn ladder(&mut self) -> bool;
+    /// Whether the annotations close the area `to`.
+    fn closed(&mut self, to: u32) -> bool;
+    /// Whether the spec refuses the floor link from `from` into `to`.
+    fn uncrossable(&mut self, from: u32, to: u32) -> bool;
+    /// Whether the hull fits the area `to`, and, off a ladder, the opening into it (true where
+    /// the spec gives no clearance).
+    fn fits(&mut self, from: u32, to: u32, ladder: bool) -> bool;
+    /// The team whose spawn room the area `to` lies in (`NO_ROOM`: none).
+    fn room(&mut self, to: u32) -> i32;
+    /// The NAV_MESH_* attributes of the area moved into.
+    fn attributes(&mut self) -> u32;
+    /// The height the link changes by, as the engine computes it.
+    fn rise(&mut self) -> f64;
+    /// The length the move is priced by (`link_length`).
+    fn length(&mut self) -> f64;
+    /// The annotations' factor on the area `to`, None where they give none.
+    fn factor(&mut self, to: u32) -> Option<f64>;
+}
+
+/// A link's price under a strategy's walker, as `wetsands.navsearch`'s Calculator prices it
+/// operation for operation: an area the annotations close, a floor link the spec refuses, or a
+/// move the hull does not fit, is refused; else the walker prices the step (its room, its
+/// attributes where the walker reads them, its length, its rise, a ladder's none), and the
+/// annotations' factor on the area scales the step, never what was spent.
+/// `path_cost`'s function and `engine.ComputePath`'s cost both price by it.
+pub fn price_link(walker: &Walker, so_far: f64, facts: &mut impl LinkFacts) -> f64 {
+    let (from, to) = facts.ids();
+    let ladder = facts.ladder();
+    if facts.closed(to) || (!ladder && facts.uncrossable(from, to)) || !facts.fits(from, to, ladder)
+    {
+        return IMPASSABLE;
+    }
+    let step = Step {
+        traversable: true,
+        room: facts.room(to),
+        attributes: if walker.attribute_rule {
+            facts.attributes()
+        } else {
+            0
+        },
+        distance: facts.length(),
+        rise: if ladder { 0.0 } else { facts.rise() },
+        so_far,
+        area_id: to,
+        penalized: false,
+        ladder,
+    };
+    let price = walker.price(&step);
+    match facts.factor(to) {
+        Some(factor) if price != IMPASSABLE => so_far + (price - so_far) * factor,
+        _ => price,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use foundation::wetsands::walker::{Jump, Limits as WalkerLimits, Preference, Rooms, NO_ROOM};
+
+    /// A link's facts as a test sets them, counting what the price asked.
+    struct Facts {
+        ladder: bool,
+        closed: bool,
+        uncrossable: bool,
+        fits: bool,
+        room: i32,
+        attributes: u32,
+        rise: f64,
+        length: f64,
+        factor: Option<f64>,
+        asked_fits: u32,
+        asked_attributes: u32,
+    }
+
+    impl Default for Facts {
+        fn default() -> Self {
+            Facts {
+                ladder: false,
+                closed: false,
+                uncrossable: false,
+                fits: true,
+                room: NO_ROOM,
+                attributes: 0,
+                rise: 0.0,
+                length: 100.0,
+                factor: None,
+                asked_fits: 0,
+                asked_attributes: 0,
+            }
+        }
+    }
+
+    impl LinkFacts for Facts {
+        fn ids(&mut self) -> (u32, u32) {
+            (1, 7)
+        }
+        fn ladder(&mut self) -> bool {
+            self.ladder
+        }
+        fn closed(&mut self, _to: u32) -> bool {
+            self.closed
+        }
+        fn uncrossable(&mut self, _from: u32, _to: u32) -> bool {
+            self.uncrossable
+        }
+        fn fits(&mut self, _from: u32, _to: u32, _ladder: bool) -> bool {
+            self.asked_fits += 1;
+            self.fits
+        }
+        fn room(&mut self, _to: u32) -> i32 {
+            self.room
+        }
+        fn attributes(&mut self) -> u32 {
+            self.asked_attributes += 1;
+            self.attributes
+        }
+        fn rise(&mut self) -> f64 {
+            self.rise
+        }
+        fn length(&mut self) -> f64 {
+            self.length
+        }
+        fn factor(&mut self, _to: u32) -> Option<f64> {
+            self.factor
+        }
+    }
+
+    fn soldier() -> Walker {
+        Walker {
+            limits: WalkerLimits {
+                step_height: 18.0,
+                jump_height: 72.0,
+                death_drop_height: 1000.0,
+                crouches: true,
+                ladders: true,
+            },
+            jump: Jump::Scaled(2.0),
+            attribute_rule: true,
+            rooms: Some(Rooms {
+                team: Some(2),
+                winners: false,
+            }),
+            preference: Preference::Even,
+            lane_penalty: None,
+        }
+    }
+
+    #[test]
+    fn test_price_link_is_the_walkers_price_of_the_step() {
+        assert_eq!(price_link(&soldier(), 50.0, &mut Facts::default()), 150.0);
+        let mut up = Facts {
+            rise: 18.0,
+            ..Facts::default()
+        };
+        assert_eq!(price_link(&soldier(), 50.0, &mut up), 250.0, "a jump up");
+        let mut enemy = Facts {
+            room: 3,
+            ..Facts::default()
+        };
+        assert_eq!(
+            price_link(&soldier(), 50.0, &mut enemy),
+            IMPASSABLE,
+            "their room"
+        );
+    }
+
+    #[test]
+    fn test_price_link_refuses_a_closed_area_before_asking_the_hull() {
+        let mut facts = Facts {
+            closed: true,
+            ..Facts::default()
+        };
+        assert_eq!(price_link(&soldier(), 50.0, &mut facts), IMPASSABLE);
+        assert_eq!(facts.asked_fits, 0);
+    }
+
+    #[test]
+    fn test_price_link_refuses_an_uncrossable_floor_link_but_climbs_a_ladder() {
+        let mut floor = Facts {
+            uncrossable: true,
+            ..Facts::default()
+        };
+        assert_eq!(price_link(&soldier(), 50.0, &mut floor), IMPASSABLE);
+        let mut ladder = Facts {
+            uncrossable: true,
+            ladder: true,
+            rise: 500.0,
+            length: 120.0,
+            ..Facts::default()
+        };
+        assert_eq!(
+            price_link(&soldier(), 50.0, &mut ladder),
+            170.0,
+            "a ladder's rise left out, its length priced"
+        );
+    }
+
+    #[test]
+    fn test_price_link_refuses_where_the_hull_does_not_fit() {
+        let mut facts = Facts {
+            fits: false,
+            ..Facts::default()
+        };
+        assert_eq!(price_link(&soldier(), 50.0, &mut facts), IMPASSABLE);
+    }
+
+    #[test]
+    fn test_price_link_scales_the_step_by_the_factor_not_what_was_spent() {
+        let mut facts = Facts {
+            factor: Some(8.0),
+            ..Facts::default()
+        };
+        assert_eq!(price_link(&soldier(), 50.0, &mut facts), 50.0 + 100.0 * 8.0);
+        let mut refused = Facts {
+            factor: Some(8.0),
+            rise: 100.0,
+            ..Facts::default()
+        };
+        assert_eq!(price_link(&soldier(), 50.0, &mut refused), IMPASSABLE);
+    }
+
+    #[test]
+    fn test_price_link_reads_the_attributes_only_for_a_walker_whose_rule_reads_them() {
+        let mut facts = Facts::default();
+        price_link(&soldier(), 50.0, &mut facts);
+        assert_eq!(facts.asked_attributes, 1);
+        let ground = Walker {
+            attribute_rule: false,
+            ..soldier()
+        };
+        let mut facts = Facts::default();
+        price_link(&ground, 50.0, &mut facts);
+        assert_eq!(facts.asked_attributes, 0);
+    }
 
     const LIMITS: Limits = Limits {
         jump_height: 64.0,
