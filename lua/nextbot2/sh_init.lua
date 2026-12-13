@@ -33,7 +33,7 @@ if not CLIENT then require("action_registry") end
 nextbot2.bots = nextbot2.bots or setmetatable({}, { __mode = "k", __index = { ACTIVE_TARGET = 32 } })
 
 -- A file clients run too: only what a client's own files read (it draws bots, hears their steps,
--- shows the nb2_* view), since clients simulate no bot's brain and what is sent them can be read
+-- shows the nb2_* view), since clients simulate no bot's input controller and what is sent them can be read
 -- and tampered with there (tests/nextbot2_client_files_test.lua holds the list).
 local function Load(path)
 	if SERVER then AddCSLuaFile(path) end
@@ -145,7 +145,7 @@ end
 -- gamemode is up, which says which folders are its own: base_nextbot_player, the root of them all,
 -- and nextbot_walker, the bot player any gamemode can put in the game (nb2_walker_*), among them.
 -- A folder scan, as GMod's own of entities/, where NextBot2's own files are each a line above.
--- The server's alone: clients simulate no brain, so none is read or sent there.
+-- The server's alone: clients simulate no input controller, so none is read or sent there.
 if not CLIENT then
 	hook.Add("Initialize", "nextbot2.player", function()
 		nextbot2.player.LoadFolders({
