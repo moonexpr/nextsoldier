@@ -29,13 +29,9 @@ pub struct Ray {
     tail: [u8; 16],
 }
 
-nextbot2_api::platform_constants! {
-    /// Where the flags stand in the ray's last 16 bytes. win64's engine.dll has them first
-    /// (at 64 and 65 of the ray, found by writing them at each byte past the vectors and
-    /// holding a trace to `util.TraceLine`); linux64's engine.so after the transform, as the
-    /// SDK's header does (`cmp byte ptr [ray + 0x48], 0` in its TraceRay).
-    RAY_FLAGS: usize = 0, 8;
-}
+// A ray's layout, the built engine's column of `layout.toml`'s
+// [trace] (build.rs).
+include!(concat!(env!("OUT_DIR"), "/trace.rs"));
 
 /// The ray's tail: a null transform and its flags.
 fn tail(is_ray: bool, is_swept: bool) -> [u8; 16] {

@@ -1,7 +1,7 @@
 //! The engine's two builds, side by side: what differs between GMod's win64 server.dll (MSVC)
 //! and its linux64 server.so (GCC, the Itanium C++ ABI) is a table with a column for each
-//! (`platform_constants!`), and how their compilers call a C++ method is here (`sret!`,
-//! `Triple`, the destructors). The code that binds reads the column and the convention of the
+//! (`layout.toml`, made constants by build.rs), and how their compilers call a C++ method is
+//! here (`sret!`, `Triple`, the destructors). The code that binds reads the column and the convention of the
 //! engine it is built for (the `engine` cfg its build script sets), so a platform is a column
 //! and these few seams, not a second binding.
 //!
@@ -19,22 +19,6 @@
 //!                        first
 //! a vtable               its slots                     offset-to-top, typeinfo, its slots
 //! ```
-
-/// Constants that differ by the engine's build, a column each: `NAME: type = win64, linux64;`.
-/// Each is the built engine's value, a `pub const` where the macro is invoked.
-#[macro_export]
-macro_rules! platform_constants {
-    ($($(#[$meta:meta])* $name:ident: $kind:ty = $win64:expr, $linux64:expr;)*) => {
-        $(
-            #[cfg(not(engine = "linux64"))]
-            $(#[$meta])*
-            pub const $name: $kind = $win64;
-            #[cfg(engine = "linux64")]
-            $(#[$meta])*
-            pub const $name: $kind = $linux64;
-        )*
-    };
-}
 
 /// A C++ method of the engine's returning a struct through a hidden pointer, as a function
 /// of ours the engine calls: written `(this, ret, args...)`, and declared in the order the
@@ -356,22 +340,6 @@ mod tests {
             own.run(0, 1);
         }
         assert_eq!(SEEN.load(Ordering::SeqCst), 12);
-    }
-
-    platform_constants! {
-        /// A slot past a destructor.
-        AFTER_DESTRUCTOR: usize = 1, 2;
-        NAME: &str = ".?AVWidget@@", "6Widget";
-    }
-
-    #[test]
-    fn test_platform_constants_gives_the_built_engines_column() {
-        let built = if cfg!(engine = "linux64") {
-            (2, "6Widget")
-        } else {
-            (1, ".?AVWidget@@")
-        };
-        assert_eq!((AFTER_DESTRUCTOR, NAME), built);
     }
 
     unsafe fn count(this: *mut u32, flags: u32) -> *mut u32 {

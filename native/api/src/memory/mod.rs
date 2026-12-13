@@ -4,3 +4,8 @@
 pub mod action;
 pub mod action_layout;
 pub mod platform;
+
+/// The reader build.rs makes `layout.toml` the constants with, here for its tests.
+#[cfg(test)]
+#[path = "../../../layout/generate.rs"]
+mod layout_file;

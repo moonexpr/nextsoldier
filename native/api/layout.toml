@@ -1,0 +1,50 @@
+# An Action's layout as GMod's server has it, read from its binaries: a table per module, a row per
+# constant. A plain value is the same on both engines; `{ win64 = .., linux64 = .. }` is one
+# each (server.dll built by MSVC, server.so by GCC), with an optional `doc`. build.rs makes
+# each table the constants its module includes (layout/generate.rs).
+
+[action]
+# Where the builds differ: Itanium gives every class a second destructor slot (the deleting
+# one, after the complete one), so each slot past a destructor is MSVC's and one. Neither
+# compiler moves any other of these: none is an overloaded virtual.
+ACTION_SLOTS = { win64 = 91, linux64 = 92, doc = "INextBotEventResponder's 42, then Action's own." }
+QUERY_SLOTS = { win64 = 9, linux64 = 10 }
+# Action's slots.
+DESTRUCTOR = { win64 = 0, linux64 = 0 }
+GET_NAME = { win64 = 42, linux64 = 43 }
+ON_START = { win64 = 45, linux64 = 46 }
+UPDATE = { win64 = 46, linux64 = 47 }
+ON_END = { win64 = 47, linux64 = 48 }
+ON_SUSPEND = { win64 = 48, linux64 = 49 }
+ON_RESUME = { win64 = 49, linux64 = 50 }
+INITIAL_CONTAINED = { win64 = 50, linux64 = 51 }
+# INextBotEventResponder's events on Action, in the SDK's order (NextBotBehavior.h): the twelve
+# CLuaBehaviour overrides (51, 52, 53, 56, 57, 62, 63, 64, 65, 66, 67, 71, which root.rs holds to
+# the binary) are GMod's NEXTBOT hooks, and fall where the SDK's order puts those events.
+ON_LEAVE_GROUND = { win64 = 51, linux64 = 52 }
+ON_LAND_ON_GROUND = { win64 = 52, linux64 = 53 }
+ON_CONTACT = { win64 = 53, linux64 = 54 }
+ON_MOVE_TO_SUCCESS = { win64 = 54, linux64 = 55 }
+ON_MOVE_TO_FAILURE = { win64 = 55, linux64 = 56 }
+ON_STUCK = { win64 = 56, linux64 = 57 }
+ON_UNSTUCK = { win64 = 57, linux64 = 58 }
+ON_IGNITE = { win64 = 62, linux64 = 63 }
+ON_INJURED = { win64 = 63, linux64 = 64 }
+ON_KILLED = { win64 = 64, linux64 = 65 }
+ON_OTHER_KILLED = { win64 = 65, linux64 = 66 }
+ON_SIGHT = { win64 = 66, linux64 = 67 }
+ON_LOST_SIGHT = { win64 = 67, linux64 = 68 }
+ON_SOUND = { win64 = 68, linux64 = 69 }
+ON_WEAPON_FIRED = { win64 = 70, linux64 = 71 }
+ON_NAV_AREA_CHANGED = { win64 = 71, linux64 = 72 }
+ON_PICK_UP = { win64 = 73, linux64 = 74 }
+ON_DROP = { win64 = 74, linux64 = 75 }
+ON_COMMAND_STRING = { win64 = 82, linux64 = 83 }
+# IContextualQuery's slots, in the vtable at +8, in TF2's order (GMod's NextBot is TF2's): the
+# destructor, ShouldPickUp, ShouldHurry, ShouldRetreat, ShouldAttack, IsHindrance,
+# SelectTargetPoint, IsPositionAllowed, SelectMoreDangerousThreat: QUERY_SLOTS of them.
+SHOULD_HURRY = { win64 = 2, linux64 = 3 }
+SHOULD_RETREAT = { win64 = 3, linux64 = 4 }
+IS_HINDRANCE = { win64 = 5, linux64 = 6 }
+# INextBotEventResponder's OnCommandString, on an INextBot: the event's way in.
+RESPONDER_COMMAND_STRING = { win64 = 34, linux64 = 35 }

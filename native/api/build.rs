@@ -9,6 +9,12 @@
 //!   it the binary publishes a refusal (`engine::unbound`).
 
 use std::env;
+use std::path::PathBuf;
+
+/// `layout.toml` made into the constants the crate's modules include.
+mod layout {
+    include!("../layout/generate.rs");
+}
 
 fn main() {
     println!("cargo:rerun-if-env-changed=NEXTBOT2_ENGINE");
@@ -29,6 +35,10 @@ fn main() {
         Some(other) => panic!("NEXTBOT2_ENGINE is win64 or linux64, not {other:?}"),
     };
     println!("cargo:rustc-cfg=engine=\"{engine}\"");
+    let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("cargo sets it"));
+    let out = PathBuf::from(env::var("OUT_DIR").expect("cargo sets it for a build script"));
+    let built = layout::Engine::named(engine).expect("engine is one of the two just matched");
+    layout::write(&manifest.join("layout.toml"), &out, built);
     if native == Some(engine) {
         println!("cargo:rustc-cfg=engine_bound");
     }

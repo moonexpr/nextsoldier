@@ -20,8 +20,41 @@ const R_X86_64_64: u32 = 1;
 const R_X86_64_GLOB_DAT: u32 = 6;
 const R_X86_64_JUMP_SLOT: u32 = 7;
 const R_X86_64_RELATIVE: u32 = 8;
+
+// The ELF header (Elf64_Ehdr): its identification, then where the program headers are.
+const MAGIC: &[u8; 4] = b"\x7fELF";
+/// `e_ident`'s EI_CLASS and EI_DATA, after the magic: ELFCLASS64 and ELFDATA2LSB.
+const IDENT_64_BIT_LITTLE_ENDIAN: [u8; 2] = [2, 1];
+const IDENT_CLASS: Range<usize> = 4..6;
+const E_MACHINE: usize = 0x12;
+const EM_X86_64: u16 = 62;
+const E_PHOFF: usize = 0x20;
+const E_PHENTSIZE: usize = 0x36;
+const E_PHNUM: usize = 0x38;
+
+// A program header (Elf64_Phdr); its type is first.
+const P_OFFSET: usize = 0x08;
+const P_VADDR: usize = 0x10;
+const P_FILESZ: usize = 0x20;
+const P_MEMSZ: usize = 0x28;
+
+// A dynamic entry (Elf64_Dyn): a tag and its value, DT_NULL the last.
+const DYN_SIZE: usize = 16;
+const D_VAL: usize = 8;
+const DT_NULL: u64 = 0;
+
+// A relocation with its addend (Elf64_Rela), whose info is a symbol above a type.
 const RELA_SIZE: usize = 24;
+const R_INFO: usize = 8;
+const R_ADDEND: usize = 16;
+const R_INFO_SYMBOL_SHIFT: u32 = 32;
+
+// A symbol (Elf64_Sym); its value is zero for one another library defines.
 const SYMBOL_SIZE: usize = 24;
+const ST_VALUE: usize = 8;
+
+/// How far apart `map` puts the stand-ins for two foreign symbols.
+const FOREIGN_STRIDE: u64 = 16;
 
 /// Where `map` puts a file: any address a real pointer into it could not be mistaken for a
 /// small number at.
@@ -71,27 +104,28 @@ impl Elf {
         base: u64,
         read: impl Fn(&Segment, usize, usize) -> Option<&'a [u8]>,
     ) -> Result<Elf, ImageError> {
-        if header.get(..4) != Some(b"\x7fELF") {
+        if header.get(..MAGIC.len()) != Some(MAGIC) {
             return Err(ImageError::NotElf("no ELF magic"));
         }
-        // EI_CLASS 2 (64-bit), EI_DATA 1 (little-endian), e_machine 62 (x86-64)
-        if header.get(4..6) != Some(&[2, 1]) || u16_at(header, 18) != Some(62) {
+        if header.get(IDENT_CLASS) != Some(&IDENT_64_BIT_LITTLE_ENDIAN)
+            || u16_at(header, E_MACHINE) != Some(EM_X86_64)
+        {
             return Err(ImageError::NotElf("not a little-endian x86-64 ELF"));
         }
         const CUT: ImageError = ImageError::NotElf("its headers are cut short");
-        let table = u64_at(header, 0x20).ok_or(CUT)? as usize;
-        let entry = u16_at(header, 0x36).ok_or(CUT)? as usize;
-        let count = u16_at(header, 0x38).ok_or(CUT)? as usize;
+        let table = u64_at(header, E_PHOFF).ok_or(CUT)? as usize;
+        let entry = u16_at(header, E_PHENTSIZE).ok_or(CUT)? as usize;
+        let count = u16_at(header, E_PHNUM).ok_or(CUT)? as usize;
         let mut segments = Vec::new();
         let mut dynamic_at = None;
         for i in 0..count {
             let at = table + i * entry;
             let field = |offset: usize| u64_at(header, at + offset).map(|v| v as usize).ok_or(CUT);
             let segment = Segment {
-                file_offset: field(0x08)?,
-                address: field(0x10)?,
-                file_size: field(0x20)?,
-                size: field(0x28)?,
+                file_offset: field(P_OFFSET)?,
+                address: field(P_VADDR)?,
+                file_size: field(P_FILESZ)?,
+                size: field(P_MEMSZ)?,
             };
             match u32_at(header, at).ok_or(CUT)? {
                 PT_LOAD => segments.push(segment),
@@ -107,9 +141,9 @@ impl Elf {
         let bytes = read(holder, dynamic_at.address, dynamic_at.size)
             .ok_or(ImageError::NotElf("its dynamic section cannot be read"))?;
         let dynamic: Vec<(u64, u64)> = bytes
-            .chunks_exact(16)
-            .filter_map(|pair| Some((u64_at(pair, 0)?, u64_at(pair, 8)?)))
-            .take_while(|(tag, _)| *tag != 0)
+            .chunks_exact(DYN_SIZE)
+            .filter_map(|pair| Some((u64_at(pair, 0)?, u64_at(pair, D_VAL)?)))
+            .take_while(|(tag, _)| *tag != DT_NULL)
             .collect();
         let mut elf = Elf {
             segments,
@@ -212,18 +246,17 @@ pub fn map(file: &[u8]) -> Result<(Elf, Vec<u8>), ImageError> {
         for at in (start as usize..(start + size) as usize).step_by(RELA_SIZE) {
             const CUT: ImageError = ImageError::NotElf("its relocations are cut short");
             let place = u64_at(&loaded, at).ok_or(CUT)? as usize;
-            let info = u64_at(&loaded, at + 8).ok_or(CUT)?;
-            let addend = u64_at(&loaded, at + 16).ok_or(CUT)?;
-            let symbol = (info >> 32) as usize;
+            let info = u64_at(&loaded, at + R_INFO).ok_or(CUT)?;
+            let addend = u64_at(&loaded, at + R_ADDEND).ok_or(CUT)?;
+            let symbol = (info >> R_INFO_SYMBOL_SHIFT) as usize;
             let value = match info as u32 {
                 R_X86_64_RELATIVE => FILE_BASE.wrapping_add(addend),
                 R_X86_64_64 | R_X86_64_GLOB_DAT | R_X86_64_JUMP_SLOT => {
-                    // st_value at 8 in an Elf64_Sym; zero for a symbol another library defines
-                    match u64_at(&loaded, symbols + symbol * SYMBOL_SIZE + 8) {
+                    match u64_at(&loaded, symbols + symbol * SYMBOL_SIZE + ST_VALUE) {
                         Some(defined) if defined != 0 => {
                             FILE_BASE.wrapping_add(defined).wrapping_add(addend)
                         }
-                        _ => FOREIGN + (symbol as u64) * 16,
+                        _ => FOREIGN + (symbol as u64) * FOREIGN_STRIDE,
                     }
                 }
                 _ => continue,

@@ -26,10 +26,9 @@ use std::rc::Rc;
 
 const TRACE_VERSION: &CStr = c"EngineTraceServer003";
 const SERVER_VERSION: &CStr = c"VEngineServer021";
-nextbot2_api::platform_constants! {
-    TRACE_CLASS: &str = ".?AVCEngineTraceServer@@", "18CEngineTraceServer";
-    SERVER_CLASS: &str = ".?AVCVEngineServer@@", "14CVEngineServer";
-}
+// The engine's interfaces, the built engine's column of `layout.toml`'s
+// [world] (build.rs).
+include!(concat!(env!("OUT_DIR"), "/world.rs"));
 
 /// `IEngineTrace`'s slots, in the SDK's order: `TraceRay` is the fifth (after `GetPointContents`,
 /// `GetPointContents_Collideable`, `ClipRayToEntity` and `ClipRayToCollideable`). GMod's class
