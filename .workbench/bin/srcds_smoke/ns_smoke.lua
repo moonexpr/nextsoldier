@@ -255,6 +255,53 @@ local function components_check(engine, bot, other)
 	end) end)
 end
 
+-- A bot player's components answered from Lua (engine.Actor): a plain bot player's locomotion,
+-- body and vision each take a table whose Update the engine must then call every tick, at the
+-- slot our hook took; Unactor gives the component back, and the player leaving destroys the
+-- rest through the destructors we took.
+local function player_actors(engine)
+	say("stage", "player actors")
+	local ply = player.CreateNextBot("ns_smoke_player")
+	if not IsValid(ply) then
+		say("FAIL", "player actors", "no bot player (maxplayers?)")
+		return
+	end
+	local updates, intervals = {}, {}
+	for _, kind in ipairs({ "locomotion", "body", "vision" }) do
+		updates[kind] = 0
+		local ok, names = try("Actor " .. kind, engine.Actor, ply, kind, {
+			Update = function(_, who, interval)
+				updates[kind] = updates[kind] + 1
+				intervals[kind] = (who == ply) and interval or "not the player"
+			end,
+			GetRunSpeed = function() return 321 end,
+			GetHullWidth = function() return 33 end,
+			GetMaxVisionRange = function() return 555 end,
+		})
+		say("player actors", kind, tostring(ok), json(names))
+	end
+	timer.Simple(2, function()
+		for kind, count in pairs(updates) do
+			say("player actors", "updates", kind, tostring(count), tostring(intervals[kind]))
+			if count == 0 then say("FAIL", "player actors", kind, "its Update was never called") end
+		end
+		say("player actors", "held", json(engine.Actors(ply)))
+		try("Unactor locomotion", engine.Unactor, ply, "locomotion")
+		local before = updates.locomotion
+		timer.Simple(1, function()
+			if updates.locomotion ~= before then
+				say("FAIL", "player actors", "locomotion still answers after Unactor")
+			end
+			say("player actors", "held after Unactor", json(engine.Actors(ply)))
+			ply:Kick("smoke")
+			timer.Simple(1, function()
+				local panics, dropped = engine.Panics()
+				say("player actors", "left", tostring(IsValid(ply)), "panics", json(panics), tostring(dropped))
+			end)
+		end)
+	end)
+end
+
 local function run()
 	-- NextBot2's engine first, then the soldier's kinds added to it through its interface
 	local ok = try("require nextbot2", require, "nextbot2")
@@ -386,6 +433,8 @@ local function run()
 		say("panics", json(panics), tostring(dropped))
 		say("live", tostring(engine.Live()))
 		say("done")
+		-- last, since nothing has run a bot player on this engine before
+		try("player actors", player_actors, engine)
 	end)
 end
 

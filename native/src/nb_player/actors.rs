@@ -17,7 +17,7 @@
 //! `layout::LOCOMOTION_METHODS`, read from it with GMod's one extra virtual at 100 (103 slots,
 //! the SDK's 102; root.rs's test). A kind not yet read would be refused ([`Kind::unverified`]).
 //! A slot's `index` is MSVC's everywhere; where it lies in the running binary's vtable is its
-//! [`Slot::place`], GCC's layout on linux64, where locomotion is not read yet and is refused.
+//! [`Slot::place`], GCC's layout on linux64: one later, `ILocomotion` having no overloads.
 //! The binding refuses a kind whose slot count is not [`Kind::slots`] in the running binary.
 
 /// A component a Lua table can actor.
@@ -90,7 +90,7 @@ impl Kind {
     /// How many slots its primary vtable has in GMod's binary.
     pub fn slots(self) -> usize {
         match self {
-            Kind::Locomotion => 103,
+            Kind::Locomotion => crate::memory::layout::LOCOMOTION_SLOTS,
             Kind::Body => crate::memory::layout::BODY_SLOTS,
             Kind::Vision => crate::memory::layout::VISION_SLOTS,
         }
@@ -100,9 +100,6 @@ impl Kind {
     /// binary and held by a test.
     pub fn unverified(self) -> Option<&'static str> {
         match self {
-            Kind::Locomotion if cfg!(engine = "linux64") => {
-                Some("a bot player's locomotion is not ported to linux64 yet")
-            }
             Kind::Locomotion | Kind::Body | Kind::Vision => None,
         }
     }
@@ -389,8 +386,6 @@ mod tests {
     /// the slot `layout::LOCOMOTION_METHODS` names it (read from GMod's binary, held by root.rs's
     /// test, GMod's extra virtual at 100 included); INextBotComponent's below are every kind's.
     #[test]
-    // MSVC's reading: this part refuses on linux64 until it is read from GCC's code
-    #[cfg(not(engine = "linux64"))]
     fn test_slots_locomotion_is_the_binarys() {
         let mut held = 0;
         let own =
@@ -398,7 +393,7 @@ mod tests {
         for slot in SLOTS.iter().filter(own) {
             assert_eq!(
                 crate::memory::layout::locomotion_slot(slot.name),
-                Some(slot.index),
+                Some(slot.place()),
                 "{} at {}",
                 slot.name,
                 slot.index
@@ -434,10 +429,9 @@ mod tests {
     }
 
     #[test]
-    fn test_kind_only_locomotion_on_linux64_waits_for_the_binary() {
+    fn test_kind_none_waits_for_the_binary() {
         for kind in KINDS {
-            let waits = kind == Locomotion && cfg!(engine = "linux64");
-            assert_eq!(kind.unverified().is_some(), waits, "{kind:?}");
+            assert!(kind.unverified().is_none(), "{kind:?}");
         }
     }
 
@@ -507,8 +501,6 @@ mod tests {
     /// among them: each read with as many slots as the running build has, so the binding actors
     /// a CLuaNextBot's component of each kind.
     #[test]
-    // MSVC's reading: this part refuses on linux64 until it is read from GCC's code
-    #[cfg(not(engine = "linux64"))]
     fn test_kind_npc_classes_hold_against_the_servers_binary() -> Result<(), String> {
         for kind in KINDS {
             assert!(
@@ -517,16 +509,17 @@ mod tests {
                 kind.name()
             );
         }
-        assert_eq!(
-            Locomotion.npc(),
-            Some((".?AVCLuaLocomotion@@", 111)),
-            "CLuaLocomotion: NextBotGroundLocomotion's 111"
-        );
-        let Some(bytes) = crate::memory::image::server_dll() else {
+        // NextBotGroundLocomotion's 111 under MSVC, and GCC's second destructor
+        let ground = if cfg!(engine = "linux64") {
+            ("14CLuaLocomotion", 112)
+        } else {
+            (".?AVCLuaLocomotion@@", 111)
+        };
+        assert_eq!(Locomotion.npc(), Some(ground), "CLuaLocomotion");
+        let Some(binary) = crate::memory::image::ServerBinary::find() else {
             return Ok(());
         };
-        let image =
-            crate::memory::image::Image::parse(&bytes, None).map_err(|e| format!("{e:?}"))?;
+        let image = binary.image();
         for kind in KINDS {
             let (class, count) = kind.npc().ok_or("a kind with no class")?;
             let tables = image

@@ -114,13 +114,14 @@ range, field of view and line-of-sight slots. `IsIgnored` and
 `IsVisibleEntityNoticed` are the two slots between `IsAbleToSee` and
 `IsInFieldOfView`. `bind` also holds each class to its slot count.
 
-`ILocomotion` is refused. The binary's has 103 slots and the SDK's 102, so
-its order is not the SDK's, and
-[gmod-player-bot.md](gmod-player-bot.md#what-is-not-known-yet-and-how-to-settle-it)
-asks for it to be read and held by a test first. Until it is,
-`engine.Actor(ply, "locomotion", …)` refuses with that reason, and
-`engine.actor_refused.locomotion` carries it
-([actors.rs L72-L80](../native/src/nb_player/actors.rs#L72-L80),
+`ILocomotion` answers as the other two do. The binary's has 103 slots under
+MSVC and the SDK's 102: GMod adds one virtual, after `ShouldCollideWith`.
+`layout::LOCOMOTION_METHODS` names every slot in order, and a test holds the
+names to what each recognisable slot's code does, in MSVC's code and in GCC's
+(`root.rs`). `ILocomotion` has no overloaded virtual, so linux64's order is
+the same, one later. `engine.actor_refused[kind]` still says why a kind has
+no actor when its class is not as read
+([actors.rs](../native/src/nb_player/actors.rs),
 [actors_bind.rs L66-L95](../native/src/nb_player/actors_bind.rs#L66-L95)). The bot's
 locomotion is then Lua's alone: its class's `Locomotion` actor, called from
 Lua, feeds its user command, but GMod's `PathFollower` cannot drive it through
@@ -990,7 +991,7 @@ chooses, for example the AI war while it has a field
 | Head aim | bot players: `PlayerBody::AimHeadTowards` priority rules ported to Rust and run every tick from `Upkeep`, with no Lua involved. NPCs: attention picks the focus and clients turn the head ([look.rs L1-L4](../native/src/nb_body/look.rs#L1-L4); [sv_vision.lua L5-L9](../lua/entities/base_nextbot2/vision/sv_vision.lua#L5-L9)) | none: no Lua body object, so no `AimHeadTowards` (§5.1) | `PlayerBody::AimHeadTowards` with BORING…CRITICAL priorities and settle/steady convars ([SDK NextBotPlayerBody.cpp L18-L21, L375](https://github.com/ValveSoftware/source-sdk-2013/blob/e1f1fd42271805072f052051c26c21caa2c87b04/src/game/server/NextBot/Player/NextBotPlayerBody.cpp#L375)) | part of Main's "attention" ([Booth p50](https://cdn.fastly.steamstatic.com/apps/valve/2009/ai_systems_of_l4d_mike_booth.pdf#page=50)); its mechanism is not public |
 | Update scheduling | the engine's manager for engine trees, or Lua-paced (`engine.Pace`). Lua `Think`/`BodyUpdate` every tick | the engine's manager calls `BehaveUpdate`; `Think` is up to the script | `NextBotManager`: `Upkeep` every tick, `Update` round-robin at `nb_update_frequency` within a frame budget ([SDK NextBotManager.cpp L308-L456](https://github.com/ValveSoftware/source-sdk-2013/blob/e1f1fd42271805072f052051c26c21caa2c87b04/src/game/server/NextBot/NextBotManager.cpp#L308-L456)) | a survivor bot from its own `PhysicsSimulate`, its intention running both trees (§5.2, [Source-1-Games #8331](https://github.com/ValveSoftware/Source-1-Games/issues/8331)); population bounded by area: "Allows for hundreds of enemies using a small set of reused entities" ([Booth p59](https://cdn.fastly.steamstatic.com/apps/valve/2009/ai_systems_of_l4d_mike_booth.pdf#page=59)), wanderers kept as a count per area until it enters the active set ([Booth p66](https://cdn.fastly.steamstatic.com/apps/valve/2009/ai_systems_of_l4d_mike_booth.pdf#page=66)) |
 | Debugging | the engine's own stack (`engine.Stack`), `LOOK_AT` lines in the engine's format, path reports when watched | `nb_debug` on engine parts | `nb_debug` categories, `DevMsg` on repath and fail | reason strings "invaluable for realtime debug output" ([Booth p40](https://cdn.fastly.steamstatic.com/apps/valve/2009/ai_systems_of_l4d_mike_booth.pdf#page=40)); `nb_debug` |
-| Platforms | binding: win64 whole; linux64 its statechart, traces and PVS, vision and body (the rest refuses by name: README, known limits; §2.5). 32-bit Linux loads unbound, so the Lua chart is the fallback ([unbound.rs L1-L7](../native/src/engine/unbound.rs#L1-L7)) | all GMod servers | compiled in | compiled in (Windows and Linux servers; the trace above is `server_srv.so`, [Source-1-Games #8331](https://github.com/ValveSoftware/Source-1-Games/issues/8331)) |
+| Platforms | binding: win64 whole; linux64 its statechart, traces and PVS, vision, body and a bot player's locomotion (the rest refuses by name: README, known limits; §2.5). 32-bit Linux loads unbound, so the Lua chart is the fallback ([unbound.rs L1-L7](../native/src/engine/unbound.rs#L1-L7)) | all GMod servers | compiled in | compiled in (Windows and Linux servers; the trace above is `server_srv.so`, [Source-1-Games #8331](https://github.com/ValveSoftware/Source-1-Games/issues/8331)) |
 | Robustness to engine updates | checks RTTI, slot counts and code bytes at bind; refuses rather than corrupts ([engine.rs L1595-L1669](../native/src/engine/binding.rs#L1595-L1669)) | n/a | n/a | n/a |
 | Tests | Rust unit tests for each model and layout; the binary-reading tests are opt-in, and the LuaJIT harness lives in the host repo | — | — | "Automated stress testing with 4 SurvivorBots and accelerated game time" ([Booth p47](https://cdn.fastly.steamstatic.com/apps/valve/2009/ai_systems_of_l4d_mike_booth.pdf#page=47)) |
 

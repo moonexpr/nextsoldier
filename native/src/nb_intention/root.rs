@@ -340,6 +340,61 @@ mod tests {
         assert_eq!(locomotion_slot("NoSuchMethod"), None);
     }
 
+    /// The same of GMod's linux64 server.so, in GCC's code: each stub keeps its frame pointer
+    /// around the one instruction it is.
+    #[test]
+    #[cfg(engine = "linux64")]
+    fn test_ilocomotion_is_laid_out_as_named_in_gccs_code() {
+        use crate::memory::layout::{
+            locomotion_slot, LOCOMOTION_CLASS, LOCOMOTION_FIRST, LOCOMOTION_SLOTS,
+        };
+        use crate::memory::x86;
+        let Some(binary) = crate::memory::image::ServerBinary::find() else {
+            return;
+        };
+        let image = binary.image();
+        let slots = image.slots(image.vtables(LOCOMOTION_CLASS).unwrap()[0].0);
+        assert_eq!(slots.len(), LOCOMOTION_SLOTS);
+        let only = |name: &str, instructions: &[&[u8]]| {
+            image.is_only(slots[locomotion_slot(name).unwrap()], instructions)
+        };
+        for name in ["JumpAcrossGap", "Jump", "SetDesiredLean"] {
+            assert!(only(name, &[]), "{name} is empty");
+        }
+        // `return false` (xor eax, eax) / `return true`
+        assert!(only("IsAbleToAutoCenterOnLadder", &[&[0x31, 0xC0]]));
+        assert!(only("ShouldCollideWith", &[x86::TRUE]));
+        assert!(only("GModExtra", &[x86::TRUE]));
+        // the speeds and heights a plain ILocomotion has: 0.0 (xorps xmm0, xmm0)
+        for name in [
+            "GetStepHeight",
+            "GetMaxJumpHeight",
+            "GetDeathDropHeight",
+            "GetRunSpeed",
+            "GetWalkSpeed",
+        ] {
+            assert!(only(name, &[&[0x0F, 0x57, 0xC0]]), "{name}");
+        }
+        // a constant: movss xmm0, [rip + x], after the frame's push
+        for name in ["GetSpeedLimit", "GetTraversableSlopeLimit"] {
+            let code = image
+                .code(slots[locomotion_slot(name).unwrap()], 5)
+                .unwrap();
+            assert_eq!(code, [0x55, 0xF3, 0x0F, 0x10, 0x05], "{name}");
+        }
+        // IsStuck reads its flag: movzx eax, byte [rdi + disp8]
+        let stuck = image
+            .code(slots[locomotion_slot("IsStuck").unwrap()], 7)
+            .unwrap();
+        assert_eq!(&stuck[4..7], &[0x0F, 0xB6, 0x47]);
+        // the two past GMod's extra are functions, not stubs
+        for name in ["AdjustPosture", "StuckMonitor"] {
+            assert!(!only(name, &[]) && !only(name, &[x86::TRUE]), "{name}");
+        }
+        assert_eq!(locomotion_slot("Approach"), Some(LOCOMOTION_FIRST));
+        assert_eq!(locomotion_slot("StuckMonitor"), Some(LOCOMOTION_SLOTS - 1));
+    }
+
     /// An entity's handle is its primary vtable's third slot, `lea rax, [rcx+disp32]; ret`, on
     /// CBaseEntity and the classes the binding meets.
     #[test]

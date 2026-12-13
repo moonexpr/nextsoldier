@@ -178,7 +178,7 @@ constructors
 | `GroupPush`, `GroupSpacing`, `Separation` | The boids separation push |
 | `Stack(bot)`, `Live()`, `ShouldHurry(bot)` | Debugging: the engine's own stack, the live action count, the engine's query walk |
 | `Observe(fn)` / `Observe(nil)` | Debugging: `fn(me, event, name, reason, other)` is told each Lua action's `"start"`, `"end"`, `"suspend"` and `"resume"` as the engine applies it, with the reason its result gave (why it was started; why it ended or was suspended; for a resume, why what covered it is done) and the other action of it. Nothing is called into Lua while none is set. NextSoldier's `nb2_track` sets it (`debug/sv_trace.lua`) |
-| `Actor(ply, kind, table)` / `Unactor(ply, kind)` / `Actors(ply)` | A bot player's `"locomotion"`, `"body"` or `"vision"` answers the engine from `table`: each method it defines (`actors.rs`'s `SLOTS`) takes its slot in a copy of the component's vtable and is called `(table, ply, ...)`; answering nil leaves the call to the component. `actor_refused[kind]` says why a kind has no actor on this binary (locomotion, until its slots are read) |
+| `Actor(ply, kind, table)` / `Unactor(ply, kind)` / `Actors(ply)` | A bot player's `"locomotion"`, `"body"` or `"vision"` answers the engine from `table`: each method it defines (`actors.rs`'s `SLOTS`) takes its slot in a copy of the component's vtable and is called `(table, ply, ...)`; answering nil leaves the call to the component. `actor_refused[kind]` says why a kind has no actor on this binary |
 | `TacticalMonitor{}`, `ScenarioMonitor{}`, `NextLegs{}` | Configs for the native action kinds |
 
 The function table is at
@@ -215,13 +215,14 @@ under plain LuaJIT from the repository root: `luajit tests/lua/components_test.l
 ## Status
 
 - `engine.Actor` answers a bot player's `IBody` and `IVision` from Lua, their slots held
-  by a test to those `actor.rs` reads from the binary. Its `ILocomotion` is refused
-  (`engine.actor_refused.locomotion`) until that class's slot order (103 slots, the SDK's 102)
-  is read from the binary ([gmod-player-bot.md](docs/gmod-player-bot.md)). No
-  CLuaNextBotPlayer has run on a live server yet ([ARCHITECTURE §1.1](docs/ARCHITECTURE.md#11-adopting-the-cluanextbotplayer)).
+  by a test to those `actor.rs` reads from the binary. Its `ILocomotion` answers too:
+  the class's slot order (103 slots under MSVC, the SDK's 102 and GMod's one extra) is read
+  from the binary and held by a test on both engines. On linux64 a plain bot player's three
+  components have answered from Lua on a live server (the smoke run); no
+  CLuaNextBotPlayer with its own intention has run on one yet ([ARCHITECTURE §1.1](docs/ARCHITECTURE.md#11-adopting-the-cluanextbotplayer)).
 - On linux64 a NextBot's vision and body bind (`engine.Components`, `NextBotVision`,
-  `NextBotBody`, a bot player's `"body"` and `"vision"` actors); a flyer's physics, a bot
-  player's locomotion and keys, and the native `Path:Compute` and area costs are not ported:
+  `NextBotBody`, a bot player's `"locomotion"`, `"body"` and `"vision"` actors); a flyer's physics, a bot
+  player's keys, and the native `Path:Compute` and area costs are not ported:
   each refuses saying so. Its offsets are read
   from one build (27328237), and the live smoke run
   (`.workbench/bin/run_srcds_smoke_linux.sh`) has run on that build alone.
