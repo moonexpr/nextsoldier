@@ -440,6 +440,55 @@ function BOT:StartCommand (me, cmd)
 end
 
 -------------------------------------------------------------------------------
+-- Its paths: searched for by the engine on the player itself (a NextBotPlayer is an INextBot: no
+-- other body stands in for it), as base_nextbot2's are.
+
+-- Its annotations as its path's cost reads them (info_annotator's closed areas and factors for
+-- its class, its team, a player), or nil where none prices.
+function BOT:PricedAnnotations (me)
+	local Annotator = nextbot2.world.Annotator
+	return Annotator and Annotator ():BriefPathCost (me) or nil
+end
+
+-- path (a PathFollower) computed to goal by the engine's own search, priced by spec with no Lua a
+-- link (a path spec without cost or extra: a walker, its rooms, its clearance), the annotations
+-- binding it added, under the budget every bot's searches share in a tick (Path.ComputeBudgeted):
+-- whether it found the goal, or nil where the tick's budget is spent, to ask again next tick. A
+-- search a debugger watches (DebugPathWatch, on it or on the player) is reported as OnPathComputed.
+function BOT:ComputePath (me, path, goal, spec)
+	spec.annotations = self:PricedAnnotations (me)
+	local watch = self.DebugPathWatch or me.DebugPathWatch
+	local began = watch and SysTime ()
+	local found = Path.ComputeBudgeted (path, me, goal, spec)
+	if not watch or found == nil then return found end
+
+	local Debug = nextbot2.host.current:PathDebug ()
+	local points, areaIds, lastArea = {}, {}, nil
+	for i, segment in ipairs (path:GetAllSegments () or {}) do
+		points [i] = { pos = segment.pos, move = Debug.MoveOfSegment (segment.type) }
+		if IsValid (segment.area) then
+			lastArea = segment.area
+			areaIds [#areaIds + 1] = lastArea:GetID ()
+		end
+	end
+	hook.Run ("OnPathComputed", me, Debug.NewPathReport (
+		{
+			source = Debug.SOURCE_ENGINE,
+			strategy = self.ClassName .. ":engine.ComputePath",
+			start = me:GetPos (),
+			goal = goal,
+			found = found,
+			points = points,
+			areaIds = areaIds,
+			totalCost = lastArea and lastArea:GetCostSoFar () or nil,
+			microseconds = (SysTime () - began) * 1e6,
+			computedAt = CurTime ()
+		}
+	))
+	return found
+end
+
+-------------------------------------------------------------------------------
 -- Debugging: the generic debug layer's behavior view, as base_nextbot2's. What its root holds,
 -- as the engine holds it, when it holds anything; else the class's own name for what it does
 -- (DebugBehavior).
