@@ -1,4 +1,5 @@
--- A path walker: a strategy's model (wetsands.path's Model(limits, bot)) as a pricer of
+-- A path walker: a strategy's model (a path strategy's WalkerModel(limits, bot):
+-- nextsoldier.locomotion.path_ground says what one is) as a pricer of
 -- NextBot2's paths. On a server the binary holds the walker (gmsv_nextsoldier's
 -- nextsoldier.engine.CreatePathWalker registers it with NextBot2's path pricers and gives back
 -- its handle), and NextBot2's search calls it once a link, native to native: no Lua prices a
@@ -8,12 +9,14 @@
 -- New(model) -> handle, twin: a path spec's `pricer` and `pricerTwin`. The handle is nil where
 --   there is no binary. The model is read once, here: one missing a number it needs, or giving
 --   one of another kind, is refused with the field's name, as the binary refuses it.
+-- LimitsModel(limits, fields) -> a walker model: the limits, and a strategy's fields over them.
 -- Price(model, step) -> the total cost of the step on the model, or IMPASSABLE, where
 --   step = { traversable, room, attributes, distance, rise, soFar, areaId, penalized, ladder }.
 local band = bit.band
 local cos = math.cos
 local error = error
 local floor = math.floor
+local pairs = pairs
 local tostring = tostring
 local type = type
 local NextSoldier = nextsoldier
@@ -32,6 +35,19 @@ local NO_ROOM = 0
 -- seconds.
 local ROUTE_PERIOD = 10
 local PREFERENCE_SPREAD = 50
+
+function LimitsModel (limits, fields)
+	local model =
+	{
+		stepHeight = limits.stepHeight,
+		jumpHeight = limits.jumpHeight,
+		deathDropHeight = limits.deathDropHeight,
+		crouches = limits.crouches == true,
+		ladders = limits.ladders == true
+	}
+	for key, value in pairs (fields) do model [key] = value end
+	return model
+end
 
 local function RequireNumber (model, name, level)
 	local value = model [name]

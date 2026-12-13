@@ -4,7 +4,7 @@
 local Geometry = math.geometry
 local Noise = nextbot2.body.noise
 local Select = list.select
-local Walkable = wetsands.path.Walkable
+local Walkable = wetsands.navsearch.IsWalkable
 local abs, error, ipairs, setmetatable, sqrt, huge = math.abs, error, ipairs, setmetatable, math.sqrt, math.huge
 local type = type
 local _M = {}
@@ -82,7 +82,7 @@ end
 -- would kill a player (one it would land from faster than
 -- nextbot2.body.noise's FATAL_FALL_SPEED, HL2's) no faster than
 -- RAPPEL_SPEED, landing softly. Its
--- paths may take drops as deep as foundation.wetsands.path.hl2's
+-- paths may take drops as deep as nextsoldier.locomotion.path_hl2's
 -- SOLDIER_DROP_HEIGHT: mvm_decoy's ledge below BLU's spawn, cp_steel's.
 -- Speeds are downward, in units a second; gravity is sv_gravity's.
 RAPPEL_SPEED = 160

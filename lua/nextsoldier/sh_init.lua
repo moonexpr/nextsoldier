@@ -2,7 +2,8 @@
 -- the gamemode on foundation, which runs without the war's tactics engine (addons/wartactics).
 -- It loads itself whole, and what it exports is its collections:
 --   body        gestures, the response rules it speaks by, weapons
---   locomotion  a strategy's walker as a pricer of NextBot2's paths
+--   locomotion  the path strategies (ground, scatter, tfbot, hl2), and a strategy's walker as a
+--               pricer of NextBot2's paths
 --   behavior    the soldier port, NextLegs and its orders' behaviours, the MvM bomb carrier
 --   squad       the squad above the leggings: its orders, radio, interactions and behaviours
 -- The mode hosting it gives what it needs through nextsoldier.host (and nextbot2.host). One
@@ -39,6 +40,10 @@ LoadServer ("nextsoldier/body/responserules.lua")
 LoadServer ("nextsoldier/body/weapons.lua")
 
 LoadServer ("nextsoldier/locomotion/path_walker.lua")
+LoadServer ("nextsoldier/locomotion/path_ground.lua")
+LoadServer ("nextsoldier/locomotion/path_scatter.lua")
+LoadServer ("nextsoldier/locomotion/path_tfbot.lua")
+LoadServer ("nextsoldier/locomotion/path_hl2.lua")
 
 LoadServer ("nextsoldier/behavior.lua")
 LoadServer ("nextsoldier/behavior/ctfbot.lua")

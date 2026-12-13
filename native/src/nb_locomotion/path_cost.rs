@@ -21,7 +21,7 @@ pub struct Limits {
 
 impl Limits {
     /// Whether a link changing height by `rise` is walked: below the jump, above the deadly
-    /// drop (wetsands.path's Walkable).
+    /// drop (wetsands.navsearch's IsWalkable).
     pub fn walkable(&self, rise: f64) -> bool {
         rise < self.jump_height && rise >= -self.death_drop_height
     }

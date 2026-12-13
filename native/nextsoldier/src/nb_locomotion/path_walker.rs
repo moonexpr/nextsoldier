@@ -1,4 +1,4 @@
-//! A path walker: a strategy's model (`wetsands.path`'s `Model(limits, bot)`) as a pricer of
+//! A path walker: a path strategy's model (`nextsoldier.locomotion.path_<name>`'s `WalkerModel(limits, bot)`) as a pricer of
 //! NextBot2's paths. The model is read once into a `Model` (each field as it was given), and
 //! becomes a `PathWalker` only whole: a model missing a number it needs, or giving one of another
 //! kind, is refused with the field's name, so a walker that exists prices. Its price of a step
