@@ -14,40 +14,49 @@ nextsoldier = nextsoldier or {}
 -- nextsoldier.engine, or that table refused, saying why.
 if SERVER and util.IsBinaryModuleInstalled ("nextsoldier") then require ("nextsoldier") end
 
+-- A file clients run too: only what a client's own files read (the host, which a soldier's view
+-- reads), since clients simulate no soldier's brain and what is sent them can be read and
+-- tampered with there (tests/nextbot2_client_files_test.lua holds the list).
 local function Load (path)
-	-- TODO(Claude): Only send what the client absolutely needs to know about. Clients do not need the entire library available as this may result in system tampering.
 	if SERVER then AddCSLuaFile (path) end
 	include (path)
+end
+
+-- A file only the server runs: not sent to clients, nor run on one (a harness outside GMod,
+-- neither realm, runs it as the server does).
+local function LoadServer (path)
+	if not CLIENT then include (path) end
 end
 
 if SERVER then AddCSLuaFile ("nextsoldier/sh_init.lua") end
 
 Load ("nextsoldier/host.lua")
 
-Load ("nextsoldier/body/gestures.lua")
-Load ("nextsoldier/body/responserules.lua")
-Load ("nextsoldier/body/weapons.lua")
+LoadServer ("nextsoldier/body/gestures.lua")
+LoadServer ("nextsoldier/body/responserules.lua")
+LoadServer ("nextsoldier/body/weapons.lua")
 
-Load ("nextsoldier/behavior.lua")
-Load ("nextsoldier/behavior/ctfbot.lua")
+LoadServer ("nextsoldier/behavior.lua")
+LoadServer ("nextsoldier/behavior/ctfbot.lua")
 -- the squad above the leggings: the seam they look up its kinds of order in first, then its radio,
 -- interactions and behaviours, each registering what it adds
-Load ("nextsoldier/squad/orders.lua")
-Load ("nextsoldier/behavior/group_identity.lua")
-Load ("nextsoldier/behavior/gib_behaviors.lua")
-Load ("nextsoldier/behavior/pace.lua")
-Load ("nextsoldier/behavior/danger.lua")
-Load ("nextsoldier/squad/comms/radio.lua")
-Load ("nextsoldier/squad/interactions/director.lua")
-Load ("nextsoldier/squad/interactions/command.lua")
-Load ("nextsoldier/squad/behaviors/legs.lua")
-Load ("nextsoldier/squad/behaviors/assault.lua")
-Load ("nextsoldier/squad/behaviors/ambush.lua")
-Load ("nextsoldier/squad/behaviors/occupy.lua")
-Load ("nextsoldier/squad/behaviors/fortify.lua")
-Load ("nextsoldier/squad/behaviors/snipe.lua")
-Load ("nextsoldier/squad/behaviors/member.lua")
+LoadServer ("nextsoldier/squad/orders.lua")
+LoadServer ("nextsoldier/behavior/group_identity.lua")
+LoadServer ("nextsoldier/behavior/gib_behaviors.lua")
+LoadServer ("nextsoldier/behavior/pace.lua")
+LoadServer ("nextsoldier/behavior/danger.lua")
+LoadServer ("nextsoldier/squad/comms/radio.lua")
+LoadServer ("nextsoldier/squad/interactions/director.lua")
+LoadServer ("nextsoldier/squad/interactions/command.lua")
+LoadServer ("nextsoldier/squad/behaviors/legs.lua")
+LoadServer ("nextsoldier/squad/behaviors/assault.lua")
+LoadServer ("nextsoldier/squad/behaviors/ambush.lua")
+LoadServer ("nextsoldier/squad/behaviors/occupy.lua")
+LoadServer ("nextsoldier/squad/behaviors/fortify.lua")
+LoadServer ("nextsoldier/squad/behaviors/snipe.lua")
+LoadServer ("nextsoldier/squad/behaviors/member.lua")
 
 -- Every action NextSoldier registers answers its families' responders (action_registry.Responders):
--- one that does not is refused here, at load, naming it, before any soldier runs it
-action_registry.Check ()
+-- one that does not is refused here, at load, naming it, before any soldier runs it (on the server:
+-- a client has no actions)
+if not CLIENT then action_registry.Check () end

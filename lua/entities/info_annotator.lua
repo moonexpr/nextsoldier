@@ -11,6 +11,10 @@
 ENT.Type = "point"
 ENT.Base = "base_point"
 
+-- The annotator is the server's: GMod runs this file on clients too, which make none and read
+-- nothing of nextbot2.world (sent them no longer).
+if CLIENT then return end
+
 local Annotations = nextbot2.world.annotations
 
 -- how often it looks for annotations whose life ended

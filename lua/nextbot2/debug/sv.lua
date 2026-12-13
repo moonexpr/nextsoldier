@@ -86,7 +86,7 @@ function Controller:Collect()
 	local offered = {}
 	hook.Run("NextBot2DebugBots", offered)
 	local bots = {}
-	for ent, subject in pairs(Subjects.Collect(own, offered)) do
+	for ent, subject in pairs(Subjects.Collect(own, offered, nextbot2.player.Brain)) do
 		if IsValid(ent) then
 			bots[ent] = { key = ent, index = ent:EntIndex(), class = ent:GetClass(), variant = ent:GetClass(), subject = subject }
 		end

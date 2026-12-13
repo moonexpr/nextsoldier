@@ -39,7 +39,7 @@ batteries, [docs/batteries.md](docs/batteries.md).
 | `lua/nextsoldier/` | The soldier's collections: `world`, `body`, `locomotion`, `senses`, `behavior`, `squad`, `player`, plus `host` (the port a mode implements) and `base` (the DrGBase interface the base entity reimplements) |
 | `lua/entities/base_nextbot2/` | The NextBot base: GMod's `base_nextbot` remade on NextSoldier, TF2-shaped (no coroutine, no `MoveToPos`). `init.lua` builds `self.state.{body, life, loco, senses, net, cache}` and adopts its behaviour (`ENT.Behavior`, an engine `Action` registered by name) at its root in place of `CLuaBehaviour`, its legs (`ENT.Legs`) beside it (`sv_main.lua`); each component's update lives in its own `sv_*.lua` ([init.lua L1-L10](lua/entities/base_nextbot2/init.lua#L1-L10)). Needs the binary |
 | `lua/entities/base_nextsoldier/` | The soldier on it: relations and factions, its intention, weapons and aim (`sv_intention`, `sv_weapons`, `sv_aim`) ([init.lua L1-L5](lua/entities/base_nextsoldier/init.lua#L1-L5)) |
-| `lua/nextbot2/player.lua`, `lua/nextbot2/player/` | The CLuaNextBotPlayer: a bot player run by a Lua class, as a CLuaNextBot is by its ENT. `nextbot2.player` registers classes (`Register`, `Get`) and makes bots of them (`Create`, `Attach`); `base_nextbot_player` is `base_nextbot2`'s interface on a player, plus console commands (`RunCommand`, `commands`) and a user command it is given (`SetUserCmd`, `usercmd`); `actors` are what its locomotion, body and vision answer the engine |
+| `lua/nextbot2/player.lua`, `lua/nextbot2/player/`, `lua/nextbots/` | The CLuaNextBotPlayer: a bot player run by a Lua class, as a CLuaNextBot is by its ENT. `nextbot2.player` registers classes (`Register`, `Get`), loads them from the `nextbots/` folders on the server (`LoadFolders`; clients simulate no brain, so nothing of it is sent), and makes bots of them (`Create`, `Attach`), each with a brain of its own (`Brain(ply)`; every brain method takes the player as `me`); `base_nextbot_player` (in `lua/nextbots/`) is `base_nextbot2`'s interface on a player, plus console commands (`RunCommand`, `commands`) and a user command it is given (`SetUserCmd`, `usercmd`); `actors` are what its locomotion, body and vision answer the engine |
 | `lua/includes/modules/responserules*.lua`, `scripts/responserules/` | Response rules: what a soldier says, and when |
 | `native/` | The Rust crate (`cdylib` + `rlib`). It depends on foundation's crate by path at `../../foundation/native` ([Cargo.toml](native/Cargo.toml#L12)) |
 | `native/src/memory/layout.rs` | GMod's win64 NextBot object layout: slots, offsets and `#[repr(C)]` structs |
@@ -75,7 +75,12 @@ batteries, [docs/batteries.md](docs/batteries.md).
    (`native/nextsoldier/src/engine/open.rs`).
 3. The loader then includes the Lua collections. The native `attention`, if
    present, is used in place of its Lua twin
-   ([sh_init.lua L42-L51](lua/nextsoldier/sh_init.lua#L42-L51)).
+   ([sh_init.lua L42-L51](lua/nextsoldier/sh_init.lua#L42-L51)). Most files
+   load by `LoadServer`, on the server alone: clients simulate no bot's brain.
+   Only what a client's own files read loads by `Load`, sent to clients and run
+   there: the two hosts, gaze, noise, `nextbot2.behavior`'s queries and the
+   nb2_* view's model and wire. `action_registry` and its check are the
+   server's too.
 
 Clients always run Lua. The binary is server-only and win64-only. The Linux
 build loads but does not bind ([unbound.rs](native/src/engine/unbound.rs#L1-L7)).
