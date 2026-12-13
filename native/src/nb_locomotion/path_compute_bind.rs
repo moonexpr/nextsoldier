@@ -13,6 +13,15 @@
 //! closed area refused, a step into a factored one scaled.
 //! As GMod's own method does, it refuses a path already computing, marks it computing, calls the
 //! path's method after, and deletes it then where Lua deleted it meanwhile.
+//!
+//! How the engine comes to ask our cost is each build's own (`gmod`). MSVC's has a
+//! `Path::Compute` that takes any IPathCost, so it is called with ours. GCC inlined it into
+//! GMod's Lua method, which builds its own cost: there the one slot of that cost's vtable holds
+//! an operator of ours for as long as the binding is open (`hook::Patch`: a word of the
+//! engine's read-only data, written once, put back as the module closes), and ComputePath calls
+//! GMod's method in its own Lua frame. The operator prices in Rust the cost object the search
+//! ComputePath started asks through (`Search::claims`), and hands every other one on to GMod's
+//! operator, so `Path:Compute` with a Lua generator, or with none, runs as it did.
 
 use crate::engine::{binding, entity_at};
 use crate::memory::hook::guard;
@@ -30,8 +39,6 @@ use std::sync::OnceLock;
 
 type GetUserdata = unsafe extern "C" fn(*const c_void, c_int) -> *mut u8;
 type GetVector = unsafe extern "C" fn(c_int) -> *const [f32; 3];
-type Compute =
-    unsafe extern "C" fn(*mut u8, *mut u8, *const [f32; 3], *mut NativeCost, f32, bool) -> bool;
 type Operator =
     unsafe extern "C" fn(*mut NativeCost, *const u8, *const u8, *const u8, *const u8, f32) -> f32;
 
@@ -40,8 +47,9 @@ struct Engine {
     get_userdata: GetUserdata,
     path_type: *const c_void,
     get_vector: GetVector,
-    compute: Compute,
     layout: ComputeLayout,
+    /// What this build's search needs over that.
+    own: gmod::Own,
 }
 
 // SAFETY: the addresses are server.dll's, read once at bind and only called on the game's thread.
@@ -55,14 +63,217 @@ static ENGINE: OnceLock<Result<Engine, String>> = OnceLock::new();
 /// # Safety
 /// `base` is server.dll's load address, the layout read from that same image.
 pub(crate) unsafe fn set_layout(base: usize, layout: Result<ComputeLayout, String>) {
-    let engine = layout.map(|layout| Engine {
-        get_userdata: std::mem::transmute::<usize, GetUserdata>(base + layout.get_userdata),
-        path_type: (base + layout.path_type) as *const c_void,
-        get_vector: std::mem::transmute::<usize, GetVector>(base + layout.get_vector),
-        compute: std::mem::transmute::<usize, Compute>(base + layout.compute),
-        layout,
+    let engine = layout.and_then(|layout| {
+        Ok(Engine {
+            get_userdata: std::mem::transmute::<usize, GetUserdata>(base + layout.get_userdata),
+            path_type: (base + layout.path_type) as *const c_void,
+            get_vector: std::mem::transmute::<usize, GetVector>(base + layout.get_vector),
+            own: gmod::open(base, &layout)?,
+            layout,
+        })
     });
     let _ = ENGINE.set(engine);
+}
+
+/// What the binding changed of the engine to compute paths, put back while its code is loaded.
+///
+/// # Safety
+/// Called on the game's thread, no search of ours running.
+pub(crate) unsafe fn close() {
+    if let Some(Ok(engine)) = ENGINE.get() {
+        gmod::close(&engine.own);
+    }
+}
+
+/// MSVC's build: `Path::Compute` is a function, called with our cost.
+#[cfg(not(engine = "linux64"))]
+mod gmod {
+    use super::{field, ComputeLayout, Engine, NativeCost, L};
+    use std::ffi::c_int;
+
+    type Compute =
+        unsafe extern "C" fn(*mut u8, *mut u8, *const [f32; 3], *mut NativeCost, f32, bool) -> bool;
+
+    pub(super) struct Own {
+        compute: Compute,
+    }
+
+    pub(super) unsafe fn open(base: usize, layout: &ComputeLayout) -> Result<Own, String> {
+        Ok(Own {
+            compute: std::mem::transmute::<usize, Compute>(base + layout.compute),
+        })
+    }
+
+    pub(super) unsafe fn close(_own: &Own) {}
+
+    /// The path computed to `goal` for `bot`, priced by `cost`: whether it found the goal.
+    pub(super) unsafe fn search(
+        _l: L,
+        engine: &Engine,
+        path: *mut u8,
+        bot: *mut u8,
+        goal: *const [f32; 3],
+        cost: &mut NativeCost,
+    ) -> bool {
+        let layout = engine.layout;
+        path.add(layout.computing)
+            .cast::<f32>()
+            .write_unaligned(1.0);
+        let found = (engine.own.compute)(path, bot, goal, cost, 0.0, true);
+        path.add(layout.computing)
+            .cast::<f32>()
+            .write_unaligned(0.0);
+        let vtable = *(path as *const *const usize);
+        let after: unsafe extern "C" fn(*mut u8) =
+            std::mem::transmute(*vtable.add(layout.after / 8));
+        after(path);
+        if field::<f32>(path, layout.doomed) != 0.0 {
+            let delete: unsafe extern "C" fn(*mut u8, c_int) = std::mem::transmute(*vtable);
+            delete(path, 1);
+        }
+        found
+    }
+}
+
+/// GCC's build: GMod's own method is called, its cost's one vtable slot ours meanwhile.
+#[cfg(engine = "linux64")]
+mod gmod {
+    use super::{api, operator, ComputeLayout, Engine, NativeCost, L};
+    use crate::memory::hook::{page, Patch};
+    use std::ffi::c_int;
+    use std::ptr::null_mut;
+    use std::sync::atomic::{AtomicPtr, AtomicUsize, Ordering::Relaxed};
+
+    type Method = unsafe extern "C-unwind" fn(L) -> c_int;
+    type Original =
+        unsafe extern "C" fn(*const u8, *const u8, *const u8, *const u8, *const u8, f32) -> f32;
+
+    pub(super) struct Own {
+        method: Method,
+        patch: Patch,
+    }
+
+    /// GMod's operator(), which every cost not ours goes on to. Set before the slot is ours.
+    static ORIGINAL: AtomicUsize = AtomicUsize::new(0);
+
+    /// The search ComputePath is running (null: none): on the stack of its `search`.
+    static SEARCH: AtomicPtr<Search> = AtomicPtr::new(null_mut());
+
+    /// A search ComputePath started: the cost of ours that prices it, and the engine's cost
+    /// object it asks through, known from its first question.
+    pub(super) struct Search {
+        cost: *mut NativeCost,
+        asked_through: *const u8,
+    }
+
+    impl Search {
+        pub(super) fn new(cost: *mut NativeCost) -> Self {
+            Search {
+                cost,
+                asked_through: std::ptr::null(),
+            }
+        }
+
+        /// Whether the engine's cost object `this` is this search's. The first to ask is:
+        /// GMod's method runs no Lua between its entry and its search. One asking after
+        /// through another object is another search's, begun by Lua this one called (a
+        /// clearance, a sprint jump), and GMod's to price.
+        pub(super) fn claims(&mut self, this: *const u8) -> bool {
+            if self.asked_through.is_null() {
+                self.asked_through = this;
+            }
+            self.asked_through == this
+        }
+    }
+
+    /// Puts the search that was running back as this one ends, however it ends.
+    struct Running(*mut Search);
+
+    impl Drop for Running {
+        fn drop(&mut self) {
+            SEARCH.store(self.0, Relaxed);
+        }
+    }
+
+    /// The operator() in GMod's cost's vtable: ours for the search ComputePath runs, GMod's
+    /// own for every other.
+    unsafe extern "C" fn hooked(
+        this: *const u8,
+        area: *const u8,
+        from: *const u8,
+        ladder: *const u8,
+        elevator: *const u8,
+        length: f32,
+    ) -> f32 {
+        let search = SEARCH.load(Relaxed);
+        if !search.is_null() && (*search).claims(this) {
+            return operator((*search).cost, area, from, ladder, elevator, length);
+        }
+        let original: Original = std::mem::transmute(ORIGINAL.load(Relaxed));
+        original(this, area, from, ladder, elevator, length)
+    }
+
+    pub(super) unsafe fn open(base: usize, layout: &ComputeLayout) -> Result<Own, String> {
+        let patch = Patch {
+            at: base + layout.cost_vtable,
+            original: base + layout.operator,
+            ours: hooked as *const () as usize,
+        };
+        ORIGINAL.store(patch.original, Relaxed);
+        if !patch.install(page)? {
+            return Err("GMod's IPathCost is asked through another operator() than read".into());
+        }
+        Ok(Own {
+            method: std::mem::transmute::<usize, Method>(base + layout.method),
+            patch,
+        })
+    }
+
+    pub(super) unsafe fn close(own: &Own) {
+        // a slot something else has written since is left as it is, as a Swap leaves an object
+        let _ = own.patch.restore(page);
+    }
+
+    /// The path computed by GMod's own method in this frame (the path at 1, the bot at 2, the
+    /// goal at 3, and at 4 the spec: no function, so GMod builds the cost of no generator),
+    /// priced by `cost`: whether it found the goal. The caller has held 1 to 3 to what the
+    /// method takes, so it raises nothing; what it refuses it says in the console, answering
+    /// nothing.
+    pub(super) unsafe fn search(
+        l: L,
+        engine: &Engine,
+        _path: *mut u8,
+        _bot: *mut u8,
+        _goal: *const [f32; 3],
+        cost: &mut NativeCost,
+    ) -> bool {
+        let mut search = Search::new(cost);
+        let running = Running(SEARCH.swap(&mut search, Relaxed));
+        let answers = (engine.own.method)(l);
+        drop(running);
+        if answers == 0 {
+            if cost.error.is_none() {
+                cost.error = Some("GMod's Path:Compute refused it (its console says why)".into());
+            }
+            return false;
+        }
+        (api().toboolean)(l, -1) != 0
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::Search;
+        use std::ptr::null_mut;
+
+        #[test]
+        fn test_claims_takes_the_first_cost_to_ask_and_no_other() {
+            let (first, other) = (0x1000 as *const u8, 0x2000 as *const u8);
+            let mut search = Search::new(null_mut());
+            assert!(search.claims(first));
+            assert!(!search.claims(other));
+            assert!(search.claims(first));
+        }
+    }
 }
 
 /// Our IPathCost: the vtable the engine calls through, then what pricing a link needs.
@@ -94,7 +305,7 @@ struct NativeCost {
     /// whether an area leaves by any laid sprint jump (0 unasked, 1 none, 2 some).
     area_fits: Vec<u8>,
     sprint_from: Vec<u8>,
-    /// The first error Lua gave: raised once the search is done.
+    /// The first error Lua gave, or the engine's refusal: raised once the search is done.
     error: Option<String>,
 }
 
@@ -533,20 +744,7 @@ unsafe extern "C-unwind" fn compute_path(l: L) -> c_int {
         sprint_from: Vec::new(),
         error: None,
     };
-    path.add(layout.computing)
-        .cast::<f32>()
-        .write_unaligned(1.0);
-    let found = (engine.compute)(path, bot, goal, &mut cost, 0.0, true);
-    path.add(layout.computing)
-        .cast::<f32>()
-        .write_unaligned(0.0);
-    let vtable = *(path as *const *const usize);
-    let after: unsafe extern "C" fn(*mut u8) = std::mem::transmute(*vtable.add(layout.after / 8));
-    after(path);
-    if field::<f32>(path, layout.doomed) != 0.0 {
-        let delete: unsafe extern "C" fn(*mut u8, c_int) = std::mem::transmute(*vtable);
-        delete(path, 1);
-    }
+    let found = gmod::search(l, engine, path, bot, goal, &mut cost);
     if let Some(error) = cost.error {
         raise_where(l, format!("ComputePath: {error}"));
     }

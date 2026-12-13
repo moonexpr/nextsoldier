@@ -233,9 +233,11 @@ under plain LuaJIT from the repository root: `luajit tests/lua/components_test.l
   `Release<X>Button`, `SetButtonScale`: pressed on a live server, carried by its commands,
   and walked on where its locomotion answers a run speed), and the native path cost reads a
   nav area directly (`path_cost.Direct`: 8691 links of a live search priced as the areas' own
-  Lua methods price them). `engine.ComputePath` does not bind there: GCC inlined
-  `Path::Compute` into GMod's Lua method, so it refuses saying so
-  (`engine.ComputePathRefused`) and a search is `Path:Compute` with that cost. Its offsets are read
+  Lua methods price them). `engine.ComputePath` binds there another way: GCC inlined
+  `Path::Compute` into GMod's Lua method, which builds its own cost, so the binding writes an
+  operator of ours into the one slot of that cost's vtable (a word of server.so's read-only
+  data, put back as the module closes) and calls GMod's method; a live search ends where
+  `Path:Compute` with the native cost does, and GMod's own generators run as before. Its offsets are read
   from one build (27328237), and the live smoke run
   (`.workbench/bin/run_srcds_smoke_linux.sh`) has run on that build alone.
 - A GMod update can move a checked offset, and the binding

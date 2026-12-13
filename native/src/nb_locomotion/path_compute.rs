@@ -15,7 +15,7 @@
 //!   ucomiss xmm6, [rdi + doomed]                                  deleted then, if Lua asked
 //!
 //! and its IPathCost's `operator()`, which reads a ladder's length at `ladder_length`.
-//! That is MSVC's build. GCC's has no `compute` to call (`INLINED`), and `read` refuses there.
+//! That is MSVC's build. GCC's has no `compute` to call: `path_compute_linux64` reads that one.
 //!
 //! A GMod update that moves any of these moves what is read, or refuses the binding of
 //! ComputePath alone; it never calls a stale address.
@@ -71,18 +71,8 @@ fn body<'a>(image: &'a Image) -> Result<(usize, &'a [u8]), String> {
     Ok((target, code))
 }
 
-/// Why linux64's build binds no ComputePath: GCC inlined `Path::Compute` into GMod's Lua method
-/// (the search, `NavAreaBuildPath`, is called from it and the path's segments filled in
-/// place), so no function takes a path, a bot, a goal and a cost of ours. A search there is
-/// GMod's `Path:Compute` priced by `path_cost`, which reads the areas directly.
-pub const INLINED: &str = "Path::Compute is inlined into GMod's Path:Compute in the linux64 \
-                           build: no function takes a cost of ours";
-
 /// The layout as the binary has it, or what it no longer holds.
 pub fn read(image: &Image) -> Result<ComputeLayout, String> {
-    if cfg!(engine = "linux64") {
-        return Err(INLINED.into());
-    }
     let (rva, code) = body(image)?;
     // mov edx, 1; lea rcx, [rip + path_type]; call get_userdata
     let lea = find(code, 0, &[0x48, 0x8D, 0x0D]).ok_or("no path type")?;
@@ -167,41 +157,6 @@ mod tests {
         assert_eq!(rel32_target(&back, 0x1000, 1, 5), Some(0xFF5));
     }
 
-    #[cfg(engine = "linux64")]
-    #[test]
-    fn test_read_refuses_linux64_saying_compute_is_inlined() {
-        let Some(binary) = crate::memory::image::ServerBinary::find() else {
-            return;
-        };
-        assert_eq!(read(&binary.image()), Err(INLINED.to_string()));
-    }
-
-    /// What `INLINED` says of server.so (build 27328237): GMod's Path:Compute (its body at
-    /// 0x10da040) sets the path computing and, before anything puts it back, calls the search
-    /// itself (`NavAreaBuildPath` at 0x10dcf00) with the cost on its own stack.
-    #[cfg(engine = "linux64")]
-    #[test]
-    fn test_the_servers_path_compute_calls_the_search_itself() {
-        let Some(binary) = crate::memory::image::ServerBinary::find() else {
-            return;
-        };
-        let image = binary.image();
-        let (body, search) = (0x10D_A040, 0x10D_CF00);
-        let code = image.code(body, 0x210).unwrap();
-        // mov dword [rbx + 0x5664], 1.0
-        let computing = [0xC7, 0x83, 0x64, 0x56, 0x00, 0x00, 0x00, 0x00, 0x80, 0x3F];
-        let set = find(code, 0, &computing).unwrap();
-        // lea rcx, [rbp - 0x50] (the cost), ..., call search
-        let cost = find(code, set, &[0x48, 0x8D, 0x4D, 0xB0]).unwrap();
-        let call = find(code, cost, &[0xE8]).unwrap();
-        let calls: Vec<usize> = (cost..code.len() - 5)
-            .filter(|&at| code[at] == 0xE8)
-            .filter_map(|at| rel32_target(code, body, at + 1, at + 5))
-            .collect();
-        assert!(calls.contains(&search), "{call:#x}: {calls:x?}");
-    }
-
-    #[cfg(not(engine = "linux64"))]
     #[test]
     fn test_read_holds_the_running_binary() {
         let Some(bytes) = crate::memory::image::server_dll() else {

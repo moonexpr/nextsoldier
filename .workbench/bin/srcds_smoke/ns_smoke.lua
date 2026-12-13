@@ -490,6 +490,82 @@ local function path_cost_check(origin)
 	local alone = Path("Follow")
 	local again = alone:Compute(bot, far:GetCenter(), cost)
 	say("path cost", "alone", tostring(again), "length", string.format("%.0f", alone:GetLength()))
+	-- engine.ComputePath: the engine's search priced in Rust, ending where those did
+	local compute = nextbot2.engine.ComputePath
+	if not compute then
+		say("FAIL", "path compute", tostring(nextbot2.engine.ComputePathRefused))
+		bot:Remove()
+		return
+	end
+	local spec = { jumpHeight = jump, deathDropHeight = drop }
+	local computed = Path("Follow")
+	local got = compute(computed, bot, far:GetCenter(), spec)
+	say("path compute", "found", tostring(got), "length", string.format("%.0f", computed:GetLength()),
+		"segments", tostring(#computed:GetAllSegments()), "of", tostring(#alone:GetAllSegments()),
+		"same", tostring(got == again and math.abs(computed:GetLength() - alone:GetLength()) < 0.01))
+	-- GMod's own Path:Compute after it: a Lua generator is still asked, and none still searches
+	links, off = 0, 0
+	local lua = Path("Follow")
+	local lua_found = lua:Compute(bot, far:GetCenter(), both)
+	local plain = Path("Follow")
+	local plain_found = plain:Compute(bot, far:GetCenter())
+	say("path compute", "generator after", tostring(lua_found), "links", tostring(links), "off", tostring(off),
+		"length", string.format("%.0f", lua:GetLength()),
+		"default", tostring(plain_found), string.format("%.0f", plain:GetLength()))
+	-- a search begun by Lua the cost called (a clearance asked of an area) is GMod's to price
+	local inner_links, inner_found, inner_length = 0, nil, 0
+	local clearance = { areas = {}, links = {} }
+	function clearance:Area(area)
+		if inner_found == nil then
+			local inner = Path("Follow")
+			inner_found = inner:Compute(bot, far:GetCenter(), function(...)
+				inner_links = inner_links + 1
+				return cost(...)
+			end)
+			inner_length = inner:GetLength()
+		end
+		return true
+	end
+	function clearance:Link() return true end
+	local outer = Path("Follow")
+	local outer_found = compute(outer, bot, far:GetCenter(),
+		{ jumpHeight = jump, deathDropHeight = drop, clearance = clearance })
+	say("path compute", "nested", tostring(inner_found), "links", tostring(inner_links),
+		"length", string.format("%.0f", inner_length),
+		"outer", tostring(outer_found), string.format("%.0f", outer:GetLength()))
+	-- the control: the same clearance with no search inside (the engine's search keeps its
+	-- state on the areas, so one begun inside another spoils the outer, whoever prices it)
+	local asked = 0
+	local open = { areas = {}, links = {} }
+	function open:Area() asked = asked + 1 return true end
+	function open:Link() return true end
+	local control = Path("Follow")
+	local control_found = compute(control, bot, far:GetCenter(),
+		{ jumpHeight = jump, deathDropHeight = drop, clearance = open })
+	say("path compute", "clearance alone", tostring(control_found), "asked", tostring(asked),
+		"length", string.format("%.0f", control:GetLength()))
+	local spoiled = Path("Follow")
+	local nested_lua = 0
+	local spoiled_found = spoiled:Compute(bot, far:GetCenter(), function(...)
+		if nested_lua == 0 then
+			nested_lua = 1
+			Path("Follow"):Compute(bot, far:GetCenter(), cost)
+		end
+		return cost(...)
+	end)
+	say("path compute", "GMod's own nested", tostring(spoiled_found), string.format("%.0f", spoiled:GetLength()))
+	-- what it refuses: no NextBot, a path already computing, an error in Lua it called
+	local ok, why = pcall(compute, Path("Follow"), game.GetWorld(), far:GetCenter(), spec)
+	say("path compute", "world", tostring(ok), tostring(why))
+	local broken = { areas = {}, links = {} }
+	function broken:Area() error("no clearance today") end
+	function broken:Link() return true end
+	ok, why = pcall(compute, Path("Follow"), bot, far:GetCenter(),
+		{ jumpHeight = jump, deathDropHeight = drop, clearance = broken })
+	say("path compute", "lua error", tostring(ok), tostring(why))
+	local last = Path("Follow")
+	say("path compute", "after errors", tostring(compute(last, bot, far:GetCenter(), spec)),
+		string.format("%.0f", last:GetLength()))
 	bot:Remove()
 	end) end)
 end

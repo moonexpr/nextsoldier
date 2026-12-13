@@ -9,6 +9,10 @@ pub mod flyer;
 pub mod group;
 pub mod nextbot_flight;
 pub mod node_routes;
+#[cfg(not(engine = "linux64"))]
+pub mod path_compute;
+#[cfg(engine = "linux64")]
+#[path = "path_compute_linux64.rs"]
 pub mod path_compute;
 #[cfg(engine_bound)]
 pub(crate) mod path_compute_bind;
