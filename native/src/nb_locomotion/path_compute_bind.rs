@@ -11,6 +11,12 @@
 //! link is the Lua cost's to price (`Path:Compute` with path_cost or its twin), refused here.
 //! `spec.annotations` (the annotations binding the bot) is read raw, as path_cost reads it: a
 //! closed area refused, a step into a factored one scaled.
+//! `spec.parts` (the props' parts, docs/navgenplus-obstacles-plan.md §3) is refused too: their
+//! rule judges a move out of an area by the link it was entered by, its parent in the search,
+//! which path_cost reads through the area's Lua methods, and here no area is a Lua value. Read
+//! as fields (`m_parent`, `m_parentHow`) it would need their offsets found in server.dll and
+//! held live against `GetParent`/`GetParentHow` (§ step 4); until then a compute with parts is
+//! path_cost's (base_nextbot2's NativePathSpec gives none).
 //! As GMod's own method does, it refuses a path already computing, marks it computing, calls the
 //! path's method after, and deletes it then where Lua deleted it meanwhile.
 //!
@@ -649,6 +655,13 @@ unsafe extern "C-unwind" fn compute_path(l: L) -> c_int {
     let goal = (engine.get_vector)(3);
     if goal.is_null() {
         raise_where(l, "ComputePath: argument 3 is not a Vector".into());
+    }
+    if spec_kind(l, 4, c"parts") != TNIL {
+        raise_where(
+            l,
+            "ComputePath: spec.parts reads each area's parent: price it with path_cost or its twin"
+                .into(),
+        );
     }
     for name in [c"cost", c"extra"] {
         if spec_kind(l, 4, name) != TNIL {

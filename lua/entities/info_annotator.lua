@@ -85,7 +85,14 @@ function ENT:Drop (spec)
 	return note
 end
 
--- What binds bot, as one told { version, closed, factors, must }.
+-- The props' parts a host judges (nextbot2.world.annotations' SetParts), told every bot; nil,
+-- nil clears them.
+function ENT:SetParts (parts, component) self.annotations:SetParts (parts, component) end
+
+-- RemoveByName(name) -> how many of its annotations named name it removed (the Remove input's, for Lua).
+function ENT:RemoveByName (name) return self.annotations:RemoveByName (name) end
+
+-- What binds bot, as one told { version, closed, factors, must, parts, component }.
 function ENT:BriefBot (bot)
 	local host = nextbot2.host and nextbot2.host.current
 	local team = host and host:TeamOf (bot) or bot:Team ()
