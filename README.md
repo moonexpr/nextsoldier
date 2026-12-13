@@ -226,7 +226,10 @@ under plain LuaJIT from the repository root: `luajit tests/lua/components_test.l
   components have answered from Lua on a live server (the smoke run); no
   CLuaNextBotPlayer with its own intention has run on one yet ([ARCHITECTURE §1.1](docs/ARCHITECTURE.md#11-adopting-the-cluanextbotplayer)).
 - On linux64 a NextBot's vision and body bind (`engine.Components`, `NextBotVision`,
-  `NextBotBody`, a bot player's `"locomotion"`, `"body"` and `"vision"` actors); a flyer's physics, a bot
+  `NextBotBody`, a bot player's `"locomotion"`, `"body"` and `"vision"` actors), and a flyer's
+  physics (`engine.AdoptFlight`'s reads of and pushes on `vphysics.so`'s `CPhysicsObject`, held
+  on a live server to GMod's own `PhysObj` methods, an order flown; `nextbot_cscanner` itself
+  has not run there); a bot
   player's keys, and the native `Path:Compute` and area costs are not ported:
   each refuses saying so. Its offsets are read
   from one build (27328237), and the live smoke run

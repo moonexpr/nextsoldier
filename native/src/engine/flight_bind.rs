@@ -3,6 +3,7 @@
 //! physics object itself (`engine::physics`); and a map's routes for it, `engine.NodeRoutes`
 //! (`nb_locomotion::node_routes`).
 
+use crate::engine::module;
 use crate::engine::physics::PhysicsObject;
 use crate::engine::trace::Ray;
 use crate::engine::world::Engine;
@@ -285,7 +286,7 @@ unsafe extern "C-unwind" fn flight_set_routes(l: L) -> c_int {
 /// the last: at its think the velocity it wants (toward the engine's steering, else its order
 /// along its course, facing the engine's face, else `look`, else its way; its fall held less when
 /// `alarmed`), then its push, added to `phys` (the bot's physics object, valid). Refused, saying
-/// why, where the engine's traces or `vphysics.dll` are not bound, or `phys` is not a PhysObj.
+/// why, where the engine's traces or vphysics are not bound, or `phys` is not a PhysObj.
 unsafe extern "C-unwind" fn flight_update(l: L) -> c_int {
     let b = binding();
     let engine = match &b.world {
@@ -297,7 +298,7 @@ unsafe extern "C-unwind" fn flight_update(l: L) -> c_int {
             Ok(object) => object,
             Err(why) => raise_where(l, why),
         },
-        Err(why) => raise_where(l, format!("vphysics.dll is not bound: {why}")),
+        Err(why) => raise_where(l, format!("{} is not bound: {why}", module::VPHYSICS)),
     };
     if l.type_of(3) != TNUMBER || l.type_of(4) != TNUMBER {
         raise_where(l, "now and dt are not numbers".into());
@@ -358,7 +359,7 @@ unsafe extern "C-unwind" fn flight_read(l: L) -> c_int {
             Ok(object) => object,
             Err(why) => raise_where(l, why),
         },
-        Err(why) => raise_where(l, format!("vphysics.dll is not bound: {why}")),
+        Err(why) => raise_where(l, format!("{} is not bound: {why}", module::VPHYSICS)),
     };
     let (pos, angles) = object.position();
     let (velocity, angular) = object.velocity();

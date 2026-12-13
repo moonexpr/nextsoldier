@@ -302,6 +302,66 @@ local function player_actors(engine)
 	end)
 end
 
+-- A physics flyer: a bot's locomotion adopted (engine.AdoptFlight), its box made a physics
+-- object, then the binary's reads of that object held to GMod's own PhysObj methods (the largest
+-- difference of position, angles, velocity and angular velocity, while it moves and spins), and
+-- an order flown for three seconds: how far it was from the point and how far it is.
+local function flight_check(engine, at)
+	local bot = spawn(at)
+	local mins, maxs = Vector(-16, -16, -16), Vector(16, 16, 16)
+	local flight = engine.AdoptFlight(bot, {
+		speed = 200, hover = 72, mins = mins, maxs = maxs, draws = { 0.1, 0.4, 0.6, 0.9 },
+		at = bot:GetPos(), yaw = bot:GetAngles().y, now = CurTime(),
+		gravity = -physenv.GetGravity().z,
+	})
+	bot:PhysicsInitBox(mins, maxs)
+	bot:SetMoveType(MOVETYPE_VPHYSICS)
+	bot:SetSolid(SOLID_BBOX)
+	local phys = bot:GetPhysicsObject()
+	if not IsValid(phys) then error("no physics object for its box") end
+	phys:Wake()
+	phys:SetVelocity(Vector(30, -20, 10))
+	phys:AddAngleVelocity(Vector(5, 15, -25))
+	local function off(a, b) return math.max(math.abs(a.x - b.x), math.abs(a.y - b.y), math.abs(a.z - b.z)) end
+	local function reads()
+		local pos, angles, velocity, spin = flight:Read(phys)
+		local ours = phys:GetAngles()
+		return string.format("%.3f %.3f %.3f %.3f", off(pos, phys:GetPos()),
+			off(angles, Vector(ours.p, ours.y, ours.r)), off(velocity, phys:GetVelocity()),
+			off(spin, phys:GetAngleVelocity()))
+	end
+	say("flight", "read at rest", reads(), "velocity", tostring(phys:GetVelocity()))
+	local ok, why = pcall(flight.Read, flight, bot)
+	say("flight", "an entity for a PhysObj", tostring(ok), tostring(why))
+	local goal = at + Vector(0, 300, 0)
+	local updates = 0
+	timer.Simple(0.5, function() try("flight order", function()
+		say("flight", "read moving", reads(), "velocity", tostring(phys:GetVelocity()))
+		flight:FlyTo(goal)
+		local order, point = flight:Order()
+		say("flight", "order", tostring(order), tostring(point))
+		local from = phys:GetPos():Distance(goal)
+		hook.Add("Think", "ns_smoke_flight", function()
+			if not (IsValid(bot) and IsValid(phys)) then return end
+			local flown, err = pcall(flight.Update, flight, phys, CurTime(), FrameTime())
+			if not flown then
+				say("FAIL", "flight update", tostring(err))
+				hook.Remove("Think", "ns_smoke_flight")
+				return
+			end
+			updates = updates + 1
+		end)
+		timer.Simple(3, function() try("flight flown", function()
+			hook.Remove("Think", "ns_smoke_flight")
+			say("flight", "flown", string.format("from %.1f to %.1f in %d updates", from,
+				phys:GetPos():Distance(goal), updates), "read", reads(),
+				"velocity", tostring(phys:GetVelocity()), "want", tostring((flight:Desired())),
+				"asleep", tostring(phys:IsAsleep()))
+			bot:Remove()
+		end) end)
+	end) end)
+end
+
 local function run()
 	-- NextBot2's engine first, then the soldier's kinds added to it through its interface
 	local ok = try("require nextbot2", require, "nextbot2")
@@ -348,6 +408,9 @@ local function run()
 		d:Remove()
 		timer.Simple(1, function() say("components", "removed", tostring(IsValid(d))) end)
 	end)
+	-- F: a physics flyer
+	say("stage", "flight check")
+	try("flight check", flight_check, engine, origin + Vector(300, 300, 150))
 	local probe = engine.EventProbe and engine.EventProbe({ heard = {} })
 	if not probe then say("FAIL", "no EventProbe: not the probe build") end
 
