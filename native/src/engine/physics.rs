@@ -6,17 +6,14 @@
 //! physics environment's objects, which this does not reach. Its vtable must lie in
 //! `vphysics.dll` before any slot is called.
 
+use crate::engine::module::{self, Library};
 use crate::memory::physics_layout::{
     holds_userdata_block, ADD_VELOCITY, GET_POSITION, GET_VELOCITY, PHYSICS_OBJECT_SLOTS,
     PHYSOBJ_TYPE, TYPE_AT, WAKE,
 };
 use crate::nb_player::component::Vector;
 use foundation::lua::L;
-use std::ffi::{c_char, c_int, c_void};
-
-extern "system" {
-    fn GetModuleHandleA(name: *const c_char) -> *mut c_void;
-}
+use std::ffi::c_int;
 
 /// `vphysics.dll` where it is mapped, which every physics object's vtable lies in.
 #[derive(Clone, Copy, Debug)]
@@ -27,16 +24,11 @@ pub(crate) struct Physics {
 
 /// Finds `vphysics.dll`; the reason when it cannot.
 pub(crate) unsafe fn open() -> Result<Physics, String> {
-    let module = GetModuleHandleA(c"vphysics.dll".as_ptr());
-    if module.is_null() {
-        return Err("vphysics.dll is not loaded".into());
-    }
-    let base = module.cast::<u8>();
-    let pe = *base.add(0x3C).cast::<u32>() as usize;
-    let size = *base.add(pe + 24 + 56).cast::<u32>() as usize;
+    nextbot2_api::memory::platform::ported("a flyer's physics")?;
+    let library = Library::find(module::VPHYSICS)?;
     Ok(Physics {
-        start: base as usize,
-        end: base as usize + size,
+        start: library.base,
+        end: library.end,
     })
 }
 
@@ -83,7 +75,7 @@ impl PhysicsObject {
     /// The object live, on the engine's thread.
     pub(crate) unsafe fn position(self) -> (Vector, [f32; 3]) {
         let (mut pos, mut angles) = ([0f32; 3], [0f32; 3]);
-        let get: unsafe extern "win64" fn(usize, *mut [f32; 3], *mut [f32; 3]) =
+        let get: unsafe extern "C" fn(usize, *mut [f32; 3], *mut [f32; 3]) =
             slot(self.0, GET_POSITION);
         get(self.0, &mut pos, &mut angles);
         (Vector(pos), angles)
@@ -95,7 +87,7 @@ impl PhysicsObject {
     /// As `position`.
     pub(crate) unsafe fn velocity(self) -> (Vector, Vector) {
         let (mut linear, mut angular) = ([0f32; 3], [0f32; 3]);
-        let get: unsafe extern "win64" fn(usize, *mut [f32; 3], *mut [f32; 3]) =
+        let get: unsafe extern "C" fn(usize, *mut [f32; 3], *mut [f32; 3]) =
             slot(self.0, GET_VELOCITY);
         get(self.0, &mut linear, &mut angular);
         (Vector(linear), Vector(angular))
@@ -106,7 +98,7 @@ impl PhysicsObject {
     /// # Safety
     /// As `position`.
     pub(crate) unsafe fn add_velocity(self, linear: Vector, angular: Vector) {
-        let add: unsafe extern "win64" fn(usize, *const [f32; 3], *const [f32; 3]) =
+        let add: unsafe extern "C" fn(usize, *const [f32; 3], *const [f32; 3]) =
             slot(self.0, ADD_VELOCITY);
         add(self.0, &linear.0, &angular.0);
     }
@@ -116,7 +108,7 @@ impl PhysicsObject {
     /// # Safety
     /// As `position`.
     pub(crate) unsafe fn wake(self) {
-        let wake: unsafe extern "win64" fn(usize) = slot(self.0, WAKE);
+        let wake: unsafe extern "C" fn(usize) = slot(self.0, WAKE);
         wake(self.0);
     }
 }

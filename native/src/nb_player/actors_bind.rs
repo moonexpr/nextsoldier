@@ -22,6 +22,7 @@ use crate::memory::layout::{COMPONENT_INTERVAL, PLAYER_INEXTBOT_OFFSET};
 use crate::nb_player::actors::{self, Kind, Shape, Slot, KINDS};
 use crate::nb_player::component::{self, Actor, Call, Entity, Reply, Returned, Vector, Want};
 use foundation::lua::{api, push_str, raise_where, string_at, L, TFUNCTION, TNIL, TNUMBER, TTABLE};
+use nextbot2_api::memory::platform::{self, Destructors};
 use std::collections::HashMap;
 use std::ffi::{c_char, c_int, CStr};
 use std::rc::Rc;
@@ -96,6 +97,9 @@ pub(crate) fn read(image: &Image, base: u64) -> Actors {
     });
     let mut npc_vtable = [0; 3];
     let npc_tables = KINDS.map(|kind| {
+        if let Some(why) = kind.unverified() {
+            return Err(why.to_string());
+        }
         let (class, slots) = kind.npc().ok_or("a CLuaNextBot has no class read for it")?;
         let found = image
             .vtables(class)
@@ -178,7 +182,7 @@ fn slot_of(index: usize) -> &'static Slot {
 /// to it.
 unsafe fn base_slot(slot: &Slot, this: usize) -> usize {
     match binding().actors.borrow().entries.get(&this) {
-        Some(entry) => entry.base[slot.index],
+        Some(entry) => entry.base[slot.place()],
         None => unreachable!("a hook is called only on a component taken by an actor"),
     }
 }
@@ -357,7 +361,7 @@ unsafe fn push_number(l: L, n: f64) {
     (api().pushnumber)(l, n);
 }
 
-unsafe extern "win64" fn void<const I: usize>(this: usize) {
+unsafe extern "C" fn void<const I: usize>(this: usize) {
     let slot = slot_of(I);
     let call = if slot.index == actors::UPDATE {
         // what INextBot::Update computed for the component
@@ -366,64 +370,61 @@ unsafe extern "win64" fn void<const I: usize>(this: usize) {
         Call::Nothing
     };
     let own = || {
-        let own: unsafe extern "win64" fn(usize) = std::mem::transmute(base_slot(slot, this));
+        let own: unsafe extern "C" fn(usize) = std::mem::transmute(base_slot(slot, this));
         own(this)
     };
     answer(slot, || dispatch::<()>(this, slot, call), own)
 }
 
-unsafe extern "win64" fn boolean<const I: usize>(this: usize) -> bool {
+unsafe extern "C" fn boolean<const I: usize>(this: usize) -> bool {
     let slot = slot_of(I);
     let own = || {
-        let own: unsafe extern "win64" fn(usize) -> bool =
-            std::mem::transmute(base_slot(slot, this));
+        let own: unsafe extern "C" fn(usize) -> bool = std::mem::transmute(base_slot(slot, this));
         own(this)
     };
     answer(slot, || dispatch(this, slot, Call::Nothing), own)
 }
 
-unsafe extern "win64" fn float<const I: usize>(this: usize) -> f32 {
+unsafe extern "C" fn float<const I: usize>(this: usize) -> f32 {
     let slot = slot_of(I);
     let own = || {
-        let own: unsafe extern "win64" fn(usize) -> f32 =
-            std::mem::transmute(base_slot(slot, this));
+        let own: unsafe extern "C" fn(usize) -> f32 = std::mem::transmute(base_slot(slot, this));
         own(this)
     };
     answer(slot, || dispatch(this, slot, Call::Nothing), own)
 }
 
-unsafe extern "win64" fn int<const I: usize>(this: usize) -> i32 {
+unsafe extern "C" fn int<const I: usize>(this: usize) -> i32 {
     let slot = slot_of(I);
     let own = || {
-        let own: unsafe extern "win64" fn(usize) -> i32 =
-            std::mem::transmute(base_slot(slot, this));
+        let own: unsafe extern "C" fn(usize) -> i32 = std::mem::transmute(base_slot(slot, this));
         own(this)
     };
     answer(slot, || dispatch(this, slot, Call::Nothing), own)
 }
 
-unsafe extern "win64" fn void_float<const I: usize>(this: usize, value: f32) {
+unsafe extern "C" fn void_float<const I: usize>(this: usize, value: f32) {
     let slot = slot_of(I);
     let own = || {
-        let own: unsafe extern "win64" fn(usize, f32) = std::mem::transmute(base_slot(slot, this));
+        let own: unsafe extern "C" fn(usize, f32) = std::mem::transmute(base_slot(slot, this));
         own(this, value)
     };
     answer(slot, || dispatch::<()>(this, slot, Call::Float(value)), own)
 }
 
-unsafe extern "win64" fn void_int<const I: usize>(this: usize, value: i32) {
+unsafe extern "C" fn void_int<const I: usize>(this: usize, value: i32) {
     let slot = slot_of(I);
     let own = || {
-        let own: unsafe extern "win64" fn(usize, i32) = std::mem::transmute(base_slot(slot, this));
+        let own: unsafe extern "C" fn(usize, i32) = std::mem::transmute(base_slot(slot, this));
         own(this, value)
     };
     answer(slot, || dispatch::<()>(this, slot, Call::Int(value)), own)
 }
 
-unsafe extern "win64" fn void_vector<const I: usize>(this: usize, at: *const [f32; 3]) {
+unsafe extern "C" fn void_vector<const I: usize>(this: usize, at: *const [f32; 3]) {
     let slot = slot_of(I);
     let own = || {
-        let own: unsafe extern "win64" fn(usize, *const [f32; 3]) =
+        let own: unsafe extern "C" fn(usize, *const [f32; 3]) =
             std::mem::transmute(base_slot(slot, this));
         own(this, at)
     };
@@ -434,14 +435,14 @@ unsafe extern "win64" fn void_vector<const I: usize>(this: usize, at: *const [f3
     )
 }
 
-unsafe extern "win64" fn void_vector_float<const I: usize>(
+unsafe extern "C" fn void_vector_float<const I: usize>(
     this: usize,
     at: *const [f32; 3],
     value: f32,
 ) {
     let slot = slot_of(I);
     let own = || {
-        let own: unsafe extern "win64" fn(usize, *const [f32; 3], f32) =
+        let own: unsafe extern "C" fn(usize, *const [f32; 3], f32) =
             std::mem::transmute(base_slot(slot, this));
         own(this, at, value)
     };
@@ -452,10 +453,10 @@ unsafe extern "win64" fn void_vector_float<const I: usize>(
     )
 }
 
-unsafe extern "win64" fn bool_vector<const I: usize>(this: usize, at: *const [f32; 3]) -> bool {
+unsafe extern "C" fn bool_vector<const I: usize>(this: usize, at: *const [f32; 3]) -> bool {
     let slot = slot_of(I);
     let own = || {
-        let own: unsafe extern "win64" fn(usize, *const [f32; 3]) -> bool =
+        let own: unsafe extern "C" fn(usize, *const [f32; 3]) -> bool =
             std::mem::transmute(base_slot(slot, this));
         own(this, at)
     };
@@ -468,14 +469,10 @@ unsafe extern "win64" fn bool_vector<const I: usize>(this: usize, at: *const [f3
 
 /// One entity, and a pointer after it that an actor is not told (`visibleSpot`), passed on as
 /// it came: a slot without it ignores the register.
-unsafe extern "win64" fn bool_entity<const I: usize>(
-    this: usize,
-    entity: usize,
-    extra: usize,
-) -> bool {
+unsafe extern "C" fn bool_entity<const I: usize>(this: usize, entity: usize, extra: usize) -> bool {
     let slot = slot_of(I);
     let own = || {
-        let own: unsafe extern "win64" fn(usize, usize, usize) -> bool =
+        let own: unsafe extern "C" fn(usize, usize, usize) -> bool =
             std::mem::transmute(base_slot(slot, this));
         own(this, entity, extra)
     };
@@ -486,14 +483,14 @@ unsafe extern "win64" fn bool_entity<const I: usize>(
     )
 }
 
-unsafe extern "win64" fn bool_entity_int<const I: usize>(
+unsafe extern "C" fn bool_entity_int<const I: usize>(
     this: usize,
     entity: usize,
     value: i32,
 ) -> bool {
     let slot = slot_of(I);
     let own = || {
-        let own: unsafe extern "win64" fn(usize, usize, i32) -> bool =
+        let own: unsafe extern "C" fn(usize, usize, i32) -> bool =
             std::mem::transmute(base_slot(slot, this));
         own(this, entity, value)
     };
@@ -504,30 +501,30 @@ unsafe extern "win64" fn bool_entity_int<const I: usize>(
     )
 }
 
-unsafe extern "win64" fn bool_int_int<const I: usize>(this: usize, a: i32, b: u32) -> bool {
+unsafe extern "C" fn bool_int_int<const I: usize>(this: usize, a: i32, b: u32) -> bool {
     let slot = slot_of(I);
     let own = || {
-        let own: unsafe extern "win64" fn(usize, i32, u32) -> bool =
+        let own: unsafe extern "C" fn(usize, i32, u32) -> bool =
             std::mem::transmute(base_slot(slot, this));
         own(this, a, b)
     };
     answer(slot, || dispatch(this, slot, Call::IntUint(a, b)), own)
 }
 
-unsafe extern "win64" fn bool_int<const I: usize>(this: usize, value: i32) -> bool {
+unsafe extern "C" fn bool_int<const I: usize>(this: usize, value: i32) -> bool {
     let slot = slot_of(I);
     let own = || {
-        let own: unsafe extern "win64" fn(usize, i32) -> bool =
+        let own: unsafe extern "C" fn(usize, i32) -> bool =
             std::mem::transmute(base_slot(slot, this));
         own(this, value)
     };
     answer(slot, || dispatch(this, slot, Call::Int(value)), own)
 }
 
-unsafe extern "win64" fn float_int<const I: usize>(this: usize, value: i32) -> f32 {
+unsafe extern "C" fn float_int<const I: usize>(this: usize, value: i32) -> f32 {
     let slot = slot_of(I);
     let own = || {
-        let own: unsafe extern "win64" fn(usize, i32) -> f32 =
+        let own: unsafe extern "C" fn(usize, i32) -> f32 =
             std::mem::transmute(base_slot(slot, this));
         own(this, value)
     };
@@ -551,7 +548,7 @@ unsafe fn reason_at<'a>(reason: *const c_char) -> Option<&'a CStr> {
     (!reason.is_null()).then(|| CStr::from_ptr(reason))
 }
 
-unsafe extern "win64" fn aim_entity<const I: usize>(
+unsafe extern "C" fn aim_entity<const I: usize>(
     this: usize,
     subject: usize,
     priority: i32,
@@ -567,14 +564,14 @@ unsafe extern "win64" fn aim_entity<const I: usize>(
         reason_at(reason),
     );
     let own = || {
-        let own: unsafe extern "win64" fn(usize, usize, i32, f32, usize, *const c_char) =
+        let own: unsafe extern "C" fn(usize, usize, i32, f32, usize, *const c_char) =
             std::mem::transmute(base_slot(slot, this));
         own(this, subject, priority, duration, reply, reason)
     };
     answer(slot, || dispatch::<()>(this, slot, call), own)
 }
 
-unsafe extern "win64" fn aim_vector<const I: usize>(
+unsafe extern "C" fn aim_vector<const I: usize>(
     this: usize,
     at: *const [f32; 3],
     priority: i32,
@@ -585,7 +582,7 @@ unsafe extern "win64" fn aim_vector<const I: usize>(
     let slot = slot_of(I);
     let call = Call::AimVector(Vector(*at), priority, duration, reason_at(reason));
     let own = || {
-        let own: unsafe extern "win64" fn(usize, *const [f32; 3], i32, f32, usize, *const c_char) =
+        let own: unsafe extern "C" fn(usize, *const [f32; 3], i32, f32, usize, *const c_char) =
             std::mem::transmute(base_slot(slot, this));
         own(this, at, priority, duration, reply, reason)
     };
@@ -626,22 +623,38 @@ const HOOKS: [fn() -> usize; 71] = hooks!(
 );
 const _: () = assert!(HOOKS.len() == actors::SLOTS.len());
 
+/// The hooks of the slots `planned`, each at its place in the component's vtable.
+fn hooks_for(planned: &[&'static Slot]) -> Vec<(usize, usize)> {
+    let hooked = |slot: &&'static Slot| {
+        let at = actors::SLOTS.iter().position(|s| s == *slot)?;
+        Some((slot.place(), HOOKS[at]()))
+    };
+    planned.iter().filter_map(hooked).collect()
+}
+
+/// An actor's vtable for a component whose class's own is at `class_vtable`: `composed`
+/// with our destructor over the class's, behind the words the class's has before its slots.
+unsafe fn actor_vtable(class_vtable: usize, mut composed: Box<[usize]>) -> Box<[usize]> {
+    nextbot2_api::install_destructor!(composed, destructor, usize);
+    platform::headed(class_vtable, &composed)
+}
+
 /// The component is being destroyed (~INextBot deletes its components): its actor goes, and
-/// its own destructor runs.
-unsafe extern "win64" fn destructor(this: usize, flags: u32) -> usize {
+/// its own destructor runs, freeing it when `flags` says so.
+unsafe fn destructor(this: usize, flags: u32) -> usize {
     let b = binding();
     let own = b
         .actors
         .borrow()
         .entries
         .get(&this)
-        .map(|entry| entry.base[actors::DESTRUCTOR]);
+        .map(|entry| Destructors::of(&entry.base));
     guard("actor destructor", || release(b, this), || ());
     let Some(own) = own else {
         unreachable!("a destructor hook is called only on a component taken by an actor")
     };
-    let destroy: unsafe extern "win64" fn(usize, u32) -> usize = std::mem::transmute(own);
-    destroy(this, flags)
+    own.run(this, flags);
+    this
 }
 
 /// The component at `this` is its own again, its Lua table and player let go.
@@ -720,7 +733,7 @@ unsafe fn component_at(l: L) -> (usize, usize, Kind) {
         );
     }
     let nextbot = entity + PLAYER_INEXTBOT_OFFSET;
-    let get: unsafe extern "win64" fn(usize) -> usize =
+    let get: unsafe extern "C" fn(usize) -> usize =
         std::mem::transmute(*(*(nextbot as *const *const usize)).add(kind.accessor()));
     let component = get(nextbot);
     let vtable = if component == 0 {
@@ -732,7 +745,7 @@ unsafe fn component_at(l: L) -> (usize, usize, Kind) {
     let ours = actors
         .entries
         .get(&component)
-        .is_some_and(|e| e.vtable.as_ptr() as usize == vtable);
+        .is_some_and(|e| platform::first_slot(&e.vtable) == vtable);
     let plain = vtable == actors.vtable[kind.index()];
     drop(actors);
     if !plain && !ours {
@@ -775,17 +788,7 @@ pub(crate) unsafe extern "C-unwind" fn actor(l: L) -> c_int {
         (api.settop)(l, 3);
         defined
     });
-    let mut hooks: Vec<(usize, usize)> = planned
-        .iter()
-        .map(|slot| {
-            let at = actors::SLOTS
-                .iter()
-                .position(|s| s == *slot)
-                .unwrap_or_default();
-            (slot.index, HOOKS[at]())
-        })
-        .collect();
-    hooks.push((actors::DESTRUCTOR, destructor as *const () as usize));
+    let hooks = hooks_for(&planned);
     let composed = match &b.actors.borrow().tables[kind.index()] {
         Ok(table) => actors::compose(kind, table, &hooks).map(|vtable| (vtable, table.clone())),
         Err(_) => None,
@@ -794,6 +797,7 @@ pub(crate) unsafe extern "C-unwind" fn actor(l: L) -> c_int {
         raise_where(l, format!("{}'s vtable is not as read", kind.class()))
     };
     let restore = b.actors.borrow().vtable[kind.index()];
+    let vtable = actor_vtable(restore, vtable);
     let id = {
         let mut actors = b.actors.borrow_mut();
         actors.free_ids.pop().unwrap_or_else(|| {
@@ -808,7 +812,7 @@ pub(crate) unsafe extern "C-unwind" fn actor(l: L) -> c_int {
     (api.rawseti)(l, -2, id as c_int * 2 + 1);
     (api.settop)(l, 3);
     let names: Vec<&'static str> = planned.iter().map(|s| s.name).collect();
-    *(component as *mut usize) = vtable.as_ptr() as usize;
+    *(component as *mut usize) = platform::first_slot(&vtable);
     b.actors.borrow_mut().entries.insert(
         component,
         Entry {
@@ -862,7 +866,7 @@ pub(crate) unsafe fn adopt(
         .borrow()
         .entries
         .get(&component)
-        .is_some_and(|e| e.vtable.as_ptr() as usize == vtable);
+        .is_some_and(|e| platform::first_slot(&e.vtable) == vtable);
     if vtable != restore && !ours {
         return Err(format!(
             "the bot's {} is not a plain {}",
@@ -872,22 +876,13 @@ pub(crate) unsafe fn adopt(
     }
     release(b, component);
     let planned = actors::plan(kind, |name| actor.answers(name));
-    let mut hooks: Vec<(usize, usize)> = planned
-        .iter()
-        .map(|slot| {
-            let at = actors::SLOTS
-                .iter()
-                .position(|s| s == *slot)
-                .unwrap_or_default();
-            (slot.index, HOOKS[at]())
-        })
-        .collect();
-    hooks.push((actors::DESTRUCTOR, destructor as *const () as usize));
+    let hooks = hooks_for(&planned);
     let (_, slots) = kind.npc().ok_or("a CLuaNextBot has no class read for it")?;
     let composed = actors::compose_over(&base, slots, &hooks)
         .ok_or_else(|| format!("{}'s vtable is not as read", kind.npc_class_name()))?;
     let names: Vec<&'static str> = planned.iter().map(|s| s.name).collect();
-    *(component as *mut usize) = composed.as_ptr() as usize;
+    let composed = actor_vtable(restore, composed);
+    *(component as *mut usize) = platform::first_slot(&composed);
     b.actors.borrow_mut().entries.insert(
         component,
         Entry {
@@ -911,7 +906,7 @@ pub(crate) unsafe fn adopt(
 /// `entity` must be a live NextBot player (`binding().player_vtable`), on Lua's thread.
 pub(crate) unsafe fn player_component(entity: usize, kind: Kind) -> usize {
     let nextbot = entity + PLAYER_INEXTBOT_OFFSET;
-    let get: unsafe extern "win64" fn(usize) -> usize =
+    let get: unsafe extern "C" fn(usize) -> usize =
         std::mem::transmute(*(*(nextbot as *const *const usize)).add(kind.accessor()));
     get(nextbot)
 }
@@ -951,7 +946,7 @@ pub(crate) unsafe fn adopt_player(
         .borrow()
         .entries
         .get(&component)
-        .is_some_and(|e| e.vtable.as_ptr() as usize == vtable);
+        .is_some_and(|e| platform::first_slot(&e.vtable) == vtable);
     if vtable != restore && !ours {
         return Err(format!(
             "the bot player's {} is not a plain {}",
@@ -961,21 +956,12 @@ pub(crate) unsafe fn adopt_player(
     }
     release(b, component);
     let planned = actors::plan(kind, |name| actor.answers(name));
-    let mut hooks: Vec<(usize, usize)> = planned
-        .iter()
-        .map(|slot| {
-            let at = actors::SLOTS
-                .iter()
-                .position(|s| s == *slot)
-                .unwrap_or_default();
-            (slot.index, HOOKS[at]())
-        })
-        .collect();
-    hooks.push((actors::DESTRUCTOR, destructor as *const () as usize));
+    let hooks = hooks_for(&planned);
     let composed = actors::compose(kind, &base, &hooks)
         .ok_or_else(|| format!("{}'s vtable is not as read", kind.class()))?;
     let names: Vec<&'static str> = planned.iter().map(|s| s.name).collect();
-    *(component as *mut usize) = composed.as_ptr() as usize;
+    let composed = actor_vtable(restore, composed);
+    *(component as *mut usize) = platform::first_slot(&composed);
     b.actors.borrow_mut().entries.insert(
         component,
         Entry {

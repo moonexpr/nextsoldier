@@ -3,11 +3,11 @@
 //! `locomotion`), and its components answering from Lua (`component`, `actors`).
 
 pub mod actors;
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(engine_bound)]
 pub(crate) mod actors_bind;
 pub mod component;
 pub mod drive;
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(engine_bound)]
 pub(crate) mod drive_bind;
 pub mod input;
 pub mod locomotion;

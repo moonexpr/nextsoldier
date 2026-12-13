@@ -171,6 +171,8 @@ fn flat_object(text: &str) -> Result<Vec<(String, usize)>, String> {
 mod tests {
     use super::*;
 
+    // the engine's 64-bit layout: a 32-bit build binds no engine and lays these out otherwise
+    #[cfg(target_pointer_width = "64")]
     #[test]
     fn test_compiled_is_the_engines_layout_and_holds() {
         let compiled = ActionLayout::COMPILED;
@@ -197,6 +199,8 @@ mod tests {
         );
     }
 
+    // the engine's 64-bit layout: a 32-bit build binds no engine and lays these out otherwise
+    #[cfg(target_pointer_width = "64")]
     #[test]
     fn test_with_gamedata_refuses_what_does_not_fit() {
         let refused = |text: &str| ActionLayout::with_gamedata(text).unwrap_err();

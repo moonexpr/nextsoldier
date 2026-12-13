@@ -1,0 +1,163 @@
+# The engine's layout as GMod's server has it, read from its binaries: a table per module, a row per
+# constant. A plain value is the same on both engines; `{ win64 = .., linux64 = .. }` is one
+# each (server.dll built by MSVC, server.so by GCC), with an optional `doc`. build.rs makes
+# each table the constants its module includes (layout/generate.rs).
+
+[layout]
+ACTION_CLASS = { win64 = ".?AV?$Action@VCLuaNextBot@@@@", linux64 = "6ActionI11CLuaNextBotE" }
+ROOT_CLASS = { win64 = ".?AVCLuaBehaviour@@", linux64 = "13CLuaBehaviour" }
+BOT_CLASS = { win64 = ".?AVCLuaNextBot@@", linux64 = "11CLuaNextBot" }
+INTENTION_CLASS = { win64 = ".?AVCLuaNextBotIntention@CLuaNextBot@@", linux64 = "N11CLuaNextBot20CLuaNextBotIntentionE" }
+ENTITY_LIST_CLASS = { win64 = ".?AVCGlobalEntityList@@", linux64 = "17CGlobalEntityList" }
+PLAYER_CLASS = { win64 = ".?AV?$NextBotPlayer@VCGMOD_Player@@@@", linux64 = "13NextBotPlayerI12CGMOD_PlayerE" }
+BASE_INTENTION_CLASS = { win64 = ".?AVIIntention@@", linux64 = "10IIntention" }
+BEHAVIOR_CLASS = { win64 = ".?AV?$Behavior@VCLuaNextBot@@@@", linux64 = "8BehaviorI11CLuaNextBotE" }
+
+# IHandleEntity::GetRefEHandle on every entity's primary vtable (`lea rax, [rcx+0x3FC]; ret`
+# in GMod's win64 server.dll, CBaseEntity's and every class's below it): an entity pointer's
+# handle, and so its index.
+ENTITY_REF_EHANDLE = { win64 = 2, linux64 = 3 }
+BASE_ENTITY_CLASS = { win64 = ".?AVCBaseEntity@@", linux64 = "11CBaseEntity" }
+
+# CBaseEntity's slots and field, checked by reach.rs against the Lua methods' calls.
+IS_ALIVE = { win64 = 66, linux64 = 67 }
+IS_PLAYER = { win64 = 81, linux64 = 82 }
+EYE_POSITION = { win64 = 132, linux64 = 133 }
+EYE_ANGLES = { win64 = 133, linux64 = 134 }
+ENTITY_TEAM = { win64 = 0x2A4, linux64 = 0x2D4 }
+# CBaseEntity::m_lifeState (a char, LIFE_ALIVE 0): what IsAlive reads (`cmp byte ptr [rcx+0x168],
+# 0; sete al; ret` on CBaseEntity, CGMOD_Player and the bot player), and where every SendProp of
+# it puts it. reach.rs holds IsAlive to it before the roster reads it as a field.
+ENTITY_LIFE_STATE = { win64 = 0x168, linux64 = 0x198 }
+# CBaseEntity::m_fFlags, whose FL_ONGROUND bit IsOnGround reads (`movzx edx, byte ptr [rbx+0x194];
+# and dl, 1`); m_iEFlags, whose EFL_DIRTY_ABSVELOCITY GetVelocity tests before it has
+# CalcAbsoluteVelocity bring m_vecAbsVelocity up to date and reads it. reach.rs holds both methods
+# to them, and finds CalcAbsoluteVelocity by GetVelocity's call.
+ENTITY_FLAGS = { win64 = 0x194, linux64 = 0x1C4 }
+
+ENTITY_EFLAGS = { win64 = 0x190, linux64 = 0x1C0 }
+
+ENTITY_ABS_VELOCITY = { win64 = 0x2D4, linux64 = 0x304 }
+# GMod's player classes, whose IsPlayer answers `mov al, 1; ret`: a real player and a bot player.
+GMOD_PLAYER_CLASS = { win64 = ".?AVCGMOD_Player@@", linux64 = "12CGMOD_Player" }
+
+# INextBot, at INEXTBOT_OFFSET in a CLuaNextBot. Its component getters, each making
+# its component the first time it is asked on a player and a CLuaNextBot's vision.
+INEXTBOT_OFFSET = { win64 = 0x2240, linux64 = 0x2258 }
+GET_BODY = { win64 = 49, linux64 = 50 }
+GET_INTENTION = { win64 = 50, linux64 = 51 }
+GET_VISION = { win64 = 51, linux64 = 52 }
+
+# The components' classes: IVision and IBody are what a bot player has, the CLua ones a
+# CLuaNextBot's. CLuaNextBotVision adds one slot, SetMaxVisionRange.
+VISION_CLASS = { win64 = ".?AVIVision@@", linux64 = "7IVision" }
+LUA_VISION_CLASS = { win64 = ".?AVCLuaNextBotVision@@", linux64 = "17CLuaNextBotVision" }
+BODY_CLASS = { win64 = ".?AVIBody@@", linux64 = "5IBody" }
+LUA_BODY_CLASS = { win64 = ".?AVCLuaNextBotBody@@", linux64 = "15CLuaNextBotBody" }
+
+LUA_LOCOMOTION_CLASS = { win64 = ".?AVCLuaLocomotion@@", linux64 = "14CLuaLocomotion", doc = "A CLuaNextBot's locomotion: GMod's own, a `NextBotGroundLocomotion` (111 slots, the first 103 `ILocomotion`'s), read from server.dll's RTTI." }
+KNOWN_CLASS = { win64 = ".?AVCKnownEntity@@", linux64 = "12CKnownEntity" }
+VISION_SLOTS = { win64 = 73, linux64 = 74 }
+LUA_VISION_SLOTS = { win64 = 74, linux64 = 75 }
+BODY_SLOTS = { win64 = 82, linux64 = 83 }
+LUA_LOCOMOTION_SLOTS = { win64 = 111, linux64 = 112 }
+KNOWN_SLOTS = { win64 = 20, linux64 = 21 }
+
+# IVision's slots, as the binary orders them: MSVC puts an overloaded virtual's overloads
+# together, last declared first, so each pair is the SDK header's reversed.
+VISION_PRIMARY_THREAT = { win64 = 48, linux64 = 49 }
+VISION_TIME_SINCE_VISIBLE = { win64 = 49, linux64 = 50 }
+VISION_CLOSEST_KNOWN_FILTER = { win64 = 50, linux64 = 53 }
+VISION_CLOSEST_KNOWN = { win64 = 51, linux64 = 51 }
+VISION_KNOWN_COUNT = { win64 = 52, linux64 = 52 }
+VISION_GET_KNOWN = { win64 = 53, linux64 = 54 }
+VISION_ADD_KNOWN = { win64 = 54, linux64 = 55 }
+VISION_FORGET = { win64 = 55, linux64 = 56 }
+VISION_FORGET_ALL = { win64 = 56, linux64 = 57 }
+VISION_MAX_RANGE = { win64 = 58, linux64 = 59 }
+VISION_MIN_RECOGNIZE = { win64 = 59, linux64 = 60 }
+VISION_ABLE_TO_SEE_POINT = { win64 = 60, linux64 = 62 }
+VISION_ABLE_TO_SEE = { win64 = 61, linux64 = 61 }
+VISION_IN_FOV = { win64 = 64, linux64 = 66 }
+VISION_IN_FOV_POINT = { win64 = 65, linux64 = 65 }
+VISION_DEFAULT_FOV = { win64 = 66, linux64 = 67 }
+VISION_FOV = { win64 = 67, linux64 = 68 }
+VISION_SET_FOV = { win64 = 68, linux64 = 69 }
+VISION_CLEAR_TO_POINT = { win64 = 69, linux64 = 70 }
+VISION_CLEAR_TO = { win64 = 70, linux64 = 71 }
+VISION_LOOKING_AT = { win64 = 71, linux64 = 73 }
+VISION_LOOKING_AT_POINT = { win64 = 72, linux64 = 72 }
+VISION_FOR_EACH_KNOWN = { win64 = 46, linux64 = 47 }
+
+VISION_SET_MAX_RANGE = { win64 = 73, linux64 = 74, doc = "CLuaNextBotVision's own: its range at VISION_RANGE, which slot 58 reads." }
+
+# CKnownEntity's slots, and its handle: the entity's index in its low 14 bits, its serial
+# above (CKnownEntity::GetEntity decodes it so).
+KNOWN_ENTITY = { win64 = 3, linux64 = 4 }
+KNOWN_POSITION = { win64 = 4, linux64 = 5 }
+
+KNOWN_POSITION_SEEN = { win64 = 5, linux64 = 6 }
+KNOWN_SINCE_KNOWN = { win64 = 8, linux64 = 9 }
+KNOWN_SINCE_BECAME_KNOWN = { win64 = 9, linux64 = 10 }
+KNOWN_VISIBLE_NOW = { win64 = 11, linux64 = 12 }
+KNOWN_VISIBLE_RECENTLY = { win64 = 12, linux64 = 13 }
+KNOWN_SINCE_BECAME_VISIBLE = { win64 = 13, linux64 = 14 }
+KNOWN_SINCE_SEEN = { win64 = 15, linux64 = 16 }
+KNOWN_EVER_VISIBLE = { win64 = 16, linux64 = 17 }
+
+# IBody's slots. Head aiming (49 to 57) is a stub in both of GMod's bodies, so a head is
+# ours (`body::look`); the rest is the engine's.
+BODY_EYE_POSITION = { win64 = 47, linux64 = 48 }
+BODY_VIEW_VECTOR = { win64 = 48, linux64 = 49 }
+BODY_AIM_HEAD = { win64 = 49, linux64 = 51 }
+BODY_HEAD_ON_TARGET = { win64 = 51, linux64 = 52 }
+BODY_HEAD_STEADY = { win64 = 52, linux64 = 53 }
+BODY_START_ACTIVITY = { win64 = 58, linux64 = 59 }
+BODY_ACTIVITY = { win64 = 60, linux64 = 61 }
+BODY_IS_ACTIVITY = { win64 = 61, linux64 = 62 }
+BODY_HULL_WIDTH = { win64 = 74, linux64 = 75 }
+BODY_HULL_HEIGHT = { win64 = 75, linux64 = 76 }
+BODY_STAND_HEIGHT = { win64 = 76, linux64 = 77 }
+BODY_CROUCH_HEIGHT = { win64 = 77, linux64 = 78 }
+BODY_HULL_MINS = { win64 = 78, linux64 = 79 }
+BODY_HULL_MAXS = { win64 = 79, linux64 = 80 }
+BODY_SOLID_MASK = { win64 = 80, linux64 = 81 }
+BODY_COLLISION_GROUP = { win64 = 81, linux64 = 82 }
+
+# CLuaNextBotIntention: slot FIRST_CONTAINED is `mov rax, [rcx + 0x28]; ret`.
+FIRST_CONTAINED = { win64 = 1, linux64 = 2 }
+NEXT_CONTAINED = { win64 = 2, linux64 = 3 }
+
+# CLuaNextBotIntention's Reset (INextBotComponent's, slot 42 of 46): it deletes its Behavior
+# and builds a new one over a fresh CLuaBehaviour, with the engine's own allocator. Unloading
+# gives an adopted bot back its CLuaBehaviour through it (root.rs). `bind` trusts the slot
+# only when its first RESET_SCAN bytes load CLuaBehaviour's vtable (0x9A in, in build 25375525).
+INTENTION_RESET = { win64 = 42, linux64 = 43 }
+
+# NextBotPlayer<CGMOD_Player>'s INextBot, and the plain IIntention it holds: 46
+# slots, its fields those of INextBotComponent (0x28 bytes). A player has no
+# statechart of its own, so CreateNextBot2 gives it one: the engine's Behavior,
+# run by CLuaNextBotIntention::Update on a shadow of the intention. That code takes
+# its actor from GetBot() - INEXTBOT_OFFSET and reaches it only at + INEXTBOT_OFFSET,
+# so it never sees that the actor is no CLuaNextBot.
+PLAYER_INEXTBOT_OFFSET = { win64 = 0x32C0, linux64 = 0x3318 }
+INTENTION_SLOTS = { win64 = 46, linux64 = 55 }
+INTENTION_UPDATE = { win64 = 43, linux64 = 44 }
+INTENTION_UPKEEP = { win64 = 44, linux64 = 45 }
+COMPONENT_GET_BOT = { win64 = 45, linux64 = 46 }
+
+# ILocomotion's vtable in GMod's win64 server.dll: INextBotComponent's 46 slots, then its own from
+# LOCOMOTION_FIRST in the SDK's declaration order (NextBotLocomotionInterface.h at source-sdk-2013
+# be57e3d), but for one virtual GMod has that the SDK lacks, at 100, between ShouldCollideWith
+# and AdjustPosture, which answers true; `GModExtra` here. root.rs's test holds the count and the
+# slots whose code is recognisable to the binary.
+LOCOMOTION_CLASS = { win64 = ".?AVILocomotion@@", linux64 = "11ILocomotion" }
+LOCOMOTION_SLOTS = { win64 = 103, linux64 = 104 }
+LOCOMOTION_FIRST = { win64 = 46, linux64 = 47 }
+
+[trace]
+RAY_FLAGS = { win64 = 0, linux64 = 8, doc = "Where the flags stand in the ray's last 16 bytes. win64's engine.dll has them first (at 64 and 65 of the ray, found by writing them at each byte past the vectors and holding a trace to `util.TraceLine`); linux64's engine.so after the transform, as the SDK's header does (`cmp byte ptr [ray + 0x48], 0` in its TraceRay)." }
+
+[world]
+TRACE_CLASS = { win64 = ".?AVCEngineTraceServer@@", linux64 = "18CEngineTraceServer" }
+SERVER_CLASS = { win64 = ".?AVCVEngineServer@@", linux64 = "14CVEngineServer" }

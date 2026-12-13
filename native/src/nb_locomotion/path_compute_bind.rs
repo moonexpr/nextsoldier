@@ -28,18 +28,12 @@ use foundation::lua::{
 use std::ffi::{c_int, c_void, CStr};
 use std::sync::OnceLock;
 
-type GetUserdata = unsafe extern "win64" fn(*const c_void, c_int) -> *mut u8;
-type GetVector = unsafe extern "win64" fn(c_int) -> *const [f32; 3];
+type GetUserdata = unsafe extern "C" fn(*const c_void, c_int) -> *mut u8;
+type GetVector = unsafe extern "C" fn(c_int) -> *const [f32; 3];
 type Compute =
-    unsafe extern "win64" fn(*mut u8, *mut u8, *const [f32; 3], *mut NativeCost, f32, bool) -> bool;
-type Operator = unsafe extern "win64" fn(
-    *mut NativeCost,
-    *const u8,
-    *const u8,
-    *const u8,
-    *const u8,
-    f32,
-) -> f32;
+    unsafe extern "C" fn(*mut u8, *mut u8, *const [f32; 3], *mut NativeCost, f32, bool) -> bool;
+type Operator =
+    unsafe extern "C" fn(*mut NativeCost, *const u8, *const u8, *const u8, *const u8, f32) -> f32;
 
 /// GMod's Path:Compute as the binding read it.
 struct Engine {
@@ -107,7 +101,7 @@ struct NativeCost {
 static VTABLE: [Operator; 1] = [operator];
 
 /// The engine's call: `operator()(area, fromArea, ladder, elevator, length)`.
-unsafe extern "win64" fn operator(
+unsafe extern "C" fn operator(
     this: *mut NativeCost,
     area: *const u8,
     from: *const u8,
@@ -547,11 +541,10 @@ unsafe extern "C-unwind" fn compute_path(l: L) -> c_int {
         .cast::<f32>()
         .write_unaligned(0.0);
     let vtable = *(path as *const *const usize);
-    let after: unsafe extern "win64" fn(*mut u8) =
-        std::mem::transmute(*vtable.add(layout.after / 8));
+    let after: unsafe extern "C" fn(*mut u8) = std::mem::transmute(*vtable.add(layout.after / 8));
     after(path);
     if field::<f32>(path, layout.doomed) != 0.0 {
-        let delete: unsafe extern "win64" fn(*mut u8, c_int) = std::mem::transmute(*vtable);
+        let delete: unsafe extern "C" fn(*mut u8, c_int) = std::mem::transmute(*vtable);
         delete(path, 1);
     }
     if let Some(error) = cost.error {

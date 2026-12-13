@@ -124,10 +124,12 @@ const RIGHT_SCALE: usize = 0x78;
 
 /// SetButtonScale keeping its `(this, forward, right)` arguments: `movss [rcx+0x74], xmm1` and
 /// `movss [rcx+0x78], xmm2`.
-const SCALE_STORES: [[u8; 5]; 2] = [
-    x86::store_float(FORWARD_SCALE, x86::XMM1),
-    x86::store_float(RIGHT_SCALE, x86::XMM2),
-];
+fn scale_stores() -> [Vec<u8>; 2] {
+    [
+        x86::store_float(FORWARD_SCALE, x86::FIRST_FLOAT),
+        x86::store_float(RIGHT_SCALE, x86::SECOND_FLOAT),
+    ]
+}
 
 /// How far into SetButtonScale its stores are looked for.
 const SCALE_SPAN: usize = 32;
@@ -185,7 +187,7 @@ pub fn check(
         return Err("AltFire's slots no longer pass on to Melee's".into());
     }
     let scale = code(found[SET_BUTTON_SCALE], SCALE_SPAN).unwrap_or_default();
-    if !SCALE_STORES.iter().all(|store| contains(&scale, store)) {
+    if !scale_stores().iter().all(|store| contains(&scale, store)) {
         return Err("SetButtonScale no longer keeps its scales at +0x74 and +0x78".into());
     }
     Ok(rva)
@@ -193,6 +195,7 @@ pub fn check(
 
 /// `check` over the binary.
 pub fn read(image: &Image) -> Result<usize, String> {
+    nextbot2_api::memory::platform::ported("a bot player's keys")?;
     let tables = image.vtables(PLAYER_CLASS).map_err(|e| format!("{e:?}"))?;
     check(
         &tables,
@@ -238,8 +241,8 @@ mod tests {
             3 => x86::jump_through_vtable(5).to_vec(),
             SET_BUTTON_SCALE => [
                 &[0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8D, 0x59, 0x68][..],
-                &SCALE_STORES[0],
-                &SCALE_STORES[1],
+                &scale_stores()[0],
+                &scale_stores()[1],
             ]
             .concat(),
             _ => vec![0xCC; 16],
@@ -259,6 +262,8 @@ mod tests {
     }
 
     #[test]
+    // MSVC's reading: this part refuses on linux64 until it is read from GCC's code
+    #[cfg(not(engine = "linux64"))]
     fn test_or_bits_and_and_not_bits_as_msvc_encodes_them() {
         assert_eq!(
             or_bits(0x1),

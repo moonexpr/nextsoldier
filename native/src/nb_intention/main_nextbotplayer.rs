@@ -19,7 +19,7 @@ use std::ptr::null_mut;
 
 /// What it answers of the player's IIntention, over the base's own table.
 pub(crate) fn install(intention: &mut [usize]) {
-    intention[DESTRUCTOR] = soldier_destructor as *const () as usize;
+    nextbot2_api::install_destructor!(intention, soldier_destructor, usize);
     intention[FIRST_CONTAINED] = soldier_first_contained as *const () as usize;
     intention[NEXT_CONTAINED] = soldier_next_contained as *const () as usize;
     intention[INTENTION_UPDATE] = soldier_update as *const () as usize;
@@ -51,7 +51,7 @@ pub(crate) struct Head {
     pub(crate) interval: f32,
 }
 
-unsafe extern "win64" fn soldier_first_contained(this: usize) -> *mut u64 {
+unsafe extern "C" fn soldier_first_contained(this: usize) -> *mut u64 {
     guard(
         "NextSoldier FirstContainedResponder",
         || with_soldier(this, |s| s.behavior).unwrap_or(null_mut()),
@@ -59,7 +59,7 @@ unsafe extern "win64" fn soldier_first_contained(this: usize) -> *mut u64 {
     )
 }
 
-unsafe extern "win64" fn soldier_update(this: usize) {
+unsafe extern "C" fn soldier_update(this: usize) {
     guard("NextSoldier Update", || update(this), || ())
 }
 
@@ -98,7 +98,7 @@ unsafe fn update(this: usize) {
     };
     // what INextBot::Update computed for the component, for the shadow it runs on
     let interval = *((this + COMPONENT_INTERVAL) as *const f32);
-    let run: unsafe extern "win64" fn(*mut u64) = std::mem::transmute(binding().intention_update);
+    let run: unsafe extern "C" fn(*mut u64) = std::mem::transmute(binding().intention_update);
     if let Some(tree) = main {
         *(tree.cast::<u8>().add(COMPONENT_INTERVAL).cast::<f32>()) = interval;
         run(tree);
@@ -113,7 +113,7 @@ unsafe fn update(this: usize) {
 }
 
 /// After its main tree, its group's: so an event reaches both.
-unsafe extern "win64" fn soldier_next_contained(this: usize, current: *mut u64) -> *mut u64 {
+unsafe extern "C" fn soldier_next_contained(this: usize, current: *mut u64) -> *mut u64 {
     guard(
         "NextSoldier NextContainedResponder",
         || {
@@ -128,7 +128,7 @@ unsafe extern "win64" fn soldier_next_contained(this: usize, current: *mut u64) 
 }
 
 /// INextBot::Upkeep's call on a soldier: its head, with no Lua in between.
-unsafe extern "win64" fn soldier_upkeep(this: usize) {
+unsafe extern "C" fn soldier_upkeep(this: usize) {
     guard("NextSoldier Upkeep", || upkeep(this), || ())
 }
 
@@ -178,8 +178,7 @@ unsafe fn upkeep(this: usize) {
     })
     .flatten();
     if let Some(turned) = turned.filter(|turned| *turned != was) {
-        let set: unsafe extern "win64" fn(usize, *const [f32; 3]) =
-            std::mem::transmute(set_eye_angles);
+        let set: unsafe extern "C" fn(usize, *const [f32; 3]) = std::mem::transmute(set_eye_angles);
         set(entity, &[turned.pitch, turned.yaw, 0.0]);
     }
 }
@@ -198,7 +197,7 @@ pub(crate) unsafe fn release_soldier(soldier: Soldier) {
 /// The player is being destroyed without EntityRemoved having told us: inside
 /// ~INextBot, GetEntity is pure, and InvokeOnEnd reaches it logging. With no actor
 /// set, ~Behavior deletes the actions without ending them.
-unsafe extern "win64" fn soldier_destructor(this: usize, flags: u32) -> usize {
+unsafe fn soldier_destructor(this: usize, flags: u32) -> usize {
     let b = binding();
     let original = b.base_intention_destructor;
     // ours is let go whatever happens in it; the player's own destructor runs after regardless
@@ -218,8 +217,8 @@ unsafe extern "win64" fn soldier_destructor(this: usize, flags: u32) -> usize {
         || (),
     );
     b.player_swap().restore(this);
-    let destroy: unsafe extern "win64" fn(usize, u32) -> usize = std::mem::transmute(original);
-    destroy(this, flags)
+    original.run(this, flags);
+    this
 }
 
 /// player.CreateNextBot2(botName) -> a bot player whose intention runs the

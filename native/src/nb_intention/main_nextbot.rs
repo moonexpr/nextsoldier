@@ -20,7 +20,7 @@ pub(crate) struct Legs {
 
 /// CLuaNextBotIntention's slots (absolute), with the legs' answers over them.
 pub(crate) fn install(intention: &mut [usize]) {
-    intention[DESTRUCTOR] = legs_destructor as *const () as usize;
+    nextbot2_api::install_destructor!(intention, legs_destructor, usize);
     intention[NEXT_CONTAINED] = legs_next_contained as *const () as usize;
     intention[INTENTION_UPDATE] = legs_update as *const () as usize;
 }
@@ -30,7 +30,7 @@ unsafe fn main_behavior(this: usize) -> *mut u64 {
     *((this + INTENTION_BEHAVIOR) as *const *mut u64)
 }
 
-unsafe extern "win64" fn legs_next_contained(this: usize, current: *mut u64) -> *mut u64 {
+unsafe extern "C" fn legs_next_contained(this: usize, current: *mut u64) -> *mut u64 {
     guard(
         "legs NextContainedResponder",
         || match binding().npc_legs.borrow().get(&this) {
@@ -44,12 +44,12 @@ unsafe extern "win64" fn legs_next_contained(this: usize, current: *mut u64) -> 
 /// GMod's Update (the main tree), then the legs' at the same interval. A Lua hook that lets
 /// the legs go (engine.EndGroup) from inside the main tree's update is seen here: they are
 /// looked up after it.
-unsafe extern "win64" fn legs_update(this: usize) {
+unsafe extern "C" fn legs_update(this: usize) {
     guard("legs Update", || update(this), || ())
 }
 
 unsafe fn update(this: usize) {
-    let run: unsafe extern "win64" fn(*mut u64) = std::mem::transmute(binding().intention_update);
+    let run: unsafe extern "C" fn(*mut u64) = std::mem::transmute(binding().intention_update);
     run(this as *mut u64);
     // copied out: the legs' own update runs Lua
     let Some(shadow) = binding()
@@ -67,7 +67,7 @@ unsafe fn update(this: usize) {
 
 /// The bot is going without EntityRemoved having let its legs go: they go first, with no
 /// OnEnd on a half-destroyed bot (their Behavior's actor cleared), then GMod's own.
-unsafe extern "win64" fn legs_destructor(this: usize, flags: u32) -> usize {
+unsafe fn legs_destructor(this: usize, flags: u32) -> usize {
     let b = binding();
     guard(
         "legs destructor",
@@ -86,9 +86,8 @@ unsafe extern "win64" fn legs_destructor(this: usize, flags: u32) -> usize {
         || (),
     );
     b.npc_swap().restore(this);
-    let destroy: unsafe extern "win64" fn(usize, u32) -> usize =
-        std::mem::transmute(b.intention_destructor);
-    destroy(this, flags)
+    b.intention_destructor.run(this, flags);
+    this
 }
 
 /// Lets a bot's legs go while it is whole (their OnEnd run), its intention GMod's again:
