@@ -27,12 +27,6 @@ module ("nextsoldier.behavior")
 --   DoorToOpen() -> the point to look at while approaching an unlocked door,
 --     else nil
 --   HasEnemy() -> I have an enemy in sight (the engine's COND_SEE_ENEMY)
---   RequestRoute(goal): start a route search from here to goal, dropping
---     any search still running
---   RouteResult() -> nil while the search runs, false when there is no
---     route (either end off the nav mesh), else the waypoints to walk, the
---     last being the goal, or the nearest reachable point when the goal
---     is cut off
 --   CanWalkTo(p) -> nothing solid between me and p at walking height
 --   MoveTo(p, gait): go to p at the gait (features.aiwar.ns_behaviors' WALK,
 --     RUN, PANIC or RUSH; default RUN), letting my own AI fight on the way
@@ -52,8 +46,6 @@ module ("nextsoldier.behavior")
 --     setup gates (else near me, in a straight line), or nil
 --   PatrolSpot(center, radius) -> a spot picked at random on the nav mesh
 --     within radius of center, or nil
---   PlansRoutes() -> whether MoveTo's engine finds its own way to any p (over
---     the map's AI node graph), so a far goal needs no route of ours
 --   FollowCart() -> whether my engine now follows my side's cart as HL2's
 --     rebels follow Gordon (keeping formation near it, fighting as it
 --     goes); asking again keeps it following
@@ -74,8 +66,6 @@ module ("nextsoldier.behavior")
 --   UseGadget(p) -> throw, deploy or send my role's gadget at p (a
 --     grenade, a manhack, a turret), if I have one ready and in reach: its
 --     name, or nil
---   RouteStale() -> whether the route I was given was planned before a
---     door shut or a brush was switched on, and may lead into it
 --   Watch(p): while I stand with no enemy in sight, face p, where the
 --     threat is (nil: face as I will); moving or fighting comes first
 --   HealthKits() -> the health kits I may take now: { pos, handle }
@@ -118,8 +108,6 @@ METHODS =
 	"RangeTo",
 	"DoorToOpen",
 	"HasEnemy",
-	"RequestRoute",
-	"RouteResult",
 	"CanWalkTo",
 	"MoveTo",
 	"Release",
@@ -135,11 +123,9 @@ METHODS =
 	"Hold",
 	"FollowCart",
 	"Unfollow",
-	"PlansRoutes",
 	"PatrolSpot",
 	"Pose",
 	"Unpose",
-	"RouteStale",
 	"Hop",
 	"Repath",
 	"Mark",
