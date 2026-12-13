@@ -1,2 +1,5 @@
 # the native module builds here
 native/target/
+
+# an experiment's results stay out of git
+.workbench/experiments/*/results/
