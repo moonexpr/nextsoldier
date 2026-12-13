@@ -1,8 +1,9 @@
 //! An actor's components as the engine has them: what `actor.body`, `actor.vision` and
 //! `actor.intention` reach (`actor_bind`). Each slot they call was read from the code of
 //! GMod's win64 server.dll (`dt source/vtable-dis`), not from the SDK's headers,
-//! whose overloads MSVC reorders; `read` checks the running binary still has them, and a
-//! binary that does not is refused at bind with the reason.
+//! whose overloads MSVC reorders, and again from its linux64 server.so, where GCC keeps them
+//! as declared; `read` checks the running binary still has them, in either compiler's code,
+//! and a binary that does not is refused at bind with the reason.
 
 use crate::memory::image::Image;
 use crate::memory::layout::*;
@@ -18,10 +19,36 @@ pub struct Components {
 
 /// `cmp r14d, -2`: slot 51 is the overload taking a team.
 const COMPARES_TEAM_ANY: [u8; 4] = [0x41, 0x83, 0xFE, 0xFE];
-/// `and ecx, 0x3fff`, `shr edx, 14`: GetEntity's decoding of the handle.
-const HANDLE_MASK: [u8; 6] = [0x81, 0xE1, 0xFF, 0x3F, 0x00, 0x00];
-const HANDLE_SERIAL: [u8; 3] = [0xC1, 0xEA, HANDLE_INDEX_BITS as u8];
+/// GetEntity's decoding of the handle: `and r32, 0x3fff` and `shr r32, 14`, whichever
+/// registers the compiler took (MSVC ecx and edx, GCC edx and eax).
+fn decodes_handle(code: &[u8]) -> bool {
+    let mask = code.windows(6).any(|w| {
+        w[0] == 0x81 && (0xE0..=0xE7).contains(&w[1]) && w[2..] == [0xFF, 0x3F, 0x00, 0x00]
+    });
+    let serial = code
+        .windows(3)
+        .any(|w| w[0] == 0xC1 && (0xE8..=0xEF).contains(&w[1]) && w[2] == HANDLE_INDEX_BITS as u8);
+    mask && serial
+}
+
+/// How much of a function the checks read. MSVC's are short and one after another, read as
+/// they always were; GCC's run longer (IsAbleToSee reaches IsInFieldOfView 617 bytes in, past
+/// its profiler scope), so there a function is read up to the class's next one.
+#[cfg(not(engine = "linux64"))]
 const CODE_BYTES: usize = 400;
+#[cfg(engine = "linux64")]
+const CODE_BYTES: usize = 1024;
+
+/// The bytes to read of the function at `slots[slot]`: `limit`, or on linux64 fewer, up to
+/// the nearest function of the class's that starts after it.
+fn window(slots: &[usize], slot: usize, limit: usize) -> usize {
+    let start = slots[slot];
+    let next = slots.iter().filter(|&&other| other > start).min();
+    match next {
+        Some(next) if cfg!(engine = "linux64") => limit.min(next - start),
+        _ => limit,
+    }
+}
 
 fn contains(code: &[u8], wanted: &[u8]) -> bool {
     code.windows(wanted.len()).any(|w| w == wanted)
@@ -41,7 +68,7 @@ fn slots_of(image: &Image, name: &str, count: usize) -> Result<Vec<usize>, Strin
 
 fn code(image: &Image, slots: &[usize], slot: usize) -> Vec<u8> {
     image
-        .code(slots[slot], CODE_BYTES)
+        .code(slots[slot], window(slots, slot, CODE_BYTES))
         .map(<[u8]>::to_vec)
         .unwrap_or_default()
 }
@@ -56,7 +83,6 @@ fn holds(class: &str, slot: usize, ok: bool, what: &str) -> Result<(), String> {
 }
 
 pub fn read(image: &Image) -> Result<Components, String> {
-    nextbot2_api::memory::platform::ported("a NextBot's vision and body")?;
     let vision = slots_of(image, VISION_CLASS, VISION_SLOTS)?;
     let lua_vision = slots_of(image, LUA_VISION_CLASS, LUA_VISION_SLOTS)?;
     let body = slots_of(image, BODY_CLASS, BODY_SLOTS)?;
@@ -91,7 +117,7 @@ pub fn read(image: &Image) -> Result<Components, String> {
     holds(
         KNOWN_CLASS,
         KNOWN_ENTITY,
-        contains(&entity, &HANDLE_MASK) && contains(&entity, &HANDLE_SERIAL),
+        decodes_handle(&entity),
         "decodes a 14-bit index",
     )?;
     holds(
@@ -167,6 +193,32 @@ mod tests {
     use foundation::lua::{TBOOLEAN, TNIL, TSTRING};
 
     #[test]
+    fn test_decodes_handle_whichever_registers_hold_it() {
+        // MSVC: and ecx, 0x3fff; shr edx, 14
+        let msvc = [0x81, 0xE1, 0xFF, 0x3F, 0x00, 0x00, 0xC1, 0xEA, 0x0E];
+        // GCC: shr eax, 14; and edx, 0x3fff
+        let gcc = [0xC1, 0xE8, 0x0E, 0x81, 0xE2, 0xFF, 0x3F, 0x00, 0x00];
+        assert!(decodes_handle(&msvc) && decodes_handle(&gcc));
+        let mut wider = gcc;
+        wider[2] = 0x0F;
+        assert!(!decodes_handle(&wider), "a 15-bit index");
+        assert!(!decodes_handle(&gcc[..3]), "no mask");
+    }
+
+    #[test]
+    fn test_window_stops_at_the_classes_next_function_on_linux64_alone() {
+        let slots = [0x3000, 0x1000, 0x1100, 0x1000];
+        let bounded = cfg!(engine = "linux64");
+        assert_eq!(window(&slots, 1, 400), if bounded { 0x100 } else { 400 });
+        assert_eq!(
+            window(&slots, 2, 400),
+            400,
+            "the next is farther than the limit"
+        );
+        assert_eq!(window(&slots, 0, 400), 400, "the class's last");
+    }
+
+    #[test]
     fn test_sees_from_absent_sees() {
         assert_eq!(sees_from(None, false), Ok(true));
     }
@@ -206,8 +258,17 @@ mod tests {
     }
 
     #[test]
-    // MSVC's reading: this part refuses on linux64 until it is read from GCC's code
-    #[cfg(not(engine = "linux64"))]
+    fn test_read_the_servers_binary_has_the_components_as_read() {
+        let Some(binary) = crate::memory::image::ServerBinary::find() else {
+            return;
+        };
+        let image = binary.image();
+        let components = read(&image).unwrap();
+        let tables = image.vtables(LUA_VISION_CLASS).unwrap();
+        assert_eq!(components.lua_vision, tables[0].0);
+    }
+
+    #[test]
     fn test_read_refuses_an_image_without_the_classes_by_name() {
         let image = Image::new(0x1_8000_0000, crate::memory::image::Abi::Msvc, vec![]);
         let why = read(&image).unwrap_err();

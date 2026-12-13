@@ -168,11 +168,28 @@ fn method(image: &Image, name: &str, within: usize) -> Result<Vec<u8>, String> {
     Ok(code.to_vec())
 }
 
-/// `call qword ptr [reg + slot * 8]`, whichever of rax to rbx or r8 to r11 it goes through.
+/// Whether `code` calls virtual slot `slot` of an object: `call qword ptr [reg + slot * 8]`,
+/// whichever of rax to rbx or r8 to r11 it goes through. GCC also takes the slot into a
+/// register first, to compare it with the function it expects before calling through it
+/// (`mov r64, [reg + slot * 8]` ... `call r64`), so on linux64 that load counts too.
 pub(crate) fn calls_slot(code: &[u8], slot: usize) -> bool {
     let displacement = ((slot * 8) as u32).to_le_bytes();
-    code.windows(6)
-        .any(|w| w[0] == 0xFF && (0x90..=0x93).contains(&w[1]) && w[2..6] == displacement)
+    let direct = code
+        .windows(6)
+        .any(|w| w[0] == 0xFF && (0x90..=0x93).contains(&w[1]) && w[2..6] == displacement);
+    direct || (cfg!(engine = "linux64") && loads_slot(code, &displacement))
+}
+
+/// `mov r64, qword ptr [reg + disp32]`: REX.W (0x48 to 0x4F), 0x8B, a ModRM with mod 10 and a
+/// base that is neither rsp (a SIB follows) nor a stack frame's rbp.
+fn loads_slot(code: &[u8], displacement: &[u8; 4]) -> bool {
+    code.windows(7).any(|w| {
+        (0x48..=0x4F).contains(&w[0])
+            && w[1] == 0x8B
+            && w[2] & 0xC0 == 0x80
+            && !matches!(w[2] & 0x07, 4 | 5)
+            && w[3..7] == *displacement
+    })
 }
 
 #[cfg(not(engine = "linux64"))]
@@ -398,6 +415,27 @@ fn read_from(image: &Image, methods: &dyn Fn(&str) -> Vec<usize>) -> Result<Reac
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_calls_slot_a_direct_call_through_the_vtable() {
+        // call qword ptr [rax + 0x428]
+        let direct = [0x48, 0x8B, 0x07, 0xFF, 0x90, 0x28, 0x04, 0x00, 0x00];
+        assert!(calls_slot(&direct, 133));
+        assert!(!calls_slot(&direct, 134));
+    }
+
+    #[test]
+    fn test_calls_slot_a_slot_taken_into_a_register_counts_on_linux64_alone() {
+        // IVision::IsInFieldOfView(entity) on linux64: mov r13, [rax + 0x208] ... call r13
+        let loaded = [
+            0x4C, 0x8B, 0xA8, 0x08, 0x02, 0x00, 0x00, 0x48, 0x89, 0xDF, 0x41, 0xFF, 0xD5,
+        ];
+        assert_eq!(calls_slot(&loaded, 65), cfg!(engine = "linux64"));
+        assert!(!calls_slot(&loaded, 66));
+        // mov rax, [rbp + 0x208]: a local, not a vtable
+        let local = [0x48, 0x8B, 0x85, 0x08, 0x02, 0x00, 0x00];
+        assert!(!calls_slot(&local, 65));
+    }
 
     #[test]
     fn an_image_without_the_methods_is_refused_by_name() {

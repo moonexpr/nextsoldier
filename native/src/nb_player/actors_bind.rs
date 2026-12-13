@@ -22,6 +22,7 @@ use crate::memory::layout::{COMPONENT_INTERVAL, PLAYER_INEXTBOT_OFFSET};
 use crate::nb_player::actors::{self, Kind, Shape, Slot, KINDS};
 use crate::nb_player::component::{self, Actor, Call, Entity, Reply, Returned, Vector, Want};
 use foundation::lua::{api, push_str, raise_where, string_at, L, TFUNCTION, TNIL, TNUMBER, TTABLE};
+use nextbot2_api::memory::platform::{self, Destructors};
 use std::collections::HashMap;
 use std::ffi::{c_char, c_int, CStr};
 use std::rc::Rc;
@@ -75,7 +76,6 @@ impl Actors {
 pub(crate) fn read(image: &Image, base: u64) -> Actors {
     let mut vtable = [0; 3];
     let tables = KINDS.map(|kind| {
-        nextbot2_api::memory::platform::ported("a bot player's components")?;
         if let Some(why) = kind.unverified() {
             return Err(why.to_string());
         }
@@ -97,6 +97,9 @@ pub(crate) fn read(image: &Image, base: u64) -> Actors {
     });
     let mut npc_vtable = [0; 3];
     let npc_tables = KINDS.map(|kind| {
+        if let Some(why) = kind.unverified() {
+            return Err(why.to_string());
+        }
         let (class, slots) = kind.npc().ok_or("a CLuaNextBot has no class read for it")?;
         let found = image
             .vtables(class)
@@ -179,7 +182,7 @@ fn slot_of(index: usize) -> &'static Slot {
 /// to it.
 unsafe fn base_slot(slot: &Slot, this: usize) -> usize {
     match binding().actors.borrow().entries.get(&this) {
-        Some(entry) => entry.base[slot.index],
+        Some(entry) => entry.base[slot.place()],
         None => unreachable!("a hook is called only on a component taken by an actor"),
     }
 }
@@ -620,22 +623,38 @@ const HOOKS: [fn() -> usize; 71] = hooks!(
 );
 const _: () = assert!(HOOKS.len() == actors::SLOTS.len());
 
+/// The hooks of the slots `planned`, each at its place in the component's vtable.
+fn hooks_for(planned: &[&'static Slot]) -> Vec<(usize, usize)> {
+    let hooked = |slot: &&'static Slot| {
+        let at = actors::SLOTS.iter().position(|s| s == *slot)?;
+        Some((slot.place(), HOOKS[at]()))
+    };
+    planned.iter().filter_map(hooked).collect()
+}
+
+/// An actor's vtable for a component whose class's own is at `class_vtable`: `composed`
+/// with our destructor over the class's, behind the words the class's has before its slots.
+unsafe fn actor_vtable(class_vtable: usize, mut composed: Box<[usize]>) -> Box<[usize]> {
+    nextbot2_api::install_destructor!(composed, destructor, usize);
+    platform::headed(class_vtable, &composed)
+}
+
 /// The component is being destroyed (~INextBot deletes its components): its actor goes, and
-/// its own destructor runs.
-unsafe extern "C" fn destructor(this: usize, flags: u32) -> usize {
+/// its own destructor runs, freeing it when `flags` says so.
+unsafe fn destructor(this: usize, flags: u32) -> usize {
     let b = binding();
     let own = b
         .actors
         .borrow()
         .entries
         .get(&this)
-        .map(|entry| entry.base[actors::DESTRUCTOR]);
+        .map(|entry| Destructors::of(&entry.base));
     guard("actor destructor", || release(b, this), || ());
     let Some(own) = own else {
         unreachable!("a destructor hook is called only on a component taken by an actor")
     };
-    let destroy: unsafe extern "C" fn(usize, u32) -> usize = std::mem::transmute(own);
-    destroy(this, flags)
+    own.run(this, flags);
+    this
 }
 
 /// The component at `this` is its own again, its Lua table and player let go.
@@ -726,7 +745,7 @@ unsafe fn component_at(l: L) -> (usize, usize, Kind) {
     let ours = actors
         .entries
         .get(&component)
-        .is_some_and(|e| e.vtable.as_ptr() as usize == vtable);
+        .is_some_and(|e| platform::first_slot(&e.vtable) == vtable);
     let plain = vtable == actors.vtable[kind.index()];
     drop(actors);
     if !plain && !ours {
@@ -769,17 +788,7 @@ pub(crate) unsafe extern "C-unwind" fn actor(l: L) -> c_int {
         (api.settop)(l, 3);
         defined
     });
-    let mut hooks: Vec<(usize, usize)> = planned
-        .iter()
-        .map(|slot| {
-            let at = actors::SLOTS
-                .iter()
-                .position(|s| s == *slot)
-                .unwrap_or_default();
-            (slot.index, HOOKS[at]())
-        })
-        .collect();
-    hooks.push((actors::DESTRUCTOR, destructor as *const () as usize));
+    let hooks = hooks_for(&planned);
     let composed = match &b.actors.borrow().tables[kind.index()] {
         Ok(table) => actors::compose(kind, table, &hooks).map(|vtable| (vtable, table.clone())),
         Err(_) => None,
@@ -788,6 +797,7 @@ pub(crate) unsafe extern "C-unwind" fn actor(l: L) -> c_int {
         raise_where(l, format!("{}'s vtable is not as read", kind.class()))
     };
     let restore = b.actors.borrow().vtable[kind.index()];
+    let vtable = actor_vtable(restore, vtable);
     let id = {
         let mut actors = b.actors.borrow_mut();
         actors.free_ids.pop().unwrap_or_else(|| {
@@ -802,7 +812,7 @@ pub(crate) unsafe extern "C-unwind" fn actor(l: L) -> c_int {
     (api.rawseti)(l, -2, id as c_int * 2 + 1);
     (api.settop)(l, 3);
     let names: Vec<&'static str> = planned.iter().map(|s| s.name).collect();
-    *(component as *mut usize) = vtable.as_ptr() as usize;
+    *(component as *mut usize) = platform::first_slot(&vtable);
     b.actors.borrow_mut().entries.insert(
         component,
         Entry {
@@ -856,7 +866,7 @@ pub(crate) unsafe fn adopt(
         .borrow()
         .entries
         .get(&component)
-        .is_some_and(|e| e.vtable.as_ptr() as usize == vtable);
+        .is_some_and(|e| platform::first_slot(&e.vtable) == vtable);
     if vtable != restore && !ours {
         return Err(format!(
             "the bot's {} is not a plain {}",
@@ -866,22 +876,13 @@ pub(crate) unsafe fn adopt(
     }
     release(b, component);
     let planned = actors::plan(kind, |name| actor.answers(name));
-    let mut hooks: Vec<(usize, usize)> = planned
-        .iter()
-        .map(|slot| {
-            let at = actors::SLOTS
-                .iter()
-                .position(|s| s == *slot)
-                .unwrap_or_default();
-            (slot.index, HOOKS[at]())
-        })
-        .collect();
-    hooks.push((actors::DESTRUCTOR, destructor as *const () as usize));
+    let hooks = hooks_for(&planned);
     let (_, slots) = kind.npc().ok_or("a CLuaNextBot has no class read for it")?;
     let composed = actors::compose_over(&base, slots, &hooks)
         .ok_or_else(|| format!("{}'s vtable is not as read", kind.npc_class_name()))?;
     let names: Vec<&'static str> = planned.iter().map(|s| s.name).collect();
-    *(component as *mut usize) = composed.as_ptr() as usize;
+    let composed = actor_vtable(restore, composed);
+    *(component as *mut usize) = platform::first_slot(&composed);
     b.actors.borrow_mut().entries.insert(
         component,
         Entry {
@@ -945,7 +946,7 @@ pub(crate) unsafe fn adopt_player(
         .borrow()
         .entries
         .get(&component)
-        .is_some_and(|e| e.vtable.as_ptr() as usize == vtable);
+        .is_some_and(|e| platform::first_slot(&e.vtable) == vtable);
     if vtable != restore && !ours {
         return Err(format!(
             "the bot player's {} is not a plain {}",
@@ -955,21 +956,12 @@ pub(crate) unsafe fn adopt_player(
     }
     release(b, component);
     let planned = actors::plan(kind, |name| actor.answers(name));
-    let mut hooks: Vec<(usize, usize)> = planned
-        .iter()
-        .map(|slot| {
-            let at = actors::SLOTS
-                .iter()
-                .position(|s| s == *slot)
-                .unwrap_or_default();
-            (slot.index, HOOKS[at]())
-        })
-        .collect();
-    hooks.push((actors::DESTRUCTOR, destructor as *const () as usize));
+    let hooks = hooks_for(&planned);
     let composed = actors::compose(kind, &base, &hooks)
         .ok_or_else(|| format!("{}'s vtable is not as read", kind.class()))?;
     let names: Vec<&'static str> = planned.iter().map(|s| s.name).collect();
-    *(component as *mut usize) = composed.as_ptr() as usize;
+    let composed = actor_vtable(restore, composed);
+    *(component as *mut usize) = platform::first_slot(&composed);
     b.actors.borrow_mut().entries.insert(
         component,
         Entry {

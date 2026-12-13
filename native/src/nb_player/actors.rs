@@ -16,6 +16,8 @@
 //! are held to `layout`'s, which were read from GMod's binary (`actor.rs`); `ILocomotion`'s to
 //! `layout::LOCOMOTION_METHODS`, read from it with GMod's one extra virtual at 100 (103 slots,
 //! the SDK's 102; root.rs's test). A kind not yet read would be refused ([`Kind::unverified`]).
+//! A slot's `index` is MSVC's everywhere; where it lies in the running binary's vtable is its
+//! [`Slot::place`], GCC's layout on linux64, where locomotion is not read yet and is refused.
 //! The binding refuses a kind whose slot count is not [`Kind::slots`] in the running binary.
 
 /// A component a Lua table can actor.
@@ -49,12 +51,12 @@ impl Kind {
             .find(|kind| kind.name().as_bytes() == name)
     }
 
-    /// Its class's MSVC RTTI name in `server.dll`.
+    /// Its class's RTTI name in the server's binary.
     pub fn class(self) -> &'static str {
         match self {
-            Kind::Locomotion => ".?AVILocomotion@@",
-            Kind::Body => ".?AVIBody@@",
-            Kind::Vision => ".?AVIVision@@",
+            Kind::Locomotion => crate::memory::layout::LOCOMOTION_CLASS,
+            Kind::Body => crate::memory::layout::BODY_CLASS,
+            Kind::Vision => crate::memory::layout::VISION_CLASS,
         }
     }
 
@@ -98,6 +100,9 @@ impl Kind {
     /// binary and held by a test.
     pub fn unverified(self) -> Option<&'static str> {
         match self {
+            Kind::Locomotion if cfg!(engine = "linux64") => {
+                Some("a bot player's locomotion is not ported to linux64 yet")
+            }
             Kind::Locomotion | Kind::Body | Kind::Vision => None,
         }
     }
@@ -168,6 +173,28 @@ pub struct Slot {
     pub shape: Shape,
 }
 
+impl Slot {
+    /// Its place in the component's vtable in the server's binary. `index` is MSVC's, which
+    /// names the slot everywhere else. GCC's vtables have a second destructor, so every slot
+    /// is one later, and keep a name's overloads as declared where MSVC reverses them:
+    /// `AimHeadTowards`' two, the only overloads an actor may take, change places.
+    pub const fn place(&self) -> usize {
+        if !cfg!(engine = "linux64") {
+            return self.index;
+        }
+        match (self.kind, self.index) {
+            (Kind::Body, AIM_HEAD_TOWARDS_ENTITY) => AIM_HEAD_TOWARDS + 1,
+            (Kind::Body, AIM_HEAD_TOWARDS) => AIM_HEAD_TOWARDS_ENTITY + 1,
+            (_, index) => index + 1,
+        }
+    }
+}
+
+/// `IBody::AimHeadTowards(CBaseEntity *, ...)`'s slot as MSVC has it.
+const AIM_HEAD_TOWARDS_ENTITY: usize = 49;
+/// `IBody::AimHeadTowards(const Vector &, ...)`'s slot as MSVC has it.
+const AIM_HEAD_TOWARDS: usize = 50;
+
 /// The slot every kind has for its destructor, which an actor always takes: the component's
 /// entry goes with it.
 pub const DESTRUCTOR: usize = 0;
@@ -187,9 +214,14 @@ pub(crate) const fn slot(kind: Kind, index: usize, name: &'static str, shape: Sh
 /// Every slot an actor may take: the table `component`'s traits are made from.
 pub use crate::nb_player::component::SLOTS;
 
-/// The slot of `kind` at `index`, if an actor may take it.
+/// The slot of `kind` at `index` (MSVC's), if an actor may take it.
 pub fn find(kind: Kind, index: usize) -> Option<&'static Slot> {
     SLOTS.iter().find(|s| s.kind == kind && s.index == index)
+}
+
+/// The slot of `kind` at `place` of its vtable in the server's binary, if an actor may take it.
+pub fn at(kind: Kind, place: usize) -> Option<&'static Slot> {
+    SLOTS.iter().find(|s| s.kind == kind && s.place() == place)
 }
 
 /// The slots of `kind` an actor takes when it defines the methods `defines` answers for, in
@@ -290,8 +322,6 @@ mod tests {
 
     /// The body's and vision's slots are where the binary has them (`layout`, read by actor.rs).
     #[test]
-    // MSVC's reading: this part refuses on linux64 until it is read from GCC's code
-    #[cfg(not(engine = "linux64"))]
     fn test_slots_body_and_vision_are_the_binarys() {
         use crate::memory::layout::*;
         let held = [
@@ -317,18 +347,42 @@ mod tests {
         ];
         for (kind, index, name) in held {
             assert_eq!(
-                find(kind, index).map(|s| s.name),
+                at(kind, index).map(|s| s.name),
                 Some(name),
                 "{} {index}",
                 kind.name()
             );
         }
         // IsIgnored and IsVisibleEntityNoticed: the two between IsAbleToSee and IsInFieldOfView
-        assert_eq!(VISION_ABLE_TO_SEE + 3, VISION_IN_FOV);
+        let able_to_see = VISION_ABLE_TO_SEE_POINT.max(VISION_ABLE_TO_SEE);
+        assert_eq!(able_to_see + 3, VISION_IN_FOV.min(VISION_IN_FOV_POINT));
         assert_eq!(
-            find(Vision, VISION_ABLE_TO_SEE + 1).map(|s| s.name),
+            at(Vision, able_to_see + 1).map(|s| s.name),
             Some("IsIgnored")
         );
+    }
+
+    /// No two slots of a kind share a place, every place is within the kind's vtable, and
+    /// AimHeadTowards' two are the pair either compiler lays out its own way.
+    #[test]
+    fn test_place_is_one_to_one_within_each_kinds_vtable() {
+        for kind in [Body, Vision] {
+            let places: Vec<usize> = SLOTS
+                .iter()
+                .filter(|s| s.kind == kind)
+                .map(Slot::place)
+                .collect();
+            let distinct: std::collections::HashSet<usize> = places.iter().copied().collect();
+            assert_eq!(distinct.len(), places.len(), "{}", kind.name());
+            assert!(places.iter().all(|&p| p > 1 && p < kind.slots()));
+        }
+        let place = |name: &str| SLOTS.iter().find(|s| s.name == name).map(Slot::place);
+        let (entity, vector) = (place("AimHeadTowardsEntity"), place("AimHeadTowards"));
+        if cfg!(engine = "linux64") {
+            assert_eq!((vector, entity), (Some(50), Some(51)));
+        } else {
+            assert_eq!((entity, vector), (Some(49), Some(50)));
+        }
     }
 
     /// ILocomotion's own slots are where the binary has them: every one an actor may answer at
@@ -380,9 +434,10 @@ mod tests {
     }
 
     #[test]
-    fn test_kind_none_waits_for_the_binary() {
+    fn test_kind_only_locomotion_on_linux64_waits_for_the_binary() {
         for kind in KINDS {
-            assert!(kind.unverified().is_none(), "{kind:?}");
+            let waits = kind == Locomotion && cfg!(engine = "linux64");
+            assert_eq!(kind.unverified().is_some(), waits, "{kind:?}");
         }
     }
 

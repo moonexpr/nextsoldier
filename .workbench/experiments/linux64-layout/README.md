@@ -21,5 +21,4 @@ live process has them):
 Answered for build 27328237 (x86-64 branch of app 4020). The answers are the linux64 column of
 `native/src/memory/layout.rs` and `native/api/src/memory/action.rs`, the GCC matchers in
 `native/src/memory/x86.rs` and `native/src/nb_body/reach.rs`, and their tests. Kept while the
-unported parts (vision and body components, physics, bot player components and
-keys, Path:Compute, area layout) still need the same reading; delete once they are ported.
+unported parts (physics, a bot player's locomotion and keys, Path:Compute, area layout) still need the same reading; delete once they are ported.

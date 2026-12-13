@@ -154,6 +154,25 @@ pub const VTABLE_HEADER: usize = 0;
 #[cfg(engine = "linux64")]
 pub const VTABLE_HEADER: usize = 2;
 
+/// A vtable of ours for an object of the engine's: `slots`, behind the words the engine's own
+/// vtable at `class_vtable` has before its first slot (none under MSVC), so a `dynamic_cast`
+/// of the object still finds its class. The object points at [`first_slot`] of it.
+///
+/// # Safety
+/// `class_vtable` is the address of the first slot of a vtable in the running binary.
+pub unsafe fn headed(class_vtable: usize, slots: &[usize]) -> Box<[usize]> {
+    let header = (class_vtable as *const usize).sub(VTABLE_HEADER);
+    let mut table = Vec::with_capacity(VTABLE_HEADER + slots.len());
+    table.extend_from_slice(std::slice::from_raw_parts(header, VTABLE_HEADER));
+    table.extend_from_slice(slots);
+    table.into_boxed_slice()
+}
+
+/// The address an object's vtable pointer takes for `table`, a vtable [`headed`] made.
+pub fn first_slot(table: &[usize]) -> usize {
+    table[VTABLE_HEADER..].as_ptr() as usize
+}
+
 /// Runs the engine's destructor `complete` (a class's slot 0) on `this` without freeing it.
 ///
 /// # Safety
@@ -275,6 +294,22 @@ macro_rules! install_destructor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_headed_keeps_the_classes_words_before_its_first_slot() {
+        let class = [0xAAAA_usize, 0xBBBB, 10, 20, 30];
+        let own = class[2..].as_ptr() as usize;
+        // SAFETY: `own` is two words into `class`, which has them before it.
+        let table = unsafe { headed(own, &[11, 21, 31]) };
+        assert_eq!(table.len(), VTABLE_HEADER + 3);
+        assert_eq!(table[..VTABLE_HEADER], class[2 - VTABLE_HEADER..2]);
+        let first = first_slot(&table) as *const usize;
+        // SAFETY: `first` points at the three slots within `table`.
+        assert_eq!(
+            unsafe { std::slice::from_raw_parts(first, 3) },
+            [11, 21, 31]
+        );
+    }
 
     #[test]
     fn test_ported_refuses_by_name_only_on_linux64() {

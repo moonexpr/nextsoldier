@@ -161,6 +161,100 @@ local function sight_check(engine, origin, passing)
 	say("sight cost us per trace", "native", string.format("%.2f", native), "lua", string.format("%.2f", lua))
 end
 
+-- A CLuaNextBot's vision and body, both ways. First the engine's own, through engine.Components
+-- (actor.vision, actor.body), held to what GMod's own NextBot methods say of the same bot; then
+-- ours in their place (engine.NextBotVision, engine.NextBotBody), which GMod's methods and the
+-- engine's handles must now answer from, through the slots our hooks took. (GMod's GetSolidMask
+-- is the entity's, not its body's, and GetHullMaxs returns a reference no actor answers.)
+local function components_check(engine, bot, other)
+	local checks, failed = 0, 0
+	local function hold(what, got, want)
+		checks = checks + 1
+		local same = got == want
+		if isnumber(got) and isnumber(want) then same = math.abs(got - want) < 0.01 end
+		if not same then
+			failed = failed + 1
+			say("FAIL", "components", what, tostring(got), "not", tostring(want))
+		end
+	end
+	if not engine.Components then
+		say("FAIL", "components refused", tostring(engine.componentsRefused))
+		return
+	end
+	engine.Components(bot)
+	local vision, body = bot.vision, bot.body
+
+	-- the engine's own vision
+	hold("own range", vision:GetMaxVisionRange(), bot:GetMaxVisionRange())
+	vision:SetMaxVisionRange(1234)
+	hold("own range set", bot:GetMaxVisionRange(), 1234)
+	vision:SetFieldOfView(77)
+	hold("own fov set", bot:GetFOV(), 77)
+	hold("own fov", vision:GetFieldOfView(), 77)
+	bot:SetFOV(120)
+	hold("own fov from gmod", vision:GetFieldOfView(), 120)
+	hold("own able to see", vision:IsAbleToSee(other), bot:IsAbleToSee(other))
+	hold("own able to see, any way", vision:IsAbleToSee(other, false), bot:IsAbleToSee(other, false))
+	local at = other:WorldSpaceCenter()
+	hold("own able to see a point", vision:IsAbleToSee(at, false), bot:IsAbleToSee(other, false))
+	hold("own sight line", vision:IsLineOfSightClearToEntity(other), true)
+	hold("own sight line to a point", vision:IsLineOfSightClear(at), true)
+	hold("own sight line into the ground", vision:IsLineOfSightClear(at - Vector(0, 0, 4000)), false)
+	vision:ForgetAllKnownEntities()
+	hold("own known none", vision:GetKnownCount(), 0)
+	vision:AddKnownEntity(other)
+	local known = vision:GetKnown(other)
+	hold("own known entity", known and known.entity, other)
+	say("components", "min recognize time", tostring(vision:GetMinRecognizeTime()))
+
+	-- the engine's own body
+	hold("own solid mask", body:GetSolidMask(), bot:GetSolidMask())
+	hold("own activity", body:GetActivity(), bot:GetActivity())
+	hold("own hull width", body:GetHullWidth() > 0, true)
+	hold("own hull height", body:GetHullHeight() > body:GetCrouchHullHeight(), true)
+	hold("own hull maxs", body:GetHullMaxs().x * 2, body:GetHullWidth())
+	hold("own eyes above feet", body:GetEyePosition().z > bot:GetPos().z, true)
+	hold("own view vector", math.abs(body:GetViewVector():Length() - 1) < 0.01, true)
+	hold("own head steady", isbool(body:IsHeadSteady()), true)
+	say("components", "own", tostring(checks), "checks", tostring(failed), "failed")
+
+	-- a second later (the engine's ForEachKnownEntity passes over what it has known for less
+	-- than GetMinRecognizeTime), what it knows, and then ours in the engine's place
+	timer.Simple(1, function() try("components check, ours", function()
+	hold("own known among those it knows", table.HasValue(vision:GetKnownEntities(), other), true)
+	vision:ForgetEntity(other)
+	hold("own known forgotten", table.HasValue(vision:GetKnownEntities(), other), false)
+
+	local ok, sight = try("NextBotVision", engine.NextBotVision, bot, {
+		range = 777, fieldOfView = 66, track = { alpha = 0.5, beta = 0.1, gamma = 0.01 },
+	})
+	if ok then
+		hold("our range, asked by gmod", bot:GetMaxVisionRange(), 777)
+		hold("our range, asked by the handle", vision:GetMaxVisionRange(), 777)
+		hold("our fov, asked by gmod", bot:GetFOV(), 66)
+		hold("our fov, asked by the handle", vision:GetFieldOfView(), 66)
+		hold("our sight line", vision:IsLineOfSightClearToEntity(other), true)
+		hold("our sight line into the ground", vision:IsLineOfSightClear(at - Vector(0, 0, 4000)), false)
+		try("sight Look", sight.Look, sight)
+		say("components", "sight", tostring(sight))
+	end
+	local mask = MASK_SHOT_HULL
+	local made, ours = try("NextBotBody", engine.NextBotBody, bot, {
+		body = setmetatable({}, { __index = function() return function() end end }),
+		mins = Vector(-13, -13, 0),
+		maxs = Vector(13, 13, 70),
+		solidMask = mask,
+	})
+	if made then
+		hold("our solid mask, asked by the handle", body:GetSolidMask(), mask)
+		hold("our hull width", body:GetHullWidth(), 26)
+		hold("our hull height", body:GetHullHeight(), 70)
+		say("components", "body", tostring(ours))
+	end
+	say("components", "ours", tostring(checks), "checks", tostring(failed), "failed")
+	end) end)
+end
+
 local function run()
 	-- NextBot2's engine first, then the soldier's kinds added to it through its interface
 	local ok = try("require nextbot2", require, "nextbot2")
@@ -197,6 +291,16 @@ local function run()
 	say("stage", "sight check")
 	try("sight check", sight_check, engine, origin + Vector(0, 0, 40), a)
 	say("stage", "sight checked")
+	-- D and E: a bot whose vision and body are read and then taken, and the one it looks at
+	say("stage", "components check")
+	local d, e = spawn(origin + Vector(0, 120, 10)), spawn(origin + Vector(0, 240, 10))
+	try("components check", components_check, engine, d, e)
+	say("stage", "components checked")
+	-- its components die with it, through the destructors we took
+	timer.Simple(5, function()
+		d:Remove()
+		timer.Simple(1, function() say("components", "removed", tostring(IsValid(d))) end)
+	end)
 	local probe = engine.EventProbe and engine.EventProbe({ heard = {} })
 	if not probe then say("FAIL", "no EventProbe: not the probe build") end
 
