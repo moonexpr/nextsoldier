@@ -82,6 +82,10 @@ function Register (name, class)
 	return class
 end
 
+-- Whether a class is registered under name: what a class's file asks as it loads, before it reads
+-- what its last load left on the class (Get refuses a name not registered).
+function IsRegistered (name) return classes [name] ~= nil end
+
 -- The chain of classes from name to the root, nearest first; an unknown one refused.
 local function Chain (name)
 	local chain = {}
