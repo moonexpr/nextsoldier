@@ -167,6 +167,16 @@ before Lua unloads it; the engine refuses an unload while a registered kind
 has live actions. Both DLLs close at `lua_close` in reverse order of opening,
 which this holds to.
 
+**Path pricers (2026-12-13).** A second table beside the engine's, versioned the same way
+(`nextbot2_api`'s `nb_locomotion::path_pricer`, `NextBot2PathPricers001` in the registry): a
+binary registers a `PathPricer` (a function called once a link with a `PathStep`, the state it
+prices by, its destructor, whether it reads attributes) and gets a handle, the Lua value a path
+spec carries as `spec.pricer`. It is its own table because a path's cost is published on every
+build, and the engine's interface only where the engine binds. NextBot2 owns a registered
+pricer and frees it once: as Lua collects its handle, as its binary closes (`release_pricers`,
+by its destructor) or as NextBot2 does; a handle left prices nothing. NextSoldier registers its
+strategies' walker through it (`nextsoldier.engine.CreatePathWalker`), so NextBot2 names none.
+
 Alternatives weighed:
 
 - **One DLL, NextSoldier's monitors behind a Cargo feature.** Simplest, and a

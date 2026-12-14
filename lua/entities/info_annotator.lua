@@ -92,6 +92,14 @@ function ENT:BriefBot (bot)
 	return self.annotations:BriefBot ({ class = bot:GetClass (), ent = bot, player = bot:IsPlayer (), team = team })
 end
 
+-- What the annotations binding bot price its path by, as a path spec's annotations (the told's
+-- closed areas and factors), or nil where none prices it.
+function ENT:BriefPathCost (bot)
+	local told = self:BriefBot (bot)
+	if next (told.closed) == nil and next (told.factors) == nil then return nil end
+	return told
+end
+
 function ENT:Think ()
 	for _, note in ipairs (self.annotations:Expire (CurTime ())) do
 		self:TriggerOutput ("OnExpired", self, note.name or "")

@@ -8,13 +8,15 @@
 //!   GetCostSoFar   mov ecx, 1; call get_area; ...; movss xmm1, [rax + cost_so_far]
 //!   GetID          mov ecx, 1; call get_area; ...; mov edx, [rax + id]
 //!   GetCenter      mov ecx, 1; call get_area; ...; lea rcx, [rax + center]
+//!   GetAttributes  mov ecx, 1; call get_area; ...; movd xmm1, [rax + attributes]
 //!   ComputeAdjacentConnectionHeightChange
 //!                  mov ecx, 1; call get_area; mov rsi, rax; ...; mov ecx, 2; call get_area;
 //!                  ...; mov rcx, rsi; call height_change
 //!
 //! GCC's code reads the same but for its registers (the index in `edi`, a `mov rbp, rsp` at
 //! times between it and the call; the first area kept in `r12` and handed on as `mov rdi,
-//! r12`), and each method is a wrapper jumping to the body read here (`x86::jump_target`).
+//! r12`) and the flags' load (`cvtsi2sd xmm0, [rax + attributes]`), and each method is a
+//! wrapper jumping to the body read here (`x86::jump_target`).
 //!
 //! `GetID` and `GetCenter` are other classes' names too (a nav ladder's): the area's are the
 //! ones calling the same getter as `GetCostSoFar`, which is the area's alone.
@@ -35,6 +37,8 @@ pub struct AreaLayout {
     pub cost_so_far: usize,
     /// `Vector m_center`.
     pub center: usize,
+    /// `int m_attributeFlags` (NAV_MESH_*).
+    pub attributes: usize,
 }
 
 /// What differs in the methods' code by the engine's compiler.
@@ -46,6 +50,8 @@ mod shape {
     pub(super) const BETWEEN: &[u8] = &[];
     /// `mov rcx, rsi`: the first area, kept in `rsi`, as the rise's `this`.
     pub(super) const FIRST_AS_THIS: [u8; 3] = [0x48, 0x8B, 0xCE];
+    /// `movd xmm, [rax + disp]`: an int field loaded to be made a double, its opcode.
+    pub(super) const INT_AS_NUMBER: [u8; 3] = [0x66, 0x0F, 0x6E];
 
     /// Where the method registered at `rva` has its code: there.
     pub(super) fn body(_: &crate::memory::image::Image, rva: usize) -> usize {
@@ -65,6 +71,8 @@ mod shape {
     pub(super) const BETWEEN: &[u8] = &[0x48, 0x89, 0xE5];
     /// `mov rdi, r12`: the first area, kept in `r12`, as the rise's `this`.
     pub(super) const FIRST_AS_THIS: [u8; 3] = [0x4C, 0x89, 0xE7];
+    /// `cvtsi2sd xmm, [rax + disp]`: an int field made a double, its opcode.
+    pub(super) const INT_AS_NUMBER: [u8; 3] = [0xF2, 0x0F, 0x2A];
     /// How much of a wrapper is read for its jump.
     const WRAPPER_BYTES: usize = 0x40;
 
@@ -184,6 +192,13 @@ pub fn read_from(
     let center = first_rax_operand(code, after, &[0x48, 0x8D])
         .ok_or("GetCenter takes no address in its area")?;
 
+    let (attributes_rva, code) = area_method(image, registered, "GetAttributes", get_area)?;
+    let (_, after) =
+        getter_call(code, attributes_rva, 1).ok_or("GetAttributes asks no area getter")?;
+    // the flags, an int, made the number Lua is given
+    let attributes = first_rax_operand(code, after, &shape::INT_AS_NUMBER)
+        .ok_or("GetAttributes reads no flags from its area")?;
+
     let (rise_rva, code) = area_method(
         image,
         registered,
@@ -224,6 +239,7 @@ pub fn read_from(
         id,
         cost_so_far,
         center,
+        attributes,
     };
     layout.check()?;
     Ok(layout)
@@ -237,6 +253,7 @@ impl AreaLayout {
             ("id", self.id, 4),
             ("cost so far", self.cost_so_far, 4),
             ("centre", self.center, 12),
+            ("attributes", self.attributes, 4),
         ];
         for (name, at, _) in fields {
             if at < 8 || at % 4 != 0 {
@@ -325,6 +342,27 @@ mod tests {
         );
     }
 
+    /// GetAttributes' body from server.so (build 26623757), at 0xc5e770: `push rbp; mov edi, 1;
+    /// mov rbp, rsp; call 0xc5bc00; test rax, rax; je; mov rdx, [rip + ...]; cvtsi2sd xmm0,
+    /// [rax + 0x64]`.
+    #[cfg(engine = "linux64")]
+    const ATTRIBUTES: [u8; 31] = [
+        0x55, 0xBF, 0x01, 0x00, 0x00, 0x00, 0x48, 0x89, 0xE5, 0xE8, 0x82, 0xD4, 0xFF, 0xFF, 0x48,
+        0x85, 0xC0, 0x74, 0x25, 0x48, 0x8B, 0x15, 0x8E, 0x3A, 0xD8, 0x00, 0xF2, 0x0F, 0x2A, 0x40,
+        0x64,
+    ];
+
+    #[cfg(engine = "linux64")]
+    #[test]
+    fn test_the_attributes_are_the_int_made_a_number_after_the_getter() {
+        let (getter, after) = getter_call(&ATTRIBUTES, 0xC5_E770, 1).unwrap();
+        assert_eq!(getter, 0xC5_BC00);
+        assert_eq!(
+            first_rax_operand(&ATTRIBUTES, after, &shape::INT_AS_NUMBER),
+            Some(0x64)
+        );
+    }
+
     #[test]
     fn test_rax_displacement_reads_disp8_and_disp32_only() {
         assert_eq!(rax_displacement(&[0x48, 0x30], 0), Some((0x30, 2)));
@@ -341,6 +379,7 @@ mod tests {
             id: 0xC0,
             cost_so_far: 0x48,
             center: 0x30,
+            attributes: 0x64,
         };
         assert_eq!(good.check(), Ok(()));
         assert!(AreaLayout { id: 0x4, ..good }
@@ -358,6 +397,13 @@ mod tests {
         .check()
         .unwrap_err()
         .contains("overlap"));
+        assert!(AreaLayout {
+            attributes: 0x4A,
+            ..good
+        }
+        .check()
+        .unwrap_err()
+        .contains("not a field"));
     }
 
     #[cfg(not(engine = "linux64"))]
@@ -371,6 +417,10 @@ mod tests {
         assert_eq!(layout.id, 0xC0);
         assert_eq!(layout.cost_so_far, 0x48);
         assert_eq!(layout.center, 0x30);
+        assert_eq!(
+            layout.attributes, 0x64,
+            "m_attributeFlags, past the open list's links"
+        );
         assert_eq!(layout.get_area, 0x15D550);
         assert_eq!(layout.height_change, 0x91B20);
     }
@@ -395,7 +445,11 @@ mod tests {
             return;
         };
         let image = binary.image();
-        let layout = read_from(&image, &registered).unwrap();
+        let with_attributes = |name: &str| match name {
+            "GetAttributes" => attributes_methods(&image, 0xC5_7F50),
+            _ => registered(name),
+        };
+        let layout = read_from(&image, &with_attributes).unwrap();
         assert_eq!(
             layout,
             AreaLayout {
@@ -404,8 +458,27 @@ mod tests {
                 id: 0xC0,
                 cost_so_far: 0x48,
                 center: 0x30,
+                attributes: 0x64,
             }
         );
+    }
+
+    /// Where GetAttributes is in the binary, found by its code: what that server registered
+    /// for the name was not recorded with the others. The methods near the getter `get_area`
+    /// opening as `ATTRIBUTES` does (the area at 1 asked of that getter, then an int of it made
+    /// a number).
+    #[cfg(engine = "linux64")]
+    fn attributes_methods(image: &Image, get_area: usize) -> Vec<usize> {
+        const NEAR: usize = 0x1_0000;
+        (get_area..get_area + NEAR)
+            .filter(|&rva| {
+                image.code(rva, ATTRIBUTES.len()).is_some_and(|code| {
+                    code[0] == ATTRIBUTES[0]
+                        && getter_call(&code[..14], rva, 1) == Some((get_area, 14))
+                        && first_rax_operand(code, 14, &shape::INT_AS_NUMBER).is_some()
+                })
+            })
+            .collect()
     }
 
     /// The ladder's GetID alone, which calls another getter, is not the area's.
@@ -418,6 +491,7 @@ mod tests {
         let image = binary.image();
         let ladders = |name: &str| match name {
             "GetID" => vec![0xC6_11C0],
+            "GetAttributes" => attributes_methods(&image, 0xC5_7F50),
             _ => registered(name),
         };
         let why = read_from(&image, &ladders).unwrap_err();

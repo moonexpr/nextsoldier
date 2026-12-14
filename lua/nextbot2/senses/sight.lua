@@ -29,8 +29,8 @@ local REFRESH_SECONDS = 0.5
 local combatants, places, cursor = {}, {}, 0
 
 -- A player always (whether to see one marked notarget is the vision's); any other body only
--- while the engine counts it someone's target (FL_NOTARGET unset: a bot player's hidden
--- navigator, a NextBot planning its routes, is none).
+-- while the engine counts it someone's target (FL_NOTARGET unset: a hidden helper body, a
+-- NextBot that only stands in for another, is none).
 local function IsCombatant(ent)
 	if ent:IsPlayer() then return true end
 	if ent:IsFlagSet(FL_NOTARGET) then return false end

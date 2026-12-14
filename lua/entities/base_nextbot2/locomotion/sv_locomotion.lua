@@ -311,11 +311,6 @@ local function ComputePath(bot, path, goal)
 	return found
 end
 
--- The path searches every bot's ticks share (Path's budget): nextbot2_path_budget_ms a tick.
-local PATH_BUDGET = CreateConVar("nextbot2_path_budget_ms", tostring(Path.PATH_BUDGET * 1000), FCVAR_ARCHIVE,
-	"What NextBot2 bots' path searches may spend together in one tick, in ms; the rest wait a tick (0: no limit)",
-	0, 1000)
-local budget = Path.NewBudget()
 -- What a bot with no path yet is given while its search waits its turn: never computed, so never
 -- valid.
 local waiting
@@ -348,7 +343,8 @@ function Loco:Plan(mode, goal, tolerance, now)
 		self.mode = mode
 		return path, false, false
 	end
-	budget.seconds = PATH_BUDGET:GetFloat() / 1000
+	-- the searches every bot's ticks share, a bot player's too (Path's shared budget)
+	local budget = Path.SharedBudget()
 	local tick = engine.TickCount()
 	if not budget:Allows(tick) then
 		if not path then

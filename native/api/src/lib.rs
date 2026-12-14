@@ -5,6 +5,7 @@
 //!
 //! ```text
 //! nb_intention  the acts a kind is written as (`act`) and what they tell the engine (`outcome`)
+//! nb_locomotion what prices a path's links from another binary (`path_pricer`), on every build
 //! memory        an Action's layout (`action`) and where each hook sits in its vtables (`action_layout`)
 //! engine        the #[repr(C)] interface table (`interface`) and the lifting over it (`lift`)
 //! utils         the values the engine passes (`types`)
@@ -13,4 +14,5 @@
 pub mod engine;
 pub mod memory;
 pub mod nb_intention;
+pub mod nb_locomotion;
 pub mod utils;

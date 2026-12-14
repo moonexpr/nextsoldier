@@ -1,6 +1,6 @@
 # Ephemeral nav annotations
 
-**Status: approved (2026-12-02); phases 1 and 2 done; the dev map and a live check next.** Annotations are records `info_annotator` holds; an empty filter binds every bot; `must_pass` acts in the search; the war's soldiers later (phase 3). The design `nextbot2-split-plan.md` §6 asks for
+**Status: approved (2026-12-02); phases 1 and 2 done; phase 3 done as revised (2026-12-13, the superproject's `docs/aiwar-routes-plan.md`); the dev map and a live check next.** Annotations are records `info_annotator` holds; an empty filter binds every bot; `must_pass` acts in the search; the war's soldiers later (phase 3). The design `nextbot2-split-plan.md` §6 asks for
 ("its own plan and tests"): logical entities made by Lua that bias or bind the routes NextBot2's
 bots take, each with a radius, a kind, a filter and a life. Nothing is built yet.
 
@@ -20,7 +20,8 @@ And: "logical entities with a radius, type, and filter for entities, players, an
 
 base_nextbot2 does not search with navsearch: a bot's `ComputePath` is `engine.ComputePath` on
 its spec, or `Path:Compute` with the native cost or `PricedInLua`. Enlisted war soldiers reach
-navsearch through the spec's `cost` slot (`SoldierPathCost`, `EngineCost`). Source's
+navsearch through the spec's `cost` slot (`SoldierPathCost`, the npc controller's calculator:
+until phase 3, which gave them a walker spec). Source's
 `func_nav_avoid`, `func_nav_prefer` and `func_nav_prerequisite` are no-ops in Wetsands
 (`wetsands/path/tfbot.lua:9`); `func_nav_blocker` counts only as the engine's own blocked flag.
 Areas by position are found with `navmesh.Find` by each caller; no shared helper.
@@ -126,6 +127,21 @@ passes, and the live map (§4).
 3. **The war.** `factors` in navsearch's told (both twins, `foundation_twin_parity_test.lua`),
    the war's `EngineKnown` merging it; then the marks' `AVOID` and `sv_blockers`' func_nav_*
    folded onto annotations (the war's meaning kept, the mechanism shared).
+
+   **Done as revised** (2026-12-13, `docs/aiwar-routes-plan.md` in the superproject, its §7.2).
+   Navsearch's told gained no `factors`, and there is no `EngineKnown` to merge into: the war's
+   soldiers left navsearch for their own routes. An enlisted NPC and a bot player are priced by
+   `engine.ComputePath` on a spec with a `pricer` (their strategy's model as a walker
+   NextSoldier's binary registers with NextBot2's path pricers:
+   `nextsoldier.engine.CreatePathWalker`; first built as a `walker` table NextBot2 parsed),
+   `rooms` and `uncrossable`, and annotations price over the pricer inside NextBot2, as for any
+   bot. What
+   folded onto annotations is `sv_blockers`' own closures, published as named `no_pass` notes
+   (`ws_door:<entindex>`, `ws_brush:<entindex>`, `ws_hazard`, `ws_engine:<team>`, and the doors
+   the war notes shut, `ws_shut:<entindex>`); `sv_blockers` reads no `func_nav_*` entity, so
+   there was none of those to fold. A bot player is briefed as itself (`BriefPathCost`, its
+   base's `PricedAnnotations`). The marks' `AVOID` stays the war's own. Navsearch stays for the
+   whole-mesh analyses (lanes, setup gates, rooms), which read `ClosedFor`, not annotations.
 4. **nb2_debug** draws live annotations, their radius, kind and whom they bind.
 
 ## 4. The dev map

@@ -2,6 +2,8 @@
 -- the gamemode on foundation, which runs without the war's tactics engine (addons/wartactics).
 -- It loads itself whole, and what it exports is its collections:
 --   body        gestures, the response rules it speaks by, weapons
+--   locomotion  the path strategies (ground, scatter, tfbot, hl2), and a strategy's walker as a
+--               pricer of NextBot2's paths
 --   behavior    the soldier port, NextLegs and its orders' behaviours, the MvM bomb carrier
 --   squad       the squad above the leggings: its orders, radio, interactions and behaviours
 -- The mode hosting it gives what it needs through nextsoldier.host (and nextbot2.host). One
@@ -11,7 +13,9 @@ nextsoldier = nextsoldier or {}
 -- The soldier's kinds of action, where the server has the binary (addons/nextsoldier/native/
 -- nextsoldier): gmsv_nextsoldier adds TacticalMonitor, ScenarioMonitor and NextLegs to NextBot2's
 -- engine (required before it, by nextbot2/sh_init.lua) and publishes their constructors at
--- nextsoldier.engine, or that table refused, saying why.
+-- nextsoldier.engine, or that table refused, saying why; and CreatePathWalker and
+-- CreateSearchWalker, a strategy's walker registered with NextBot2's path pricers and with
+-- foundation's (wetsands.navsearch's).
 if SERVER and util.IsBinaryModuleInstalled ("nextsoldier") then require ("nextsoldier") end
 
 -- A file clients run too: only what a client's own files read (the host, which a soldier's view
@@ -35,6 +39,12 @@ Load ("nextsoldier/host.lua")
 LoadServer ("nextsoldier/body/gestures.lua")
 LoadServer ("nextsoldier/body/responserules.lua")
 LoadServer ("nextsoldier/body/weapons.lua")
+
+LoadServer ("nextsoldier/locomotion/path_walker.lua")
+LoadServer ("nextsoldier/locomotion/path_ground.lua")
+LoadServer ("nextsoldier/locomotion/path_scatter.lua")
+LoadServer ("nextsoldier/locomotion/path_tfbot.lua")
+LoadServer ("nextsoldier/locomotion/path_hl2.lua")
 
 LoadServer ("nextsoldier/behavior.lua")
 LoadServer ("nextsoldier/behavior/ctfbot.lua")

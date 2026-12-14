@@ -7,8 +7,10 @@
 //!
 //! ```text
 //! nb_intention  the soldier's acts: its monitors and NextLegs
+//! nb_locomotion a strategy's walker as a pricer of NextBot2's paths
 //! engine        their Binds, GMod's entry and exit points, the engine's DLL held loaded
 //! ```
 
 pub mod engine;
 pub mod nb_intention;
+pub mod nb_locomotion;

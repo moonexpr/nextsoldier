@@ -19,7 +19,7 @@ module ("nextbot2.locomotion.nav_route")
 -- What a mesh answers.
 MESH = { "AreaAt", "Neighbors", "Center", "Closest" }
 
--- A step the walker cannot take (wetsands.path's IMPASSABLE: negative, a dead end).
+-- A step the walker cannot take (wetsands.navsearch's IMPASSABLE: negative, a dead end).
 IMPASSABLE = -1
 
 -- Where area a meets area b: the point of a nearest b's centre, and the point of b nearest that.

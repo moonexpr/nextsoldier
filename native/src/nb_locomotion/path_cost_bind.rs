@@ -29,6 +29,20 @@
 //!   passBeside       the obstacles' tops the walker goes round, not over: `passBeside[id]` the
 //!                    way round's length past the link's, for a rise past its jump into that
 //!                    area; read raw. The base rule's (nil: none)
+//!   pricer           a path pricer's handle, which the binary registering the pricer gives
+//!                    (`nextbot2_api`'s `path_pricer`): it prices each move in place of the base
+//!                    rule, native to native (`path_cost::price_link`), and every move is
+//!                    refused once it has been released; `cost` with it is refused (nil: the
+//!                    base rule)
+//!   pricerTwin       the pricer's Lua twin, which the Lua twin of this prices by
+//!                    (`PricedInLua`): never read here, and refused without `pricer`
+//!   rooms            the spawn rooms a pricer is told of, `rooms[id]` the team whose room the
+//!                    area is; read raw (nil: none)
+//!   uncrossable      the floor links refused under a pricer, `uncrossable[fromId][toId]`; read
+//!                    raw (nil: none)
+//!
+//! Under a pricer the base rule's `jumpHeight`, `deathDropHeight`, `sprints`, `extra` and
+//! `passBeside` are not read, as under `cost`: the pricer holds its own limits.
 //!
 //! An area is read one of two ways. Direct, where the binding read GMod's NavArea layout at bind
 //! (`area_layout`, win64's): GMod's own getter gives the CNavArea at the stack index, its id,
@@ -40,13 +54,16 @@
 
 use crate::memory::area_layout::AreaLayout;
 use crate::nb_locomotion::path_cost::{
-    base_price, link_length, past_bound, rise_extra, Limits, IMPASSABLE,
+    base_price, link_length, past_bound, price_link, rise_extra, Limits, LinkFacts, IMPASSABLE,
 };
+use crate::nb_locomotion::path_pricer_bind::{self, handle_at};
+use crate::nb_locomotion::path_pricers::{self, Handle};
 use foundation::lua::{
     api, push_str, raise_where, CFunction, GLOBALSINDEX, L, TBOOLEAN, TFUNCTION, TNIL, TNUMBER,
     TTABLE,
 };
 use foundation::module;
+use nextbot2_api::nb_locomotion::path_pricer::NO_ROOM;
 use std::ffi::{c_int, CStr};
 use std::sync::OnceLock;
 
@@ -107,9 +124,15 @@ struct Spec {
     extra: bool,
     annotations: bool,
     pass_beside: bool,
+    /// The registered pricer that prices each move in place of the base rule (its handle, kept
+    /// alive in the PRICER upvalue).
+    pricer: Option<Handle>,
+    rooms: bool,
+    uncrossable: bool,
 }
 
-/// The cost function's upvalues: its Spec, the spec table, the sprint jumps it has been told.
+/// The cost function's upvalues: its Spec, the spec table, the sprint jumps it has been told,
+/// its pricer's handle (nil where it has none).
 const SPEC: c_int = GLOBALSINDEX - 1;
 const TABLE: c_int = GLOBALSINDEX - 2;
 const SPRINTS_TOLD: c_int = GLOBALSINDEX - 3;
@@ -168,7 +191,34 @@ unsafe extern "C-unwind" fn new(l: L) -> c_int {
     let api = api();
     (api.checktype)(l, 1, TTABLE);
     let cost = spec_given(l, c"cost", TFUNCTION, "a function");
-    let limits = if cost {
+    (api.getfield)(l, 1, c"pricer".as_ptr());
+    let pricer = handle_at(l, 2);
+    let given = (api.type_of)(l, 2) != TNIL;
+    (api.settop)(l, 1);
+    if given && pricer.is_none() {
+        raise_where(
+            l,
+            format!("path_cost.New: spec.pricer is {}", path_pricer_bind::WANTED),
+        );
+    }
+    if pricer.is_some_and(|handle| path_pricers::get(handle).is_none()) {
+        raise_where(l, path_pricer_bind::RELEASED.replace("{}", "path_cost.New"));
+    }
+    if kind_of(l, 1, c"pricerTwin") != TNIL && pricer.is_none() {
+        raise_where(
+            l,
+            "path_cost.New: spec.pricerTwin is the Lua twin of spec.pricer, which this prices by: \
+             give the handle too"
+                .into(),
+        );
+    }
+    if cost && pricer.is_some() {
+        raise_where(
+            l,
+            "path_cost.New: spec.cost and spec.pricer are two prices of one move: give one".into(),
+        );
+    }
+    let limits = if cost || pricer.is_some() {
         None
     } else {
         Some(Limits {
@@ -187,6 +237,9 @@ unsafe extern "C-unwind" fn new(l: L) -> c_int {
         extra: spec_given(l, c"extra", TFUNCTION, "a function"),
         annotations: spec_given(l, c"annotations", TTABLE, "a table"),
         pass_beside: spec_given(l, c"passBeside", TTABLE, "a table"),
+        pricer,
+        rooms: spec_given(l, c"rooms", TTABLE, "a table"),
+        uncrossable: spec_given(l, c"uncrossable", TTABLE, "a table of tables"),
     };
     if spec.cost && spec.annotations {
         raise_where(
@@ -196,10 +249,13 @@ unsafe extern "C-unwind" fn new(l: L) -> c_int {
     }
     (api.settop)(l, 1);
     let data = (api.newuserdata)(l, std::mem::size_of::<Spec>()).cast::<Spec>();
+    // SAFETY: a fresh userdata of Spec's size; Lua aligns it for any number, as Spec needs.
     data.write(spec);
     (api.pushvalue)(l, 1);
     (api.createtable)(l, 0, 0);
-    (api.pushcclosure)(l, price, 3);
+    // the handle itself, so the pricer stays registered while this function is held
+    (api.getfield)(l, 1, c"pricer".as_ptr());
+    (api.pushcclosure)(l, price, 4);
     1
 }
 
@@ -311,6 +367,17 @@ impl Areas {
                 let from = pop_number(l, "an area's GetID");
                 method(l, AREA, c"GetID", || 0);
                 (from, pop_number(l, "an area's GetID"))
+            }
+        }
+    }
+
+    /// The NAV_MESH_* attributes of the area moved into.
+    unsafe fn attributes(&self, l: L) -> u32 {
+        match self {
+            Areas::Direct { to, direct, .. } => Self::field::<u32>(*to, direct.layout.attributes),
+            Areas::Methods => {
+                method(l, AREA, c"GetAttributes", || 0);
+                pop_number(l, "an area's GetAttributes") as u32
             }
         }
     }
@@ -479,6 +546,20 @@ unsafe extern "C-unwind" fn price(l: L) -> c_int {
     if past_bound(so_far, spec.bound) {
         return answer(l, IMPASSABLE);
     }
+    if let Some(handle) = spec.pricer {
+        // released (its binary closed): it prices nothing
+        let Some(pricer) = path_pricers::get(handle) else {
+            return answer(l, IMPASSABLE);
+        };
+        let mut facts = BindFacts {
+            l,
+            spec: &spec,
+            areas: &areas,
+        };
+        // SAFETY: registered still, so its binary is loaded and its state not freed.
+        let price = |step: &_| unsafe { pricer.price(step) };
+        return answer(l, price_link(pricer.attributes, price, so_far, &mut facts));
+    }
     let ladder = valid(l, LADDER);
     let ids = if spec.clearance
         || spec.annotations
@@ -568,6 +649,154 @@ unsafe extern "C-unwind" fn price(l: L) -> c_int {
     answer(l, base_price(so_far, link + rise, extra, factor))
 }
 
+/// A move's facts as `path_cost`'s function reads them: the areas on its stack (directly or
+/// through their methods) and the spec table in its upvalue, raw.
+struct BindFacts<'a> {
+    l: L,
+    spec: &'a Spec,
+    areas: &'a Areas,
+}
+
+/// Pushes `TABLE[name][key]` raw, nil where `TABLE[name]` is no table; returns the top before.
+unsafe fn spec_entry(l: L, name: &CStr, key: f64) -> c_int {
+    let api = api();
+    let top = (api.gettop)(l);
+    (api.getfield)(l, TABLE, name.as_ptr());
+    if (api.type_of)(l, -1) == TTABLE {
+        memo(l, -1, key);
+    } else {
+        (api.pushnil)(l);
+    }
+    top
+}
+
+impl LinkFacts for BindFacts<'_> {
+    fn ids(&mut self) -> (u32, u32) {
+        // SAFETY: the cost function's stack, as `price` was called with it.
+        let (from, to) = unsafe { self.areas.ids(self.l) };
+        (from as u32, to as u32)
+    }
+
+    fn ladder(&mut self) -> bool {
+        // SAFETY: the cost function's stack, LADDER its argument.
+        unsafe { valid(self.l, LADDER) }
+    }
+
+    fn closed(&mut self, to: u32) -> bool {
+        // SAFETY: the cost function's stack and upvalues.
+        self.spec.annotations
+            && matches!(
+                unsafe { annotated(self.l, f64::from(to)) },
+                Annotated::Closed
+            )
+    }
+
+    fn uncrossable(&mut self, from: u32, to: u32) -> bool {
+        if !self.spec.uncrossable {
+            return false;
+        }
+        let l = self.l;
+        // SAFETY: the cost function's stack and upvalues; the stack put back as it was.
+        unsafe {
+            let api = api();
+            let top = spec_entry(l, c"uncrossable", f64::from(from));
+            let refused = (api.type_of)(l, -1) == TTABLE && {
+                memo(l, -1, f64::from(to));
+                (api.toboolean)(l, -1) != 0
+            };
+            (api.settop)(l, top);
+            refused
+        }
+    }
+
+    fn fits(&mut self, from: u32, to: u32, ladder: bool) -> bool {
+        if !self.spec.clearance {
+            return true;
+        }
+        let l = self.l;
+        // SAFETY: the cost function's stack and upvalues; the stack put back as it was.
+        unsafe {
+            let api = api();
+            (api.getfield)(l, TABLE, c"clearance".as_ptr());
+            let clearance = (api.gettop)(l);
+            let mut fits = area_fits(l, clearance, f64::from(to));
+            if fits && !ladder {
+                fits = link_fits(l, clearance, (f64::from(from), f64::from(to)));
+            }
+            (api.settop)(l, clearance - 1);
+            fits
+        }
+    }
+
+    fn room(&mut self, to: u32) -> i32 {
+        if !self.spec.rooms {
+            return NO_ROOM;
+        }
+        let l = self.l;
+        // SAFETY: the cost function's stack and upvalues; the stack put back as it was.
+        unsafe {
+            let api = api();
+            let top = spec_entry(l, c"rooms", f64::from(to));
+            let room = if (api.type_of)(l, -1) == TNUMBER {
+                (api.tonumber)(l, -1) as i32
+            } else {
+                NO_ROOM
+            };
+            (api.settop)(l, top);
+            room
+        }
+    }
+
+    fn attributes(&mut self) -> u32 {
+        // SAFETY: the cost function's stack, its areas read as `Areas::of` found them.
+        unsafe { self.areas.attributes(self.l) }
+    }
+
+    fn rise(&mut self) -> f64 {
+        // SAFETY: the cost function's stack, its areas read as `Areas::of` found them.
+        unsafe { self.areas.rise(self.l) }
+    }
+
+    fn length(&mut self) -> f64 {
+        let l = self.l;
+        // SAFETY: the cost function's stack, LADDER and LENGTH its arguments.
+        unsafe {
+            let api = api();
+            let ladder_length = if valid(l, LADDER) {
+                method(l, LADDER, c"GetLength", || 0);
+                Some(pop_number(l, "a ladder's GetLength"))
+            } else {
+                None
+            };
+            let length = ((api.type_of)(l, LENGTH) == TNUMBER).then(|| (api.tonumber)(l, LENGTH));
+            link_length(ladder_length, length, || self.areas.centres(l))
+        }
+    }
+
+    fn factor(&mut self, to: u32) -> Option<f64> {
+        if !self.spec.annotations {
+            return None;
+        }
+        let l = self.l;
+        // SAFETY: the cost function's stack and upvalues; the stack put back as it was.
+        unsafe {
+            let api = api();
+            let top = (api.gettop)(l);
+            (api.getfield)(l, TABLE, c"annotations".as_ptr());
+            (api.pushlstring)(l, c"factors".as_ptr(), c"factors".to_bytes().len());
+            (api.rawget)(l, -2);
+            let factor = if (api.type_of)(l, -1) == TTABLE {
+                memo(l, -1, f64::from(to));
+                ((api.type_of)(l, -1) == TNUMBER).then(|| (api.tonumber)(l, -1))
+            } else {
+                None
+            };
+            (api.settop)(l, top);
+            factor
+        }
+    }
+}
+
 /// The way round the top `to` past the link (spec.passBeside), or None where it names none.
 /// Read raw.
 unsafe fn beside(l: L, to: f64) -> Option<f64> {
@@ -631,7 +860,8 @@ unsafe fn subtable(l: L, name: &CStr) {
 }
 
 /// Publishes the module at `nextbot2.locomotion.path_cost` (the tables made when absent),
-/// `Direct` as the binding left it (`set_direct`, before this).
+/// `Direct` as the binding left it (`set_direct`, before this), and the path pricers'
+/// registration in the registry (`path_pricer_bind`).
 ///
 /// # Safety
 /// `l` is a live state, after `lua::open`.
@@ -650,4 +880,5 @@ pub unsafe fn provide(l: L) {
     }
     (api.setfield)(l, -2, c"path_cost".as_ptr());
     (api.settop)(l, -4);
+    path_pricer_bind::publish(l);
 }
