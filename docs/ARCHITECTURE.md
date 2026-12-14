@@ -75,9 +75,11 @@ NextSoldier has two kinds of soldier:
   It appears in the game as a regular player, and it is to replace the bot
   players the modes make and drive by hand. §1.1 says how far that has got.
 
-The binary patches no engine code and writes no shared vtable. It changes one
-child link on a NextBot, one vtable pointer on a player's intention, and one
-vtable pointer on each component of a bot player that Lua actors
+The binary patches no engine code. It changes one child link on a NextBot,
+one vtable pointer on a player's intention, one vtable pointer on each
+component of a bot player that Lua actors, and, on linux64 alone, one slot of
+one shared vtable: the `operator()` of the IPathCost GMod's `Path:Compute`
+builds (below, `path_compute::read`)
 ([engine.rs L1-L9](../native/src/engine/binding.rs#L1-L9);
 [JM nextsoldier-engine-behaviors.md L31-L38](https://github.com/moonexpr/jaycemod/blob/e68ff5fd8128463b0f61543972d2b1dd021bb76e/docs/nextsoldier-engine-behaviors.md#L31-L38)).
 
@@ -114,13 +116,14 @@ range, field of view and line-of-sight slots. `IsIgnored` and
 `IsVisibleEntityNoticed` are the two slots between `IsAbleToSee` and
 `IsInFieldOfView`. `bind` also holds each class to its slot count.
 
-`ILocomotion` is refused. The binary's has 103 slots and the SDK's 102, so
-its order is not the SDK's, and
-[gmod-player-bot.md](gmod-player-bot.md#what-is-not-known-yet-and-how-to-settle-it)
-asks for it to be read and held by a test first. Until it is,
-`engine.Actor(ply, "locomotion", …)` refuses with that reason, and
-`engine.actor_refused.locomotion` carries it
-([actors.rs L72-L80](../native/src/nb_player/actors.rs#L72-L80),
+`ILocomotion` answers as the other two do. The binary's has 103 slots under
+MSVC and the SDK's 102: GMod adds one virtual, after `ShouldCollideWith`.
+`layout::LOCOMOTION_METHODS` names every slot in order, and a test holds the
+names to what each recognisable slot's code does, in MSVC's code and in GCC's
+(`root.rs`). `ILocomotion` has no overloaded virtual, so linux64's order is
+the same, one later. `engine.actor_refused[kind]` still says why a kind has
+no actor when its class is not as read
+([actors.rs](../native/src/nb_player/actors.rs),
 [actors_bind.rs L66-L95](../native/src/nb_player/actors_bind.rs#L66-L95)). The bot's
 locomotion is then Lua's alone: its class's `Locomotion` actor, called from
 Lua, feeds its user command, but GMod's `PathFollower` cannot drive it through
@@ -459,8 +462,11 @@ traces; the soldier's weapons, aim and factions are `base_nextsoldier`'s.
 
 ### 2.1 Engine objects we read and build
 
-All offsets apply to GMod's **win64** `server.dll`. They were read from the
-binary, not from headers ([layout.rs L1-L5](../native/src/memory/layout.rs#L1-L5)).
+The offsets in this section's tables are GMod's **win64** `server.dll`'s. They
+were read from the binary, not from headers
+([layout.rs L1-L5](../native/src/memory/layout.rs#L1-L5)). linux64's are beside
+them in `layout.toml`; §2.5 says how a row there becomes a constant and what a
+bind then checks.
 
 | Object | Size | Fields we use | Source |
 |---|---|---|---|
@@ -513,7 +519,13 @@ checks the slot counts, then holds each slot whose meaning a GMod update could
 move to what its machine code does
 ([actor.rs L18-L29, L64-L131](../native/src/memory/actor_layout.rs#L18-L29)). A check that
 fails refuses only `Components` (`engine.componentsRefused`), not the
-binding. Each slot's first 400 bytes are searched (`CODE_BYTES`).
+binding. Each slot's first 400 bytes are searched on win64 (`CODE_BYTES`); on
+linux64 a function is read up to the class's next one, at most 1024 bytes,
+because GCC's run longer. The bytes in the table are MSVC's. GCC's differ in
+three ways the reader accepts: it loads a vtable slot into a register and
+calls the register (`mov r64, [reg+slot*8]` … `call r64`), it decodes the
+handle in other registers, and it keeps a frame pointer around a one-line
+getter.
 
 | Check | Bytes (win64) | Where | What it proves |
 |---|---|---|---|
@@ -660,6 +672,136 @@ Vision builds a new list of what it saw on every look
 One process-wide combatant list is rebuilt at most once a second
 ([sv_vision.lua L79-L89](../lua/entities/base_nextbot2/vision/sv_vision.lua#L79-L89)).
 
+### 2.5 From `layout.toml` to a bound engine
+
+Three things stand between a number in a file and a hook in the engine's
+vtable: the data, the build, and the bind. Each has one job, and a number
+passes through all three before anything is written to the engine's memory.
+
+```
+layout.toml ──build.rs──▶ constants ──compiled into──▶ readers ──bind──▶ Binding
+ (per engine)  (one engine's)                        (check the         (or a refusal,
+                                                      running binary)    by name)
+```
+
+**The data: `layout.toml`.** Every value that differs between the two engines
+is a row of a TOML file, one file per crate:
+
+| File | Table | Included by | Holds |
+|---|---|---|---|
+| [`native/api/layout.toml`](../native/api/layout.toml) | `[action]` | [action.rs](../native/api/src/memory/action.rs) | `Action`'s slots, the event and query slots, what a kind's binary and the engine must agree on |
+| [`native/layout.toml`](../native/layout.toml) | `[layout]` | [layout.rs](../native/src/memory/layout.rs) | class names (RTTI), slot numbers and counts, subobject and field offsets |
+| | `[trace]` | [trace.rs](../native/src/engine/trace.rs) | where a `Ray_t` keeps its flags |
+| | `[world]` | [world.rs](../native/src/engine/world.rs) | the engine interfaces' class names |
+| | `[physics]` | [physics_layout.rs](../native/src/memory/physics_layout.rs) | `IPhysicsObject`'s slots a flyer's push calls, and its class where vphysics names it |
+| | `[input]` | [input.rs](../native/src/nb_player/input.rs) | where a bot player's `INextBotPlayerInput` sits, and what sits in it |
+
+A row is `NAME = { win64 = …, linux64 = … }`, with an optional `doc`, or a
+plain `NAME = …` where both engines agree. A whole number is a `usize`, a
+string a `&str`. The file holds only what was read from a binary. A value
+that is the same on both engines today may still be a plain `pub const` in
+the Rust module; an expression over other constants always is. The ELF and PE
+format numbers are not layout: they are the file formats' own and live in
+`elf.rs` and `image.rs`.
+
+**The build: `build.rs`.** Each crate's build script does two things, in this
+order:
+
+1. It decides which engine the build is for and says so as
+   `cfg(engine = "win64" | "linux64")`: the target's own where GMod has such a
+   server, win64's elsewhere, or what `NEXTBOT2_ENGINE` names. Where the
+   target is that engine's own it also sets `cfg(engine_bound)`.
+2. It reads the crate's `layout.toml`
+   ([generate.rs](../native/layout/generate.rs)) and writes each table to
+   `$OUT_DIR/<table>.rs` as `pub const`s holding that engine's value alone.
+   The module `include!`s the file. A row that is not a constant's name,
+   lacks an engine, mixes a number with a string or has a key that is no
+   engine's stops the build with the row's name.
+
+So the two columns never meet in compiled code: a binary knows one engine's
+numbers. `toml` is a build-dependency and is not linked into the binaries.
+The calling convention is not data and is not in the file. It is the handful
+of seams in [platform.rs](../native/api/src/memory/platform.rs), chosen by the
+same `cfg(engine)`: `sret!`, `call_returning_vector`, `install_destructor!`
+and `Destructors`, `DELETING_DESTRUCTOR`, `VTABLE_HEADER` and `headed`.
+
+| `cfg` | Set when | Effect |
+|---|---|---|
+| `engine = "win64"` | a Windows x86-64 target, any target with no GMod server of its own, or `NEXTBOT2_ENGINE=win64` | MSVC's values and conventions |
+| `engine = "linux64"` | a Linux x86-64 target, or `NEXTBOT2_ENGINE=linux64` | GCC's values and conventions |
+| `engine_bound` | the target is the chosen engine's own | the binding is built; without it the module publishes `engine.refused` ([unbound.rs](../native/src/engine/unbound.rs)) |
+
+`NEXTBOT2_ENGINE` exists so one host can run both engines' pure tests. It
+never makes a binary that binds the other engine.
+
+**The bind: constants are claims, the running binary is the witness.** A
+constant is what one build of GMod had. Nothing trusts it at run time until a
+reader has held it to the server that is actually loaded:
+
+| Reader | Constants it takes | Checks against the running binary | Refuses as |
+|---|---|---|---|
+| `binding::bind` | `[action]`, the classes and slot counts of `[layout]` | each class is found by its RTTI name, each vtable has its slot count, the getters' code reads the fields the offsets name | `engine.refused`: nothing binds |
+| `reach::read` | entity slots and fields | the Lua glue's own code calls those slots and reads those fields | `engine.refused` |
+| `actor_layout::read` | vision, body and known-entity slots | slot counts, then what each checked slot's code does (the table in §2.1) | `engine.componentsRefused` |
+| `actors_bind::read` | each component class and its slot count | the class exists with that many slots | `engine.actor_refused[kind]` |
+| `world::open` | `[world]`, `[trace]` | the interface exports and their vtables | the call that needs it raises, naming it |
+| `physics::open` | `[physics]` | linux64: `CPhysicsObject`'s vtable in vphysics.so and its slot count, which each object's vtable must be; win64 (no RTTI for it): each object's vtable lying in vphysics.dll | the call that needs it raises, naming it |
+| `path_compute::read` | `Path:Compute`'s rows | its code's shape: win64's calls a `Path::Compute` that takes any cost; linux64's (`path_compute_linux64.rs`) has it inlined, so what is read is the vtable of the cost it builds (one slot, one class with or without a generator, the reference read first) | `engine.ComputePathRefused` |
+| `area_layout::read` | a nav area's fields | the getters' code, MSVC's and GCC's (the wrapper's body, the index in `edi`) | `nextbot2.locomotion.path_cost.DirectRefused` |
+| `input::read` | `[input]`, a bot player's button slots and bits | each press sets its bit and each release clears it, AltFire passes on to Melee, SetButtonScale keeps its scales: MSVC's slot is the function on the input, GCC's a thunk (`sub rdi, OFFSET; jmp`) to one on the whole player | a named error where a bot player's keys are asked for |
+
+`bind` either yields a whole `Binding` or a reason; the parts after it are
+`Result`s held on the `Binding`, so one part refusing leaves the others bound.
+Every part is read from both compilers' code. A refusal is always a
+string a mode can show, and the Lua chart runs in the binary's place.
+
+One part binds differently by build. win64 has a `Path::Compute` that takes
+any `IPathCost`, so `engine.ComputePath` calls it with ours and nothing of
+the engine's is written. GCC inlined that function into GMod's Lua method,
+which builds its own cost on its stack: no object of ours can carry a hook.
+There the binding writes an operator of ours into the one slot of that
+cost's vtable (`hook::Patch`: a word of server.so's data, read-only once
+relocated, made writable for the write alone, written only over the function
+read, put back at unload only while still ours) and `engine.ComputePath`
+calls GMod's method in its own Lua frame. The slot is shared by every
+`Path:Compute` on the server, so the operator prices only the cost object
+the search ComputePath started asks through (the first to ask after its
+call; GMod's method runs no Lua before its search) and hands every other on
+to GMod's operator. What that costs: one compare and an indirect call a link
+on other addons' searches, and a GMod update that moves the slot refuses
+ComputePath rather than writing elsewhere.
+
+Only then does a number act. A hook goes into a copy of the engine's vtable
+at the slot the constant names, and the copy is what the object points at:
+the engine's own tables are not written (the one exception is the path
+cost's slot on linux64, above). On linux64 a copy carries the two
+words that precede an Itanium vtable (offset-to-top and typeinfo), and a
+destructor of ours fills both destructor slots.
+
+**Where a slot has two numbers.** A bot player's component slot is named by
+MSVC's index everywhere in Rust and Lua (`actors::SLOTS`); `Slot::place()` is
+where it lies in the running binary's vtable. Under GCC that is one later
+(the second destructor), and an overloaded name keeps its declared order
+where MSVC reverses it. The `[layout]` rows state both orders outright
+(`BODY_AIM_HEAD = { win64 = 49, linux64 = 51 }`); `place()` derives the same
+answer for the slots an actor may take, and a test holds the two together.
+
+**What reads the file besides the build.** jaycemod's
+`.workbench/bin/nextbot_layout.py` and `sdk_layout.py` read `[layout]` with
+`tomllib` to hold it against the binaries and against the SDK compiled both
+ways (§2.1). The records in `native/layout/*.json` are those tools' output
+for the builds they were run on; where a record and `layout.toml` differ
+(the linux64 `INextBot` offsets in §2.1's table are an older build's),
+`layout.toml` is what the binary is built from, and it was read from build
+27328237.
+
+**Changing it.** A GMod update that moves something shows up as a refusal at
+bind, naming the class or slot. The fix is a row of `layout.toml`, read from
+the new binary, and a rebuild; if the compiler changed the code's shape and
+not the number, it is the reader's matcher instead. A new engine is a third
+value in each row, a `cfg(engine)` value (`build.rs`, and `generate.rs`'s
+`Engine`), and the seams of `platform.rs`.
+
 ---
 
 ## 3. FFI
@@ -680,7 +822,11 @@ function pointers). Its resolution fails loudly at open
 
 ### 3.2 Finding the engine without symbols
 
-`server.dll` exports no symbols. `bind` does this instead:
+`server.dll` exports no symbols, and neither does linux64's stripped
+`server.so`. `bind` does this instead (the steps are the PE's; an ELF is read
+by its program headers and dynamic section in `elf.rs`, its classes found by
+their Itanium typeinfo names, and a Lua method by the wrapper GCC registers,
+which jumps to its body):
 
 1. It maps the loaded module (`GetModuleHandleA("server.dll")`) and takes
    `SizeOfImage` from the PE header
@@ -866,7 +1012,7 @@ chooses, for example the AI war while it has a field
 | Head aim | bot players: `PlayerBody::AimHeadTowards` priority rules ported to Rust and run every tick from `Upkeep`, with no Lua involved. NPCs: attention picks the focus and clients turn the head ([look.rs L1-L4](../native/src/nb_body/look.rs#L1-L4); [sv_vision.lua L5-L9](../lua/entities/base_nextbot2/vision/sv_vision.lua#L5-L9)) | none: no Lua body object, so no `AimHeadTowards` (§5.1) | `PlayerBody::AimHeadTowards` with BORING…CRITICAL priorities and settle/steady convars ([SDK NextBotPlayerBody.cpp L18-L21, L375](https://github.com/ValveSoftware/source-sdk-2013/blob/e1f1fd42271805072f052051c26c21caa2c87b04/src/game/server/NextBot/Player/NextBotPlayerBody.cpp#L375)) | part of Main's "attention" ([Booth p50](https://cdn.fastly.steamstatic.com/apps/valve/2009/ai_systems_of_l4d_mike_booth.pdf#page=50)); its mechanism is not public |
 | Update scheduling | the engine's manager for engine trees, or Lua-paced (`engine.Pace`). Lua `Think`/`BodyUpdate` every tick | the engine's manager calls `BehaveUpdate`; `Think` is up to the script | `NextBotManager`: `Upkeep` every tick, `Update` round-robin at `nb_update_frequency` within a frame budget ([SDK NextBotManager.cpp L308-L456](https://github.com/ValveSoftware/source-sdk-2013/blob/e1f1fd42271805072f052051c26c21caa2c87b04/src/game/server/NextBot/NextBotManager.cpp#L308-L456)) | a survivor bot from its own `PhysicsSimulate`, its intention running both trees (§5.2, [Source-1-Games #8331](https://github.com/ValveSoftware/Source-1-Games/issues/8331)); population bounded by area: "Allows for hundreds of enemies using a small set of reused entities" ([Booth p59](https://cdn.fastly.steamstatic.com/apps/valve/2009/ai_systems_of_l4d_mike_booth.pdf#page=59)), wanderers kept as a count per area until it enters the active set ([Booth p66](https://cdn.fastly.steamstatic.com/apps/valve/2009/ai_systems_of_l4d_mike_booth.pdf#page=66)) |
 | Debugging | the engine's own stack (`engine.Stack`), `LOOK_AT` lines in the engine's format, path reports when watched | `nb_debug` on engine parts | `nb_debug` categories, `DevMsg` on repath and fail | reason strings "invaluable for realtime debug output" ([Booth p40](https://cdn.fastly.steamstatic.com/apps/valve/2009/ai_systems_of_l4d_mike_booth.pdf#page=40)); `nb_debug` |
-| Platforms | binding: win64 only. Linux loads unbound, so the Lua chart is the fallback ([unbound.rs L1-L7](../native/src/engine/unbound.rs#L1-L7)) | all GMod servers | compiled in | compiled in (Windows and Linux servers; the trace above is `server_srv.so`, [Source-1-Games #8331](https://github.com/ValveSoftware/Source-1-Games/issues/8331)) |
+| Platforms | binding: win64 whole; linux64 its statechart, traces and PVS, vision, body and a bot player's locomotion (the rest refuses by name: README, known limits; §2.5). 32-bit Linux loads unbound, so the Lua chart is the fallback ([unbound.rs L1-L7](../native/src/engine/unbound.rs#L1-L7)) | all GMod servers | compiled in | compiled in (Windows and Linux servers; the trace above is `server_srv.so`, [Source-1-Games #8331](https://github.com/ValveSoftware/Source-1-Games/issues/8331)) |
 | Robustness to engine updates | checks RTTI, slot counts and code bytes at bind; refuses rather than corrupts ([engine.rs L1595-L1669](../native/src/engine/binding.rs#L1595-L1669)) | n/a | n/a | n/a |
 | Tests | Rust unit tests for each model and layout; the binary-reading tests are opt-in, and the LuaJIT harness lives in the host repo | — | — | "Automated stress testing with 4 SurvivorBots and accelerated game time" ([Booth p47](https://cdn.fastly.steamstatic.com/apps/valve/2009/ai_systems_of_l4d_mike_booth.pdf#page=47)) |
 

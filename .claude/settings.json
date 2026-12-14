@@ -6,5 +6,12 @@
     "rust-skills": {
       "source": { "source": "github", "repo": "actionbook/rust-skills" }
     }
+  },
+  "permissions": {
+    "allow": [
+      "Bash(objdump *)",
+      "Bash(cargo check *)",
+      "Bash(cargo fmt --check)"
+    ]
   }
 }

@@ -1,26 +1,36 @@
-//! `act_layout` (`nextbot2_api`'s) held to the running server.dll: the slot each event hook is
+//! `action_layout` (`nextbot2_api`'s) held to the running server.dll: the slot each event hook is
 //! answered in must be the one the engine's own responder calls. Here, in the engine's crate,
 //! because reading the binary (`image`) is the engine's and not the interface's.
 
-use crate::memory::act_layout::{slot, Slot, HOOKS, RESPONDER_TO_ACTION};
-use crate::memory::image::{lea_targets, server_dll, Image};
+use crate::memory::image::{lea_targets, Image, ServerBinary};
 use crate::memory::layout::{ACTION_CLASS, ACTION_SLOTS, ON_LEAVE_GROUND};
 use crate::nb_intention::act::Hook;
+use nextbot2_api::memory::action_layout::{slot, Slot, HOOKS, RESPONDER_TO_ACTION};
 
 /// The engine's name for an event hook, as the SDK's PROCESS_EVENT stringizes it.
 fn event_name(hook: Hook) -> String {
     format!("{hook:?}")
 }
 
-/// The code of the function at `rva`, to the first run of int3 padding after it (MSVC pads
-/// between functions with 0xCC), or `max` bytes.
-fn function<'a>(image: &'a Image, rva: usize, max: usize) -> &'a [u8] {
+/// The code of the function at `rva`, or `max` bytes of it. MSVC pads between functions
+/// with int3 (0xCC), so it runs to the first of those. GCC pads with nops, which it also aligns
+/// branch targets with, and its functions need not end in a return, so there it runs to the
+/// next of `starts`: the class's other virtuals, which the compiler lays out together.
+fn function<'a>(image: &'a Image, rva: usize, max: usize, starts: &[usize]) -> &'a [u8] {
     let code = image.code(rva, max).expect("code at a vtable slot");
-    let end = code
-        .windows(2)
-        .position(|w| w == [0xCC, 0xCC])
-        .unwrap_or(max);
-    &code[..end]
+    let end = if cfg!(engine = "linux64") {
+        starts
+            .iter()
+            .filter(|start| **start > rva)
+            .map(|start| start - rva)
+            .min()
+            .unwrap_or(max)
+    } else {
+        code.windows(2)
+            .position(|w| w == [0xCC, 0xCC])
+            .unwrap_or(max)
+    };
+    &code[..end.min(max)]
 }
 
 /// Whether `code` reads or calls through `[reg + disp32]` at `disp`: `call qword ptr` (FF /2)
@@ -56,17 +66,17 @@ fn events() -> Vec<(Hook, usize)> {
 /// control; OnSound and OnWeaponFired, which no Lua hook takes, have no other check.
 #[test]
 fn test_slot_each_event_is_the_one_its_responder_calls_in_the_binary() {
-    let Some(bytes) = server_dll() else {
+    let Some(binary) = ServerBinary::find() else {
         return;
     };
-    let image = Image::parse(&bytes, None).expect("server.dll parses");
+    let image = binary.image();
     let action = image.vtables(ACTION_CLASS).expect("Action<CLuaNextBot>")[0].0;
     let slots = image.slots(action);
     assert_eq!(slots.len(), ACTION_SLOTS);
     let events = events();
     let code_of = |at: usize| {
         let rva = slots[at - RESPONDER_TO_ACTION];
-        (rva, function(&image, rva, 0x800))
+        (rva, function(&image, rva, 0x800, &slots))
     };
     for (hook, at) in &events {
         let (rva, code) = code_of(*at);

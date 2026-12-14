@@ -15,8 +15,8 @@
 //! `engine.End` has ended answers so too, as a Lua one does.
 
 use crate::engine::interface::{self, Engine, Kind, SlotAnswer, NATIVE_KIND, REGISTERED};
-use crate::memory::act_layout::{self, Slot};
 use crate::memory::action::{Action, LuaAction, Tail, ANSWER_NO, ANSWER_UNDEFINED, ANSWER_YES};
+use crate::memory::action_layout::{self, Slot};
 use crate::nb_intention::act::{Act, Answer, Hook};
 use crate::nb_intention::outcome::{Made, Reason};
 use foundation::lua::{api, raise_where, L, TTABLE};
@@ -102,7 +102,7 @@ pub fn slots<B: Bind>() -> Vec<SlotAnswer> {
     B::HOOKS
         .iter()
         .map(|hook| {
-            let (query, at) = match act_layout::slot(*hook) {
+            let (query, at) = match action_layout::slot(*hook) {
                 Slot::Primary(at) => (false, at),
                 Slot::Query(at) => (true, at),
             };
@@ -306,7 +306,7 @@ pub unsafe fn guarded<R>(
 
 /// The hooks themselves: functions the engine calls through a vtable, so only the win64
 /// binding has them; other builds take `answer` as no function.
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(engine_bound)]
 mod hooks {
     use super::*;
     use crate::memory::action::{
@@ -451,7 +451,7 @@ mod hooks {
 
     // Action's own --------------------------------------------------------------------
 
-    unsafe extern "win64" fn initial_contained<B: Bind>(
+    unsafe extern "C" fn initial_contained<B: Bind>(
         this: *mut LuaAction,
         me: *mut c_void,
     ) -> *mut Action {
@@ -467,50 +467,58 @@ mod hooks {
         )
     }
 
-    unsafe extern "win64" fn on_start<B: Bind>(
-        this: *mut LuaAction,
-        ret: *mut ActionResult,
-        me: *mut u8,
-        prior: *mut Action,
-    ) -> *mut ActionResult {
-        let prior = ActionRef::from_raw(prior as usize);
-        act_result::<B>(this, ret, me, "OnStart", |s, p| B::on_start(s, p, prior))
+    crate::sret! {
+        unsafe fn on_start<B: Bind>(
+            this: *mut LuaAction,
+            ret: *mut ActionResult,
+            me: *mut u8,
+            prior: *mut Action,
+        ) -> *mut ActionResult {
+            let prior = ActionRef::from_raw(prior as usize);
+            act_result::<B>(this, ret, me, "OnStart", |s, p| B::on_start(s, p, prior))
+        }
     }
 
-    unsafe extern "win64" fn update<B: Bind>(
-        this: *mut LuaAction,
-        ret: *mut ActionResult,
-        me: *mut u8,
-        interval: f32,
-    ) -> *mut ActionResult {
-        act_result::<B>(this, ret, me, "Update", |s, p| B::update(s, p, interval))
+    crate::sret! {
+        unsafe fn update<B: Bind>(
+            this: *mut LuaAction,
+            ret: *mut ActionResult,
+            me: *mut u8,
+            interval: f32,
+        ) -> *mut ActionResult {
+            act_result::<B>(this, ret, me, "Update", |s, p| B::update(s, p, interval))
+        }
     }
 
-    unsafe extern "win64" fn on_suspend<B: Bind>(
-        this: *mut LuaAction,
-        ret: *mut ActionResult,
-        me: *mut u8,
-        interrupting: *mut Action,
-    ) -> *mut ActionResult {
-        let other = ActionRef::from_raw(interrupting as usize);
-        act_result::<B>(this, ret, me, "OnSuspend", |s, p| {
-            B::on_suspend(s, p, other)
-        })
+    crate::sret! {
+        unsafe fn on_suspend<B: Bind>(
+            this: *mut LuaAction,
+            ret: *mut ActionResult,
+            me: *mut u8,
+            interrupting: *mut Action,
+        ) -> *mut ActionResult {
+            let other = ActionRef::from_raw(interrupting as usize);
+            act_result::<B>(this, ret, me, "OnSuspend", |s, p| {
+                B::on_suspend(s, p, other)
+            })
+        }
     }
 
-    unsafe extern "win64" fn on_resume<B: Bind>(
-        this: *mut LuaAction,
-        ret: *mut ActionResult,
-        me: *mut u8,
-        interrupting: *mut Action,
-    ) -> *mut ActionResult {
-        let other = ActionRef::from_raw(interrupting as usize);
-        act_result::<B>(this, ret, me, "OnResume", |s, p| B::on_resume(s, p, other))
+    crate::sret! {
+        unsafe fn on_resume<B: Bind>(
+            this: *mut LuaAction,
+            ret: *mut ActionResult,
+            me: *mut u8,
+            interrupting: *mut Action,
+        ) -> *mut ActionResult {
+            let other = ActionRef::from_raw(interrupting as usize);
+            act_result::<B>(this, ret, me, "OnResume", |s, p| B::on_resume(s, p, other))
+        }
     }
 
     /// OnEnd, once: `engine.End` runs it through this slot early and marks the action ended,
     /// so the engine's own later call finds nothing to do.
-    unsafe extern "win64" fn on_end<B: Bind>(this: *mut LuaAction, me: *mut u8, next: *mut Action) {
+    unsafe extern "C" fn on_end<B: Bind>(this: *mut LuaAction, me: *mut u8, next: *mut Action) {
         if ended(this) {
             return;
         }
@@ -528,15 +536,17 @@ mod hooks {
     /// `me`, and what the act is told of it.
     macro_rules! responders {
         ($( $hook:ident $name:literal ( $($raw:ident : $rty:ty),* ) => [ $($arg:expr),* ]; )*) => {$(
-            // an argument the act is not told (a Path, a CTakeDamageInfo, a nav area) is unused
-            #[allow(unused_variables)]
-            unsafe extern "win64" fn $hook<B: Bind>(
-                this: *mut LuaAction,
-                ret: *mut EventResult,
-                me: *mut c_void,
-                $($raw: $rty),*
-            ) -> *mut EventResult {
-                event_result::<B>(this, ret, me, $name, |s, p| B::$hook(s, p, $($arg),*))
+            crate::sret! {
+                // an argument the act is not told (a Path, a CTakeDamageInfo, a nav area) is unused
+                #[allow(unused_variables)]
+                unsafe fn $hook<B: Bind>(
+                    this: *mut LuaAction,
+                    ret: *mut EventResult,
+                    me: *mut c_void,
+                    $($raw: $rty),*
+                ) -> *mut EventResult {
+                    event_result::<B>(this, ret, me, $name, |s, p| B::$hook(s, p, $($arg),*))
+                }
             }
         )*};
     }
@@ -565,37 +575,39 @@ mod hooks {
         on_drop "OnDrop" (item: usize) => [Entity::from_raw(item)];
     }
 
-    /// A command sent to the bot. What `engine.Event` sends this way (a Lua event, its
-    /// arguments on Lua's stack) is no command: an act is not told of it.
-    unsafe extern "win64" fn on_command_string<B: Bind>(
-        this: *mut LuaAction,
-        ret: *mut EventResult,
-        me: *mut c_void,
-        command: *const c_char,
-    ) -> *mut EventResult {
-        let command = CStr::from_ptr(command);
-        if command == interface::EVENT_MARK {
-            ret.write(Outcome::Continue.event_result(RESULT_TRY));
-            return ret;
+    crate::sret! {
+        /// A command sent to the bot. What `engine.Event` sends this way (a Lua event, its
+        /// arguments on Lua's stack) is no command: an act is not told of it.
+        unsafe fn on_command_string<B: Bind>(
+            this: *mut LuaAction,
+            ret: *mut EventResult,
+            me: *mut c_void,
+            command: *const c_char,
+        ) -> *mut EventResult {
+            let command = CStr::from_ptr(command);
+            if command == interface::EVENT_MARK {
+                ret.write(Outcome::Continue.event_result(RESULT_TRY));
+                return ret;
+            }
+            event_result::<B>(this, ret, me, "OnCommandString", |s, p| {
+                B::on_command_string(s, p, command)
+            })
         }
-        event_result::<B>(this, ret, me, "OnCommandString", |s, p| {
-            B::on_command_string(s, p, command)
-        })
     }
 
     // IContextualQuery's --------------------------------------------------------------
 
-    unsafe extern "win64" fn should_hurry<B: Bind>(this: *mut u8, _me: *const c_void) -> i32 {
+    unsafe extern "C" fn should_hurry<B: Bind>(this: *mut u8, _me: *const c_void) -> i32 {
         query::<B>(this, "ShouldHurry", B::should_hurry)
     }
 
-    unsafe extern "win64" fn should_retreat<B: Bind>(this: *mut u8, _me: *const c_void) -> i32 {
+    unsafe extern "C" fn should_retreat<B: Bind>(this: *mut u8, _me: *const c_void) -> i32 {
         query::<B>(this, "ShouldRetreat", B::should_retreat)
     }
 
     /// IsHindrance(me, blocker): `blocker` is IS_ANY_HINDRANCE_POSSIBLE when the engine asks
     /// whether any hindrance is possible at all, else the entity across the path.
-    unsafe extern "win64" fn is_hindrance<B: Bind>(
+    unsafe extern "C" fn is_hindrance<B: Bind>(
         this: *mut u8,
         _me: *const c_void,
         blocker: usize,
@@ -649,7 +661,7 @@ mod hooks {
 }
 
 /// Other builds have no engine to call a hook: no function answers.
-#[cfg(not(all(windows, target_arch = "x86_64")))]
+#[cfg(not(engine_bound))]
 mod hooks {
     use super::*;
 

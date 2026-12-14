@@ -161,6 +161,415 @@ local function sight_check(engine, origin, passing)
 	say("sight cost us per trace", "native", string.format("%.2f", native), "lua", string.format("%.2f", lua))
 end
 
+-- A CLuaNextBot's vision and body, both ways. First the engine's own, through engine.Components
+-- (actor.vision, actor.body), held to what GMod's own NextBot methods say of the same bot; then
+-- ours in their place (engine.NextBotVision, engine.NextBotBody), which GMod's methods and the
+-- engine's handles must now answer from, through the slots our hooks took. (GMod's GetSolidMask
+-- is the entity's, not its body's, and GetHullMaxs returns a reference no actor answers.)
+local function components_check(engine, bot, other)
+	local checks, failed = 0, 0
+	local function hold(what, got, want)
+		checks = checks + 1
+		local same = got == want
+		if isnumber(got) and isnumber(want) then same = math.abs(got - want) < 0.01 end
+		if not same then
+			failed = failed + 1
+			say("FAIL", "components", what, tostring(got), "not", tostring(want))
+		end
+	end
+	if not engine.Components then
+		say("FAIL", "components refused", tostring(engine.componentsRefused))
+		return
+	end
+	engine.Components(bot)
+	local vision, body = bot.vision, bot.body
+
+	-- the engine's own vision
+	hold("own range", vision:GetMaxVisionRange(), bot:GetMaxVisionRange())
+	vision:SetMaxVisionRange(1234)
+	hold("own range set", bot:GetMaxVisionRange(), 1234)
+	vision:SetFieldOfView(77)
+	hold("own fov set", bot:GetFOV(), 77)
+	hold("own fov", vision:GetFieldOfView(), 77)
+	bot:SetFOV(120)
+	hold("own fov from gmod", vision:GetFieldOfView(), 120)
+	hold("own able to see", vision:IsAbleToSee(other), bot:IsAbleToSee(other))
+	hold("own able to see, any way", vision:IsAbleToSee(other, false), bot:IsAbleToSee(other, false))
+	local at = other:WorldSpaceCenter()
+	hold("own able to see a point", vision:IsAbleToSee(at, false), bot:IsAbleToSee(other, false))
+	hold("own sight line", vision:IsLineOfSightClearToEntity(other), true)
+	hold("own sight line to a point", vision:IsLineOfSightClear(at), true)
+	hold("own sight line into the ground", vision:IsLineOfSightClear(at - Vector(0, 0, 4000)), false)
+	vision:ForgetAllKnownEntities()
+	hold("own known none", vision:GetKnownCount(), 0)
+	vision:AddKnownEntity(other)
+	local known = vision:GetKnown(other)
+	hold("own known entity", known and known.entity, other)
+	say("components", "min recognize time", tostring(vision:GetMinRecognizeTime()))
+
+	-- the engine's own body
+	hold("own solid mask", body:GetSolidMask(), bot:GetSolidMask())
+	hold("own activity", body:GetActivity(), bot:GetActivity())
+	hold("own hull width", body:GetHullWidth() > 0, true)
+	hold("own hull height", body:GetHullHeight() > body:GetCrouchHullHeight(), true)
+	hold("own hull maxs", body:GetHullMaxs().x * 2, body:GetHullWidth())
+	hold("own eyes above feet", body:GetEyePosition().z > bot:GetPos().z, true)
+	hold("own view vector", math.abs(body:GetViewVector():Length() - 1) < 0.01, true)
+	hold("own head steady", isbool(body:IsHeadSteady()), true)
+	say("components", "own", tostring(checks), "checks", tostring(failed), "failed")
+
+	-- a second later (the engine's ForEachKnownEntity passes over what it has known for less
+	-- than GetMinRecognizeTime), what it knows, and then ours in the engine's place
+	timer.Simple(1, function() try("components check, ours", function()
+	hold("own known among those it knows", table.HasValue(vision:GetKnownEntities(), other), true)
+	vision:ForgetEntity(other)
+	hold("own known forgotten", table.HasValue(vision:GetKnownEntities(), other), false)
+
+	local ok, sight = try("NextBotVision", engine.NextBotVision, bot, {
+		range = 777, fieldOfView = 66, track = { alpha = 0.5, beta = 0.1, gamma = 0.01 },
+	})
+	if ok then
+		hold("our range, asked by gmod", bot:GetMaxVisionRange(), 777)
+		hold("our range, asked by the handle", vision:GetMaxVisionRange(), 777)
+		hold("our fov, asked by gmod", bot:GetFOV(), 66)
+		hold("our fov, asked by the handle", vision:GetFieldOfView(), 66)
+		hold("our sight line", vision:IsLineOfSightClearToEntity(other), true)
+		hold("our sight line into the ground", vision:IsLineOfSightClear(at - Vector(0, 0, 4000)), false)
+		try("sight Look", sight.Look, sight)
+		say("components", "sight", tostring(sight))
+	end
+	local mask = MASK_SHOT_HULL
+	local made, ours = try("NextBotBody", engine.NextBotBody, bot, {
+		body = setmetatable({}, { __index = function() return function() end end }),
+		mins = Vector(-13, -13, 0),
+		maxs = Vector(13, 13, 70),
+		solidMask = mask,
+	})
+	if made then
+		hold("our solid mask, asked by the handle", body:GetSolidMask(), mask)
+		hold("our hull width", body:GetHullWidth(), 26)
+		hold("our hull height", body:GetHullHeight(), 70)
+		say("components", "body", tostring(ours))
+	end
+	say("components", "ours", tostring(checks), "checks", tostring(failed), "failed")
+	end) end)
+end
+
+-- A bot player's components answered from Lua (engine.Actor): a plain bot player's locomotion,
+-- body and vision each take a table whose Update the engine must then call every tick, at the
+-- slot our hook took; Unactor gives the component back, and the player leaving destroys the
+-- rest through the destructors we took.
+-- A bot player's keys: its own INextBotPlayerInput pressed through the binding. Each press
+-- answers the word of buttons it holds; what its commands then carry is read where GMod hands
+-- them on (StartCommand and SetupMove), and Forward with a scale must move it.
+local function player_keys(engine)
+	say("stage", "player keys")
+	local ply = player.CreateNextBot("ns_smoke_keys")
+	if not IsValid(ply) then
+		say("FAIL", "player keys", "no bot player (maxplayers?)")
+		return
+	end
+	-- clear of the spawn point, which the other stage's bot player stands on
+	ply:SetPos(ply:GetPos() + Vector(-200, -200, 8))
+	local seen = { start = 0, move = 0, forward = 0, speed = 0 }
+	hook.Add("StartCommand", "ns_smoke_keys", function(who, cmd)
+		if who ~= ply then return end
+		seen.start = bit.bor(seen.start, cmd:GetButtons())
+		seen.forward = math.max(seen.forward, cmd:GetForwardMove())
+	end)
+	hook.Add("SetupMove", "ns_smoke_keys", function(who, mv)
+		if who ~= ply then return end
+		seen.move = bit.bor(seen.move, mv:GetButtons())
+		seen.speed = math.max(seen.speed, mv:GetVelocity():Length2D())
+	end)
+	local function held(word, key) return bit.band(word, key) ~= 0 end
+	local ok, word = try("PressFireButton", engine.PressFireButton, ply, 5)
+	say("player keys", "fire pressed", tostring(ok), tostring(word), tostring(ok and held(word, IN_ATTACK)))
+	ok, word = try("PressCrouchButton", engine.PressCrouchButton, ply, 5)
+	say("player keys", "crouch pressed", tostring(ok), tostring(word), tostring(ok and held(word, IN_DUCK)))
+	ok, word = try("ReleaseFireButton", engine.ReleaseFireButton, ply)
+	say("player keys", "fire released", tostring(ok), tostring(word),
+		tostring(ok and not held(word, IN_ATTACK) and held(word, IN_DUCK)))
+	ok, word = try("PressAltFireButton", engine.PressAltFireButton, ply, 5)
+	say("player keys", "alt fire pressed", tostring(ok), tostring(word), tostring(ok and held(word, IN_ATTACK2)))
+	ok, word = try("ReleaseAltFireButton", engine.ReleaseAltFireButton, ply)
+	say("player keys", "alt fire released", tostring(ok), tostring(word), tostring(ok and not held(word, IN_ATTACK2)))
+	local refused, why = pcall(engine.PressFireButton, Entity(0), 1)
+	say("player keys", "the world for a player", tostring(refused), tostring(why))
+	-- its move is its locomotion's run speed by the scale, and a plain bot player's locomotion
+	-- (the base ILocomotion) answers none: one of ours does
+	try("Actor locomotion", engine.Actor, ply, "locomotion", { GetRunSpeed = function() return 200 end })
+	local from = ply:GetPos()
+	hook.Add("Think", "ns_smoke_keys", function()
+		if not IsValid(ply) then return end
+		engine.SetButtonScale(ply, 1, 0)
+		engine.PressForwardButton(ply)
+	end)
+	timer.Simple(0.2, function() try("jump", engine.PressJumpButton, ply, 0.3) end)
+	timer.Simple(2, function() try("player keys moved", function()
+		hook.Remove("Think", "ns_smoke_keys")
+		hook.Remove("StartCommand", "ns_smoke_keys")
+		hook.Remove("SetupMove", "ns_smoke_keys")
+		local names = {}
+		for _, key in ipairs({ "IN_ATTACK", "IN_JUMP", "IN_DUCK", "IN_FORWARD", "IN_ATTACK2", "IN_BACK" }) do
+			names[#names + 1] = key .. "=" .. tostring(held(seen.start, _G[key])) .. "/" .. tostring(held(seen.move, _G[key]))
+		end
+		say("player keys", "commands carried (StartCommand/SetupMove)", table.concat(names, " "))
+		say("player keys", "walked", string.format("%.1f", ply:GetPos():Distance2D(from)),
+			"alive", tostring(ply:Alive()), "forwardmove", tostring(seen.forward),
+			"top speed", string.format("%.1f", seen.speed), "movetype", tostring(ply:GetMoveType()))
+		ply:Kick("smoke")
+		local panics, dropped = engine.Panics()
+		say("player keys", "panics", json(panics), tostring(dropped))
+	end) end)
+end
+
+local function player_actors(engine)
+	say("stage", "player actors")
+	local ply = player.CreateNextBot("ns_smoke_player")
+	if not IsValid(ply) then
+		say("FAIL", "player actors", "no bot player (maxplayers?)")
+		return
+	end
+	local updates, intervals = {}, {}
+	for _, kind in ipairs({ "locomotion", "body", "vision" }) do
+		updates[kind] = 0
+		local ok, names = try("Actor " .. kind, engine.Actor, ply, kind, {
+			Update = function(_, who, interval)
+				updates[kind] = updates[kind] + 1
+				intervals[kind] = (who == ply) and interval or "not the player"
+			end,
+			GetRunSpeed = function() return 321 end,
+			GetHullWidth = function() return 33 end,
+			GetMaxVisionRange = function() return 555 end,
+		})
+		say("player actors", kind, tostring(ok), json(names))
+	end
+	timer.Simple(2, function()
+		for kind, count in pairs(updates) do
+			say("player actors", "updates", kind, tostring(count), tostring(intervals[kind]))
+			if count == 0 then say("FAIL", "player actors", kind, "its Update was never called") end
+		end
+		say("player actors", "held", json(engine.Actors(ply)))
+		try("Unactor locomotion", engine.Unactor, ply, "locomotion")
+		local before = updates.locomotion
+		timer.Simple(1, function()
+			if updates.locomotion ~= before then
+				say("FAIL", "player actors", "locomotion still answers after Unactor")
+			end
+			say("player actors", "held after Unactor", json(engine.Actors(ply)))
+			ply:Kick("smoke")
+			timer.Simple(1, function()
+				local panics, dropped = engine.Panics()
+				say("player actors", "left", tostring(IsValid(ply)), "panics", json(panics), tostring(dropped))
+			end)
+		end)
+	end)
+end
+
+-- A physics flyer: a bot's locomotion adopted (engine.AdoptFlight), its box made a physics
+-- object, then the binary's reads of that object held to GMod's own PhysObj methods (the largest
+-- difference of position, angles, velocity and angular velocity, while it moves and spins), and
+-- an order flown for three seconds: how far it was from the point and how far it is.
+local function flight_check(engine, at)
+	local bot = spawn(at)
+	local mins, maxs = Vector(-16, -16, -16), Vector(16, 16, 16)
+	local flight = engine.AdoptFlight(bot, {
+		speed = 200, hover = 72, mins = mins, maxs = maxs, draws = { 0.1, 0.4, 0.6, 0.9 },
+		at = bot:GetPos(), yaw = bot:GetAngles().y, now = CurTime(),
+		gravity = -physenv.GetGravity().z,
+	})
+	bot:PhysicsInitBox(mins, maxs)
+	bot:SetMoveType(MOVETYPE_VPHYSICS)
+	bot:SetSolid(SOLID_BBOX)
+	local phys = bot:GetPhysicsObject()
+	if not IsValid(phys) then error("no physics object for its box") end
+	phys:Wake()
+	phys:SetVelocity(Vector(30, -20, 10))
+	phys:AddAngleVelocity(Vector(5, 15, -25))
+	local function off(a, b) return math.max(math.abs(a.x - b.x), math.abs(a.y - b.y), math.abs(a.z - b.z)) end
+	local function reads()
+		local pos, angles, velocity, spin = flight:Read(phys)
+		local ours = phys:GetAngles()
+		return string.format("%.3f %.3f %.3f %.3f", off(pos, phys:GetPos()),
+			off(angles, Vector(ours.p, ours.y, ours.r)), off(velocity, phys:GetVelocity()),
+			off(spin, phys:GetAngleVelocity()))
+	end
+	say("flight", "read at rest", reads(), "velocity", tostring(phys:GetVelocity()))
+	local ok, why = pcall(flight.Read, flight, bot)
+	say("flight", "an entity for a PhysObj", tostring(ok), tostring(why))
+	local goal = at + Vector(0, 300, 0)
+	local updates = 0
+	timer.Simple(0.5, function() try("flight order", function()
+		say("flight", "read moving", reads(), "velocity", tostring(phys:GetVelocity()))
+		flight:FlyTo(goal)
+		local order, point = flight:Order()
+		say("flight", "order", tostring(order), tostring(point))
+		local from = phys:GetPos():Distance(goal)
+		hook.Add("Think", "ns_smoke_flight", function()
+			if not (IsValid(bot) and IsValid(phys)) then return end
+			local flown, err = pcall(flight.Update, flight, phys, CurTime(), FrameTime())
+			if not flown then
+				say("FAIL", "flight update", tostring(err))
+				hook.Remove("Think", "ns_smoke_flight")
+				return
+			end
+			updates = updates + 1
+		end)
+		timer.Simple(3, function() try("flight flown", function()
+			hook.Remove("Think", "ns_smoke_flight")
+			say("flight", "flown", string.format("from %.1f to %.1f in %d updates", from,
+				phys:GetPos():Distance(goal), updates), "read", reads(),
+				"velocity", tostring(phys:GetVelocity()), "want", tostring((flight:Desired())),
+				"asleep", tostring(phys:IsAsleep()))
+			bot:Remove()
+		end) end)
+	end) end)
+end
+
+-- The native path cost reading the engine's areas directly (area_layout): each link GMod's
+-- Path:Compute asks it is priced too by the base rule written here over the areas' own Lua
+-- methods, and the two held together.
+local function path_cost_check(origin)
+	local native = nextbot2.locomotion and nextbot2.locomotion.path_cost
+	if not native then
+		say("FAIL", "path cost", "no nextbot2.locomotion.path_cost")
+		return
+	end
+	say("path cost", "direct", tostring(native.Direct), "refused", tostring(native.DirectRefused),
+		"areas", tostring(navmesh.GetNavAreaCount()))
+	say("path cost", "ComputePath", tostring(nextbot2.engine.ComputePath),
+		"refused", tostring(nextbot2.engine.ComputePathRefused))
+	local jump, drop = 58, 200
+	local cost = native.New({ jumpHeight = jump, deathDropHeight = drop })
+	local function oracle(area, from, ladder, elevator, length)
+		if not IsValid(from) then return 0 end
+		local rise = from:ComputeAdjacentConnectionHeightChange(area)
+		if not (rise < jump and rise >= -drop) then return -1 end
+		local step
+		if IsValid(ladder) then
+			step = ladder:GetLength()
+		elseif length > 0 then
+			step = length
+		else
+			step = area:GetCenter():Distance(from:GetCenter())
+		end
+		return from:GetCostSoFar() + step
+	end
+	local links, off, refused, centred, shown = 0, 0, 0, 0, 0
+	local function both(area, from, ladder, elevator, length)
+		local ours, theirs = cost(area, from, ladder, elevator, length), oracle(area, from, ladder, elevator, length)
+		links = links + 1
+		if theirs < 0 then refused = refused + 1 end
+		if IsValid(from) and not IsValid(ladder) and length <= 0 then centred = centred + 1 end
+		if math.abs(ours - theirs) > 0.01 then
+			off = off + 1
+			if shown < 5 then
+				shown = shown + 1
+				say("path cost", "off", tostring(ours), tostring(theirs), tostring(area:GetID()),
+					tostring(IsValid(from) and from:GetID()), tostring(length))
+			end
+		end
+		return ours
+	end
+	local bot = spawn(origin + Vector(-300, 300, 10))
+	local areas = navmesh.GetAllNavAreas()
+	local far, farthest = nil, 0
+	for _, area in ipairs(areas) do
+		local d = area:GetCenter():DistToSqr(bot:GetPos())
+		if d > farthest then far, farthest = area, d end
+	end
+	-- a bot knows the area it stands on only once it has landed and thought
+	timer.Simple(1.5, function() try("path cost search", function()
+	local path = Path("Follow")
+	local found = path:Compute(bot, far:GetCenter(), both)
+	say("path cost", "found", tostring(found), "links", tostring(links), "off", tostring(off),
+		"refused by rise", tostring(refused), "priced by centres", tostring(centred),
+		"length", string.format("%.0f", path:GetLength()))
+	-- a second search priced by the native cost alone ends where the checked one did
+	local alone = Path("Follow")
+	local again = alone:Compute(bot, far:GetCenter(), cost)
+	say("path cost", "alone", tostring(again), "length", string.format("%.0f", alone:GetLength()))
+	-- engine.ComputePath: the engine's search priced in Rust, ending where those did
+	local compute = nextbot2.engine.ComputePath
+	if not compute then
+		say("FAIL", "path compute", tostring(nextbot2.engine.ComputePathRefused))
+		bot:Remove()
+		return
+	end
+	local spec = { jumpHeight = jump, deathDropHeight = drop }
+	local computed = Path("Follow")
+	local got = compute(computed, bot, far:GetCenter(), spec)
+	say("path compute", "found", tostring(got), "length", string.format("%.0f", computed:GetLength()),
+		"segments", tostring(#computed:GetAllSegments()), "of", tostring(#alone:GetAllSegments()),
+		"same", tostring(got == again and math.abs(computed:GetLength() - alone:GetLength()) < 0.01))
+	-- GMod's own Path:Compute after it: a Lua generator is still asked, and none still searches
+	links, off = 0, 0
+	local lua = Path("Follow")
+	local lua_found = lua:Compute(bot, far:GetCenter(), both)
+	local plain = Path("Follow")
+	local plain_found = plain:Compute(bot, far:GetCenter())
+	say("path compute", "generator after", tostring(lua_found), "links", tostring(links), "off", tostring(off),
+		"length", string.format("%.0f", lua:GetLength()),
+		"default", tostring(plain_found), string.format("%.0f", plain:GetLength()))
+	-- a search begun by Lua the cost called (a clearance asked of an area) is GMod's to price
+	local inner_links, inner_found, inner_length = 0, nil, 0
+	local clearance = { areas = {}, links = {} }
+	function clearance:Area(area)
+		if inner_found == nil then
+			local inner = Path("Follow")
+			inner_found = inner:Compute(bot, far:GetCenter(), function(...)
+				inner_links = inner_links + 1
+				return cost(...)
+			end)
+			inner_length = inner:GetLength()
+		end
+		return true
+	end
+	function clearance:Link() return true end
+	local outer = Path("Follow")
+	local outer_found = compute(outer, bot, far:GetCenter(),
+		{ jumpHeight = jump, deathDropHeight = drop, clearance = clearance })
+	say("path compute", "nested", tostring(inner_found), "links", tostring(inner_links),
+		"length", string.format("%.0f", inner_length),
+		"outer", tostring(outer_found), string.format("%.0f", outer:GetLength()))
+	-- the control: the same clearance with no search inside (the engine's search keeps its
+	-- state on the areas, so one begun inside another spoils the outer, whoever prices it)
+	local asked = 0
+	local open = { areas = {}, links = {} }
+	function open:Area() asked = asked + 1 return true end
+	function open:Link() return true end
+	local control = Path("Follow")
+	local control_found = compute(control, bot, far:GetCenter(),
+		{ jumpHeight = jump, deathDropHeight = drop, clearance = open })
+	say("path compute", "clearance alone", tostring(control_found), "asked", tostring(asked),
+		"length", string.format("%.0f", control:GetLength()))
+	local spoiled = Path("Follow")
+	local nested_lua = 0
+	local spoiled_found = spoiled:Compute(bot, far:GetCenter(), function(...)
+		if nested_lua == 0 then
+			nested_lua = 1
+			Path("Follow"):Compute(bot, far:GetCenter(), cost)
+		end
+		return cost(...)
+	end)
+	say("path compute", "GMod's own nested", tostring(spoiled_found), string.format("%.0f", spoiled:GetLength()))
+	-- what it refuses: no NextBot, a path already computing, an error in Lua it called
+	local ok, why = pcall(compute, Path("Follow"), game.GetWorld(), far:GetCenter(), spec)
+	say("path compute", "world", tostring(ok), tostring(why))
+	local broken = { areas = {}, links = {} }
+	function broken:Area() error("no clearance today") end
+	function broken:Link() return true end
+	ok, why = pcall(compute, Path("Follow"), bot, far:GetCenter(),
+		{ jumpHeight = jump, deathDropHeight = drop, clearance = broken })
+	say("path compute", "lua error", tostring(ok), tostring(why))
+	local last = Path("Follow")
+	say("path compute", "after errors", tostring(compute(last, bot, far:GetCenter(), spec)),
+		string.format("%.0f", last:GetLength()))
+	bot:Remove()
+	end) end)
+end
+
 local function run()
 	-- NextBot2's engine first, then the soldier's kinds added to it through its interface
 	local ok = try("require nextbot2", require, "nextbot2")
@@ -197,6 +606,21 @@ local function run()
 	say("stage", "sight check")
 	try("sight check", sight_check, engine, origin + Vector(0, 0, 40), a)
 	say("stage", "sight checked")
+	-- D and E: a bot whose vision and body are read and then taken, and the one it looks at
+	say("stage", "components check")
+	local d, e = spawn(origin + Vector(0, 120, 10)), spawn(origin + Vector(0, 240, 10))
+	try("components check", components_check, engine, d, e)
+	say("stage", "components checked")
+	-- its components die with it, through the destructors we took
+	timer.Simple(5, function()
+		d:Remove()
+		timer.Simple(1, function() say("components", "removed", tostring(IsValid(d))) end)
+	end)
+	say("stage", "path cost")
+	try("path cost", path_cost_check, origin)
+	-- F: a physics flyer
+	say("stage", "flight check")
+	try("flight check", flight_check, engine, origin + Vector(300, 300, 150))
 	local probe = engine.EventProbe and engine.EventProbe({ heard = {} })
 	if not probe then say("FAIL", "no EventProbe: not the probe build") end
 
@@ -282,6 +706,9 @@ local function run()
 		say("panics", json(panics), tostring(dropped))
 		say("live", tostring(engine.Live()))
 		say("done")
+		-- last, since nothing has run a bot player on this engine before
+		try("player actors", player_actors, engine)
+		try("player keys", player_keys, engine)
 	end)
 end
 

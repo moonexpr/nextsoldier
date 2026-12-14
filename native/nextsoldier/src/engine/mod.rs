@@ -5,5 +5,4 @@
 pub mod act_bind;
 pub mod open;
 pub mod path_walker_bind;
-#[cfg(windows)]
 mod pin;

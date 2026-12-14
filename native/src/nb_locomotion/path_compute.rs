@@ -15,6 +15,8 @@
 //!   ucomiss xmm6, [rdi + doomed]                                  deleted then, if Lua asked
 //!
 //! and its IPathCost's `operator()`, which reads a ladder's length at `ladder_length`.
+//! That is MSVC's build. GCC's has no `compute` to call: `path_compute_linux64` reads that one.
+//!
 //! A GMod update that moves any of these moves what is read, or refuses the binding of
 //! ComputePath alone; it never calls a stale address.
 

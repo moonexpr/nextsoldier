@@ -15,7 +15,7 @@ pub struct Entity(usize);
 pub struct ActionRef(usize);
 
 // only the win64 binding makes and reads handles; other builds compile them for their tests
-#[cfg_attr(not(all(windows, target_arch = "x86_64")), allow(dead_code))]
+#[cfg_attr(not(engine_bound), allow(dead_code))]
 impl Entity {
     /// The handle of the entity at `address`; none for null.
     pub fn from_raw(address: usize) -> Option<Self> {
@@ -28,7 +28,7 @@ impl Entity {
     }
 }
 
-#[cfg_attr(not(all(windows, target_arch = "x86_64")), allow(dead_code))]
+#[cfg_attr(not(engine_bound), allow(dead_code))]
 impl ActionRef {
     /// The handle of the action at `address`; none for null.
     pub fn from_raw(address: usize) -> Option<Self> {

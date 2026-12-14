@@ -47,7 +47,7 @@ batteries, [docs/batteries.md](docs/batteries.md).
 | `native/src/engine/binding.rs` | The binding: cloned vtables, hooks that call Lua, and the `nextbot2.engine` library |
 | `lua/includes/modules/action_registry.lua` | The actions a NextBot runs, registered by name as player classes are (`Register`, `Get`, `New`): a global, loaded with `require("action_registry")` |
 | `native/src/nb_intention/root.rs` | The root a NextBot adopts in `CLuaBehaviour`'s place: which of `CLuaBehaviour`'s slots it keeps (the `NEXTBOT` hooks' handlers) and which are ours, checked slot by slot against the running binary |
-| `native/src/behavior/` | `main_nextsoldier` (a bot player's intention), `main_nextbot` (a NextBot's intention with legs), `main_nextlegs` (the tree that runs beside them), and the native `TacticalMonitor` and `ScenarioMonitor`. These three are pure `Act`s (`act.rs`): decisions only, no vtable, pointer or Lua stack. An `Act` may answer any of Action's own hooks (InitialContainedAction, OnStart, Update, OnEnd, OnSuspend, OnResume), all nineteen `INextBotEventResponder` events, and the `ShouldHurry`/`ShouldRetreat` queries; `native/nextsoldier/src/engine/act_bind.rs` binds every `Act` to the engine, at the slots `native/api/src/memory/act_layout.rs` holds |
+| `native/src/behavior/` | `main_nextsoldier` (a bot player's intention), `main_nextbot` (a NextBot's intention with legs), `main_nextlegs` (the tree that runs beside them), and the native `TacticalMonitor` and `ScenarioMonitor`. These three are pure `Act`s (`act.rs`): decisions only, no vtable, pointer or Lua stack. An `Act` may answer any of Action's own hooks (InitialContainedAction, OnStart, Update, OnEnd, OnSuspend, OnResume), all nineteen `INextBotEventResponder` events, and the `ShouldHurry`/`ShouldRetreat` queries; `native/nextsoldier/src/engine/act_bind.rs` binds every `Act` to the engine, at the slots `native/api/src/memory/action_layout.rs` holds |
 | `native/src/body/` | `look` (IBody head aim, run every tick), `attention` (the focus model, which also has a Lua twin), `reach` (engine functions read from the Lua glue) |
 | `native/src/{locomotion,vision,outcome,scenarios}.rs` | Plain-Rust models that the tests cover: group separation, closest known entity, action results, the scenario registry |
 | `native/src/engine/unbound.rs` | The entry point on any build other than win64. It publishes `nextbot2.engine` as refused and gives the reason |
@@ -82,8 +82,15 @@ batteries, [docs/batteries.md](docs/batteries.md).
    nb2_* view's model and wire. `action_registry` and its check are the
    server's too.
 
-Clients always run Lua. The binary is server-only and win64-only. The Linux
-build loads but does not bind ([unbound.rs](native/src/engine/unbound.rs#L1-L7)).
+Clients always run Lua. The binary is server-only: win64 binds whole, and
+linux64 (GMod's x86-64 branch, `bin/linux64/server.so`) binds the engine's
+statechart (actions, the root, legs, native kinds) while the parts not yet
+read from GCC's code refuse by name. Each engine's layout is one value of
+each row in [layout.toml](native/layout.toml) and [api/layout.toml](native/api/layout.toml),
+which `build.rs` makes the constants of [layout.rs](native/src/memory/layout.rs) and its calling
+convention is [platform.rs](native/api/src/memory/platform.rs)'s. Any other
+build (32-bit Linux) loads but does not bind
+([unbound.rs](native/src/engine/unbound.rs#L1-L7)).
 
 ## Using it
 
@@ -176,7 +183,7 @@ constructors
 | `GroupPush`, `GroupSpacing`, `Separation` | The boids separation push |
 | `Stack(bot)`, `Live()`, `ShouldHurry(bot)` | Debugging: the engine's own stack, the live action count, the engine's query walk |
 | `Observe(fn)` / `Observe(nil)` | Debugging: `fn(me, event, name, reason, other)` is told each Lua action's `"start"`, `"end"`, `"suspend"` and `"resume"` as the engine applies it, with the reason its result gave (why it was started; why it ended or was suspended; for a resume, why what covered it is done) and the other action of it. Nothing is called into Lua while none is set. NextSoldier's `nb2_track` sets it (`debug/sv_trace.lua`) |
-| `Actor(ply, kind, table)` / `Unactor(ply, kind)` / `Actors(ply)` | A bot player's `"locomotion"`, `"body"` or `"vision"` answers the engine from `table`: each method it defines (`actors.rs`'s `SLOTS`) takes its slot in a copy of the component's vtable and is called `(table, ply, ...)`; answering nil leaves the call to the component. `actor_refused[kind]` says why a kind has no actor on this binary (locomotion, until its slots are read) |
+| `Actor(ply, kind, table)` / `Unactor(ply, kind)` / `Actors(ply)` | A bot player's `"locomotion"`, `"body"` or `"vision"` answers the engine from `table`: each method it defines (`actors.rs`'s `SLOTS`) takes its slot in a copy of the component's vtable and is called `(table, ply, ...)`; answering nil leaves the call to the component. `actor_refused[kind]` says why a kind has no actor on this binary |
 | `TacticalMonitor{}`, `ScenarioMonitor{}`, `NextLegs{}` | Configs for the native action kinds |
 
 The function table is at
@@ -213,11 +220,27 @@ under plain LuaJIT from the repository root: `luajit tests/lua/components_test.l
 ## Status
 
 - `engine.Actor` answers a bot player's `IBody` and `IVision` from Lua, their slots held
-  by a test to those `actor.rs` reads from the binary. Its `ILocomotion` is refused
-  (`engine.actor_refused.locomotion`) until that class's slot order (103 slots, the SDK's 102)
-  is read from the binary ([gmod-player-bot.md](docs/gmod-player-bot.md)). No
-  CLuaNextBotPlayer has run on a live server yet ([ARCHITECTURE §1.1](docs/ARCHITECTURE.md#11-adopting-the-cluanextbotplayer)).
-- Only win64 binds. A GMod update can move a checked offset, and the binding
+  by a test to those `actor.rs` reads from the binary. Its `ILocomotion` answers too:
+  the class's slot order (103 slots under MSVC, the SDK's 102 and GMod's one extra) is read
+  from the binary and held by a test on both engines. On linux64 a plain bot player's three
+  components have answered from Lua on a live server (the smoke run); no
+  CLuaNextBotPlayer with its own intention has run on one yet ([ARCHITECTURE §1.1](docs/ARCHITECTURE.md#11-adopting-the-cluanextbotplayer)).
+- On linux64 a NextBot's vision and body bind (`engine.Components`, `NextBotVision`,
+  `NextBotBody`, a bot player's `"locomotion"`, `"body"` and `"vision"` actors), and a flyer's
+  physics (`engine.AdoptFlight`'s reads of and pushes on `vphysics.so`'s `CPhysicsObject`, held
+  on a live server to GMod's own `PhysObj` methods, an order flown; `nextbot_cscanner` itself
+  has not run there), and a bot player's keys (`engine.Press<X>Button`,
+  `Release<X>Button`, `SetButtonScale`: pressed on a live server, carried by its commands,
+  and walked on where its locomotion answers a run speed), and the native path cost reads a
+  nav area directly (`path_cost.Direct`: 8691 links of a live search priced as the areas' own
+  Lua methods price them). `engine.ComputePath` binds there another way: GCC inlined
+  `Path::Compute` into GMod's Lua method, which builds its own cost, so the binding writes an
+  operator of ours into the one slot of that cost's vtable (a word of server.so's read-only
+  data, put back as the module closes) and calls GMod's method; a live search ends where
+  `Path:Compute` with the native cost does, and GMod's own generators run as before. Its offsets are read
+  from one build (27328237), and the live smoke run
+  (`.workbench/bin/run_srcds_smoke_linux.sh`) has run on that build alone.
+- A GMod update can move a checked offset, and the binding
   then refuses at load
   ([layout.rs L1-L5](native/src/memory/layout.rs#L1-L5)).
 - The engine delivers `OnInjured`, `OnStuck` and `OnCommandString` to Lua

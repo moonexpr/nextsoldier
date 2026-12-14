@@ -289,7 +289,7 @@ binaries, every native kind registered through the interface.
   (`nextbot2_api`, rlib) and `nextsoldier/` (`gmsv_nextsoldier`, on `nextbot2_api` and
   foundation alone). One `target/`; build with `--workspace`.
 - `nextbot2_api`: `action.rs` (Action's fields and slots; `layout.rs` re-exports them),
-  `act.rs`, `act_layout.rs`, `types.rs`, `outcome.rs`, `interface.rs` (the table:
+  `act.rs`, `action_layout.rs`, `types.rs`, `outcome.rs`, `interface.rs` (the table:
   `register_kind`, `keep_panic`, `push_config`, `action_from_top`, `call_with_me`,
   `call_with_config`, `intention_answer`, `intern`, `close`; `KEY`, `REGISTRY`, `NATIVE_KIND`,
   `EVENT_MARK` = `"\x01nextbot2.event"`; `check`) and `lift.rs` (`Bind`, `register::<B>`,
@@ -347,7 +347,7 @@ at an old path); each crate's `lib.rs` lists its categories:
 | `nb_locomotion` | `group` (spacing), `path_cost`(`_bind`), `path_compute`(`_bind`) | | |
 | `nb_vision` | `nextbot_vision`, `known`, `bodies`, `relations`, `sight_host`, `closest` | | |
 | `nb_player` | `input`, `drive`(`_bind`), `posture`, `locomotion`, `component`, `actors`(`_bind`) | | |
-| `memory` | `layout`, `action_layout`, `area_layout`, `actor_layout`, `image`, `x86`, `hook`; `action`, `act_layout` re-exported | `action`, `act_layout` | |
+| `memory` | `layout`, `action_layout`, `area_layout`, `actor_layout`, `image`, `x86`, `hook`; `action` re-exported, the interface's `action_layout` read from `nextbot2_api` | `action`, `action_layout` | |
 | `engine` | `binding` (was `engine.rs`, its items re-exported at `engine::`), `world`, `trace`, `component_world` (the port components ask the world through), `actor_bind`, `nextbot_bind`, `unbound`; `interface`, `lift` re-exported | `interface`, `lift` | `act_bind`, `open`, `pin` |
 | `utils` | `roster`; `types` re-exported | `types` | |
 | `debug` | `probe`, `probe_bind` | | |
@@ -369,7 +369,7 @@ one), and any live run.
 **Live, in Docker (2026-12-02, on `main` at b31b403):** `cargo xwin build --release
 --workspace --target x86_64-pc-windows-msvc --features nextbot2/probe` links both DLLs;
 `fetch_server_dll.sh` fetched GMod's win64 server; `cargo test --release --workspace` with
-`NEXTSOLDIER_SERVER_DLL` set holds every binary test to that server.dll (act_layout's among
+`NEXTSOLDIER_SERVER_DLL` set holds every binary test to that server.dll (action_layout's among
 them); `run_srcds_smoke.sh` ran it under Wine on gm_construct: `nextsoldier.engine` bound, its
 three kinds registered through the interface, EventProbe hearing every hook, B's stack
 `CLuaBehaviour > TacticalMonitor > ScenarioMonitor > Idle` suspending for its interrupt and

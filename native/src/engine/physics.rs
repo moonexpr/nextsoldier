@@ -1,42 +1,52 @@
-//! A physics object as the engine holds it (`IPhysicsObject`, `vphysics.dll`'s), called with no
+//! A physics object as the engine holds it (`IPhysicsObject`, vphysics' own), called with no
 //! Lua in between: what a physics flyer's push reads and adds to (`memory::physics_layout`'s
 //! slots). An object is taken from a Lua `PhysObj` as GMod's own methods take it: the userdata's
 //! block holds the object's address, then its GMod type, which must be `PhysObj`'s. Whether it is
 //! still valid is the caller's to say (Lua's `IsValid`, each call): GMod checks that against the
-//! physics environment's objects, which this does not reach. Its vtable must lie in
-//! `vphysics.dll` before any slot is called.
+//! physics environment's objects, which this does not reach. Its vtable must be vphysics' own
+//! (`physics_layout::Tables`) before any slot is called.
 
+use crate::engine::module::{self, Library};
 use crate::memory::physics_layout::{
-    holds_userdata_block, ADD_VELOCITY, GET_POSITION, GET_VELOCITY, PHYSICS_OBJECT_SLOTS,
-    PHYSOBJ_TYPE, TYPE_AT, WAKE,
+    self, holds_userdata_block, Tables, ADD_VELOCITY, GET_POSITION, GET_VELOCITY,
+    PHYSICS_OBJECT_SLOTS, PHYSOBJ_TYPE, TYPE_AT, WAKE,
 };
 use crate::nb_player::component::Vector;
 use foundation::lua::L;
-use std::ffi::{c_char, c_int, c_void};
+use std::ffi::c_int;
 
-extern "system" {
-    fn GetModuleHandleA(name: *const c_char) -> *mut c_void;
-}
-
-/// `vphysics.dll` where it is mapped, which every physics object's vtable lies in.
+/// vphysics where it is mapped, as what a physics object's vtable is held to.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Physics {
-    start: usize,
-    end: usize,
+    tables: Tables,
 }
 
-/// Finds `vphysics.dll`; the reason when it cannot.
+/// Finds vphysics and what its objects' vtables are held to: the class's own where the build
+/// names it, else the library's span; the reason when it cannot.
 pub(crate) unsafe fn open() -> Result<Physics, String> {
-    let module = GetModuleHandleA(c"vphysics.dll".as_ptr());
-    if module.is_null() {
-        return Err("vphysics.dll is not loaded".into());
+    let library = Library::find(module::VPHYSICS)?;
+    let Some(class) = physics_layout::class() else {
+        let (start, end) = (library.base, library.end);
+        return Ok(Physics {
+            tables: Tables::Within { start, end },
+        });
+    };
+    let image = library.image()?;
+    let table = image
+        .vtables(class)
+        .map_err(|_| format!("{class} is not in {}", module::VPHYSICS))?
+        .into_iter()
+        .find(|table| table.1 == 0)
+        .map(|table| table.0)
+        .ok_or_else(|| format!("{class} has no vtable"))?;
+    let have = image.slots(table).len();
+    if have != PHYSICS_OBJECT_SLOTS {
+        return Err(format!(
+            "{class} has {have} slots, not {PHYSICS_OBJECT_SLOTS}"
+        ));
     }
-    let base = module.cast::<u8>();
-    let pe = *base.add(0x3C).cast::<u32>() as usize;
-    let size = *base.add(pe + 24 + 56).cast::<u32>() as usize;
     Ok(Physics {
-        start: base as usize,
-        end: base as usize + size,
+        tables: Tables::Class(library.base + table),
     })
 }
 
@@ -62,10 +72,11 @@ impl Physics {
         if object == 0 {
             return Err(format!("argument {index} is a NULL PhysObj"));
         }
-        let table = *(object as *const usize);
-        let last = table + 8 * (PHYSICS_OBJECT_SLOTS - 1);
-        if !(self.start..self.end).contains(&table) || last >= self.end {
-            return Err(format!("argument {index}'s object is not vphysics.dll's"));
+        if !self.tables.admits(*(object as *const usize)) {
+            return Err(format!(
+                "argument {index}'s object is not {}'s",
+                module::VPHYSICS
+            ));
         }
         Ok(PhysicsObject(object))
     }
@@ -83,7 +94,7 @@ impl PhysicsObject {
     /// The object live, on the engine's thread.
     pub(crate) unsafe fn position(self) -> (Vector, [f32; 3]) {
         let (mut pos, mut angles) = ([0f32; 3], [0f32; 3]);
-        let get: unsafe extern "win64" fn(usize, *mut [f32; 3], *mut [f32; 3]) =
+        let get: unsafe extern "C" fn(usize, *mut [f32; 3], *mut [f32; 3]) =
             slot(self.0, GET_POSITION);
         get(self.0, &mut pos, &mut angles);
         (Vector(pos), angles)
@@ -95,7 +106,7 @@ impl PhysicsObject {
     /// As `position`.
     pub(crate) unsafe fn velocity(self) -> (Vector, Vector) {
         let (mut linear, mut angular) = ([0f32; 3], [0f32; 3]);
-        let get: unsafe extern "win64" fn(usize, *mut [f32; 3], *mut [f32; 3]) =
+        let get: unsafe extern "C" fn(usize, *mut [f32; 3], *mut [f32; 3]) =
             slot(self.0, GET_VELOCITY);
         get(self.0, &mut linear, &mut angular);
         (Vector(linear), Vector(angular))
@@ -106,7 +117,7 @@ impl PhysicsObject {
     /// # Safety
     /// As `position`.
     pub(crate) unsafe fn add_velocity(self, linear: Vector, angular: Vector) {
-        let add: unsafe extern "win64" fn(usize, *const [f32; 3], *const [f32; 3]) =
+        let add: unsafe extern "C" fn(usize, *const [f32; 3], *const [f32; 3]) =
             slot(self.0, ADD_VELOCITY);
         add(self.0, &linear.0, &angular.0);
     }
@@ -116,7 +127,19 @@ impl PhysicsObject {
     /// # Safety
     /// As `position`.
     pub(crate) unsafe fn wake(self) {
-        let wake: unsafe extern "win64" fn(usize) = slot(self.0, WAKE);
+        let wake: unsafe extern "C" fn(usize) = slot(self.0, WAKE);
         wake(self.0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_open_is_not_refused_as_unported() {
+        // with no engine loaded in a test process, it gets as far as looking for vphysics
+        let why = unsafe { open() }.unwrap_err();
+        assert!(why.contains("is not loaded"), "{why}");
     }
 }

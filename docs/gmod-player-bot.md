@@ -24,7 +24,7 @@ Everything below was read from GMod's x64 `server.dll`, Steam build 25375525
 |---|---|---|
 | Class | `.?AV?$NextBotPlayer@VCGMOD_Player@@@@`, what `player.CreateNextBot` makes | `CTFBot : NextBotPlayer<CTFPlayer>` |
 | `INextBot` | at `+0x32c0`, 80 slots (`PLAYER_INEXTBOT_OFFSET`) | the same template |
-| `INextBotPlayerInput` | at `+0x3348`, 25 slots, **live** (below) | the same |
+| `INextBotPlayerInput` | at `+0x3348` (win64; `+0x33a0` on linux64, each slot a thunk to a function on the whole player), 25 slots, **live** (below) | the same |
 | Locomotion | **no `PlayerLocomotion` in the binary.** `ILocomotion`'s vtable (103 slots) is referenced only by its own constructor. *Inference:* the bot has `INextBot`'s base `ILocomotion`, which moves nothing | `CTFBotLocomotion : PlayerLocomotion`, which moves the bot by pressing its buttons |
 | Body | **no `PlayerBody`.** `IBody`'s vtable (82 slots) is referenced only by its constructor. *Inference:* the base `IBody`, a stub that aims no head | `CTFBotBody : PlayerBody`: aims the head, sets eye angles |
 | Vision | the base `IVision` (73 slots), which does real work: known entities, recognition, memory | `CTFBotVision`, which adds TF2's rules (cloaked, disguised) |

@@ -1,6 +1,5 @@
 //! GMod's entry and exit points. `gmod13_open` finds NextBot2's engine through its interface
-//! (`lift::open`), holds the engine's binary loaded for as long as this one is (`pin`, on
-//! Windows), registers the soldier's kinds and publishes their constructors at
+//! (`lift::open`), holds the engine's binary loaded for as long as this one is (`pin`), registers the soldier's kinds and publishes their constructors at
 //! `nextsoldier.engine`; where there is no engine to find (none bound, another version, or
 //! `nextbot2` not required first) the table is published refused, saying why. Apart from the
 //! engine, which only a server it binds has, it registers nothing but offers
@@ -24,10 +23,7 @@ use std::ffi::c_int;
 /// `l` is a live state, after `foundation::lua::open`; `table` an absolute index.
 unsafe fn bind(l: L, table: c_int) -> Result<(), String> {
     let engine = lift::open(l)?;
-    #[cfg(windows)]
     crate::engine::pin::pin(engine)?;
-    #[cfg(not(windows))]
-    let _ = engine;
     act_bind::register_all(l, table)
 }
 
@@ -72,7 +68,6 @@ pub unsafe extern "C-unwind" fn gmod13_close(l: L) -> c_int {
         (engine.close)();
         lift::adopt(std::ptr::null());
     }
-    #[cfg(windows)]
     crate::engine::pin::unpin();
     0
 }

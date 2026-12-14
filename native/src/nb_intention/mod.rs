@@ -20,8 +20,8 @@
 
 pub use nextbot2_api::nb_intention::{act, outcome};
 pub mod kinds;
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(engine_bound)]
 pub(crate) mod main_nextbot;
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(engine_bound)]
 pub(crate) mod main_nextbotplayer;
 pub mod root;

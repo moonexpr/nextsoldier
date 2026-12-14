@@ -10,3 +10,11 @@ crate-type = ["rlib"]
 
 [dependencies]
 foundation = { path = "../../../foundation/native", default-features = false }
+
+[build-dependencies]
+# reads layout.toml in build.rs (layout/generate.rs); nothing of it is in the binary
+toml = { version = "0.9", default-features = false, features = ["parse", "serde"] }
+
+[dev-dependencies]
+# the same reader, for its tests (memory::layout_file)
+toml = { version = "0.9", default-features = false, features = ["parse", "serde"] }
