@@ -475,7 +475,8 @@ Sandcastle's WetSands still reads all four, so they stay loaded until 2026-12-01
 and warn on their first call (moonexpr/jaycemod#25).
 
 Before moving either file, check what `route_record` and `probe` read from
-foundation (`foundation.graph.pathfinder`, `foundation.wetsands.path.*`). The
+foundation (`foundation.graph.pathfinder`; the path strategies, once `foundation.wetsands.path.*`, are
+NextSoldier's own `nextsoldier.locomotion.path_*`). The
 old tests and devtools scripts they name (`record_routes.lua`,
 `route_replay.lua`) are gone and will be written new.
 

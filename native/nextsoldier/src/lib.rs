@@ -14,3 +14,13 @@
 pub mod engine;
 pub mod nb_intention;
 pub mod nb_locomotion;
+
+/// The values the Source SDK 2013's headers name (vendor/), read at build
+/// time under their Source names, by header: `source::nav::<name>`.
+pub mod source {
+    include!(concat!(env!("OUT_DIR"), "/source.rs"));
+}
+
+#[cfg(test)]
+#[path = "../build/headers.rs"]
+mod headers;

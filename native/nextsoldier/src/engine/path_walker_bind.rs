@@ -6,12 +6,12 @@
 //! code that frees them is loaded.
 //!
 //! `nextsoldier.engine.CreateSearchWalker(model) -> handle`: the same walker registered with
-//! foundation's pricers (`foundation::wetsands::pricer`), whose handle its route search and
+//! foundation's pricers (`foundation::meshsearch::pricer`), whose handle its route search and
 //! calculator take as their pricer; owned and released by foundation the same way.
 
 use crate::nb_locomotion::path_walker::{Given, Model, PathWalker};
 use foundation::lua::{each, field_truthy, raise_where, set_function, L, TNIL, TNUMBER, TTABLE};
-use foundation::wetsands::pricer;
+use foundation::meshsearch::pricer;
 use nextbot2_api::nb_locomotion::path_pricer;
 use std::ffi::{c_int, CStr};
 

@@ -5,7 +5,7 @@
 //! step prices to the same double as the strategy's Lua `StepCost`,
 //! operation for operation.
 
-use foundation::wetsands::source::nav::{NAV_MESH_CROUCH, NAV_MESH_JUMP};
+use crate::source::nav::{NAV_MESH_CROUCH, NAV_MESH_JUMP};
 use std::collections::HashSet;
 
 pub const IMPASSABLE: f64 = -1.0;

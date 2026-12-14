@@ -85,7 +85,6 @@ local INDEXES =
 	"foundation/generator/sh_index.lua",
 	"foundation/encoding/sh_index.lua",
 	"foundation/analysis/sh_index.lua",
-	"foundation/wetsands/sh_index.lua",
 	"foundation/sh_index.lua"
 }
 

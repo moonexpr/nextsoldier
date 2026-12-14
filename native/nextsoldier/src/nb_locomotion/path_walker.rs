@@ -6,7 +6,7 @@
 //! `nextbot2_api`'s `Price`, foundation's route search and calculator through foundation's.
 
 use crate::nb_locomotion::walker::{Jump, Limits, Preference, Rooms, Step, Walker};
-use foundation::wetsands::pricer;
+use foundation::meshsearch::pricer;
 use nextbot2_api::nb_locomotion::path_pricer::{PathStep, Price};
 
 /// A model's field that is a number when given.

@@ -14,7 +14,7 @@
 -- in Lua's doubles, where TF2 takes FastCos of a float product: the same
 -- spread over routes, not the same route as TF2 for a given bot and area.
 local PathWalker = nextsoldier.locomotion.path_walker
-local IsWalkable = wetsands.navsearch.IsWalkable
+local IsWalkable = graph.meshsearch.IsWalkable
 local Scatter = nextsoldier.locomotion.path_scatter
 module ("nextsoldier.locomotion.path_tfbot")
 

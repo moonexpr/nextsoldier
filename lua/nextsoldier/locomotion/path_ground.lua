@@ -11,7 +11,7 @@
 -- WeightedCost(step, limits, preference) is the body with the distance weighed
 -- by a preference; StepCost uses none.
 local PathWalker = nextsoldier.locomotion.path_walker
-local IsWalkable = wetsands.navsearch.IsWalkable
+local IsWalkable = graph.meshsearch.IsWalkable
 module ("nextsoldier.locomotion.path_ground")
 
 JUMP_PENALTY = 5 -- jumping is slower than flat ground

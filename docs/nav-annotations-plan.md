@@ -13,7 +13,7 @@ And: "logical entities with a radius, type, and filter for entities, players, an
 
 | Seam | Close an area | Multiply its cost | A waypoint first |
 |---|---|---|---|
-| `wetsands.navsearch`'s told (Lua and native) | `closed`, `uncrossable` | no | no |
+| `graph.meshsearch`'s told (Lua and native) | `closed`, `uncrossable` | no | no |
 | navsearch's strategy (`bot.penalized`, `lanePenalty`) | | one factor over one set | no |
 | base_nextbot2's spec (`nextbot2.locomotion.path_cost`, `engine.ComputePath`) | only through `extra` < 0 or a whole `cost`, both in Lua a link and off `engine.ComputePath` | additive only (`extra`) | no |
 | The war's marks, `sv_blockers` | as `told.closed` (`ClosedFor`) | no | no |

@@ -15,7 +15,7 @@ nextsoldier = nextsoldier or {}
 -- engine (required before it, by nextbot2/sh_init.lua) and publishes their constructors at
 -- nextsoldier.engine, or that table refused, saying why; and CreatePathWalker and
 -- CreateSearchWalker, a strategy's walker registered with NextBot2's path pricers and with
--- foundation's (wetsands.navsearch's).
+-- foundation's (graph.meshsearch's).
 if SERVER and util.IsBinaryModuleInstalled ("nextsoldier") then require ("nextsoldier") end
 
 -- A file clients run too: only what a client's own files read (the host, which a soldier's view

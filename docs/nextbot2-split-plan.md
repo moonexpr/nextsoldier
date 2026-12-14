@@ -252,7 +252,7 @@ the bots its `tags` and team name), `func_nav_blocker`, and TF2's
 `func_nav_prerequisite` (a place a bot must go first). Wetsands' handling of
 them (`features/npc/sv_blockers.lua`) is the first caller to fold onto it.
 
-| Kind | Path cost (`wetsands.navsearch`'s told) | Source's |
+| Kind | Path cost (`graph.meshsearch`'s told) | Source's |
 |---|---|---|
 | `no_pass` | the areas closed | `func_nav_blocker` |
 | `avoid_pass` | the areas' cost multiplied up | `func_nav_avoid` |

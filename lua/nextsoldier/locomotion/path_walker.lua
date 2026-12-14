@@ -13,7 +13,7 @@
 -- Price(model, step) -> the total cost of the step on the model, or IMPASSABLE, where
 --   step = { traversable, room, attributes, distance, rise, soFar, areaId, ladder }. A model
 --   with a lanePenalty scales a step into an area of its penalized (area id -> true) by it.
--- NewPricer(model) -> the walker as wetsands.navsearch's pricer, what its route search and
+-- NewPricer(model) -> the walker as graph.meshsearch's pricer, what its route search and
 --   calculator price by (an area's mark is, for a walker, its spawn room's team): the handle
 --   of the walker the binary registered with foundation's pricers
 --   (nextsoldier.engine.CreateSearchWalker), which the native search calls link by link; or,

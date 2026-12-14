@@ -4,7 +4,7 @@
 local Geometry = math.geometry
 local Noise = nextbot2.body.noise
 local Select = list.select
-local Walkable = wetsands.navsearch.IsWalkable
+local Walkable = graph.meshsearch.IsWalkable
 local abs, error, ipairs, setmetatable, sqrt, huge = math.abs, error, ipairs, setmetatable, math.sqrt, math.huge
 local type = type
 local _M = {}
