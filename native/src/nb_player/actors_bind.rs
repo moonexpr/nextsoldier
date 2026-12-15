@@ -211,6 +211,8 @@ impl LuaActor {
                     Want::Bool => truthy(l).map(Reply::Bool),
                     Want::Float => number(l).map(|n| Reply::Float(n as f32)),
                     Want::Int => number(l).map(|n| Reply::Int(n as i64 as i32)),
+                    // a table has no vector that outlives the call: the component's own
+                    Want::Fixed => None,
                 },
             )
         }
@@ -283,6 +285,17 @@ unsafe fn push_call(l: L, call: Call<'_>) -> c_int {
         Call::AimVector(at, priority, duration, reason) => {
             push_vector(l, &at.0);
             1 + push_aim(l, priority, duration, reason)
+        }
+        Call::VectorVector(a, b) => {
+            push_vector(l, &a.0);
+            push_vector(l, &b.0);
+            2
+        }
+        Call::VectorVectorEntity(a, b, entity) => {
+            push_vector(l, &a.0);
+            push_vector(l, &b.0);
+            push_entity(l, entity.map_or(0, Entity::raw));
+            3
         }
     }
 }
@@ -589,6 +602,52 @@ unsafe extern "C" fn aim_vector<const I: usize>(
     answer(slot, || dispatch::<()>(this, slot, call), own)
 }
 
+/// A slot answering a reference: the actor's fixed vector, else the component's own.
+unsafe extern "C" fn vector_ref<const I: usize>(this: usize) -> *const [f32; 3] {
+    let slot = slot_of(I);
+    let own = || {
+        let own: unsafe extern "C" fn(usize) -> *const [f32; 3] =
+            std::mem::transmute(base_slot(slot, this));
+        own(this)
+    };
+    let fixed = || {
+        dispatch::<&'static Vector>(this, slot, Call::Nothing)
+            .map(|vector| &vector.0 as *const [f32; 3])
+    };
+    answer(slot, fixed, own)
+}
+
+unsafe extern "C" fn void_vector_vector<const I: usize>(
+    this: usize,
+    a: *const [f32; 3],
+    b: *const [f32; 3],
+) {
+    let slot = slot_of(I);
+    let own = || {
+        let own: unsafe extern "C" fn(usize, *const [f32; 3], *const [f32; 3]) =
+            std::mem::transmute(base_slot(slot, this));
+        own(this, a, b)
+    };
+    let call = Call::VectorVector(Vector(*a), Vector(*b));
+    answer(slot, || dispatch::<()>(this, slot, call), own)
+}
+
+unsafe extern "C" fn bool_vector_vector_entity<const I: usize>(
+    this: usize,
+    a: *const [f32; 3],
+    b: *const [f32; 3],
+    entity: usize,
+) -> bool {
+    let slot = slot_of(I);
+    let own = || {
+        let own: unsafe extern "C" fn(usize, *const [f32; 3], *const [f32; 3], usize) -> bool =
+            std::mem::transmute(base_slot(slot, this));
+        own(this, a, b, entity)
+    };
+    let call = Call::VectorVectorEntity(Vector(*a), Vector(*b), Entity::from_raw(entity));
+    answer(slot, || dispatch(this, slot, call), own)
+}
+
 /// The hook for the slot at `I` in `actors::SLOTS`, by its shape.
 fn hook<const I: usize>() -> usize {
     match actors::SLOTS[I].shape {
@@ -608,6 +667,9 @@ fn hook<const I: usize>() -> usize {
         Shape::BoolInt => bool_int::<I> as *const () as usize,
         Shape::AimEntity => aim_entity::<I> as *const () as usize,
         Shape::AimVector => aim_vector::<I> as *const () as usize,
+        Shape::VectorRef => vector_ref::<I> as *const () as usize,
+        Shape::VoidVectorVector => void_vector_vector::<I> as *const () as usize,
+        Shape::BoolVectorVectorEntity => bool_vector_vector_entity::<I> as *const () as usize,
     }
 }
 
@@ -616,10 +678,10 @@ macro_rules! hooks {
 }
 
 /// Every slot's hook, by its place in `actors::SLOTS`.
-const HOOKS: [fn() -> usize; 71] = hooks!(
+const HOOKS: [fn() -> usize; 76] = hooks!(
     0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33
     34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64
-    65 66 67 68 69 70
+    65 66 67 68 69 70 71 72 73 74 75
 );
 const _: () = assert!(HOOKS.len() == actors::SLOTS.len());
 
@@ -982,31 +1044,6 @@ pub(crate) unsafe fn adopt_player(
 ///
 /// # Safety
 /// On Lua's thread, `component` a live component or one the binding no longer holds.
-/// The experiment's (`experiment_follow_bind`), not the product's: the slot `slot` (MSVC's
-/// index) of the vtable an adopted component answers from calls `hook` from now on, for a slot
-/// no actor may take (one answering a reference). Whether the component is one of ours; one
-/// that is not is left alone.
-///
-/// # Safety
-/// `component` is a live component adopted by `adopt_player`, `slot` one of its class's, `hook`
-/// a function of that slot's own signature, on the game's thread. Not for linux64, whose slots
-/// lie elsewhere (`Slot::place`).
-pub(crate) unsafe fn experiment_override_slot(
-    b: &Binding,
-    component: usize,
-    slot: usize,
-    hook: usize,
-) -> bool {
-    if !b.actors.borrow().entries.contains_key(&component) {
-        return false;
-    }
-    // SAFETY: an adopted component's vtable pointer is the first slot of the copy its entry
-    // owns (`adopt_player`), as long as its class's own table, so `slot` is within it; the
-    // copy is this binding's heap memory, written only here and as it is composed.
-    (*(component as *const *mut usize)).add(slot).write(hook);
-    true
-}
-
 pub(crate) unsafe fn unadopt(b: &Binding, component: usize) {
     release(b, component);
 }

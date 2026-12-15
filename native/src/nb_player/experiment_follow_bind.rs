@@ -1,34 +1,29 @@
 //! An experiment, not the product (`.workbench/experiments/bot-player-pathfollower`): the
-//! engine's `PathFollower::Update` called on a bot player each tick of its Upkeep, its
-//! `ILocomotion` answered in Rust (`experiment_follow`), what the follower asks turned into the
-//! orders of the drive that makes its keys (`drive_bind`). No Lua runs in the tick but what the
+//! engine's `PathFollower::Update` called on a bot player each tick of its drive's upkeep, its
+//! `ILocomotion` NextBot2's own (`locomotion`, audited: every slot counted), what the follower
+//! asks turned into the keys its drive makes (`drive_bind`). No Lua runs in the tick but what the
 //! follower's own events reach (`OnMoveToSuccess`, `OnMoveToFailure`, `OnStuck`).
 //!
 //!   engine.ExperimentFollowPath (ply, path, gait)   the bot follows the PathFollower `path`
-//!       from now on, at `gait` ({ runSpeed, stepHeight, maxJumpHeight, deathDropHeight,
-//!       interval }: its measures, and a tick's length; `groundNormal` true: its locomotion
-//!       answers `GetGroundNormal` straight up, where the plain one answers no direction);
-//!       `path` nil: it stops, its locomotion and body plain again
+//!       from now on, at `gait` ({ runSpeed, interval }: its speed and a tick's length), its
+//!       measures those `engine.Body` gave; `path` nil: it stops, its locomotion and body plain
 //!   engine.ExperimentFollowReport (ply)             { updates, counts = { slot = calls },
-//!       feet = { x, y, z }, groundNormal = { x, y, z } }, or nil for a bot not following:
-//!       how often the follower was run and each locomotion slot called since it began, and
-//!       what the plain `ILocomotion` answers the two slots no actor may take
+//!       feet = { x, y, z } }, or nil for a bot not following: how often the follower was run
+//!       and each locomotion slot called since it began, and what the plain `ILocomotion`
+//!       answers `GetFeet`
 //!
 //! Nothing else reaches this file: a bot never handed a path is driven as before. The path is
 //! Lua's: it is kept from collection in `nextbot2.engine.ExperimentPaths` for as long as it is
 //! followed. Refused on linux64, where the follower's slot is not read (`path_follow`).
 
-use crate::engine::{binding, eye_position, on_ground, with_soldier};
+use crate::engine::{binding, with_soldier};
 use crate::memory::layout::{locomotion_slot, PLAYER_INEXTBOT_OFFSET};
 use crate::nb_locomotion::path_compute_bind::path_at;
 use crate::nb_player::actors::Kind;
-use crate::nb_player::actors_bind::{
-    adopt_player, experiment_override_slot, player_component, unadopt,
-};
+use crate::nb_player::actors_bind::{adopt_player, player_component, unadopt};
 use crate::nb_player::component::Actor;
-use crate::nb_player::drive::V3;
 use crate::nb_player::drive_bind::{soldier_at, Driven};
-use crate::nb_player::experiment_follow::{FollowLocomotion, Gait};
+use crate::nb_player::locomotion::PlayerLocomotion;
 use crate::nb_player::posture::PlayerPosture;
 use foundation::lua::{raise_where, GLOBALSINDEX, L, TNIL, TNUMBER, TTABLE};
 use std::ffi::{c_int, CStr};
@@ -47,7 +42,6 @@ pub(crate) fn set_update(offset: Result<usize, String>) {
 pub(crate) struct Follow {
     /// The PathFollower, Lua's, kept alive by `nextbot2.engine.ExperimentPaths`.
     path: usize,
-    loco: Rc<FollowLocomotion>,
     /// How often the follower was run.
     updates: u64,
 }
@@ -90,32 +84,17 @@ unsafe fn measure(l: L, table: c_int, name: &CStr) -> f64 {
     value
 }
 
-/// The gait the table at 3 gives, and a tick's length.
-unsafe fn gait_at(l: L) -> (Gait, f64) {
+/// The gait the table at 3 gives: its run speed and a tick's length.
+unsafe fn gait_at(l: L) -> (f32, f64) {
     l.checktype(3, TTABLE);
-    let gait = Gait::new(
-        measure(l, 3, c"runSpeed") as f32,
-        measure(l, 3, c"stepHeight") as f32,
-        measure(l, 3, c"maxJumpHeight") as f32,
-        measure(l, 3, c"deathDropHeight") as f32,
-    );
-    let interval = measure(l, 3, c"interval");
-    match gait {
-        Some(gait) if interval.is_finite() && interval > 0.0 => (gait, interval),
-        _ => raise_where(
+    let (speed, interval) = (measure(l, 3, c"runSpeed"), measure(l, 3, c"interval"));
+    if !(speed.is_finite() && speed > 0.0 && interval.is_finite() && interval > 0.0) {
+        raise_where(
             l,
             "ExperimentFollowPath: the gait's measures must each be above 0".into(),
-        ),
+        );
     }
-}
-
-/// Straight up: the ground under a player, as far as the follower needs it.
-static UP: [f32; 3] = [0.0, 0.0, 1.0];
-
-/// `ILocomotion::GetGroundNormal` for a followed bot: the plain one answers the zero vector,
-/// which leaves `PathFollower::Avoid` no side to feel along.
-unsafe extern "C" fn ground_normal(_this: usize) -> *const [f32; 3] {
-    &UP
+    (speed as f32, interval)
 }
 
 /// Lets the bot's follower, its drive and its components' actors go.
@@ -170,10 +149,11 @@ pub(crate) unsafe extern "C-unwind" fn follow_path(l: L) -> c_int {
     if cfg!(engine = "linux64") {
         raise_where(l, "ExperimentFollowPath: not for linux64".into());
     }
-    let (gait, interval) = gait_at(l);
+    let (speed, interval) = gait_at(l);
     stop(l, entity, intention, entindex);
     let b = binding();
-    let loco = Rc::new(FollowLocomotion::new(gait));
+    let measures = with_soldier(intention, |s| s.measures).unwrap_or_default();
+    let loco = Rc::new(PlayerLocomotion::audited(speed, measures));
     // SAFETY: the player at `entity` is live (soldier_at); each component is its own, taken by
     // an actor let go with the entity, on unload, or by `stop`.
     let component = player_component(entity, Kind::Locomotion);
@@ -186,31 +166,16 @@ pub(crate) unsafe extern "C-unwind" fn follow_path(l: L) -> c_int {
     ) {
         raise_where(l, format!("ExperimentFollowPath: its locomotion: {why}"))
     }
-    let posture = Rc::new(PlayerPosture::new());
+    let posture = Rc::new(PlayerPosture::new(measures));
     let body = player_component(entity, Kind::Body);
     if let Err(why) = adopt_player(b, entity, Kind::Body, body, Actor::Body(posture.clone())) {
         unadopt(b, component);
         raise_where(l, format!("ExperimentFollowPath: its body: {why}"))
     }
-    l.getfield(3, c"groundNormal");
-    let upright = l.toboolean(-1) != 0;
-    l.settop(-2);
-    if upright {
-        let Some(slot) = locomotion_slot("GetGroundNormal") else {
-            raise_where(l, "ExperimentFollowPath: no slot GetGroundNormal".into());
-        };
-        // SAFETY: the component was adopted just above; the slot is ILocomotion's
-        // `const Vector &GetGroundNormal() const`, which `ground_normal` is.
-        experiment_override_slot(b, component, slot, ground_normal as *const () as usize);
-    }
     keep_path(l, entindex, 2);
     with_soldier(intention, |s| {
-        s.drive = Some(Driven::standing(gait.run_speed(), interval, posture));
-        s.follow = Some(Follow {
-            path,
-            loco,
-            updates: 0,
-        });
+        s.drive = Some(Driven::standing(interval, loco, posture));
+        s.follow = Some(Follow { path, updates: 0 });
     });
     0
 }
@@ -243,9 +208,10 @@ pub(crate) unsafe extern "C-unwind" fn report(l: L) -> c_int {
     l.settop(1);
     let (entity, intention) = soldier_at(l);
     let Some((updates, counts)) = with_soldier(intention, |s| {
+        let counts = s.drive.as_ref().map(|driven| driven.loco().counts());
         s.follow
             .as_ref()
-            .map(|follow| (follow.updates, follow.loco.counts()))
+            .map(|follow| (follow.updates, counts.unwrap_or_default()))
     })
     .flatten() else {
         l.pushnil();
@@ -263,39 +229,32 @@ pub(crate) unsafe extern "C-unwind" fn report(l: L) -> c_int {
     l.setfield(-2, c"counts");
     let component = player_component(entity, Kind::Locomotion);
     if !cfg!(engine = "linux64") {
-        for (field, slot) in [(c"feet", "GetFeet"), (c"groundNormal", "GetGroundNormal")] {
-            if let Some(point) = vector_slot(component, slot) {
-                push_point(l, field, point);
-            }
+        if let Some(point) = vector_slot(component, "GetFeet") {
+            push_point(l, c"feet", point);
         }
     }
     1
 }
 
-fn v3(p: [f32; 3]) -> V3 {
-    [p[0] as f64, p[1] as f64, p[2] as f64]
-}
-
-/// A followed bot's tick, before its drive's: the engine's follower run on it, and what it
-/// asked of its locomotion made its drive's orders. One not followed is left as it is.
+/// A followed bot's tick, between its locomotion's beginning and end (`drive_bind::upkeep`): the
+/// engine's follower run on it, which asks its locomotion where to go and look. Whether a
+/// follower walks it.
 ///
 /// # Safety
 /// `intention` is a live soldier's, `entity` its player, alive, on the game's thread.
-pub(crate) unsafe fn upkeep(intention: usize, entity: usize) {
-    let Some((path, loco)) = with_soldier(intention, |s| {
+pub(crate) unsafe fn update(intention: usize, entity: usize) -> bool {
+    let Some(path) = with_soldier(intention, |s| {
         s.follow.as_mut().map(|follow| {
             follow.updates += 1;
-            (follow.path, follow.loco.clone())
+            follow.path
         })
     })
     .flatten() else {
-        return;
+        return false;
     };
     let Some(Ok(offset)) = UPDATE.get() else {
-        return;
+        return false;
     };
-    loco.set_on_ground(on_ground(entity));
-    loco.take_asked();
     // SAFETY: `path` is the PathFollower Lua handed over, kept from collection while it is
     // followed (`keep_path`); its vtable's slot at `offset` is PathFollower::Update, as GMod's
     // own Path:Update calls it (`path_follow`), with the player's INextBot, which that method
@@ -304,16 +263,5 @@ pub(crate) unsafe fn upkeep(intention: usize, entity: usize) {
     let update: unsafe extern "C" fn(usize, usize) =
         std::mem::transmute(*(*(path as *const *const u8)).add(*offset).cast::<usize>());
     update(path, entity + PLAYER_INEXTBOT_OFFSET);
-    let asked = loco.take_asked();
-    // it faces a point at the height of its eyes, as PlayerLocomotion::FaceTowards does
-    let eye_height = eye_position(entity)[2] as f64;
-    let look = asked.face.map(|face| {
-        let at = v3(face.0);
-        [at[0], at[1], eye_height]
-    });
-    with_soldier(intention, |s| {
-        if let Some(driven) = s.drive.as_mut() {
-            driven.direct(asked.goal.map(|goal| v3(goal.0)), look, asked.jump);
-        }
-    });
+    true
 }

@@ -19,10 +19,11 @@ use crate::memory::layout::PLAYER_INEXTBOT_OFFSET;
 use crate::nb_intention::main_nextbotplayer::Soldier;
 use crate::nb_player::actors::Kind;
 use crate::nb_player::actors_bind::{adopt_player, player_component, unadopt};
-use crate::nb_player::component::Actor;
+use crate::nb_player::component::{Actor, Vector};
 use crate::nb_player::drive::{lifted, presses, Angles, Drive, Pan, Sense, Weapon, V3};
 use crate::nb_player::input::{button_named, OFFSET, SET_BUTTON_SCALE};
 use crate::nb_player::locomotion::PlayerLocomotion;
+use crate::nb_player::measures::{Measures, RawMeasures};
 use crate::nb_player::posture::PlayerPosture;
 use foundation::lua::{raise_where, L, TNIL, TNUMBER, TTABLE, TUSERDATA};
 use std::ffi::{c_int, CStr};
@@ -42,10 +43,14 @@ pub(crate) struct Driven {
 }
 
 impl Driven {
-    /// A drive standing still at `speed`, a tick `interval` long, its posture `posture`'s: one
-    /// whose orders are made natively each tick (`direct`) where a mode sends none. The
+    /// A drive standing still, a tick `interval` long, on these components: one whose orders
+    /// are made natively each tick (what its locomotion was asked) where a mode sends none. The
     /// experiment's (`experiment_follow_bind`).
-    pub(crate) fn standing(speed: f32, interval: f64, posture: Rc<PlayerPosture>) -> Driven {
+    pub(crate) fn standing(
+        interval: f64,
+        loco: Rc<PlayerLocomotion>,
+        posture: Rc<PlayerPosture>,
+    ) -> Driven {
         let orders = Sense {
             pos: [0.0; 3],
             eye_pos: [0.0; 3],
@@ -80,18 +85,16 @@ impl Driven {
         Driven {
             drive: Drive::new(),
             orders,
-            loco: Rc::new(PlayerLocomotion::new(speed)),
+            loco,
             posture,
             now: 0.0,
             interval,
         }
     }
 
-    /// Where it is sent and looks from this tick on, and whether it hops this tick.
-    pub(crate) fn direct(&mut self, target: Option<V3>, look: Option<V3>, hop: bool) {
-        self.orders.target = target;
-        self.orders.look = look;
-        self.orders.hop = hop;
+    /// Its locomotion, which the engine's follower asks.
+    pub(crate) fn loco(&self) -> Rc<PlayerLocomotion> {
+        self.loco.clone()
     }
 }
 
@@ -259,7 +262,8 @@ pub(crate) unsafe extern "C-unwind" fn drive(l: L) -> c_int {
         return 0;
     }
     let b = binding();
-    let loco = Rc::new(PlayerLocomotion::new(speed));
+    let measures = with_soldier(intention, |s| s.measures).unwrap_or_default();
+    let loco = Rc::new(PlayerLocomotion::new(speed, measures));
     let component = player_component(entity, Kind::Locomotion);
     if let Err(why) = adopt_player(
         b,
@@ -270,7 +274,7 @@ pub(crate) unsafe extern "C-unwind" fn drive(l: L) -> c_int {
     ) {
         raise_where(l, format!("its locomotion cannot be driven: {why}"))
     }
-    let posture = Rc::new(PlayerPosture::new());
+    let posture = Rc::new(PlayerPosture::new(measures));
     let body = player_component(entity, Kind::Body);
     if let Err(why) = adopt_player(b, entity, Kind::Body, body, Actor::Body(posture.clone())) {
         unadopt(b, component);
@@ -285,6 +289,44 @@ pub(crate) unsafe extern "C-unwind" fn drive(l: L) -> c_int {
             now,
             interval,
         });
+    });
+    0
+}
+
+/// The measures the table at `index` gives: `stepHeight`, `maxJumpHeight`, `deathDropHeight`,
+/// `hullWidth`, `standHeight`, `crouchHeight` (numbers), `solidMask` (a contents mask), `climbs`
+/// and `jumpsGaps` (whether it jumps up to ledges and across gaps). A Lua error names what is
+/// missing or no measure.
+pub(crate) unsafe fn measures_at(l: L, index: c_int) -> Measures {
+    l.checktype(index, TTABLE);
+    let length = |name: &CStr| required(l, index, name) as f32;
+    let raw = RawMeasures {
+        step_height: length(c"stepHeight"),
+        max_jump_height: length(c"maxJumpHeight"),
+        death_drop_height: length(c"deathDropHeight"),
+        hull_width: length(c"hullWidth"),
+        stand_height: length(c"standHeight"),
+        crouch_height: length(c"crouchHeight"),
+        solid_mask: required(l, index, c"solidMask") as u32,
+        climbs: flag(l, index, c"climbs"),
+        jumps_gaps: flag(l, index, c"jumpsGaps"),
+    };
+    Measures::new(raw).unwrap_or_else(|why| raise_where(l, format!("its body's {why}")))
+}
+
+/// engine.Body(ply, measures): what the bot player's locomotion and body answer the engine of
+/// its legs and hull from now on (`measures_at`), driven now or later. Given once, read from the
+/// player; until then they are a GMod player's (`Measures::PLAYER`).
+pub(crate) unsafe extern "C-unwind" fn body(l: L) -> c_int {
+    l.settop(2);
+    let (_, intention) = soldier_at(l);
+    let measures = measures_at(l, 2);
+    with_soldier(intention, |s| {
+        s.measures = measures;
+        if let Some(driven) = s.drive.as_ref() {
+            driven.loco.set_measures(measures);
+            driven.posture.set_measures(measures);
+        }
     });
     0
 }
@@ -315,10 +357,30 @@ pub(crate) unsafe fn upkeep(intention: usize, entity: usize) {
     };
     let b = binding();
     driven.now += driven.interval;
-    let eye = v3(eye_position(entity));
+    let stands = on_ground(entity);
+    // its locomotion's tick: what the engine's follower asks of it between its beginning and
+    // its end is where it goes and looks this tick; one no follower walks is asked nothing
+    driven.loco.begin_tick(driven.now, stands);
+    let followed = crate::nb_player::experiment_follow_bind::update(intention, entity);
+    let at = eye_position(entity);
+    let asked = driven.loco.end_tick(Vector(at), Vector(at));
+    let eye = v3(at);
     let was = eye_angles(entity);
     let velocity = v3(abs_velocity(entity));
     let mut sense = driven.orders.clone();
+    if followed {
+        sense.target = asked.goal.map(|goal| v3(goal.0));
+        // it faces a point at the height of its eyes, as PlayerLocomotion::FaceTowards does,
+        // unless its orders look elsewhere; a jump's facing outranks them
+        let face = asked
+            .face
+            .map(|face| [face.0[0] as f64, face.0[1] as f64, eye[2]]);
+        if asked.face_matters || sense.look.is_none() {
+            sense.look = face.or(sense.look);
+            sense.look_priority = sense.look_priority || asked.face_matters;
+        }
+        sense.hop = sense.hop || asked.jump;
+    }
     sense.pos = eye;
     sense.eye_pos = eye;
     sense.eye = Angles {
@@ -327,7 +389,7 @@ pub(crate) unsafe fn upkeep(intention: usize, entity: usize) {
     };
     sense.speed = velocity[0].hypot(velocity[1]);
     sense.climb = velocity[2];
-    sense.on_ground = on_ground(entity);
+    sense.on_ground = stands;
     if let Some(vision) = crate::engine::nextbot_bind::vision_of(b, entity) {
         let engaged = vision
             .enemy()

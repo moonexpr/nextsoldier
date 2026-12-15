@@ -2228,6 +2228,7 @@ const FUNCTIONS: &[(&CStr, CFunction)] = &[
     (c"Actors", crate::nb_player::actors_bind::actors),
     (c"Drive", crate::nb_player::drive_bind::drive),
     (c"Undrive", crate::nb_player::drive_bind::undrive),
+    (c"Body", crate::nb_player::drive_bind::body),
     (
         c"ExperimentFollowPath",
         crate::nb_player::experiment_follow_bind::follow_path,

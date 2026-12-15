@@ -9,9 +9,9 @@ pub mod component;
 pub mod drive;
 #[cfg(engine_bound)]
 pub(crate) mod drive_bind;
-pub mod experiment_follow;
 #[cfg(engine_bound)]
 pub(crate) mod experiment_follow_bind;
 pub mod input;
 pub mod locomotion;
+pub mod measures;
 pub mod posture;

@@ -35,6 +35,8 @@ pub enum Call<'a> {
     /// What it aims at, its LookAtPriorityType, its duration and its reason.
     AimEntity(Option<Entity>, i32, f32, Option<&'a CStr>),
     AimVector(Vector, i32, f32, Option<&'a CStr>),
+    VectorVector(Vector, Vector),
+    VectorVectorEntity(Vector, Vector, Option<Entity>),
 }
 
 /// What a slot answers when the component answers it.
@@ -45,6 +47,8 @@ pub enum Reply {
     Bool(bool),
     Float(f32),
     Int(i32),
+    /// A slot returning a reference: a vector that outlives every call.
+    Fixed(&'static Vector),
 }
 
 /// Which `Reply` a slot answers with.
@@ -54,6 +58,7 @@ pub enum Want {
     Bool,
     Float,
     Int,
+    Fixed,
 }
 
 /// A method's answer type, and its `Reply`.
@@ -92,6 +97,7 @@ macro_rules! returned {
 returned!(bool, Bool);
 returned!(f32, Float);
 returned!(i32, Int);
+returned!(&'static Vector, Fixed);
 
 /// Each component's trait and its dispatch, and `SLOTS`, from one table: a slot's index in its
 /// class's vtable, its name in Lua, its shape (what the engine calls it with), its method, and
@@ -139,9 +145,9 @@ macro_rules! components {
             }
         )*
 
-        /// Every slot an actor may take. Those returning a reference or a known entity
-        /// (`GetVelocity`, `GetPrimaryKnownThreat`) are left out: nothing outside the engine
-        /// has anything for them to point at.
+        /// Every slot an actor may take. Those returning a reference to what changes or a known
+        /// entity (`GetVelocity`, `GetPrimaryKnownThreat`) are left out: nothing outside the
+        /// engine has anything for them to point at. `GetGroundNormal` answers a fixed vector.
         pub const SLOTS: &[Slot] = &[
             $( $( slot(Kind::$kind, $index, stringify!($name), Shape::$shape), )* )*
         ];
@@ -154,8 +160,12 @@ components! {
         43 Update Void fn update(interval: f32) -> () = [Call::Float(interval)];
         46 Approach VoidVectorFloat fn approach(goal: Vector, weight: f32) -> () = [Call::VectorFloat(goal, weight)];
         47 DriveTo VoidVector fn drive_to(pos: Vector) -> () = [Call::Vector(pos)];
+        48 ClimbUpToLedge BoolVectorVectorEntity fn climb_up_to_ledge(landing: Vector, forward: Vector, obstacle: Option<Entity>) -> bool = [Call::VectorVectorEntity(landing, forward, obstacle)];
+        49 JumpAcrossGap VoidVectorVector fn jump_across_gap(landing: Vector, forward: Vector) -> () = [Call::VectorVector(landing, forward)];
         50 Jump Void fn jump() -> () = [Call::Nothing];
         51 IsClimbingOrJumping Bool fn is_climbing_or_jumping() -> bool = [Call::Nothing];
+        52 IsClimbingUpToLedge Bool fn is_climbing_up_to_ledge() -> bool = [Call::Nothing];
+        53 IsJumpingAcrossGap Bool fn is_jumping_across_gap() -> bool = [Call::Nothing];
         54 IsScrambling Bool fn is_scrambling() -> bool = [Call::Nothing];
         55 Run Void fn run() -> () = [Call::Nothing];
         56 Walk Void fn walk() -> () = [Call::Nothing];
@@ -166,6 +176,7 @@ components! {
         61 SetSpeedLimit VoidFloat fn set_speed_limit(limit: f32) -> () = [Call::Float(limit)];
         62 GetSpeedLimit Float fn speed_limit() -> f32 = [Call::Nothing];
         63 IsOnGround Bool fn is_on_ground() -> bool = [Call::Nothing];
+        65 GetGroundNormal VectorRef fn ground_normal() -> &'static Vector = [Call::Nothing];
         66 GetGroundSpeed Float fn ground_speed() -> f32 = [Call::Nothing];
         70 IsUsingLadder Bool fn is_using_ladder() -> bool = [Call::Nothing];
         73 FaceTowards VoidVector fn face_towards(target: Vector) -> () = [Call::Vector(target)];
@@ -287,8 +298,13 @@ mod tests {
             Shape::BoolIntInt => Call::IntUint(4, 5),
             Shape::AimEntity => Call::AimEntity(e, 2, 1.0, Some(c"look")),
             Shape::AimVector => Call::AimVector(v, 2, 1.0, None),
+            Shape::VectorRef => Call::Nothing,
+            Shape::VoidVectorVector => Call::VectorVector(v, v),
+            Shape::BoolVectorVectorEntity => Call::VectorVectorEntity(v, v, e),
         }
     }
+
+    static FIXED: Vector = Vector([0.0, 0.0, 1.0]);
 
     /// Answers every slot by name, as a Lua table does, and keeps what it was asked.
     #[derive(Default)]
@@ -306,6 +322,7 @@ mod tests {
                 Want::Bool => Reply::Bool(true),
                 Want::Float => Reply::Float(9.0),
                 Want::Int => Reply::Int(9),
+                Want::Fixed => Reply::Fixed(&FIXED),
             })
         }
     }
@@ -350,9 +367,11 @@ mod tests {
             | Shape::BoolEntity
             | Shape::BoolEntityInt
             | Shape::BoolIntInt
+            | Shape::BoolVectorVectorEntity
             | Shape::BoolInt => Want::Bool,
             Shape::Float | Shape::FloatInt => Want::Float,
             Shape::Int => Want::Int,
+            Shape::VectorRef => Want::Fixed,
             _ => Want::Handled,
         }
     }

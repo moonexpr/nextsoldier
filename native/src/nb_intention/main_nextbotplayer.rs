@@ -41,6 +41,8 @@ pub(crate) struct Soldier {
     /// Its keys, made each tick in its Upkeep from its mode's standing orders (`engine.Drive`),
     /// or none: its keys are its mode's own.
     pub(crate) drive: Option<crate::nb_player::drive_bind::Driven>,
+    /// What its locomotion and body answer of its legs and hull (`engine.Body`).
+    pub(crate) measures: crate::nb_player::measures::Measures,
     /// The engine's PathFollower walking it, the experiment's (`engine.ExperimentFollowPath`),
     /// or none.
     pub(crate) follow: Option<crate::nb_player::experiment_follow_bind::Follow>,
@@ -147,8 +149,6 @@ unsafe fn upkeep(this: usize) {
     if !is_alive(entity) {
         return;
     }
-    // the experiment's: the engine's follower orders its drive before it makes its keys
-    crate::nb_player::experiment_follow_bind::upkeep(this, entity);
     // a driven soldier's eyes are its drive's
     if driven {
         crate::nb_player::drive_bind::upkeep(this, entity);
@@ -269,6 +269,7 @@ pub(crate) unsafe extern "C-unwind" fn create_next_bot2(l: L) -> c_int {
             paced: false,
             push: [0.0, 0.0],
             drive: None,
+            measures: crate::nb_player::measures::Measures::PLAYER,
             follow: None,
         },
     );

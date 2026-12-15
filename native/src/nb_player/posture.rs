@@ -1,10 +1,16 @@
-//! A bot player's `IBody`, as far as a driven soldier needs it: its posture. GMod's bot player
-//! has the base `IBody`, whose `IsActualPosture` answers true whatever it is asked, and the
-//! player's `PhysicsSimulate` presses `IN_DUCK` whenever `IsActualPosture(CROUCH)` answers
-//! true: so with the base's a bot player always crouches. Answered here, it crouches when its
-//! drive ducks and stands otherwise.
+//! A bot player's `IBody`, as far as a driven soldier needs it: its posture and its hull.
+//! GMod's bot player has the base `IBody`, whose `IsActualPosture` answers true whatever it is
+//! asked, and the player's `PhysicsSimulate` presses `IN_DUCK` whenever
+//! `IsActualPosture(CROUCH)` answers true: so with the base's a bot player always crouches.
+//! Answered here, it crouches when its drive ducks and stands otherwise.
+//!
+//! The base's hull is an NPC's (26 wide, 68 tall, stopped by `MASK_NPCSOLID`), which the
+//! engine's `PathFollower` feels ahead with and the path's drops are laid for: a player's own
+//! (the SDK's `PlayerBody`: `GetHullWidth`, `GetHullHeight`, `GetStandHullHeight`,
+//! `GetCrouchHullHeight`, `GetSolidMask`) is answered from its [`Measures`].
 
 use crate::nb_player::component::Body;
+use crate::nb_player::measures::Measures;
 use std::cell::Cell;
 
 /// `PostureType`'s STAND (NextBotBodyInterface.h).
@@ -12,17 +18,36 @@ pub const STAND: i32 = 0;
 /// `PostureType`'s CROUCH.
 pub const CROUCH: i32 = 1;
 
+/// The slots it answers: every other is the plain `IBody`'s.
+const OWN: [&str; 6] = [
+    "IsActualPosture",
+    "GetHullWidth",
+    "GetHullHeight",
+    "GetStandHullHeight",
+    "GetCrouchHullHeight",
+    "GetSolidMask",
+];
+
 /// What a driven soldier's body answers: `IsActualPosture`, standing or crouched as its drive
-/// says.
+/// says, and its hull.
 #[derive(Debug, Default)]
 pub struct PlayerPosture {
     crouched: Cell<bool>,
+    measures: Cell<Measures>,
 }
 
 impl PlayerPosture {
-    /// A body standing.
-    pub fn new() -> PlayerPosture {
-        PlayerPosture::default()
+    /// A body of these measures, standing.
+    pub fn new(measures: Measures) -> PlayerPosture {
+        PlayerPosture {
+            crouched: Cell::new(false),
+            measures: Cell::new(measures),
+        }
+    }
+
+    /// Its measures from now on.
+    pub fn set_measures(&self, measures: Measures) {
+        self.measures.set(measures);
     }
 
     /// Crouched or not, from this tick on.
@@ -33,7 +58,33 @@ impl PlayerPosture {
 
 impl Body for PlayerPosture {
     fn answers(&self, name: &str) -> bool {
-        name == "IsActualPosture"
+        OWN.contains(&name)
+    }
+
+    fn hull_width(&self) -> Option<f32> {
+        Some(self.measures.get().hull_width())
+    }
+
+    /// As the SDK's `PlayerBody`: its crouched height while it crouches.
+    fn hull_height(&self) -> Option<f32> {
+        let measures = self.measures.get();
+        Some(if self.crouched.get() {
+            measures.crouch_height()
+        } else {
+            measures.stand_height()
+        })
+    }
+
+    fn stand_hull_height(&self) -> Option<f32> {
+        Some(self.measures.get().stand_height())
+    }
+
+    fn crouch_hull_height(&self) -> Option<f32> {
+        Some(self.measures.get().crouch_height())
+    }
+
+    fn solid_mask(&self) -> Option<i32> {
+        Some(self.measures.get().solid_mask() as i32)
     }
 
     fn is_actual_posture(&self, posture: i32) -> Option<bool> {
@@ -52,8 +103,30 @@ mod tests {
     const IS_ACTUAL_POSTURE: usize = 68;
 
     #[test]
-    fn test_player_posture_stands_until_crouched_and_answers_nothing_else() {
-        let body = Rc::new(PlayerPosture::new());
+    fn test_player_posture_answers_its_hull_from_its_measures() {
+        let body = Rc::new(PlayerPosture::new(Measures::PLAYER));
+        let actor = Actor::Body(body.clone());
+        let asked = |slot| actor.dispatch(slot, Call::Nothing);
+        assert_eq!(asked(74), Some(Reply::Float(32.0)), "GetHullWidth");
+        assert_eq!(
+            asked(75),
+            Some(Reply::Float(72.0)),
+            "GetHullHeight, standing"
+        );
+        assert_eq!(asked(76), Some(Reply::Float(72.0)), "GetStandHullHeight");
+        assert_eq!(asked(77), Some(Reply::Float(36.0)), "GetCrouchHullHeight");
+        assert_eq!(asked(80), Some(Reply::Int(0x0201_400B)), "GetSolidMask");
+        body.set_crouched(true);
+        assert_eq!(
+            asked(75),
+            Some(Reply::Float(36.0)),
+            "GetHullHeight, crouched"
+        );
+    }
+
+    #[test]
+    fn test_player_posture_stands_until_crouched_and_answers_no_other_posture() {
+        let body = Rc::new(PlayerPosture::new(Measures::PLAYER));
         let actor = Actor::Body(body.clone());
         assert!(actor.answers("IsActualPosture"));
         assert!(!actor.answers("GetActualPosture") && !actor.answers("AimHeadTowards"));

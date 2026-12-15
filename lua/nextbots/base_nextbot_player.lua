@@ -450,6 +450,28 @@ function BOT:PricedAnnotations (me)
 	return Annotator and Annotator ():BriefPathCost (me) or nil
 end
 
+-- What its locomotion and body answer the engine of its legs and hull (engine.Body's measures),
+-- read from the player and its profile: the step its movement takes, the jump and the drop its
+-- paths are planned by, its hulls standing and crouched, what stops a player. Given the binary
+-- once a life (its hull is the gamemode's to set as it spawns), never asked for.
+function BOT:BodyMeasures (me)
+	local profile = self.LocomotionDefaults
+	local mins, maxs = me:GetHull ()
+	local _, duckMaxs = me:GetHullDuck ()
+	return
+	{
+		stepHeight = me:GetStepSize (),
+		maxJumpHeight = profile.MaxJumpHeight,
+		deathDropHeight = profile.DeathDropHeight,
+		hullWidth = maxs.x - mins.x,
+		standHeight = maxs.z,
+		crouchHeight = duckMaxs.z,
+		solidMask = MASK_PLAYERSOLID,
+		climbs = true,
+		jumpsGaps = true
+	}
+end
+
 -- path (a PathFollower) computed to goal by the engine's own search, priced by spec with no Lua a
 -- link (a path spec without cost or extra: a walker, its rooms, its clearance), the annotations
 -- binding it added, under the budget every bot's searches share in a tick (Path.ComputeBudgeted):

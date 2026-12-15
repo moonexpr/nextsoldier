@@ -155,6 +155,13 @@ pub enum Shape {
     AimEntity,
     /// `void AimHeadTowards(const Vector &, LookAtPriorityType, float, INextBotReply *, const char *)`
     AimVector,
+    /// `const Vector &f() const`: what it answers must outlive the call, so only a fixed vector
+    /// does (a component in Rust; a Lua table has none to give)
+    VectorRef,
+    /// `void f(const Vector &, const Vector &)`
+    VoidVectorVector,
+    /// `bool f(const Vector &, const Vector &, const CBaseEntity *)`
+    BoolVectorVectorEntity,
 }
 
 /// A slot an actor may take: its kind, index, method name in Lua and shape.
