@@ -4,7 +4,8 @@
 //! its physics moves (`nextbot_flight`), HL2's flight model (`flight`), its movement each think
 //! and tick (`flyer`), and its routes over a map's AI nodes (`node_routes`: aerial; naval
 //! refused for now). Where a PathFollower's `Update` is in its vtable (`path_follow`), for the
-//! experiment that has the engine's follower walk a bot player (`nb_player::experiment_follow`).
+//! engine's follower walking a bot player (`nb_player::follow_bind`); a computed path laid where
+//! its body fits (`path_fit`, over `path_segments`).
 
 pub mod flight;
 pub mod flyer;

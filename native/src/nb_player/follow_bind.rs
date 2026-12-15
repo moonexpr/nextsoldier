@@ -1,0 +1,154 @@
+//! `orders.path` of `engine.Drive`: the engine's `PathFollower::Update` run on a driven bot
+//! player each tick of its upkeep, before its keys are made (`drive_bind`). The follower asks the
+//! bot's `ILocomotion` (`locomotion`) where to go and look; nothing of it runs in Lua but what
+//! its own events reach (`OnMoveToSuccess`, `OnMoveToFailure`, `OnStuck`).
+//!
+//! The path is Lua's object, run by its address. It is kept alive for as long as a bot follows it
+//! in a table of Lua's registry, by the bot's entity index (`Slot`, `follow::Leash`): let go of
+//! when its orders name another or none, when it is no longer driven, when its entity is removed
+//! and when the binding closes. Each tick the object is taken from that table onto Lua's stack
+//! for the length of the call, and run only if it is the path the leash names: so the collector
+//! cannot delete it under the follower whatever its events do (new orders, an undrive, the bot's
+//! removal), and an address the table no longer holds is never called.
+//!
+//! Where a PathFollower's `Update` is in its vtable is read from GMod's own `Path:Update`
+//! (`path_follow`): win64 only, so a path is refused on linux64, saying so.
+
+use crate::engine::binding;
+use crate::memory::layout::PLAYER_INEXTBOT_OFFSET;
+use crate::nb_locomotion::path_compute_bind::path_at;
+use crate::nb_player::follow::{Keeper, Release};
+use foundation::lua::{L, TUSERDATA};
+use std::ffi::{c_int, CStr};
+use std::sync::OnceLock;
+
+const REGISTRY: c_int = -10000;
+/// The paths followed, by their bots' entity indices, in the registry.
+const PATHS: &CStr = c"nextbot2.engine.paths";
+
+/// The offset of `PathFollower::Update` in a path's vtable, or why it was not read.
+static UPDATE: OnceLock<Result<usize, String>> = OnceLock::new();
+
+/// The binding's word on the follower's slot (`path_follow::read` over the running server).
+pub(crate) fn set_update(offset: Result<usize, String>) {
+    let _ = UPDATE.set(offset);
+}
+
+/// Why no path can be followed in this build, if none can.
+pub(crate) fn refused() -> Option<String> {
+    match UPDATE.get() {
+        Some(Ok(_)) => None,
+        Some(Err(why)) => Some(format!("PathFollower::Update is not read: {why}")),
+        None => Some("the engine is not bound".to_owned()),
+    }
+}
+
+/// The registry's table of followed paths, made afresh.
+///
+/// # Safety
+/// `l` is the live state, on the game's thread.
+pub(crate) unsafe fn open(l: L) {
+    l.createtable(0, 0);
+    l.setfield(REGISTRY, PATHS);
+}
+
+/// A bot's place in the registry's table of followed paths.
+pub(crate) struct Slot {
+    l: L,
+    entindex: c_int,
+}
+
+impl Slot {
+    /// The place of the bot player whose entity index is `entindex`.
+    ///
+    /// # Safety
+    /// `l` is the live state; what is made of it is used on the game's thread, while it is open.
+    pub(crate) unsafe fn of(l: L, entindex: usize) -> Slot {
+        Slot {
+            l,
+            entindex: entindex as c_int,
+        }
+    }
+
+    /// The same place, to keep the path at `index` of the running Lua function's stack.
+    pub(crate) fn holding(self, index: c_int) -> Held {
+        Held { slot: self, index }
+    }
+
+    /// Sets its place to the value at `index` of the stack, or to nothing.
+    fn set(&mut self, index: Option<c_int>) {
+        let l = self.l;
+        // SAFETY: the state is live and on its own thread (`of`); the stack is left as found.
+        unsafe {
+            let top = l.gettop();
+            l.getfield(REGISTRY, PATHS);
+            match index {
+                Some(index) => l.pushvalue(index),
+                None => l.pushnil(),
+            }
+            l.rawseti(-2, self.entindex);
+            l.settop(top);
+        }
+    }
+}
+
+impl Release for Slot {
+    fn release(&mut self) {
+        self.set(None);
+    }
+}
+
+/// A bot's place, and the path on Lua's stack that goes in it.
+pub(crate) struct Held {
+    slot: Slot,
+    index: c_int,
+}
+
+impl Release for Held {
+    fn release(&mut self) {
+        self.slot.release();
+    }
+}
+
+impl Keeper for Held {
+    fn keep(&mut self, _path: usize) {
+        self.slot.set(Some(self.index));
+    }
+}
+
+/// The engine's follower run once on `path` for the bot player at `entity`, whose entity index
+/// is `entindex`: whether it was. It is not where the registry no longer keeps that path for the
+/// bot, or the build has no follower to call.
+///
+/// # Safety
+/// `entity` is a live NextBot player, alive, on the game's thread, the binding open; nothing of
+/// the binding's shared state is borrowed: the follower calls back into the bot's components and
+/// its behaviour's events, which may run Lua.
+pub(crate) unsafe fn update(entindex: usize, path: usize, entity: usize) -> bool {
+    let Some(Ok(offset)) = UPDATE.get() else {
+        return false;
+    };
+    let l = binding().lua;
+    let top = l.gettop();
+    l.getfield(REGISTRY, PATHS);
+    l.rawgeti(-1, entindex as c_int);
+    // the object the registry keeps for this bot, as GMod's own methods read one: asked only of
+    // a userdata, so nothing here can raise a Lua error outside a protected call
+    let kept = (l.type_of(-1) == TUSERDATA)
+        .then(|| path_at(l.gettop()).ok())
+        .flatten()
+        .filter(|kept| !kept.is_null());
+    let ran = kept.is_some_and(|kept| kept as usize == path);
+    if ran {
+        // SAFETY: `path` is the PathFollower the registry keeps for this bot, read back from it
+        // just now and held on Lua's stack until the call returns, so nothing the call does can
+        // have it collected under it. Its vtable's slot at `offset` is PathFollower::Update, as
+        // GMod's own Path:Update calls it (`path_follow`), with the player's INextBot, which
+        // that method passes it for a player too.
+        let run: unsafe extern "C" fn(usize, usize) =
+            std::mem::transmute(*(*(path as *const *const u8)).add(*offset).cast::<usize>());
+        run(path, entity + PLAYER_INEXTBOT_OFFSET);
+    }
+    l.settop(top);
+    ran
+}

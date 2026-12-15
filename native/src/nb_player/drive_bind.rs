@@ -10,6 +10,11 @@
 //! `ILocomotion`'s being 0: `player_locomotion`), its crouch as its body's posture (the base
 //! `IBody` answering every posture, so a bot player crouched: `player_posture`), its keys
 //! pressed or released.
+//!
+//! With `orders.path` (a PathFollower its mode computed) the engine's own follower walks it:
+//! run each tick before the keys are made (`follow_bind`), it asks the bot's locomotion where to
+//! go and look, which stand in for the orders' `target` and, where they look nowhere, their
+//! `look`. No Lua follows the path, and none runs in the tick.
 
 use crate::engine::{
     abs_velocity, binding, entity_at, eye_angles, eye_position, intention_of, on_ground,
@@ -17,15 +22,18 @@ use crate::engine::{
 };
 use crate::memory::layout::PLAYER_INEXTBOT_OFFSET;
 use crate::nb_intention::main_nextbotplayer::Soldier;
+use crate::nb_locomotion::path_compute_bind::path_at;
 use crate::nb_player::actors::Kind;
 use crate::nb_player::actors_bind::{adopt_player, player_component, unadopt};
 use crate::nb_player::component::{Actor, Vector};
 use crate::nb_player::drive::{lifted, presses, Angles, Drive, Pan, Sense, Weapon, V3};
+use crate::nb_player::follow::Leash;
+use crate::nb_player::follow_bind::{self, Slot};
 use crate::nb_player::input::{button_named, OFFSET, SET_BUTTON_SCALE};
 use crate::nb_player::locomotion::PlayerLocomotion;
 use crate::nb_player::measures::{Measures, RawMeasures};
 use crate::nb_player::posture::PlayerPosture;
-use foundation::lua::{raise_where, L, TNIL, TNUMBER, TTABLE, TUSERDATA};
+use foundation::lua::{push_str, raise_where, L, TBOOLEAN, TNIL, TNUMBER, TTABLE, TUSERDATA};
 use std::ffi::{c_int, CStr};
 use std::rc::Rc;
 
@@ -40,61 +48,21 @@ pub(crate) struct Driven {
     now: f64,
     /// A tick's length.
     interval: f64,
+    /// The path the engine's follower walks it along (`orders.path`), kept while it does.
+    leash: Leash,
+    /// Its entity index: its place among the paths kept.
+    entindex: usize,
 }
 
 impl Driven {
-    /// A drive standing still, a tick `interval` long, on these components: one whose orders
-    /// are made natively each tick (what its locomotion was asked) where a mode sends none. The
-    /// experiment's (`experiment_follow_bind`).
-    pub(crate) fn standing(
-        interval: f64,
-        loco: Rc<PlayerLocomotion>,
-        posture: Rc<PlayerPosture>,
-    ) -> Driven {
-        let orders = Sense {
-            pos: [0.0; 3],
-            eye_pos: [0.0; 3],
-            eye: Angles::default(),
-            speed: 0.0,
-            climb: 0.0,
-            on_ground: true,
-            target: None,
-            walk: false,
-            crouch_area: false,
-            jump_area: false,
-            hop: false,
-            low_blocked: false,
-            head_blocked: false,
-            door_ahead: false,
-            look: None,
-            look_priority: false,
-            aim: None,
-            aim_velocity: [0.0; 3],
-            aim_lift: 0.0,
-            pan: Pan {
-                frequency: 2.0,
-                damping: 1.0,
-                pursuit: 1.0,
-            },
-            aim_radius: 0.0,
-            chase: None,
-            avoid: None,
-            fire: false,
-            weapon: None,
-        };
-        Driven {
-            drive: Drive::new(),
-            orders,
-            loco,
-            posture,
-            now: 0.0,
-            interval,
-        }
-    }
-
-    /// Its locomotion, which the engine's follower asks.
-    pub(crate) fn loco(&self) -> Rc<PlayerLocomotion> {
-        self.loco.clone()
+    /// It follows no path from now on, as it stops being driven or goes: the one kept for it is
+    /// let go of.
+    ///
+    /// # Safety
+    /// On the game's thread, while Lua's state is open.
+    pub(crate) unsafe fn let_go_path(&mut self) {
+        self.leash
+            .let_go(&mut Slot::of(binding().lua, self.entindex));
     }
 }
 
@@ -218,6 +186,24 @@ unsafe fn orders_at(l: L) -> (Sense, f32, f64, f64) {
     )
 }
 
+/// `orders.path`, left on the stack (at 3): the PathFollower's address, or none for nil or
+/// false. A Lua error for anything else, or where this build follows no path.
+unsafe fn path_ordered(l: L) -> Option<usize> {
+    match field(l, 2, c"path") {
+        TNIL | TBOOLEAN if l.toboolean(-1) == 0 => None,
+        TUSERDATA => {
+            if let Some(why) = follow_bind::refused() {
+                raise_where(l, format!("the orders' path cannot be followed: {why}"));
+            }
+            match path_at(l.gettop()) {
+                Ok(path) if !path.is_null() => Some(path as usize),
+                _ => raise_where(l, "the orders' path is not a PathFollower".into()),
+            }
+        }
+        _ => raise_where(l, "the orders' path is not a PathFollower".into()),
+    }
+}
+
 /// The soldier the bot player at 1 is, by its intention; a Lua error for any other.
 pub(crate) unsafe fn soldier_at(l: L) -> (usize, usize) {
     let b = binding();
@@ -241,18 +227,28 @@ pub(crate) unsafe fn soldier_at(l: L) -> (usize, usize) {
 /// `look` (or nil) and `lookPriority`, `pan` ({ frequency, damping, pursuit }), `aimRadius`,
 /// `aimLift` (how far above the enemy's centre it aims, or nil: 0),
 /// `chase` and `avoid` (or nil), `fire`, `weapon` ({ automatic, melee, reach, clip, reserve },
-/// or nil). Its locomotion answers `GetRunSpeed` with `speed` from the first.
+/// or nil), `path` (a PathFollower the engine's follower walks it along in place of `target`, or
+/// nil: kept from collection while it is followed) and, read as its drive is made, `audit`
+/// (true: every slot of its locomotion is counted, `engine.DriveReport`). Its locomotion answers
+/// `GetRunSpeed` with `speed` from the first.
 pub(crate) unsafe extern "C-unwind" fn drive(l: L) -> c_int {
     l.settop(2);
     l.checktype(2, TTABLE);
     let (entity, intention) = soldier_at(l);
+    let entindex = entity_at(l, 1).1;
     let (orders, speed, now, interval) = orders_at(l);
+    let audit = flag(l, 2, c"audit");
+    // from here the stack is the player, the orders and their path
+    let path = path_ordered(l);
     let driving = with_soldier(intention, |s| match s.drive.as_mut() {
         Some(driven) => {
             driven.orders = orders.clone();
             driven.loco.set_run_speed(speed);
             driven.now = now;
             driven.interval = interval;
+            driven
+                .leash
+                .hold(path, &mut Slot::of(l, entindex).holding(3));
             true
         }
         None => false,
@@ -263,7 +259,11 @@ pub(crate) unsafe extern "C-unwind" fn drive(l: L) -> c_int {
     }
     let b = binding();
     let measures = with_soldier(intention, |s| s.measures).unwrap_or_default();
-    let loco = Rc::new(PlayerLocomotion::new(speed, measures));
+    let loco = Rc::new(if audit {
+        PlayerLocomotion::audited(speed, measures)
+    } else {
+        PlayerLocomotion::new(speed, measures)
+    });
     let component = player_component(entity, Kind::Locomotion);
     if let Err(why) = adopt_player(
         b,
@@ -280,6 +280,8 @@ pub(crate) unsafe extern "C-unwind" fn drive(l: L) -> c_int {
         unadopt(b, component);
         raise_where(l, format!("its body cannot be driven: {why}"))
     }
+    let mut leash = Leash::new();
+    leash.hold(path, &mut Slot::of(l, entindex).holding(3));
     with_soldier(intention, |s| {
         s.drive = Some(Driven {
             drive: Drive::new(),
@@ -288,6 +290,8 @@ pub(crate) unsafe extern "C-unwind" fn drive(l: L) -> c_int {
             posture,
             now,
             interval,
+            leash,
+            entindex,
         });
     });
     0
@@ -334,12 +338,50 @@ pub(crate) unsafe extern "C-unwind" fn body(l: L) -> c_int {
 /// engine.Undrive(ply) -> whether it was driven: its keys its own again, its locomotion plain.
 pub(crate) unsafe extern "C-unwind" fn undrive(l: L) -> c_int {
     let (entity, intention) = soldier_at(l);
-    let was = with_soldier(intention, |s: &mut Soldier| s.drive.take().is_some()).unwrap_or(false);
+    let driven = with_soldier(intention, |s: &mut Soldier| s.drive.take()).flatten();
+    let was = driven.is_some();
+    if let Some(mut driven) = driven {
+        driven.let_go_path();
+    }
     if was {
         unadopt(binding(), player_component(entity, Kind::Locomotion));
         unadopt(binding(), player_component(entity, Kind::Body));
     }
     l.pushboolean(was as c_int);
+    1
+}
+
+/// engine.DriveReport(ply) -> { following (whether a path is followed), updates (how often the
+/// engine's follower was run on its paths), counts ({ slot = calls } of its locomotion, where
+/// its drive was made with `audit`) }, or nil for a bot not driven.
+pub(crate) unsafe extern "C-unwind" fn report(l: L) -> c_int {
+    l.settop(1);
+    let (_, intention) = soldier_at(l);
+    let Some((following, updates, counts)) = with_soldier(intention, |s| {
+        s.drive.as_ref().map(|driven| {
+            (
+                driven.leash.path().is_some(),
+                driven.leash.updates(),
+                driven.loco.counts(),
+            )
+        })
+    })
+    .flatten() else {
+        l.pushnil();
+        return 1;
+    };
+    l.createtable(0, 3);
+    l.pushboolean(following as c_int);
+    l.setfield(-2, c"following");
+    l.pushnumber(updates as f64);
+    l.setfield(-2, c"updates");
+    l.createtable(0, counts.len() as c_int);
+    for (name, count) in counts {
+        push_str(l, name);
+        l.pushnumber(count as f64);
+        (foundation::lua::api().rawset)(l, -3);
+    }
+    l.setfield(-2, c"counts");
     1
 }
 
@@ -349,26 +391,39 @@ fn v3(p: [f32; 3]) -> V3 {
     [p[0] as f64, p[1] as f64, p[2] as f64]
 }
 
-/// A driven soldier's tick: its command, made and pressed. The soldier at `intention` must be
-/// alive; one not driven is left as it is.
+/// A driven soldier's tick: the engine's follower run on the path it follows, if it follows one,
+/// then its command, made and pressed. The soldier at `intention` must be alive; one not driven
+/// is left as it is.
 pub(crate) unsafe fn upkeep(intention: usize, entity: usize) {
+    let stands = on_ground(entity);
+    // its locomotion's tick: what the engine's follower asks of it between its beginning and its
+    // end is where it goes and looks this tick. The follower is run with the drive left where it
+    // is and nothing of the soldiers borrowed: its events may run Lua, which may send orders.
+    let Some((loco, path, entindex)) = with_soldier(intention, |s| {
+        s.drive.as_mut().map(|driven| {
+            driven.now += driven.interval;
+            driven.loco.begin_tick(driven.now, stands);
+            (driven.loco.clone(), driven.leash.path(), driven.entindex)
+        })
+    })
+    .flatten() else {
+        return;
+    };
+    let followed = path.is_some_and(|path| follow_bind::update(entindex, path, entity));
+    let at = eye_position(entity);
+    let asked = loco.end_tick(Vector(at), Vector(at));
     let Some(mut driven) = with_soldier(intention, |s| s.drive.take()).flatten() else {
         return;
     };
+    if followed {
+        driven.leash.count_update();
+    }
     let b = binding();
-    driven.now += driven.interval;
-    let stands = on_ground(entity);
-    // its locomotion's tick: what the engine's follower asks of it between its beginning and
-    // its end is where it goes and looks this tick; one no follower walks is asked nothing
-    driven.loco.begin_tick(driven.now, stands);
-    let followed = crate::nb_player::experiment_follow_bind::update(intention, entity);
-    let at = eye_position(entity);
-    let asked = driven.loco.end_tick(Vector(at), Vector(at));
     let eye = v3(at);
     let was = eye_angles(entity);
     let velocity = v3(abs_velocity(entity));
     let mut sense = driven.orders.clone();
-    if followed {
+    if path.is_some() {
         sense.target = asked.goal.map(|goal| v3(goal.0));
         // it faces a point at the height of its eyes, as PlayerLocomotion::FaceTowards does,
         // unless its orders look elsewhere; a jump's facing outranks them

@@ -1,6 +1,7 @@
 //! A bot player (NextBotPlayer<CGMOD_Player>): its INextBotPlayerInput (`input`), its keys
-//! driven as TF2's bots drive theirs (`drive`), its posture and run speed (`posture`,
-//! `locomotion`), and its components answering from Lua (`component`, `actors`).
+//! driven as TF2's bots drive theirs (`drive`), its body and its legs (`posture`, `locomotion`,
+//! by its `measures`), the path the engine's follower walks it along (`follow`), and its
+//! components answering from Lua (`component`, `actors`).
 
 pub mod actors;
 #[cfg(engine_bound)]
@@ -9,8 +10,9 @@ pub mod component;
 pub mod drive;
 #[cfg(engine_bound)]
 pub(crate) mod drive_bind;
+pub mod follow;
 #[cfg(engine_bound)]
-pub(crate) mod experiment_follow_bind;
+pub(crate) mod follow_bind;
 pub mod input;
 pub mod locomotion;
 pub mod measures;

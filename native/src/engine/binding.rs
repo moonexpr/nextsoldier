@@ -1328,8 +1328,12 @@ unsafe extern "C-unwind" fn entity_removed(l: L) -> c_int {
     }
     let intention = intention_of(entity + PLAYER_INEXTBOT_OFFSET);
     let soldier = b.soldiers.borrow_mut().remove(&intention);
-    if let Some(soldier) = soldier {
+    if let Some(mut soldier) = soldier {
         b.player_swap().restore(intention);
+        // the path it followed is let go of while Lua is here to do it
+        if let Some(driven) = soldier.drive.as_mut() {
+            driven.let_go_path();
+        }
         release_soldier(soldier);
     }
     0
@@ -2229,14 +2233,7 @@ const FUNCTIONS: &[(&CStr, CFunction)] = &[
     (c"Drive", crate::nb_player::drive_bind::drive),
     (c"Undrive", crate::nb_player::drive_bind::undrive),
     (c"Body", crate::nb_player::drive_bind::body),
-    (
-        c"ExperimentFollowPath",
-        crate::nb_player::experiment_follow_bind::follow_path,
-    ),
-    (
-        c"ExperimentFollowReport",
-        crate::nb_player::experiment_follow_bind::report,
-    ),
+    (c"DriveReport", crate::nb_player::drive_bind::report),
     (c"SetButtonScale", set_button_scale),
     #[cfg(feature = "probe")]
     (c"ProbeResponder", probe_responder),
@@ -2536,7 +2533,7 @@ unsafe fn bind(l: L) -> Result<Binding, String> {
         crate::memory::area_layout::read(&image),
     );
     let path_compute = crate::nb_locomotion::path_compute::read(&image);
-    crate::nb_player::experiment_follow_bind::set_update(
+    crate::nb_player::follow_bind::set_update(
         path_compute
             .as_ref()
             .map_err(Clone::clone)
@@ -2626,6 +2623,7 @@ pub unsafe extern "C-unwind" fn gmod13_open(l: L) -> c_int {
             (api.setfield)(l, REGISTRY, TRACEBACK.as_ptr());
             (api.settop)(l, -2);
             crate::nb_player::actors_bind::open(l);
+            crate::nb_player::follow_bind::open(l);
             crate::nb_player::actors_bind::publish_refusal(
                 l,
                 &crate::engine::binding().actors.borrow(),
@@ -2690,7 +2688,10 @@ unsafe fn unbind() {
     let intentions: Vec<usize> = b.soldiers.borrow().keys().copied().collect();
     for intention in intentions {
         let soldier = b.soldiers.borrow_mut().remove(&intention);
-        if let Some(soldier) = soldier {
+        if let Some(mut soldier) = soldier {
+            if let Some(driven) = soldier.drive.as_mut() {
+                driven.let_go_path();
+            }
             release_soldier(soldier);
         }
         b.player_swap().restore(intention);

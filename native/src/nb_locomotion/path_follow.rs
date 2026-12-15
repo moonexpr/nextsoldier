@@ -7,7 +7,7 @@
 //!   mov r8, [rbx]; mov rdx, rax; mov rcx, rbx; call [r8 + update]
 //!
 //! So the engine's method takes any INextBot, a bot player's as well as a CLuaNextBot's, and what
-//! calls it natively (`experiment_follow_bind`) goes through the same slot. That is MSVC's build:
+//! calls it natively (`nb_player::follow_bind`) goes through the same slot. That is MSVC's build:
 //! GCC's is not read, and what needs the slot is refused there.
 
 use crate::memory::image::Image;

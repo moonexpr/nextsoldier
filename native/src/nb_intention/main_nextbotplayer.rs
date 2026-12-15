@@ -43,9 +43,6 @@ pub(crate) struct Soldier {
     pub(crate) drive: Option<crate::nb_player::drive_bind::Driven>,
     /// What its locomotion and body answer of its legs and hull (`engine.Body`).
     pub(crate) measures: crate::nb_player::measures::Measures,
-    /// The engine's PathFollower walking it, the experiment's (`engine.ExperimentFollowPath`),
-    /// or none.
-    pub(crate) follow: Option<crate::nb_player::experiment_follow_bind::Follow>,
 }
 
 /// A soldier's head, once its config is given, on a clock of its own ticks: a player's
@@ -270,7 +267,6 @@ pub(crate) unsafe extern "C-unwind" fn create_next_bot2(l: L) -> c_int {
             push: [0.0, 0.0],
             drive: None,
             measures: crate::nb_player::measures::Measures::PLAYER,
-            follow: None,
         },
     );
     b.player_swap().install(intention);
