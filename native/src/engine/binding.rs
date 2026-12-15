@@ -2228,6 +2228,14 @@ const FUNCTIONS: &[(&CStr, CFunction)] = &[
     (c"Actors", crate::nb_player::actors_bind::actors),
     (c"Drive", crate::nb_player::drive_bind::drive),
     (c"Undrive", crate::nb_player::drive_bind::undrive),
+    (
+        c"ExperimentFollowPath",
+        crate::nb_player::experiment_follow_bind::follow_path,
+    ),
+    (
+        c"ExperimentFollowReport",
+        crate::nb_player::experiment_follow_bind::report,
+    ),
     (c"SetButtonScale", set_button_scale),
     #[cfg(feature = "probe")]
     (c"ProbeResponder", probe_responder),
@@ -2526,10 +2534,14 @@ unsafe fn bind(l: L) -> Result<Binding, String> {
         base as usize,
         crate::memory::area_layout::read(&image),
     );
-    crate::nb_locomotion::path_compute_bind::set_layout(
-        base as usize,
-        crate::nb_locomotion::path_compute::read(&image),
+    let path_compute = crate::nb_locomotion::path_compute::read(&image);
+    crate::nb_player::experiment_follow_bind::set_update(
+        path_compute
+            .as_ref()
+            .map_err(Clone::clone)
+            .and_then(|layout| crate::nb_locomotion::path_follow::read(&image, layout.path_type)),
     );
+    crate::nb_locomotion::path_compute_bind::set_layout(base as usize, path_compute);
     Ok(Binding {
         lua: l,
         primary,

@@ -982,6 +982,31 @@ pub(crate) unsafe fn adopt_player(
 ///
 /// # Safety
 /// On Lua's thread, `component` a live component or one the binding no longer holds.
+/// The experiment's (`experiment_follow_bind`), not the product's: the slot `slot` (MSVC's
+/// index) of the vtable an adopted component answers from calls `hook` from now on, for a slot
+/// no actor may take (one answering a reference). Whether the component is one of ours; one
+/// that is not is left alone.
+///
+/// # Safety
+/// `component` is a live component adopted by `adopt_player`, `slot` one of its class's, `hook`
+/// a function of that slot's own signature, on the game's thread. Not for linux64, whose slots
+/// lie elsewhere (`Slot::place`).
+pub(crate) unsafe fn experiment_override_slot(
+    b: &Binding,
+    component: usize,
+    slot: usize,
+    hook: usize,
+) -> bool {
+    if !b.actors.borrow().entries.contains_key(&component) {
+        return false;
+    }
+    // SAFETY: an adopted component's vtable pointer is the first slot of the copy its entry
+    // owns (`adopt_player`), as long as its class's own table, so `slot` is within it; the
+    // copy is this binding's heap memory, written only here and as it is composed.
+    (*(component as *const *mut usize)).add(slot).write(hook);
+    true
+}
+
 pub(crate) unsafe fn unadopt(b: &Binding, component: usize) {
     release(b, component);
 }

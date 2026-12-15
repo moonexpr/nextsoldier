@@ -41,6 +41,60 @@ pub(crate) struct Driven {
     interval: f64,
 }
 
+impl Driven {
+    /// A drive standing still at `speed`, a tick `interval` long, its posture `posture`'s: one
+    /// whose orders are made natively each tick (`direct`) where a mode sends none. The
+    /// experiment's (`experiment_follow_bind`).
+    pub(crate) fn standing(speed: f32, interval: f64, posture: Rc<PlayerPosture>) -> Driven {
+        let orders = Sense {
+            pos: [0.0; 3],
+            eye_pos: [0.0; 3],
+            eye: Angles::default(),
+            speed: 0.0,
+            climb: 0.0,
+            on_ground: true,
+            target: None,
+            walk: false,
+            crouch_area: false,
+            jump_area: false,
+            hop: false,
+            low_blocked: false,
+            head_blocked: false,
+            door_ahead: false,
+            look: None,
+            look_priority: false,
+            aim: None,
+            aim_velocity: [0.0; 3],
+            aim_lift: 0.0,
+            pan: Pan {
+                frequency: 2.0,
+                damping: 1.0,
+                pursuit: 1.0,
+            },
+            aim_radius: 0.0,
+            chase: None,
+            avoid: None,
+            fire: false,
+            weapon: None,
+        };
+        Driven {
+            drive: Drive::new(),
+            orders,
+            loco: Rc::new(PlayerLocomotion::new(speed)),
+            posture,
+            now: 0.0,
+            interval,
+        }
+    }
+
+    /// Where it is sent and looks from this tick on, and whether it hops this tick.
+    pub(crate) fn direct(&mut self, target: Option<V3>, look: Option<V3>, hop: bool) {
+        self.orders.target = target;
+        self.orders.look = look;
+        self.orders.hop = hop;
+    }
+}
+
 // Reading the orders -------------------------------------------------------------------
 
 /// The field `name` of the table at `index` (absolute) on the top of the stack.
@@ -162,7 +216,7 @@ unsafe fn orders_at(l: L) -> (Sense, f32, f64, f64) {
 }
 
 /// The soldier the bot player at 1 is, by its intention; a Lua error for any other.
-unsafe fn soldier_at(l: L) -> (usize, usize) {
+pub(crate) unsafe fn soldier_at(l: L) -> (usize, usize) {
     let b = binding();
     let (entity, entindex) = entity_at(l, 1);
     if entity == 0 || *(entity as *const usize) != b.player_vtable {

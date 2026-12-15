@@ -3,7 +3,8 @@
 //! group keeps apart (`group`), and a physics flyer whole: a CLuaNextBot's locomotion for a body
 //! its physics moves (`nextbot_flight`), HL2's flight model (`flight`), its movement each think
 //! and tick (`flyer`), and its routes over a map's AI nodes (`node_routes`: aerial; naval
-//! refused for now).
+//! refused for now). Where a PathFollower's `Update` is in its vtable (`path_follow`), for the
+//! experiment that has the engine's follower walk a bot player (`nb_player::experiment_follow`).
 
 pub mod flight;
 pub mod flyer;
@@ -19,5 +20,6 @@ pub mod path_compute;
 pub(crate) mod path_compute_bind;
 pub mod path_cost;
 pub(crate) mod path_cost_bind;
+pub mod path_follow;
 pub(crate) mod path_pricer_bind;
 pub mod path_pricers;

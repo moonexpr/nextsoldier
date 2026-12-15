@@ -81,6 +81,19 @@ pub(crate) unsafe fn set_layout(base: usize, layout: Result<ComputeLayout, Strin
     let _ = ENGINE.set(engine);
 }
 
+/// The PathFollower at `index` of the running Lua function's stack, as GMod's own methods take
+/// it; null for anything else, or why paths are not read from this binary.
+///
+/// # Safety
+/// Called from a Lua C function on the game's thread.
+pub(crate) unsafe fn path_at(index: c_int) -> Result<*mut u8, String> {
+    match ENGINE.get() {
+        Some(Ok(engine)) => Ok((engine.get_userdata)(engine.path_type, index)),
+        Some(Err(why)) => Err(why.clone()),
+        None => Err("Path:Compute was not read".to_owned()),
+    }
+}
+
 /// What the binding changed of the engine to compute paths, put back while its code is loaded.
 ///
 /// # Safety
