@@ -68,6 +68,12 @@ impl Actors {
     pub(crate) fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
+
+    /// A bot player's plain component's own code for the slot at `place` of its vtable, whoever
+    /// answers for the component now; none where the kind was not read or has no such slot.
+    pub(crate) fn class_slot(&self, kind: Kind, place: usize) -> Option<usize> {
+        self.tables[kind.index()].as_ref().ok()?.get(place).copied()
+    }
 }
 
 /// Reads each kind's class from the binary: a kind not yet read from it (`Kind::verified`), or

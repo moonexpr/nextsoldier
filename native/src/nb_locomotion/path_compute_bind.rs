@@ -14,6 +14,8 @@
 //! another binary registered, `nextbot2_api`'s `path_pricer`) prices each move in place of the
 //! base rule, native to native, by `path_cost::price_link`, the function `path_cost`'s prices
 //! by, over `spec.rooms` and `spec.uncrossable`, read raw.
+//! `spec.fit` (a bot player's measures, `engine.Body`'s) has the computed path laid where that
+//! body fits before anything follows it (`path_fit_bind`).
 //! As GMod's own method does, it refuses a path already computing, marks it computing, calls the
 //! path's method after, and deletes it then where Lua deleted it meanwhile.
 //!
@@ -34,8 +36,11 @@ use crate::nb_locomotion::path_cost::{
     base_price, link_length, past_bound, price_link, rise_extra, Limits, LinkFacts, IMPASSABLE,
 };
 use crate::nb_locomotion::path_cost_bind::{direct, Direct};
+use crate::nb_locomotion::path_fit_bind;
 use crate::nb_locomotion::path_pricer_bind::{self, handle_at};
 use crate::nb_locomotion::path_pricers;
+use crate::nb_player::drive_bind::measures_at;
+use crate::nb_player::measures::Measures;
 use foundation::lua::{
     api, push_str, raise_where, GLOBALSINDEX, L, TBOOLEAN, TFUNCTION, TNIL, TNUMBER, TTABLE,
 };
@@ -139,6 +144,8 @@ mod gmod {
             .cast::<f32>()
             .write_unaligned(1.0);
         let found = (engine.own.compute)(path, bot, goal, cost, 0.0, true);
+        // laid to fit its bot before the path's own method hears it is computed
+        super::fit_path(path, cost);
         path.add(layout.computing)
             .cast::<f32>()
             .write_unaligned(0.0);
@@ -337,6 +344,10 @@ struct NativeCost {
     sprint_from: Vec<u8>,
     /// The first error Lua gave, or the engine's refusal: raised once the search is done.
     error: Option<String>,
+    /// The bot player the path is laid to fit once computed (`spec.fit`), and its measures.
+    fit: Option<(usize, Measures)>,
+    /// How many points that moved, or why the path was left as the engine laid it.
+    fitted: Option<Result<usize, String>>,
 }
 
 static VTABLE: [Operator; 1] = [operator];
@@ -774,6 +785,43 @@ unsafe fn spec_kind(l: L, spec: c_int, name: &CStr) -> c_int {
     kind
 }
 
+/// The path just computed laid to fit the bot player `cost.fit` names, if it names one: what
+/// came of it kept on the cost. A panic leaves the path as the engine laid it.
+///
+/// # Safety
+/// `path` is the live PathFollower the search just computed, on the game's thread.
+unsafe fn fit_path(path: *mut u8, cost: &mut NativeCost) {
+    let Some((entity, measures)) = cost.fit.take() else {
+        return;
+    };
+    cost.fitted = Some(guard(
+        "ComputePath's fit",
+        || path_fit_bind::fit(path, entity, measures),
+        || Err("it failed".to_owned()),
+    ));
+}
+
+/// `spec.fit`: the measures of the bot player at 2 its path is laid to fit, or none.
+unsafe fn fit_at(l: L) -> Option<(usize, Measures)> {
+    let api = api();
+    (api.getfield)(l, 4, c"fit".as_ptr());
+    let kind = (api.type_of)(l, -1);
+    if kind == TNIL {
+        (api.settop)(l, -2);
+        return None;
+    }
+    let (entity, entindex) = entity_at(l, 2);
+    if kind != TTABLE || entity == 0 || *(entity as *const usize) != binding().player_vtable {
+        raise_where(
+            l,
+            format!("ComputePath: spec.fit is a bot player's measures, and entity {entindex} or it is none"),
+        );
+    }
+    let measures = measures_at(l, (api.gettop)(l));
+    (api.settop)(l, -2);
+    Some((entity, measures))
+}
+
 /// The bot at `index`: its INextBot, a CLuaNextBot's or a NextBot player's.
 unsafe fn next_bot(l: L, index: c_int) -> *mut u8 {
     let (entity, entindex) = entity_at(l, index);
@@ -794,7 +842,9 @@ unsafe fn next_bot(l: L, index: c_int) -> *mut u8 {
     }
 }
 
-/// engine.ComputePath(path, bot, goal, spec) -> whether it found the goal.
+/// engine.ComputePath(path, bot, goal, spec) -> whether it found the goal, and, where
+/// `spec.fit` asked for the path laid to fit its bot player, how many points that moved (a
+/// number) or why none was (a string).
 unsafe extern "C-unwind" fn compute_path(l: L) -> c_int {
     let api = api();
     let (Some(Ok(engine)), Some(direct)) = (ENGINE.get(), direct()) else {
@@ -848,6 +898,7 @@ unsafe extern "C-unwind" fn compute_path(l: L) -> c_int {
                 .into(),
         );
     }
+    let fit = fit_at(l);
     let bound = spec_number(l, 4, c"bound", Some(f64::INFINITY));
     let links = spec_number(l, 4, c"links", Some(f64::INFINITY));
     raw_string(l, 4, c"pricer");
@@ -941,13 +992,23 @@ unsafe extern "C-unwind" fn compute_path(l: L) -> c_int {
         area_fits: Vec::new(),
         sprint_from: Vec::new(),
         error: None,
+        fit,
+        fitted: None,
     };
     let found = gmod::search(l, engine, path, bot, goal, &mut cost);
+    // a build whose search does not lay the path to fit (linux64's) says why here: the fit
+    // refuses there before it reads anything of the path
+    fit_path(path, &mut cost);
     if let Some(error) = cost.error {
         raise_where(l, format!("ComputePath: {error}"));
     }
     (api.pushboolean)(l, found as c_int);
-    1
+    match cost.fitted {
+        Some(Ok(moved)) => (api.pushnumber)(l, moved as f64),
+        Some(Err(why)) => push_str(l, &why),
+        None => (api.pushnil)(l),
+    }
+    2
 }
 
 /// Puts `ComputePath` on the engine table at the top, or `ComputePathRefused` saying why not.

@@ -20,6 +20,10 @@ pub mod path_compute;
 pub(crate) mod path_compute_bind;
 pub mod path_cost;
 pub(crate) mod path_cost_bind;
+pub mod path_fit;
+#[cfg(engine_bound)]
+pub(crate) mod path_fit_bind;
 pub mod path_follow;
 pub(crate) mod path_pricer_bind;
 pub mod path_pricers;
+pub mod path_segments;

@@ -155,6 +155,27 @@ LOCOMOTION_CLASS = { win64 = ".?AVILocomotion@@", linux64 = "11ILocomotion" }
 LOCOMOTION_SLOTS = { win64 = 103, linux64 = 104 }
 LOCOMOTION_FIRST = { win64 = 46, linux64 = 47 }
 
+# A Path's segments (`nb_locomotion::path_fit_bind`): the SDK's `Path` (NextBotPath.h) on a 64-bit
+# build, its `m_path[256]` after the vtable and `m_segmentCount` after it, a `Segment` 80 bytes.
+# Not read from the binary: every path is held to it before anything is written (its count, its
+# first point where the bot stands, each length the distance between its ends), and a path that
+# is not as laid out is left alone. Checked live on win64; linux64's is the same struct by the
+# header but unverified, and fitting is refused there.
+[path]
+PATH_SEGMENTS = 8
+PATH_SEGMENT_SIZE = 80
+PATH_SEGMENT_MOST = 256
+PATH_SEGMENT_COUNT = 0x5008
+SEGMENT_HOW = 8
+SEGMENT_POS = 12
+SEGMENT_LADDER = 24
+SEGMENT_TYPE = 32
+SEGMENT_FORWARD = 36
+SEGMENT_LENGTH = 48
+SEGMENT_DISTANCE = 52
+SEGMENT_PORTAL_CENTER = 60
+SEGMENT_PORTAL_HALF_WIDTH = 72
+
 [trace]
 RAY_FLAGS = { win64 = 0, linux64 = 8, doc = "Where the flags stand in the ray's last 16 bytes. win64's engine.dll has them first (at 64 and 65 of the ray, found by writing them at each byte past the vectors and holding a trace to `util.TraceLine`); linux64's engine.so after the transform, as the SDK's header does (`cmp byte ptr [ray + 0x48], 0` in its TraceRay)." }
 

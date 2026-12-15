@@ -158,7 +158,55 @@ unsafe extern "C" fn trace_type(_this: *const Filter) -> i32 {
     0
 }
 
+/// `ITraceFilter` hitting everything but a list of entities: the `Filter` with more than one to
+/// pass, for a trace made again past what it found passable.
+#[repr(C)]
+struct PassFilter {
+    vtable: *const FilterTable,
+    pass: *const usize,
+    count: usize,
+}
+
+static PASS_FILTER: FilterTable = FilterTable([
+    should_hit_none_of as *const (),
+    trace_type as *const (),
+    answers_yes as *const (),
+    answers_no as *const (),
+    answers_no as *const (),
+    answers_no as *const (),
+    answers_no as *const (),
+    answers_no as *const (),
+]);
+
+unsafe extern "C" fn should_hit_none_of(
+    this: *const PassFilter,
+    entity: usize,
+    _mask: i32,
+) -> bool {
+    // SAFETY: `this` is the filter `trace_ray_passing` made on its stack for the one trace that
+    // is asking, its list the caller's slice, borrowed for the call. Only addresses are compared:
+    // the engine hands a static prop here too, which is no entity to read.
+    !std::slice::from_raw_parts((*this).pass, (*this).count).contains(&entity)
+}
+
 impl Engine {
+    /// Traces `ray` for the contents `mask` names, none of `pass` in the way.
+    ///
+    /// # Safety
+    /// As `trace_line`.
+    pub(crate) unsafe fn trace_ray_passing(&self, ray: Ray, pass: &[usize], mask: u32) -> Trace {
+        let mut filter = PassFilter {
+            vtable: &PASS_FILTER,
+            pass: pass.as_ptr(),
+            count: pass.len(),
+        };
+        let mut trace = Trace::default();
+        let trace_ray: unsafe extern "C" fn(usize, *const Ray, u32, *mut PassFilter, *mut Trace) =
+            slot(self.trace, TRACE_RAY);
+        trace_ray(self.trace, &ray, mask, &mut filter, &mut trace);
+        trace
+    }
+
     /// The line from `from` to `to`, traced for what stops a bullet, with `pass` not in the way.
     ///
     /// # Safety
