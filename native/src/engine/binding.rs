@@ -2631,6 +2631,11 @@ pub unsafe extern "C-unwind" fn gmod13_open(l: L) -> c_int {
             for (name, function) in FUNCTIONS {
                 set_function(l, name, *function);
             }
+            // why engine.Drive takes no orders.path in this build, where it takes none
+            if let Some(why) = crate::nb_player::follow_bind::refused() {
+                foundation::lua::push_str(l, &why);
+                (api.setfield)(l, -2, c"DrivePathRefused".as_ptr());
+            }
             let bound = crate::nb_player::input::BOUND_BUTTONS
                 .iter()
                 .zip(BUTTON_FUNCTIONS);
