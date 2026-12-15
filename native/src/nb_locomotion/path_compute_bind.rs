@@ -28,6 +28,7 @@
 //! ComputePath started asks through (`Search::claims`), and hands every other one on to GMod's
 //! operator, so `Path:Compute` with a Lua generator, or with none, runs as it did.
 
+use crate::debug::timers::{Span, TIMERS};
 use crate::engine::{binding, entity_at};
 use crate::memory::hook::guard;
 use crate::memory::layout::{INEXTBOT_OFFSET, PLAYER_INEXTBOT_OFFSET};
@@ -421,7 +422,9 @@ unsafe fn ask_clearance(l: L, cost: &mut NativeCost, method: &CStr, areas: &[f64
             return None;
         }
     }
-    let asked = protected(l, cost, areas.len() as c_int + 1);
+    let asked = TIMERS.time(Span::Clearance, || {
+        protected(l, cost, areas.len() as c_int + 1)
+    });
     let fits = asked && (api.toboolean)(l, -1) != 0;
     (api.settop)(l, top);
     asked.then_some(fits)
@@ -794,11 +797,13 @@ unsafe fn fit_path(path: *mut u8, cost: &mut NativeCost) {
     let Some((entity, measures)) = cost.fit.take() else {
         return;
     };
-    cost.fitted = Some(guard(
-        "ComputePath's fit",
-        || path_fit_bind::fit(path, entity, measures),
-        || Err("it failed".to_owned()),
-    ));
+    cost.fitted = Some(TIMERS.time(Span::Fit, || {
+        guard(
+            "ComputePath's fit",
+            || path_fit_bind::fit(path, entity, measures),
+            || Err("it failed".to_owned()),
+        )
+    }));
 }
 
 /// `spec.fit`: the measures of the bot player at 2 its path is laid to fit, or none.
@@ -995,7 +1000,9 @@ unsafe extern "C-unwind" fn compute_path(l: L) -> c_int {
         fit,
         fitted: None,
     };
-    let found = gmod::search(l, engine, path, bot, goal, &mut cost);
+    let found = TIMERS.time(Span::Search, || {
+        gmod::search(l, engine, path, bot, goal, &mut cost)
+    });
     // a build whose search does not lay the path to fit (linux64's) says why here: the fit
     // refuses there before it reads anything of the path
     fit_path(path, &mut cost);

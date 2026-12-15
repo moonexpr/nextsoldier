@@ -1,0 +1,40 @@
+//! `engine.PathTimers([on]) -> readings`: the path timers (`timers`) read from Lua and begun
+//! afresh, each span a table `{ calls, ms, worst }`; `on` (a boolean) keeps counts from now on,
+//! or stops. A debug run's: nothing is counted until one turns it on.
+
+use crate::debug::timers::{Span, TIMERS};
+use foundation::lua::{api, L, TBOOLEAN};
+use std::ffi::{c_int, CStr};
+
+const NANOS_PER_MS: f64 = 1e6;
+
+unsafe fn set_number(l: L, name: &CStr, value: f64) {
+    let api = api();
+    (api.pushnumber)(l, value);
+    (api.setfield)(l, -2, name.as_ptr());
+}
+
+unsafe extern "C-unwind" fn path_timers(l: L) -> c_int {
+    let api = api();
+    if (api.type_of)(l, 1) == TBOOLEAN {
+        TIMERS.collect((api.toboolean)(l, 1) != 0);
+    }
+    let readings = TIMERS.take();
+    (api.createtable)(l, 0, Span::ALL.len() as c_int);
+    for (span, reading) in Span::ALL.into_iter().zip(readings) {
+        (api.createtable)(l, 0, 3);
+        set_number(l, c"calls", reading.calls as f64);
+        set_number(l, c"ms", reading.nanos as f64 / NANOS_PER_MS);
+        set_number(l, c"worst", reading.worst as f64 / NANOS_PER_MS);
+        (api.setfield)(l, -2, span.name().as_ptr());
+    }
+    1
+}
+
+/// Puts `PathTimers` on the engine table at the top.
+///
+/// # Safety
+/// `l` is a live state, the engine table at its top.
+pub(crate) unsafe fn provide(l: L) {
+    foundation::lua::set_function(l, c"PathTimers", path_timers);
+}

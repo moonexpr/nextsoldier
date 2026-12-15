@@ -2650,6 +2650,7 @@ pub unsafe extern "C-unwind" fn gmod13_open(l: L) -> c_int {
             }
             crate::engine::actor_bind::provide(l);
             crate::nb_locomotion::path_compute_bind::provide(l);
+            crate::debug::timers_bind::provide(l);
             (api.getfield)(l, GLOBALSINDEX, c"player".as_ptr());
             set_function(l, c"CreateNextBot2", create_next_bot2);
             (api.settop)(l, -2);

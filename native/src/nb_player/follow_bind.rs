@@ -14,6 +14,7 @@
 //! Where a PathFollower's `Update` is in its vtable is read from GMod's own `Path:Update`
 //! (`path_follow`): win64 only, so a path is refused on linux64, saying so.
 
+use crate::debug::timers::{Span, TIMERS};
 use crate::engine::binding;
 use crate::memory::layout::PLAYER_INEXTBOT_OFFSET;
 use crate::nb_locomotion::path_compute_bind::path_at;
@@ -147,7 +148,7 @@ pub(crate) unsafe fn update(entindex: usize, path: usize, entity: usize) -> bool
         // that method passes it for a player too.
         let run: unsafe extern "C" fn(usize, usize) =
             std::mem::transmute(*(*(path as *const *const u8)).add(*offset).cast::<usize>());
-        run(path, entity + PLAYER_INEXTBOT_OFFSET);
+        TIMERS.time(Span::Follow, || run(path, entity + PLAYER_INEXTBOT_OFFSET));
     }
     l.settop(top);
     ran
