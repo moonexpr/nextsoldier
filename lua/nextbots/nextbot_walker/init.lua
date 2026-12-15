@@ -1,17 +1,18 @@
 -- nextbot_walker: the bot player any gamemode can put in the game (a CLuaNextBotPlayer, on
--- base_nextbot_player), which walks where it is sent. Its route is planned over the nav mesh in
--- Lua (nextbot2.locomotion.nav_route), followed by its path delegate
--- (nextbot2.locomotion.path_delegate), and walked by the keys its locomotion presses
--- (base_nextbot_player's ComposeUserCmd), bound or not. It climbs no higher than a stair step
--- (it does not jump) and falls no further than its profile's death drop.
+-- base_nextbot_player), which walks where it is sent: by the engine's own follower where the
+-- binary drives it (below), else by a route planned over the nav mesh in Lua
+-- (nextbot2.locomotion.nav_route), followed by its path delegate
+-- (nextbot2.locomotion.path_delegate) and walked by the keys its locomotion presses
+-- (base_nextbot_player's ComposeUserCmd), where it climbs no higher than a stair step (it does
+-- not jump) and falls no further than its profile's death drop.
 --
 --   inputController:WalkTo(me, goal) -> its route's points, or nil (WalkStatus UNREACHABLE)
 --   inputController:WalkStatus(me) -> MOVING, REACHED, STUCK (path_delegate's), UNREACHABLE, or
 --     nil (sent nowhere, or its walk ended by a death or a new life)
 -- where inputController is the bot's (nextbot2.player.InputController(me)) and me the player.
 --
--- With nb2_walker_follow_engine on (off by default), where the binary drives bot players, its
--- walks are the engine's instead: its path searched for by NextBot2's native search and laid
+-- With nb2_walker_follow_engine on, as it is unless turned off, where the binary drives bot
+-- players, its walks are the engine's: its path searched for by NextBot2's native search and laid
 -- where its body fits (engine.ComputePath's spec.fit), followed by the engine's own PathFollower
 -- (engine.Drive's orders.path), its keys made natively. Nothing of the walk runs in Lua: no route
 -- planned, no path delegate, no steering, no command composed; WalkStatus reads how its path
@@ -50,15 +51,15 @@ BOT.AREA_REACH = AREA_REACH
 
 -- Its walks by the engine's follower: the switch, and how near its goal a path let go is a walk
 -- reached (across the ground, and in height).
-local FOLLOW_ENGINE_CONVAR = "nb2_walker_follow_engine"
-BOT.FOLLOW_ENGINE_CONVAR = FOLLOW_ENGINE_CONVAR
+local FOLLOW_ENGINE_CONVAR, FOLLOW_ENGINE_DEFAULT = "nb2_walker_follow_engine", "1"
+BOT.FOLLOW_ENGINE_CONVAR, BOT.FOLLOW_ENGINE_DEFAULT = FOLLOW_ENGINE_CONVAR, FOLLOW_ENGINE_DEFAULT
 local FOLLOW_ARRIVE_RANGE, FOLLOW_ARRIVE_HEIGHT = 64, 80
 BOT.FOLLOW_ARRIVE_RANGE, BOT.FOLLOW_ARRIVE_HEIGHT = FOLLOW_ARRIVE_RANGE, FOLLOW_ARRIVE_HEIGHT
 -- How its drive pans its eyes along its way: it aims at nothing.
 local DRIVE_PAN = { frequency = 2, damping = 1, pursuit = 1 }
 local followEngine = G.CreateConVar and G.CreateConVar (
 	FOLLOW_ENGINE_CONVAR,
-	"0",
+	FOLLOW_ENGINE_DEFAULT,
 	G.FCVAR_NONE or 0,
 	"nextbot_walker's walks by the engine's PathFollower (1), or by its path delegate in Lua (0)",
 	0,

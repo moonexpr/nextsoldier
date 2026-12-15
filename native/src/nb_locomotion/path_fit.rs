@@ -15,6 +15,10 @@
 //!   it, to the nearest place the hull does fall to the landing's height, which the walk there
 //!   reaches; its landing goes under it.
 //!
+//! Before either, a climb onto no ledge is made a walk ([`level`]): the mesh
+//! can hold an area above the floor with nothing under it, and the engine's follower waits at
+//! such a climb's foot for a ledge that is not there.
+//!
 //! The first and last points stay (where the bot stands, where it is going), as does whatever is
 //! climbed, jumped up to or on a ladder. What cannot be fitted is left as the engine laid it.
 //! The world is asked through [`Ground`], so the rule is plain values here and the engine's
@@ -43,7 +47,9 @@ pub enum Kind {
     Ground,
     /// The top of a drop, the point after it its landing: moved only along its opening.
     Drop(Opening),
-    /// Climbed to, on a ladder, a drop's landing: never moved for a leg.
+    /// The foot of a climb, the point after it the ledge climbed onto: never moved for a leg.
+    Climb,
+    /// On a ladder, a drop's landing: never moved for a leg.
     Fixed,
 }
 
@@ -76,6 +82,10 @@ pub trait Ground {
     fn stands(&self, at: P3) -> bool;
     /// Whether the body at `top` has no floor under it and comes down at the height `landing`.
     fn falls(&self, top: P3, landing: f32) -> bool;
+    /// How high the floor under `at` is, looked for down to `depth` below it with a probe
+    /// narrower than the body (a point of the path may lie in a jamb); none where even that does
+    /// not fit at `at` or no floor lies that near under it.
+    fn floor_below(&self, at: P3, depth: f32) -> Option<f32>;
 }
 
 fn distance(a: P3, b: P3) -> f32 {
@@ -152,6 +162,62 @@ fn fit_drop(
     best.map(|(_, place)| place)
 }
 
+/// The floor under `top` where it is no ledge above `low`: within [`LEVEL`] of it, as a stair
+/// is. None where a ledge stands there, or nothing is known of the floor (the body does not fit
+/// at `top`, or nothing lies under it that near).
+fn floor_for_walking(top: P3, low: f32, ground: &dyn Ground) -> Option<f32> {
+    ground
+        .floor_below(top, top[2] - low + LEVEL)
+        .filter(|floor| (floor - low).abs() <= LEVEL)
+}
+
+/// `route` with every climb onto no ledge made a walk across the ground. The mesh can hold an
+/// area above the floor with nothing under it (a sliver in a doorway, laid on a door that has
+/// since opened): the engine's path climbs onto it and drops off it, and its follower waits at
+/// the foot for a ledge to climb. So where the floor under a climb's top is within a step of the
+/// climb's foot, the climb is a walk and its top is on that floor, as is every point walked at
+/// the top's height after it. The drop off it stays a drop: its follower takes one for done once
+/// it stands at the landing's height.
+pub fn level(route: &[Waypoint], ground: &dyn Ground) -> Vec<Waypoint> {
+    let mut levelled = route.to_vec();
+    for at in 0..levelled.len().saturating_sub(1) {
+        if levelled[at].kind != Kind::Climb {
+            continue;
+        }
+        let (foot, top) = (levelled[at].pos, levelled[at + 1].pos);
+        if floor_for_walking(top, foot[2], ground).is_none() {
+            continue;
+        }
+        levelled[at].kind = Kind::Ground;
+        // what was walked up there is walked down here
+        let walked = levelled[at + 1..]
+            .iter_mut()
+            .take_while(|waypoint| (waypoint.pos[2] - top[2]).abs() < 1.0)
+            .take_while(|waypoint| waypoint.kind == Kind::Ground);
+        for waypoint in walked {
+            if let Some(floor) = floor_for_walking(waypoint.pos, foot[2], ground) {
+                waypoint.pos[2] = floor;
+            }
+        }
+    }
+    levelled
+}
+
+/// `route` as the body `ground` answers for walks it: levelled ([`level`]), then each point where
+/// it fits ([`fit`]).
+pub fn lay(route: &[Waypoint], ground: &dyn Ground) -> Vec<Waypoint> {
+    let levelled = level(route, ground);
+    let points = fit(&levelled, ground);
+    levelled
+        .iter()
+        .zip(points)
+        .map(|(waypoint, pos)| Waypoint {
+            pos,
+            kind: waypoint.kind,
+        })
+        .collect()
+}
+
 /// Where each point of `route` should be for the body `ground` answers for: see the module.
 pub fn fit(route: &[Waypoint], ground: &dyn Ground) -> Vec<P3> {
     let mut points: Vec<P3> = route.iter().map(|waypoint| waypoint.pos).collect();
@@ -185,7 +251,13 @@ mod tests {
         half: f32,
         walls: Vec<[f32; 4]>,
         holes: Vec<([f32; 4], f32)>,
+        /// Ledges: boxes over the ground, their tops at a height, which a hull stands on as
+        /// soon as any of it is over one.
+        ledges: Vec<([f32; 4], f32)>,
     }
+
+    /// Half the width of the probe a floor is looked for with.
+    const PROBE: f32 = 8.0;
 
     impl Flat {
         fn hits(&self, p: P3) -> bool {
@@ -231,6 +303,24 @@ mod tests {
         fn falls(&self, top: P3, landing: f32) -> bool {
             !self.hits(top) && self.hole_at(top) == Some(landing)
         }
+
+        fn floor_below(&self, at: P3, depth: f32) -> Option<f32> {
+            let over = |b: &[f32; 4]| {
+                at[0] + PROBE > b[0]
+                    && at[0] - PROBE < b[2]
+                    && at[1] + PROBE > b[1]
+                    && at[1] - PROBE < b[3]
+            };
+            let ledge = self
+                .ledges
+                .iter()
+                .filter(|(ledge, _)| over(ledge))
+                .map(|(_, top)| *top)
+                .fold(f32::NEG_INFINITY, f32::max);
+            let floor = ledge.max(self.hole_at(at).unwrap_or(0.0));
+            let fits = !self.walls.iter().any(over);
+            (fits && floor <= at[2] && at[2] - floor <= depth).then_some(floor)
+        }
     }
 
     fn ground(pos: P3) -> Waypoint {
@@ -250,6 +340,7 @@ mod tests {
             half: 24.0,
             walls: vec![[98.0, -500.0, 102.0, -55.0], [98.0, 55.0, 102.0, 500.0]],
             holes: vec![],
+            ledges: vec![],
         }
     }
 
@@ -359,6 +450,7 @@ mod tests {
             half: 24.0,
             walls: vec![],
             holes: vec![([60.0, 10.0, 160.0, 110.0], -188.0)],
+            ledges: vec![],
         };
         let opening = Opening {
             center: [0.0, 0.0, 0.0],
@@ -426,5 +518,94 @@ mod tests {
         world.walls = vec![[30.0, -200.0, 34.0, 400.0]];
         let way = drop_route([-40.0, 30.0, 0.0], opening);
         assert_eq!(fit(&way, &world)[2], way[2].pos);
+    }
+
+    /// Open ground, with whatever ledges stand on it.
+    fn open_ground(ledges: Vec<([f32; 4], f32)>) -> Flat {
+        Flat {
+            half: 24.0,
+            walls: vec![],
+            holes: vec![],
+            ledges,
+        }
+    }
+
+    /// A walk east that the mesh takes up onto something `rise` high at x = 120 and down off it
+    /// at x = 125: the climb's foot, its top, the drop's top, its landing.
+    fn over_a_sill(rise: f32) -> Vec<Waypoint> {
+        let opening = Opening {
+            center: [125.0, 0.0, rise],
+            half_width: 50.0,
+            out: [1.0, 0.0],
+        };
+        vec![
+            ground([0.0, 0.0, 0.0]),
+            Waypoint {
+                pos: [100.0, 0.0, 0.0],
+                kind: Kind::Climb,
+            },
+            ground([120.0, 0.0, rise]),
+            Waypoint {
+                pos: [125.0, 0.0, rise],
+                kind: Kind::Drop(opening),
+            },
+            Waypoint {
+                pos: [125.0, 0.0, 0.0],
+                kind: Kind::Fixed,
+            },
+            ground([300.0, 0.0, 0.0]),
+        ]
+    }
+
+    #[test]
+    fn test_level_a_climb_onto_no_ledge_is_walked_across_the_floor() {
+        // the mesh has a sliver 19 up in a doorway; nothing stands there
+        let way = over_a_sill(19.0);
+        let levelled = level(&way, &open_ground(vec![]));
+        assert_eq!(levelled[1].kind, Kind::Ground, "nothing is climbed");
+        assert_eq!(levelled[1].pos, [100.0, 0.0, 0.0], "the foot stays");
+        assert_eq!(levelled[2].pos, [120.0, 0.0, 0.0], "the top, on the floor");
+        assert_eq!(levelled[3..], way[3..], "the drop off it is the follower's");
+    }
+
+    #[test]
+    fn test_level_puts_what_is_walked_at_the_tops_height_on_the_floor_too() {
+        let mut way = over_a_sill(19.0);
+        way.insert(3, ground([122.0, 0.0, 19.0]));
+        let levelled = level(&way, &open_ground(vec![]));
+        assert_eq!(levelled[3].pos, [122.0, 0.0, 0.0]);
+        assert_eq!(levelled[4], way[4], "up to the drop");
+    }
+
+    #[test]
+    fn test_level_leaves_a_climb_onto_a_ledge_and_the_drop_off_it() {
+        let world = open_ground(vec![([110.0, -50.0, 126.0, 50.0], 40.0)]);
+        let way = over_a_sill(40.0);
+        assert_eq!(level(&way, &world), way);
+    }
+
+    #[test]
+    fn test_level_leaves_a_climb_whose_top_is_in_a_wall() {
+        // a wall where the top is: nothing is known of the floor there
+        let mut world = open_ground(vec![]);
+        world.walls = vec![[110.0, -10.0, 130.0, 10.0]];
+        let way = over_a_sill(19.0);
+        assert_eq!(level(&way, &world)[1].kind, Kind::Climb);
+    }
+
+    #[test]
+    fn test_lay_levels_then_fits() {
+        // the sill lies in a doorway's jamb: levelled, its leg is moved into the doorway
+        let mut world = doorway();
+        world.walls = vec![[108.0, -500.0, 112.0, -55.0], [108.0, 55.0, 112.0, 500.0]];
+        let mut way = over_a_sill(19.0);
+        for waypoint in &mut way {
+            waypoint.pos[1] = 65.0;
+        }
+        let laid = lay(&way, &world);
+        assert_eq!(laid[1].kind, Kind::Ground);
+        assert_eq!(laid[0].pos, way[0].pos, "where it stands");
+        assert!(world.clear(laid[1].pos, laid[2].pos), "{laid:?}");
+        assert!(laid[2].pos[1] < 65.0, "moved into the doorway: {laid:?}");
     }
 }

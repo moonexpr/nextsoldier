@@ -50,6 +50,11 @@ impl PlayerPosture {
         self.measures.set(measures);
     }
 
+    /// How tall it stands.
+    pub fn stand_height(&self) -> f32 {
+        self.measures.get().stand_height()
+    }
+
     /// Crouched or not, from this tick on.
     pub fn set_crouched(&self, crouched: bool) {
         self.crouched.set(crouched);

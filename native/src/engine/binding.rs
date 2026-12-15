@@ -2234,6 +2234,7 @@ const FUNCTIONS: &[(&CStr, CFunction)] = &[
     (c"Undrive", crate::nb_player::drive_bind::undrive),
     (c"Body", crate::nb_player::drive_bind::body),
     (c"DriveReport", crate::nb_player::drive_bind::report),
+    (c"PathOutcome", crate::nb_player::drive_bind::path_outcome),
     (c"SetButtonScale", set_button_scale),
     #[cfg(feature = "probe")]
     (c"ProbeResponder", probe_responder),

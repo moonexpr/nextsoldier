@@ -9,7 +9,8 @@ use crate::nb_locomotion::path_fit::{Kind, Opening, Waypoint, P3};
 
 include!(concat!(env!("OUT_DIR"), "/path.rs"));
 
-/// `Path::SegmentType`'s `DROP_DOWN`, `CLIMB_UP` and its last, `LADDER_DOWN`.
+/// `Path::SegmentType`'s `ON_GROUND`, `DROP_DOWN`, `CLIMB_UP` and its last, `LADDER_DOWN`.
+const ON_GROUND: i32 = 0;
 const DROP_DOWN: i32 = 1;
 const CLIMB_UP: i32 = 2;
 const LADDER_UP: i32 = 4;
@@ -120,6 +121,16 @@ pub fn read(memory: &[u8], count: i32) -> Result<Vec<Segment>, String> {
     Ok(segments)
 }
 
+/// Where a path of `count` segments in `memory` ([`BYTES`] long) ends: its last segment's point.
+/// None for a path with none (one its follower let go of: `Path::IsValid` is a count above 0) or
+/// a count no path has.
+pub fn last_point(memory: &[u8], count: i32) -> Option<P3> {
+    let count = usize::try_from(count)
+        .ok()
+        .filter(|count| (1..=PATH_SEGMENT_MOST).contains(count))?;
+    (memory.len() == BYTES).then(|| point(memory, (count - 1) * PATH_SEGMENT_SIZE + SEGMENT_POS))
+}
+
 /// The way across an opening entered `how`: a `NavDirType`'s direction, north toward -y.
 fn way(how: i32) -> Option<[f32; 2]> {
     match how {
@@ -131,15 +142,14 @@ fn way(how: i32) -> Option<[f32; 2]> {
     }
 }
 
-/// What the fit makes of each segment: a drop's top with the opening it was laid on, its
-/// landing and whatever is climbed or on a ladder fixed, the rest ground.
+/// What the fit makes of each segment: a drop's top with the opening it was laid on, a climb's
+/// foot, a drop's landing and whatever is on a ladder fixed, the rest ground.
 pub fn waypoints(segments: &[Segment]) -> Vec<Waypoint> {
     let mut after_drop = false;
     segments
         .iter()
         .map(|segment| {
-            let climbed =
-                segment.ladder || matches!(segment.kind, CLIMB_UP | LADDER_UP | LADDER_DOWN);
+            let on_ladder = segment.ladder || matches!(segment.kind, LADDER_UP | LADDER_DOWN);
             let drop = (segment.kind == DROP_DOWN && !segment.ladder)
                 .then(|| way(segment.how))
                 .flatten()
@@ -150,7 +160,8 @@ pub fn waypoints(segments: &[Segment]) -> Vec<Waypoint> {
                 });
             let kind = match drop {
                 Some(opening) => Kind::Drop(opening),
-                None if climbed || after_drop || segment.kind == DROP_DOWN => Kind::Fixed,
+                None if on_ladder || after_drop || segment.kind == DROP_DOWN => Kind::Fixed,
+                None if segment.kind == CLIMB_UP => Kind::Climb,
                 None => Kind::Ground,
             };
             after_drop = drop.is_some();
@@ -162,18 +173,30 @@ pub fn waypoints(segments: &[Segment]) -> Vec<Waypoint> {
         .collect()
 }
 
-/// Writes `points` over the segments' own in `memory` (as [`read`] took it, as many), with each
-/// segment's direction, length and distance from the start as the engine's `Path::PostProcess`
-/// makes them; how many points moved. Nothing is written where none did.
-pub fn write(memory: &mut [u8], segments: &[Segment], points: &[P3]) -> usize {
-    let moved = segments
+/// Writes `laid` over the segments in `memory` (as [`read`] took it, as many): each point, with
+/// each segment's direction, length and distance from the start as the engine's
+/// `Path::PostProcess` makes them, and a climb laid as a walk (a `CLIMB_UP` whose waypoint is
+/// ground now) as a segment on the ground. How many segments changed: nothing is written where
+/// none did.
+pub fn write(memory: &mut [u8], segments: &[Segment], laid: &[Waypoint]) -> usize {
+    let walked = |segment: &Segment, waypoint: &Waypoint| {
+        segment.kind == CLIMB_UP && waypoint.kind == Kind::Ground
+    };
+    let changed = segments
         .iter()
-        .zip(points)
-        .filter(|(segment, point)| segment.pos != **point)
+        .zip(laid)
+        .filter(|(segment, waypoint)| segment.pos != waypoint.pos || walked(segment, waypoint))
         .count();
-    if moved == 0 || segments.len() != points.len() || memory.len() != BYTES {
+    if changed == 0 || segments.len() != laid.len() || memory.len() != BYTES {
         return 0;
     }
+    for (index, (segment, waypoint)) in segments.iter().zip(laid).enumerate() {
+        if walked(segment, waypoint) {
+            let at = index * PATH_SEGMENT_SIZE + SEGMENT_TYPE;
+            memory[at..at + 4].copy_from_slice(&ON_GROUND.to_le_bytes());
+        }
+    }
+    let points: Vec<P3> = laid.iter().map(|waypoint| waypoint.pos).collect();
     let mut travelled = 0.0;
     for (index, at) in points.iter().enumerate() {
         let base = index * PATH_SEGMENT_SIZE;
@@ -194,7 +217,7 @@ pub fn write(memory: &mut [u8], segments: &[Segment], points: &[P3]) -> usize {
         put(memory, base + SEGMENT_LENGTH, length);
         travelled += length;
     }
-    moved
+    changed
 }
 
 #[cfg(test)]
@@ -244,6 +267,23 @@ mod tests {
         assert_eq!(segments[2].portal, ([100.0, 75.0, 0.0], 100.0));
         assert!(!segments[2].ladder);
         Ok(())
+    }
+
+    #[test]
+    fn test_last_point_is_where_a_path_of_that_many_segments_ends() {
+        let memory = path(&WALK);
+        assert_eq!(last_point(&memory, 5), Some([100.0, 300.0, -188.0]));
+        assert_eq!(last_point(&memory, 3), Some([100.0, 80.0, 0.0]));
+        assert_eq!(last_point(&memory, 1), Some([0.0, 0.0, 0.0]));
+    }
+
+    #[test]
+    fn test_last_point_a_path_let_go_or_no_path_ends_nowhere() {
+        let memory = path(&WALK);
+        for count in [0, -1, PATH_SEGMENT_MOST as i32 + 1] {
+            assert_eq!(last_point(&memory, count), None, "{count}");
+        }
+        assert_eq!(last_point(&memory[1..], 5), None, "not a path's bytes");
     }
 
     #[test]
@@ -307,7 +347,7 @@ mod tests {
             kinds,
             [
                 Kind::Ground,
-                Kind::Fixed,
+                Kind::Climb,
                 Kind::Ground,
                 Kind::Fixed,
                 Kind::Fixed
@@ -316,15 +356,54 @@ mod tests {
         Ok(())
     }
 
+    /// A walk the mesh takes up onto a sliver and down off it.
+    const SILL: [(P3, i32, i32); 5] = [
+        ([0.0, 0.0, 0.0], 0, 9),
+        ([100.0, 0.0, 0.0], CLIMB_UP, 1),
+        ([120.0, 0.0, 19.0], 0, 1),
+        ([125.0, 0.0, 19.0], DROP_DOWN, 1),
+        ([125.0, 0.0, 0.0], 0, 1),
+    ];
+
+    #[test]
+    fn test_write_a_climb_laid_as_a_walk_is_a_segment_on_the_ground() -> Result<(), String> {
+        let mut memory = path(&SILL);
+        let segments = read(&memory, 5)?;
+        let mut laid = waypoints(&segments);
+        laid[1].kind = Kind::Ground;
+        laid[2].pos = [120.0, 0.0, 0.0];
+        assert_eq!(
+            write(&mut memory, &segments, &laid),
+            2,
+            "one retyped, one moved"
+        );
+        let again = read(&memory, 5)?;
+        assert_eq!(again[1].kind, ON_GROUND, "walked");
+        assert_eq!(again[2].pos, [120.0, 0.0, 0.0]);
+        assert_eq!(again[3].kind, DROP_DOWN, "a drop left a drop stays one");
+        Ok(())
+    }
+
+    #[test]
+    fn test_write_retypes_nothing_but_a_climb_laid_as_a_walk() -> Result<(), String> {
+        let mut memory = path(&SILL);
+        let before = memory.clone();
+        let segments = read(&memory, 5)?;
+        assert_eq!(write(&mut memory, &segments, &waypoints(&segments)), 0);
+        assert_eq!(memory, before);
+        Ok(())
+    }
+
     #[test]
     fn test_write_moves_the_points_and_keeps_the_path_one_read_takes() -> Result<(), String> {
         let mut memory = path(&WALK);
         let segments = read(&memory, 5)?;
-        let mut points: Vec<P3> = segments.iter().map(|s| s.pos).collect();
-        points[1] = [100.0, -30.0, 0.0];
-        points[2] = [140.0, 90.0, 0.0];
-        points[3] = [140.0, 90.0, -188.0];
-        assert_eq!(write(&mut memory, &segments, &points), 3);
+        let mut laid = waypoints(&segments);
+        laid[1].pos = [100.0, -30.0, 0.0];
+        laid[2].pos = [140.0, 90.0, 0.0];
+        laid[3].pos = [140.0, 90.0, -188.0];
+        let points: Vec<P3> = laid.iter().map(|w| w.pos).collect();
+        assert_eq!(write(&mut memory, &segments, &laid), 3);
         let again = read(&memory, 5)?;
         let read_back: Vec<P3> = again.iter().map(|s| s.pos).collect();
         assert_eq!(read_back, points, "and its lengths are its distances still");
@@ -344,8 +423,7 @@ mod tests {
         let mut memory = path(&WALK);
         let before = memory.clone();
         let segments = read(&memory, 5)?;
-        let points: Vec<P3> = segments.iter().map(|s| s.pos).collect();
-        assert_eq!(write(&mut memory, &segments, &points), 0);
+        assert_eq!(write(&mut memory, &segments, &waypoints(&segments)), 0);
         assert_eq!(memory, before);
         Ok(())
     }

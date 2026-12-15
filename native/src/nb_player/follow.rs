@@ -19,12 +19,45 @@ pub trait Keeper: Release {
     fn keep(&mut self, path: usize);
 }
 
+/// How a followed path ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    /// At its end.
+    Arrived,
+    /// Short of it.
+    Failed,
+}
+
+/// How near a path's end, across the ground, its follower lets it go as reached: the engine's
+/// `PathFollower` arrives within its goal tolerance (25), measured before the tick's move.
+pub const ARRIVED_RANGE: f32 = 32.0;
+
+/// How a path its follower has just let go of ended, for a bot whose eyes are at `eye` and whose
+/// body stands `stand_height` tall, the path's last point at `last`. The follower lets a path go
+/// at its end (within its goal tolerance across the ground, at any height its body spans: the
+/// mesh's height is not the floor's) and where it fails on the way (fallen beneath a point it
+/// cannot reach, no way to face its goal): so at its end it arrived, anywhere else it failed.
+/// Judged in the tick the path was let go, before the bot is moved again.
+pub fn judge_outcome(eye: [f32; 3], last: [f32; 3], stand_height: f32) -> Outcome {
+    let across = (eye[0] - last[0]).hypot(eye[1] - last[1]);
+    // its eyes are somewhere up its body, so its feet are within its height of the end only if
+    // its eyes are no lower than that below it and no higher than twice that above
+    let above = eye[2] - last[2];
+    if across <= ARRIVED_RANGE && above > -stand_height && above < 2.0 * stand_height {
+        Outcome::Arrived
+    } else {
+        Outcome::Failed
+    }
+}
+
 /// The path a bot follows, by its address: one at most, kept for as long as it is named.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Leash {
     path: Option<usize>,
     /// How often the engine's follower was run on a path of this leash.
     updates: u64,
+    /// How the path named ended, once the follower let it go.
+    outcome: Option<Outcome>,
 }
 
 impl Leash {
@@ -49,6 +82,7 @@ impl Leash {
             None => keeper.release(),
         }
         self.path = path;
+        self.outcome = None;
     }
 
     /// Follows nothing from now on, as its owner goes: what was kept for it is released.
@@ -56,11 +90,20 @@ impl Leash {
         if self.path.take().is_some() {
             keeper.release();
         }
+        self.outcome = None;
     }
 
-    /// The follower was run once more.
-    pub fn count_update(&mut self) {
+    /// The follower was run once more, and left its path under way (none) or let it go, `ended`
+    /// saying how.
+    pub fn count_update(&mut self, ended: Option<Outcome>) {
         self.updates += 1;
+        self.outcome = ended;
+    }
+
+    /// How the path it names ended, once its follower has let it go; none while it is under way,
+    /// and for a leash on nothing.
+    pub fn outcome(&self) -> Option<Outcome> {
+        self.outcome
     }
 
     /// How often the follower was run.
@@ -146,8 +189,73 @@ mod tests {
     #[test]
     fn test_count_update_counts_each_run_of_the_follower() {
         let mut leash = Leash::new();
-        leash.count_update();
-        leash.count_update();
+        leash.count_update(None);
+        leash.count_update(None);
         assert_eq!(leash.updates(), 2);
+    }
+
+    const STAND: f32 = 82.0;
+
+    #[test]
+    fn test_judge_outcome_at_the_paths_end_across_the_ground_it_arrived() {
+        // its eyes 64 over feet that stand 20 from the end, the mesh's height 30 under the floor's
+        let eye = [100.0, 20.0, 64.0];
+        assert_eq!(
+            judge_outcome(eye, [100.0, 0.0, -30.0], STAND),
+            Outcome::Arrived
+        );
+        // ducked at the end, its eyes 28 up
+        assert_eq!(
+            judge_outcome([100.0, 0.0, 28.0], [100.0, 0.0, 0.0], STAND),
+            Outcome::Arrived
+        );
+    }
+
+    #[test]
+    fn test_judge_outcome_let_go_short_of_its_end_it_failed() {
+        let eye = [100.0, 60.0, 64.0];
+        assert_eq!(
+            judge_outcome(eye, [100.0, 0.0, 0.0], STAND),
+            Outcome::Failed
+        );
+    }
+
+    #[test]
+    fn test_judge_outcome_under_or_over_its_end_by_its_own_height_it_failed() {
+        // fallen beneath the ledge its path ends on, and standing on one above its end
+        assert_eq!(
+            judge_outcome([0.0, 0.0, 64.0], [0.0, 0.0, 150.0], STAND),
+            Outcome::Failed
+        );
+        assert_eq!(
+            judge_outcome([0.0, 0.0, 264.0], [0.0, 0.0, 100.0], STAND),
+            Outcome::Failed
+        );
+    }
+
+    #[test]
+    fn test_outcome_is_how_the_last_update_left_its_path() {
+        let (mut leash, mut keeper) = (Leash::new(), Noted::default());
+        leash.hold(Some(0x1000), &mut keeper);
+        assert_eq!(leash.outcome(), None, "followed, not ended");
+        leash.count_update(None);
+        assert_eq!(leash.outcome(), None);
+        leash.count_update(Some(Outcome::Arrived));
+        assert_eq!(leash.outcome(), Some(Outcome::Arrived));
+        // the same object computed anew and followed again
+        leash.count_update(None);
+        assert_eq!(leash.outcome(), None, "under way again");
+    }
+
+    #[test]
+    fn test_outcome_is_forgotten_with_its_path() {
+        let (mut leash, mut keeper) = (Leash::new(), Noted::default());
+        leash.hold(Some(0x1000), &mut keeper);
+        leash.count_update(Some(Outcome::Failed));
+        leash.hold(Some(0x2000), &mut keeper);
+        assert_eq!(leash.outcome(), None, "another path's");
+        leash.count_update(Some(Outcome::Failed));
+        leash.let_go(&mut keeper);
+        assert_eq!(leash.outcome(), None);
     }
 }

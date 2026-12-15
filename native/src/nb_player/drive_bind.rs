@@ -27,8 +27,8 @@ use crate::nb_player::actors::Kind;
 use crate::nb_player::actors_bind::{adopt_player, player_component, unadopt};
 use crate::nb_player::component::{Actor, Vector};
 use crate::nb_player::drive::{lifted, presses, Angles, Drive, Pan, Sense, Weapon, V3};
-use crate::nb_player::follow::Leash;
-use crate::nb_player::follow_bind::{self, Slot};
+use crate::nb_player::follow::{judge_outcome, Leash, Outcome};
+use crate::nb_player::follow_bind::{self, Run, Slot};
 use crate::nb_player::input::{button_named, OFFSET, SET_BUTTON_SCALE};
 use crate::nb_player::locomotion::PlayerLocomotion;
 use crate::nb_player::measures::{Measures, RawMeasures};
@@ -385,6 +385,24 @@ pub(crate) unsafe extern "C-unwind" fn report(l: L) -> c_int {
     1
 }
 
+/// engine.PathOutcome(ply) -> how the path its orders name ended, once the engine's follower has
+/// let it go: "arrived" (at its end) or "failed" (short of it); nil while it is under way, with
+/// no path ordered, and for a bot not driven. Judged in the tick the follower let go.
+pub(crate) unsafe extern "C-unwind" fn path_outcome(l: L) -> c_int {
+    l.settop(1);
+    let (_, intention) = soldier_at(l);
+    let outcome = with_soldier(intention, |s| {
+        s.drive.as_ref().and_then(|driven| driven.leash.outcome())
+    })
+    .flatten();
+    match outcome {
+        Some(Outcome::Arrived) => push_str(l, "arrived"),
+        Some(Outcome::Failed) => push_str(l, "failed"),
+        None => l.pushnil(),
+    }
+    1
+}
+
 // Each tick ------------------------------------------------------------------------------
 
 fn v3(p: [f32; 3]) -> V3 {
@@ -409,14 +427,23 @@ pub(crate) unsafe fn upkeep(intention: usize, entity: usize) {
     .flatten() else {
         return;
     };
-    let followed = path.is_some_and(|path| follow_bind::update(entindex, path, entity));
+    let run = path.map_or(Run::Refused, |path| {
+        follow_bind::update(entindex, path, entity)
+    });
     let at = eye_position(entity);
     let asked = loco.end_tick(Vector(at), Vector(at));
     let Some(mut driven) = with_soldier(intention, |s| s.drive.take()).flatten() else {
         return;
     };
-    if followed {
-        driven.leash.count_update();
+    match run {
+        Run::Refused => {}
+        Run::UnderWay => driven.leash.count_update(None),
+        // judged where it stood as its follower let go, before this tick's keys move it on
+        Run::LetGo(end) => {
+            driven
+                .leash
+                .count_update(Some(judge_outcome(at, end, driven.posture.stand_height())))
+        }
     }
     let b = binding();
     let eye = v3(at);

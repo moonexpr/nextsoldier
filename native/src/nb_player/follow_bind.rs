@@ -18,6 +18,7 @@ use crate::debug::timers::{Span, TIMERS};
 use crate::engine::binding;
 use crate::memory::layout::PLAYER_INEXTBOT_OFFSET;
 use crate::nb_locomotion::path_compute_bind::path_at;
+use crate::nb_locomotion::path_segments;
 use crate::nb_player::follow::{Keeper, Release};
 use foundation::lua::{L, TUSERDATA};
 use std::ffi::{c_int, CStr};
@@ -117,17 +118,44 @@ impl Keeper for Held {
     }
 }
 
+/// Where the path at `path` ends, or none for one its follower has let go of.
+///
+/// # Safety
+/// `path` is a live PathFollower, as the registry keeps one (`update`), on the game's thread.
+unsafe fn end_of(path: usize) -> Option<[f32; 3]> {
+    let path = path as *const u8;
+    // SAFETY: a PathFollower holds its segments' bytes from FIRST and their count at COUNT
+    // (layout.toml's [path]), read here and written by nothing while it is.
+    let count = path
+        .add(path_segments::COUNT)
+        .cast::<i32>()
+        .read_unaligned();
+    let memory = std::slice::from_raw_parts(path.add(path_segments::FIRST), path_segments::BYTES);
+    path_segments::last_point(memory, count)
+}
+
+/// What a run of the engine's follower did.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Run {
+    /// It was not run: the registry no longer keeps that path for the bot, or the build has no
+    /// follower to call.
+    Refused,
+    /// It was, and its path is still under way, or was let go of before this run.
+    UnderWay,
+    /// It was, and it let its path go, which ended at this point.
+    LetGo([f32; 3]),
+}
+
 /// The engine's follower run once on `path` for the bot player at `entity`, whose entity index
-/// is `entindex`: whether it was. It is not where the registry no longer keeps that path for the
-/// bot, or the build has no follower to call.
+/// is `entindex`: what that did ([`Run`]).
 ///
 /// # Safety
 /// `entity` is a live NextBot player, alive, on the game's thread, the binding open; nothing of
 /// the binding's shared state is borrowed: the follower calls back into the bot's components and
 /// its behaviour's events, which may run Lua.
-pub(crate) unsafe fn update(entindex: usize, path: usize, entity: usize) -> bool {
+pub(crate) unsafe fn update(entindex: usize, path: usize, entity: usize) -> Run {
     let Some(Ok(offset)) = UPDATE.get() else {
-        return false;
+        return Run::Refused;
     };
     let l = binding().lua;
     let top = l.gettop();
@@ -140,7 +168,9 @@ pub(crate) unsafe fn update(entindex: usize, path: usize, entity: usize) -> bool
         .flatten()
         .filter(|kept| !kept.is_null());
     let ran = kept.is_some_and(|kept| kept as usize == path);
+    let mut done = Run::Refused;
     if ran {
+        let end = end_of(path);
         // SAFETY: `path` is the PathFollower the registry keeps for this bot, read back from it
         // just now and held on Lua's stack until the call returns, so nothing the call does can
         // have it collected under it. Its vtable's slot at `offset` is PathFollower::Update, as
@@ -149,7 +179,11 @@ pub(crate) unsafe fn update(entindex: usize, path: usize, entity: usize) -> bool
         let run: unsafe extern "C" fn(usize, usize) =
             std::mem::transmute(*(*(path as *const *const u8)).add(*offset).cast::<usize>());
         TIMERS.time(Span::Follow, || run(path, entity + PLAYER_INEXTBOT_OFFSET));
+        done = match (end, end_of(path)) {
+            (Some(end), None) => Run::LetGo(end),
+            _ => Run::UnderWay,
+        };
     }
     l.settop(top);
-    ran
+    done
 }

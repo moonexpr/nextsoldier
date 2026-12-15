@@ -31,6 +31,9 @@ const PASSED_MOST: usize = 8;
 /// landing's height.
 const DROP_LIFT: f32 = 1.0;
 const LANDING_SLACK: f32 = 24.0;
+/// Half the width of what a floor is looked for with: a point of a path may lie in a jamb, where
+/// the body's own hull starts in the wall.
+const FLOOR_PROBE: f32 = 8.0;
 
 /// Why paths are not fitted in this build, if they are not.
 pub(crate) fn refused() -> Option<&'static str> {
@@ -112,6 +115,16 @@ impl Ground for Body {
                 !trace.start_solid() && trace.end_position()[2] <= landing + LANDING_SLACK
             })
     }
+
+    /// A probe narrower than its feet let down from just above `at`: where it comes to rest.
+    fn floor_below(&self, at: P3, depth: f32) -> Option<f32> {
+        let half = FLOOR_PROBE;
+        let above = [at[0], at[1], at[2] + DROP_LIFT];
+        let below = [at[0], at[1], at[2] - depth];
+        self.sweep(above, below, [-half, -half, 0.0], [half, half, 1.0])
+            .filter(|trace| trace.fraction() < 1.0 && !trace.start_solid())
+            .map(|trace| trace.end_position()[2])
+    }
 }
 
 /// The path at `path`, computed for the bot player at `entity`, laid where a body of `measures`
@@ -160,8 +173,8 @@ pub(crate) unsafe fn fit(
             "the path begins at {first:?}, not where its bot stands"
         ));
     }
-    let points = path_fit::fit(&path_segments::waypoints(&segments), &body);
-    Ok(path_segments::write(memory, &segments, &points))
+    let laid = path_fit::lay(&path_segments::waypoints(&segments), &body);
+    Ok(path_segments::write(memory, &segments, &laid))
 }
 
 /// How far from its bot a path may begin: the nearest point of the area it stands by.
