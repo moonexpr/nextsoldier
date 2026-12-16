@@ -1,6 +1,7 @@
 # What NextBot2 and NextSoldier are
 
-Two Lua libraries ship in one addon, with two optional binary modules beside them.
+Two Lua libraries ship in one addon, with two binary modules beside them. The libraries
+load without the modules, but every bot needs the first, `gmsv_nextbot2`.
 
 | Library | Global | What it is |
 |---|---|---|
@@ -28,8 +29,8 @@ If you have written a stock GMod NextBot, these are the differences that matter 
 :   A NextBot2 entity (an NPC on `base_nextbot2`), or a bot player.
 
 **Bot player**
-:   A player the server made (`player.CreateNextBot`, or `player.CreateNextBot2` with the
-    binary) and that a Lua class runs. The source also calls it a `CLuaNextBotPlayer`.
+:   A player the server made with the binary's `player.CreateNextBot2` and that a Lua class
+    runs. The source also calls it a `CLuaNextBotPlayer`.
 
 **Input controller**
 :   The instance of a bot player's class. It holds what the bot means to do (`self.state`).

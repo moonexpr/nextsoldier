@@ -21,8 +21,8 @@ end)
 
 concommand.Add ("ttt_bot_add", function (ply, _, args)
 	if IsValid (ply) and not ply:IsSuperAdmin () then return end
-	local bot = nextbot2.player.Create (CLASS, args [1] or "TTT Bot")
-	local said = bot and (bot:Nick () .. " is in the game") or "the game made no player (no slot free)"
+	local bot, why = nextbot2.player.Create (CLASS, args [1] or "TTT Bot")
+	local said = bot and (bot:Nick () .. " is in the game") or why
 	if IsValid (ply) then
 		ply:PrintMessage (HUD_PRINTCONSOLE, "ttt_bot_add: " .. said)
 	else

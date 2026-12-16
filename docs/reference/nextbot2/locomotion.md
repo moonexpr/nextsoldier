@@ -69,9 +69,15 @@ nb2.Undrive (bot)
 
 Notes on those calls:
 
-- All four are on [`nextbot2.engine`](engine.md) and exist only where the binary is bound.
-  `engine.DrivePathRefused`, when set, says why this build's `engine.Drive` takes no
-  `path`.
+- All of them are on [`nextbot2.engine`](engine.md) and exist only where the binary is bound,
+  on win64 and linux64 servers. On linux64, following a path has been checked live on one map
+  only, `ctf_2fort`.
+- `engine.DrivePathRefused` is set when the binary could not read GMod's own `Path:Update` in
+  the running server; it says why, and `engine.Drive` then takes no `path`. No bot player is
+  made on such a server ([`nextbot2.player.Refused`](player.md#nextbot2playerrefused)), so a
+  bot's class need not check it.
+- `engine.ComputePath` returns a second value where `fit` was given: how many points were
+  moved to fit the body, or a string saying why the path was left as the engine laid it.
 - While a bot is driven, its class must not write its own user command: `nextbot_walker`
   returns early from `BOT:StartCommand` while it follows.
 - `path:IsValid ()` turns false when the follower lets the path go, whether it arrived or
@@ -109,10 +115,27 @@ length, its climbs and how near the threat it passes.
 
 | Name | What |
 |---|---|
+| `MESH` | The methods a mesh must answer: `AreaAt (p)`, `Neighbors (id)`, `Center (id)`, `Closest (id, p)`, as [navmesh_port](world.md#nextbot2worldnavmesh_port)'s does |
 | `DANGER_RANGE` | A step within this range of the threat costs extra, most at the threat and nothing at the range |
 | `DANGER_WEIGHT` | What a step at the threat costs |
 | `CLIMB_WEIGHT` | What each unit of height a step climbs or drops costs |
-| `PlanRetreat (mesh, from, threat, range, limits)` | The goal's point and the walk's area ids, or `nil` where there is nowhere to go. Considers the areas within `range` of `from`, never the threat's own area nor one beyond it; each step held to `limits.climb` and `limits.drop`. `mesh` answers `AreaAt`, `Neighbors`, `Center`, `Closest` ([navmesh_port](world.md#nextbot2worldnavmesh_port)) |
+| `PlanRetreat (mesh, from, threat, range, limits)` | The goal's point and the walk's area ids, or `nil` where there is nowhere to go. Considers the areas within `range` of `from`, never the threat's own area nor one beyond it; each step held to `limits.climb` and `limits.drop`, the most it rises or falls from one area onto the next. An error where `mesh` lacks a method of `MESH` |
+
+## nextbot2.locomotion.straight_walk
+
+Two checks for a body that walks straight at a near goal where it can: where the floor under
+the walk is looked for, and whether a computed path is only a straight line. Points are
+`{ x, y, z }`.
+
+<!-- reference: module nextbot2.locomotion.straight_walk lua/nextbot2/locomotion/straight_walk.lua -->
+
+| Name | What |
+|---|---|
+| `RADIUS` | `48`: a path's first point is where its body stands when it is within this |
+| `FOOTING_SPACING` | `24`: how far apart the floor under a straight walk is looked for |
+| `FOOTING_MAX` | `12`: the most places it is looked for; a longer walk spaces them wider |
+| `Footing (from, to)` | The points between `from` and `to`, evenly spaced and at the line's height, at which to look for a floor. A clear line has a floor all along it, not only room to pass |
+| `Trivial (points, from, near)` | Whether a computed path is the one `Path:Compute` builds when it finds no way: two points, the first within `RADIUS` of `from` and the goal farther than `near`. Walking it runs the body straight into whatever lies between |
 
 ## nextbot2.locomotion.path_cost
 
@@ -125,52 +148,3 @@ installed.
 |---|---|
 | `nextbot2.locomotion.path_cost.New (spec)` | Makes a path cost function from a spec ([`ENT:PathCostSpec`](base-nextbot2.md#path-cost)), for `Path:Compute` |
 | `nextbot2.locomotion.path_cost.Direct` | Present where the binary reads the engine's nav areas directly. `base_nextbot2` uses the native cost only when this is set and the class asks (`ENT.NativePathCost`). What it is beyond a flag was not determined |
-
-## Being removed
-
-!!! danger "Do not build on these"
-    The two modules below are a Lua path follower and route planner for bot players. They
-    are being retired, together with the convars `nb2_walker_follow_engine` and
-    `ns_bots_follow_engine` that choose between them and the engine. Use the engine's
-    follower, described at the top of this page. They are listed so that the reference
-    matches the source; they are not documented in depth.
-
-### nextbot2.locomotion.path_delegate
-
-TF2's `PathFollower` re-made in Lua for a body that is not a NextBot: follows a list of
-points and hands each tick's point to a walker.
-
-<!-- reference: module nextbot2.locomotion.path_delegate lua/nextbot2/locomotion/path_delegate.lua -->
-
-| Name | What |
-|---|---|
-| `RADIUS` | A tuning distance of the follower. Being removed |
-| `ON` | A tuning distance of the follower. Being removed |
-| `LOOKAHEAD` | How many waypoints ahead it looks for a clear line. Being removed |
-| `REACH_HEIGHT` | The height within which a waypoint counts as stood on. Being removed |
-| `LINE_OFF` | A tuning distance for being off the route's line. Being removed |
-| `LINE_LEAD` | How far ahead on the line it is led back onto it. Being removed |
-| `PROGRESS` | The progress it must make in `STALL_TIME` not to have stalled. Being removed |
-| `STALL_TIME` | See `PROGRESS`. Being removed |
-| `FOOTING_SPACING` | How far apart the floor under a straight walk is looked for. Being removed |
-| `FOOTING_MAX` | The most places it is looked for. Being removed |
-| `MOVING` | A status `Update` returns. Being removed |
-| `REACHED` | A status `Update` returns. Being removed |
-| `STUCK` | A status `Update` returns. Being removed |
-| `WALKER` | The port a walker answers: `Position`, `Clear`, `Steer`, `Approach`. Being removed |
-| `Trivial (points, from, near)` | Whether a planned route is the engine's two-point "no way found" path. Being removed |
-| `Footing (from, to)` | The points at which the floor under a straight walk is looked for. Being removed |
-| `Route (points)` | A route over waypoints. Being removed |
-| `New (points, walker)` | A delegate following `points` for `walker`. Being removed |
-
-### nextbot2.locomotion.nav_route
-
-A route over the nav mesh planned in Lua.
-
-<!-- reference: module nextbot2.locomotion.nav_route lua/nextbot2/locomotion/nav_route.lua -->
-
-| Name | What |
-|---|---|
-| `MESH` | The port a mesh answers: `AreaAt`, `Neighbors`, `Center`, `Closest`. Being removed |
-| `IMPASSABLE` | The cost of a step the walker cannot take. Being removed |
-| `Plan (mesh, from, to, limits)` | The route's points and area ids, or `nil`. Being removed |

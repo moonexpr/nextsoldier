@@ -34,8 +34,8 @@ Returns the one budget every bot's path searches share in a tick, as the convar
 Computes `follower`'s path for `bot` (a NextBot or a bot player) to `goal` with the engine's
 own search (`nextbot2.engine.ComputePath`), priced by `spec`, under the tick's shared
 budget. Returns whether it found the goal, or `nil` when the tick's searches have spent the
-budget: ask again next tick. Without the binary's search there is none; no Lua search
-stands in.
+budget: ask again next tick. No Lua search stands in for the binary's: where
+`engine.ComputePath` is missing, calling this is an error.
 
 <!-- reference: none -->
 

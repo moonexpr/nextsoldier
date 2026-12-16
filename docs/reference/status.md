@@ -38,7 +38,7 @@ quotes its files; the check fails when a quoted listing no longer matches its fi
 | Page | Example | Tested |
 |---|---|---|
 | [Creating a player bot: a simple TTT bot](guides/ttt-bot.md) | `examples/nextbot2_ttt_bot/` | Its choice of whom to fight, under LuaJIT (11 tests). **Not yet run in game** |
-| [Creating an NPC: a haunted doll](guides/haunted-doll.md) | `examples/nextbot2_haunted_doll/` | Its rules, under LuaJIT (32 tests). **Not yet run in game**; its latency handling needs `net_fakelag` and two clients |
+| [Creating an NPC: a haunted doll](guides/haunted-doll.md) | `examples/nextbot2_haunted_doll/` | Its rules, under LuaJIT (37 tests). **Not yet run in game**; its latency handling needs `net_fakelag` and two clients |
 
 ## Stub pages (20)
 
@@ -69,10 +69,9 @@ quotes its files; the check fails when a quoted listing no longer matches its fi
 
 - **Examples have not been run in the game.** They are written against the source. Treat
   one as a sketch to check, and report one that does not work.
-- **Being removed.** `nextbot2.locomotion.path_delegate`, `nextbot2.locomotion.nav_route`,
-  the convars `nb2_walker_follow_engine` and `ns_bots_follow_engine`, and the Lua-only
-  fallback for bot players on a server without the binary module are being retired. They
-  are listed and marked where the source still has them, and not documented in depth.
+- **Bot players need the binary module.** None is made without it
+  ([`nextbot2.player.Refused`](nextbot2/player.md#nextbot2playerrefused)). On a linux64
+  server, walking them along paths has been checked live on one map only, `ctf_2fort`.
 - **"Not determined".** Where a page says something was not determined from the source, it
   was left unsaid instead of guessed. Where a stub says a description was "read from its
   name", the source has no comment on that export.

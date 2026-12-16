@@ -7,7 +7,7 @@ listing on this page is quoted from those files.
 
 !!! warning "Not yet run in game"
     This example has **not been run in Garry's Mod**. Its rules are tested under LuaJIT
-    (`luajit tests/lua/haunted_doll_rules_test.lua`, 32 tests), and every file compiles,
+    (`luajit tests/lua/haunted_doll_rules_test.lua`, 37 tests), and every file compiles,
     but the entity, its sounds, its movement and its behaviour under network delay have not
     been checked on a server. The latency behaviour in particular needs a live check with
     artificial lag (`net_fakelag`) and two clients. Treat what follows as a design with

@@ -21,14 +21,17 @@ nb2_walker_goto
 `nb2_walker_goto` with no arguments sends every walker to where you are looking. From Lua:
 
 ```lua
-local bot = nextbot2.player.Create ("nextbot_walker", "Alice")
+local bot, why = nextbot2.player.Create ("nextbot_walker", "Alice")
 if bot then
 	local controller = nextbot2.player.InputController (bot)
 	controller:WalkTo (bot, Vector (0, 0, 0))
+else
+	print ("no bot: " .. why)
 end
 ```
 
-`Create` returns `nil` when the server has no free player slot.
+`Create` returns `nil` and the reason when no bot was made: the binary module is missing or
+did not bind, or the server has no free player slot.
 
 ## Writing a class
 
@@ -87,8 +90,11 @@ Make one after the classes have loaded (they load in the `Initialize` hook):
 ```lua
 concommand.Add ("jumper_add", function (ply)
 	if IsValid (ply) and not ply:IsSuperAdmin () then return end
-	local bot = nextbot2.player.Create ("nextbot_jumper", "Jumper")
-	if not bot then return end
+	local bot, why = nextbot2.player.Create ("nextbot_jumper", "Jumper")
+	if not bot then
+		print ("jumper_add: " .. why)
+		return
+	end
 	nextbot2.player.InputController (bot):RunCommand (bot, "greet world")
 end)
 ```
@@ -118,11 +124,9 @@ end
 ```
 
 **The binary module is required.** A bot player needs `gmsv_nextbot2` bound on the server:
-the engine runs its actions and walks it. The source still has a Lua-only fallback (a plain
-bot player whose root action is updated from Lua, `self.state.unbound` holding the reason),
-but it is being removed and runs neither `BOT:InitialAction` nor any path. Do not build on
-it: check `self.state.unbound` in `BOT:Initialize` and refuse to run, as the
-[TTT bot guide](../guides/ttt-bot.md#step-1-the-class) does.
+the engine runs its actions and walks it. Without it no bot is made, so a class need not
+check for it; report the reason `Create` returns, or ask
+[`nextbot2.player.Refused`](../nextbot2/player.md#nextbot2playerrefused) first.
 
 **Walking somewhere.** A path across the nav mesh is searched for and followed by the engine
 (`nextbot2.engine.ComputePath`, then `nextbot2.engine.Drive` with the path in its orders).

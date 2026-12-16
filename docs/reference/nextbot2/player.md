@@ -15,9 +15,10 @@ For a walkthrough, see [A first bot player](../getting-started/first-bot-player.
 a complete example, [Creating a player bot: a simple TTT bot](../guides/ttt-bot.md).
 
 !!! note "Bot players need the binary module"
-    Where this page and [base_nextbot_player](base-nextbot-player.md) describe what happens
-    without `gmsv_nextbot2` (a plain bot player run from Lua, `state.unbound`), they describe
-    a fallback that is being removed. Treat the binary module as required.
+    A bot player's actions, keys and walks are run by the engine through `gmsv_nextbot2`.
+    On a server where the module is missing, did not bind, or cannot follow a path, no bot
+    player is made: [`Create`](#nextbot2playercreate-name-botname) returns `nil` and why, and
+    [`Refused`](#nextbot2playerrefused) gives the reason beforehand.
 
 <!-- reference: module nextbot2.player lua/nextbot2/player.lua -->
 
@@ -32,18 +33,39 @@ Makes a bot player of the class `name`, called `botName` in the game.
 | `name` | string | A registered class |
 | `botName` | string | The player's name |
 
-**Returns** the player, or `nil` when the game made no player (no free slot).
+**Returns** the player; or `nil` and a string saying why: what
+[`Refused`](#nextbot2playerrefused) answers, or [`NO_SLOT`](#constants) when the game made no
+player.
 
 **Errors** when the class, or a base of it, is not registered, or when no services are
 installed.
 
-The player is made by `player.CreateNextBot2` where the binary module is bound, else by
-`player.CreateNextBot`. Either way it is a regular player: its team, spawn, health and
-loadout are the gamemode's.
+The player is made by `player.CreateNextBot2`. It is a regular player: its team, spawn,
+health and loadout are the gamemode's.
 
 ```lua
-local bot = nextbot2.player.Create ("nextbot_walker", "Alice")
-if not bot then print ("the server is full") end
+local bot, why = nextbot2.player.Create ("nextbot_walker", "Alice")
+if not bot then print ("no bot: " .. why) end
+```
+
+### `nextbot2.player.Refused ()`
+
+**Returns** why no bot player can be made on this server, a string, or `nil` where one can.
+None can where:
+
+- the binary module is not installed or did not bind (the reason is `nextbot2.engine`'s
+  `refused`);
+- the engine lacks `Insert`, `Drive` or `ComputePath`;
+- the engine follows no path (the reason is its
+  [`DrivePathRefused`](engine.md#also-on-the-engine-table)).
+
+**Errors** when no services are installed.
+
+A full server is not among them: only `Create` finds that out.
+
+```lua
+local why = nextbot2.player.Refused ()
+if why then print ("this server runs no bot players: " .. why) end
 ```
 
 ### `nextbot2.player.Attach (ply, name)`
@@ -53,15 +75,20 @@ own, whose `ClassName` is `name`, and the controller's `Initialize (ply)` runs.
 
 | Parameter | Type | |
 |---|---|---|
-| `ply` | Player | A bot player, as `CreateBot` of the services makes one |
+| `ply` | Player | A bot player made by `player.CreateNextBot2` |
 | `name` | string | A registered class |
 
 **Returns** `ply`.
 
+**Errors** where [`Refused`](#nextbot2playerrefused) gives a reason, with that reason; when
+the class, or a base of it, is not registered; and for a player made any other way (by
+`player.CreateNextBot`, say), which the engine will not run actions on.
+
 `Create` calls this. Call it yourself to take over a bot player something else made.
 
 ```lua
-local ply = player.CreateNextBot ("Bob")
+if nextbot2.player.Refused () then return end
+local ply = player.CreateNextBot2 ("Bob")
 if IsValid (ply) then nextbot2.player.Attach (ply, "nextbot_walker") end
 ```
 
@@ -241,7 +268,7 @@ The port `Install` holds the services to. Each is a plain function (not a method
 
 | Service | Signature | What NextBot2 installs |
 |---|---|---|
-| `CreateBot` | `(name)` → a bot player, or `nil` | `player.CreateNextBot2` where the binary published it, else `player.CreateNextBot` |
+| `CreateBot` | `(name)` → a bot player, or `nil` | `player.CreateNextBot2`. Called only where `Refused` gives no reason |
 | `Now` | `()` → the game's time | `CurTime` |
 | `Angle` | `(pitch, yaw, roll)` → an Angle | `Angle` |
 | `RunConCommand` | `(ply, name, args, argStr)` → whether a Lua console command ran | `concommand.Run` |
@@ -264,6 +291,7 @@ The port class files are read through:
 | Name | Value | |
 |---|---|---|
 | `ROOT_CLASS` | `"base_nextbot_player"` | The class every class derives from in the end |
+| `NO_SLOT` | `"the game made no player (no slot free)"` | What `Create` gives as its reason when the game made no player |
 | `HOOK_ID` | `"nextbot2.player"` | The identifier the module's game hooks are added under |
 | `FOLDER` | `"nextbots/"` | Where an addon's classes are, from the Lua root |
 | `GAMEMODE_FOLDER` | `"/entities/nextbots/"` | Where a gamemode's classes are, under its own folder |

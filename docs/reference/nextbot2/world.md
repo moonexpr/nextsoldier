@@ -118,15 +118,12 @@ and reached through `nextbot2.world.Annotator ()`.
 
 ## nextbot2.world.navmesh_port
 
-GMod's nav mesh behind the small interface the Lua route planners read.
+GMod's nav mesh behind the small interface a planner in Lua reads: that of
+[`retreat_search`](locomotion.md#nextbot2locomotionretreat_search)'s `MESH`. To walk a bot
+somewhere, use the engine's path search instead.
 
 <!-- reference: module nextbot2.world.navmesh_port lua/nextbot2/world/navmesh_port.lua -->
 
 | Name | What |
 |---|---|
 | `MeshPort (navmesh, Vector, reach)` | Makes a mesh object over GMod's `navmesh` library: `AreaAt (p)` (the id of the area within `reach` of `p`, or `nil`), `Neighbors (id)`, `Center (id)`, `Closest (id, p)`. `navmesh` and `Vector` are passed in so that a test can pass fakes |
-
-!!! note "Used by modules that are being removed"
-    The Lua route planners that read this port
-    ([`nav_route`](locomotion.md#being-removed)) are being retired in favour of the
-    engine's path search. Prefer the engine's.

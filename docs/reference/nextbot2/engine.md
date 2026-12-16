@@ -19,7 +19,8 @@ end
 ```
 
 `nextbot2.engine.refused` is a string saying why the engine did not bind; when it is set,
-the functions below are absent.
+the functions below are absent. The binary binds win64 and linux64 (GMod's x86-64 branch)
+servers; on any other it loads and is refused.
 
 !!! warning "Stub"
     This page lists every function with its signature and a one-line description from the
@@ -120,7 +121,8 @@ them.
 | `engine.Press<X>Button (ply)` and `engine.Release<X>Button (ply)` | Presses or releases one of a bot player's buttons, for `X` in `Fire`, `AltFire`, `Melee`, `Use`, `Reload`, `Forward`, `Backward`, `Left`, `Right`, `Jump`, `Crouch`, `Walk`. Their exact arguments were not determined |
 | `engine.refused` | Why the engine did not bind (a string), when it did not |
 | `engine.actor_refused` | By component kind, why this binary gives that kind no actor |
-| `engine.DrivePathRefused` | Why `engine.Drive` takes no `path` in this build, where it takes none |
+| `engine.DrivePathRefused` | Why `engine.Drive` takes no `path` (a string), when it takes none: GMod's `Path:Update`, or on linux64 a path's layout, was not found in the running server as the binary expects it. `nil` where it follows paths. While it is set no bot player is made ([`nextbot2.player.Refused`](player.md#nextbot2playerrefused)) |
+| `engine.ComputePathRefused` | Why there is no `engine.ComputePath` (a string), when there is none |
 
 The binary also publishes `player.CreateNextBot2 (name)`, which makes a bot player whose
 behaviour the engine runs, and the native

@@ -20,18 +20,11 @@ superadmins and the server console.
 | `nextbot2_smooth` | `1` | client, archived | Draw NextBot2 bots moving every frame, a little behind, instead of in the engine's steps |
 | `responserules_debug` | `0` | server, archived | 1 prints each line a speaker says by the response rules, and the rule that chose it |
 
-| Convar being removed | Default | What |
-|---|---|---|
-| `nb2_walker_follow_engine` | `1` | `nextbot_walker`'s walks by the engine's path follower (1) or by a Lua follower (0). Server |
-| `ns_bots_follow_engine` | | The same switch for a gamemode's own bot players; it is not defined in this repository |
-
-Do not depend on either: the engine's follower is becoming the only way.
-
 ## Bot players
 
 | Name | What |
 |---|---|
-| `nb2_walker_add [name]` | Puts a [`nextbot_walker`](nextbot-walker.md) in the game |
+| `nb2_walker_add [name]` | Puts a [`nextbot_walker`](nextbot-walker.md) in the game, or says why none was made (no binary module, no free slot) |
 | `nb2_walker_goto [x y z]` | Sends every walker to the point, or with no arguments to where the caller looks |
 
 ## The debug overlays

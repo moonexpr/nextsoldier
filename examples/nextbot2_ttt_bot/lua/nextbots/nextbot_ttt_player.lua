@@ -37,11 +37,6 @@ local function Base () return Player.Get (Player.ROOT_CLASS) end
 
 function BOT:Initialize (me)
 	Base ().Initialize (self, me)
-	if self.state.unbound then
-		ErrorNoHalt ("nextbot_ttt_player needs NextBot2's binary module (" .. self.state.unbound .. ")\n")
-		me:Kick ("nextbot_ttt_player needs NextBot2's binary module")
-		return
-	end
 	-- what this class keeps, beside the base's state
 	self.state.ttt =
 	{
@@ -70,7 +65,7 @@ function BOT:OnDeath (me, dmg) self:StopWalking (me) end
 function BOT:OnInjured (me, dmg)
 	Base ().OnInjured (self, me, dmg)
 	local attacker = dmg:GetAttacker ()
-	if self.state.ttt and IsValid (attacker) and attacker:IsPlayer () and attacker ~= me then
+	if IsValid (attacker) and attacker:IsPlayer () and attacker ~= me then
 		self.state.ttt.memory:AttackedBy (attacker)
 	end
 end
@@ -78,15 +73,12 @@ end
 -- Someone was killed (the addon's PlayerDeath hook tells every bot): a killer it saw is
 -- remembered. It asks nothing of why: at this level whoever kills is a suspect.
 function BOT:OnPlayerKilled (me, victim, attacker)
-	if not self.state.ttt then return end
 	if not (IsValid (attacker) and attacker:IsPlayer ()) or attacker == me or attacker == victim then return end
 	if self:CanSee (me, attacker) then self.state.ttt.memory:Witnessed (attacker) end
 end
 
 -- A new round: nobody is a suspect.
-function BOT:OnRoundBegin (me)
-	if self.state.ttt then self.state.ttt.memory:Clear () end
-end
+function BOT:OnRoundBegin (me) self.state.ttt.memory:Clear () end
 
 -------------------------------------------------------------------------------
 -- What it sees, and whom it fights
@@ -223,7 +215,7 @@ end
 -- Lets go of the engine's drive: its keys are its class's again.
 function BOT:StopWalking (me)
 	local ttt = self.state.ttt
-	if not (ttt and ttt.walking) then return end
+	if not ttt.walking then return end
 	ttt.walking = false
 	Player.current.Engine.Undrive (me)
 end
@@ -251,8 +243,7 @@ end
 
 -- While the engine walks it, its keys are the engine's: no command is composed.
 function BOT:StartCommand (me, cmd)
-	local ttt = self.state.ttt
-	if ttt and ttt.walking then return end
+	if self.state.ttt.walking then return end
 	return Base ().StartCommand (self, me, cmd)
 end
 

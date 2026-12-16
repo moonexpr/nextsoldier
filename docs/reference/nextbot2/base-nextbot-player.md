@@ -98,8 +98,6 @@ none (the default).
 function BOT:InitialAction (me) return action_registry.New ("GuardPatrol") end
 ```
 
-Not run on a server where the engine is not bound.
-
 ### `BOT:RootAction (me)`
 
 **Returns** a new instance of the bot's root action (`action_registry.New (self.Behavior)`).
@@ -139,8 +137,8 @@ function BOT:Initialize (me)
 end
 ```
 
-Where the engine is not bound, `self.state.unbound` is the reason and the root is kept in
-`self.state.root` to be run from Lua.
+The engine is always bound here: where it is not, no bot player is made
+([`nextbot2.player.Refused`](player.md#nextbot2playerrefused)), so a class need not check.
 
 ### `BOT:Reset (me)`
 
@@ -158,7 +156,6 @@ full battery made from `BatteryDefaults`. Called by `Initialize` and by `OnSpawn
 | `self.state.input` | `held` (a mask of keys its commands hold), `impulse`, `given` (a user command given by `SetUserCmd`) |
 | `self.state.battery` | Its battery |
 | `self.state.actors` | Its component actors: `of [kind]`, `refused [kind]` |
-| `self.state.unbound` | Why the engine does not run it, or `nil` |
 
 ### Life
 
@@ -289,8 +286,7 @@ called *actors* ([nextbot2.player.actors](player-actors.md)).
 |---|---|
 | `BOT:Actor (me, kind)` | **Returns** the actor the class uses for `kind` (`"locomotion"`, `"body"` or `"vision"`), or `nil` to leave the component to itself. The base returns `nextbot2.player.actors.DEFAULTS [kind]` |
 | `BOT:ActorOf (me, kind)` | **Returns** this bot's own actor of `kind`, or `nil` when its class has none |
-| `BOT:ActorComponents (me, engine)` | Connects each kind's actor to the engine (`engine.Actor`). Where the binary cannot, `self.state.actors.refused [kind]` says why and the actor is driven from Lua alone. Called by `Initialize` |
-| `BOT:UpdateUnbound (me, now)` | Where the engine is not bound: starts the root action at the first tick and updates it each tick after. Called from the module's `Think` hook |
+| `BOT:ActorComponents (me, engine)` | Connects each kind's actor to the engine (`engine.Actor`). Where the binary gives a kind no actor, `self.state.actors.refused [kind]` says why and the actor is reached from Lua alone. Called by `Initialize` |
 | `BOT:Think (me)` | A hook, every tick. Empty by default |
 | `BOT:BodyUpdate (me)` | A hook, every tick after `Think`. Empty by default |
 | `BOT:BehaveStart (me)` | Kept for parity with `base_nextbot2`. Nothing calls it |
@@ -334,8 +330,5 @@ there for a class, or the code driving its vision, to call.
 
 ## Notes
 
-- With the engine unbound, a bot is still created and its hooks still fire, but only its
-  root action runs (`UpdateUnbound`); the engine's events, queries, legs and
-  `InitialAction` are absent.
 - `BOT:OnKilled` clears `self.state.loco.goal` and `self.state.body.aim`, so a bot does not
   resume its last errand when it respawns.

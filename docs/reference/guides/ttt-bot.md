@@ -16,9 +16,8 @@ keys it presses, walking by the engine's path follower, and actions.
 
 !!! note "Bot players need the binary module"
     A bot player needs NextBot2's binary module (`gmsv_nextbot2`) on the server: its paths
-    are searched for and followed by the engine, and its actions are run by it. There is no
-    Lua-only way to run one. This class says so and removes its bot when the module is
-    missing.
+    are searched for and followed by the engine, and its actions are run by it. Without the
+    module no bot is made, and this addon's console command says why.
 
 ## What it does
 
@@ -91,19 +90,14 @@ Three things to notice:
 - **Every method is `(self, me, ...)`**: `self` is the bot's *input controller*, an
   instance of this class; `me` is the player. Nothing is stored on the player.
 
-`Initialize` runs once for each bot. It calls the base's through, checks for the binary
-module, and makes the state this class keeps beside the base's:
+`Initialize` runs once for each bot. It calls the base's through, then makes the state this
+class keeps beside the base's:
 
 <!-- reference: quote examples/nextbot2_ttt_bot/lua/nextbots/nextbot_ttt_player.lua -->
 
 ```lua
 function BOT:Initialize (me)
 	Base ().Initialize (self, me)
-	if self.state.unbound then
-		ErrorNoHalt ("nextbot_ttt_player needs NextBot2's binary module (" .. self.state.unbound .. ")\n")
-		me:Kick ("nextbot_ttt_player needs NextBot2's binary module")
-		return
-	end
 	-- what this class keeps, beside the base's state
 	self.state.ttt =
 	{
@@ -126,16 +120,18 @@ end
 
 ## Step 2: making one
 
-The addon adds a console command. `nextbot2.player.Create` makes a bot player of a class and
-returns it, or `nil` when the server is full:
+The addon adds a console command.
+[`nextbot2.player.Create`](../nextbot2/player.md#nextbot2playercreate-name-botname) makes a
+bot player of a class and returns it, or returns `nil` and why: the binary module is missing
+or did not bind, or the server is full. The command tells its caller which:
 
 <!-- reference: quote examples/nextbot2_ttt_bot/lua/autorun/server/ttt_bot.lua -->
 
 ```lua
 concommand.Add ("ttt_bot_add", function (ply, _, args)
 	if IsValid (ply) and not ply:IsSuperAdmin () then return end
-	local bot = nextbot2.player.Create (CLASS, args [1] or "TTT Bot")
-	local said = bot and (bot:Nick () .. " is in the game") or "the game made no player (no slot free)"
+	local bot, why = nextbot2.player.Create (CLASS, args [1] or "TTT Bot")
+	local said = bot and (bot:Nick () .. " is in the game") or why
 	if IsValid (ply) then
 		ply:PrintMessage (HUD_PRINTCONSOLE, "ttt_bot_add: " .. said)
 	else
@@ -158,7 +154,7 @@ NextBot2 passes a bot the game's hooks about *itself*: `BOT:OnSpawn`, `BOT:OnInj
 function BOT:OnInjured (me, dmg)
 	Base ().OnInjured (self, me, dmg)
 	local attacker = dmg:GetAttacker ()
-	if self.state.ttt and IsValid (attacker) and attacker:IsPlayer () and attacker ~= me then
+	if IsValid (attacker) and attacker:IsPlayer () and attacker ~= me then
 		self.state.ttt.memory:AttackedBy (attacker)
 	end
 end
@@ -166,7 +162,6 @@ end
 -- Someone was killed (the addon's PlayerDeath hook tells every bot): a killer it saw is
 -- remembered. It asks nothing of why: at this level whoever kills is a suspect.
 function BOT:OnPlayerKilled (me, victim, attacker)
-	if not self.state.ttt then return end
 	if not (IsValid (attacker) and attacker:IsPlayer ()) or attacker == me or attacker == victim then return end
 	if self:CanSee (me, attacker) then self.state.ttt.memory:Witnessed (attacker) end
 end
@@ -362,7 +357,7 @@ end
 -- Lets go of the engine's drive: its keys are its class's again.
 function BOT:StopWalking (me)
 	local ttt = self.state.ttt
-	if not (ttt and ttt.walking) then return end
+	if not ttt.walking then return end
 	ttt.walking = false
 	Player.current.Engine.Undrive (me)
 end
@@ -389,8 +384,7 @@ steps aside:
 
 ```lua
 function BOT:StartCommand (me, cmd)
-	local ttt = self.state.ttt
-	if ttt and ttt.walking then return end
+	if self.state.ttt.walking then return end
 	return Base ().StartCommand (self, me, cmd)
 end
 ```
@@ -592,7 +586,7 @@ end
 Nothing below has been done yet.
 
 - The class loads from `lua/nextbots/` and `ttt_bot_add` puts a bot in the game; on a
-  server without the binary module the bot is kicked with the message.
+  server without the binary module it makes none and says why.
 - TTT gives the bot a role and spawns it each round; `BOT:Role` reads it.
 - Wander: a path is found and the engine walks the bot; `PathOutcome` reports arrival and
   failure; a new spot is picked after each; the per-tick budget's `nil` is retried.
