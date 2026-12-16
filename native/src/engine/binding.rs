@@ -109,6 +109,10 @@ pub(crate) struct Binding {
     /// CLuaNextBotIntention's own destructor, which a bot with legs ends by.
     pub(crate) intention_destructor: Destructors,
     event: RefCell<Option<EventCall>>,
+    /// The bot player whose trees are ending as it is removed (`entity_removed`), by its
+    /// address: no longer among the soldiers, so an event its ending actions send it reaches
+    /// no one (`event`).
+    releasing: Cell<Option<usize>>,
     /// Where an Action's fields are: compiled, or as a gamedata file moves them (action_layout).
     pub(crate) action: ActionLayout,
     /// A bot player's components answering from Lua (`engine.Actor`).
@@ -1334,7 +1338,11 @@ unsafe extern "C-unwind" fn entity_removed(l: L) -> c_int {
         if let Some(driven) = soldier.drive.as_mut() {
             driven.let_go_path();
         }
+        // its actions end here, and may send it events as they do (an action letting its legs
+        // go): there is no tree left to hear them
+        b.releasing.set(Some(entity));
         release_soldier(soldier);
+        b.releasing.set(None);
     }
     0
 }
@@ -1666,10 +1674,14 @@ unsafe fn name_at(l: L, index: c_int) -> CString {
 
 /// engine.Event(bot, name, ...): name, with these arguments, as the engine's own event: to
 /// each action holding a hook of that name, its Try results stored and made at the next
-/// update.
+/// update. Sent to a bot player by its own actions as they end with its removal, it reaches no
+/// one: its trees are going.
 pub(crate) unsafe extern "C-unwind" fn event(l: L) -> c_int {
     let api = api();
     (api.checktype)(l, 2, foundation::lua::TSTRING);
+    if binding().releasing.get() == Some(entity_at(l, 1).0) {
+        return 0;
+    }
     behavior_of(l, 1);
     let call = EventCall {
         name: name_at(l, 2),
@@ -2585,6 +2597,7 @@ unsafe fn bind(l: L) -> Result<Binding, String> {
         adopted: RefCell::new(HashSet::new()),
         roster: RefCell::new(crate::utils::roster::Roster::default()),
         event: RefCell::new(None),
+        releasing: Cell::new(None),
         action: fields,
         actors: RefCell::new(actors),
         npc_parts: RefCell::new(HashMap::new()),

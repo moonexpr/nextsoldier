@@ -19,11 +19,13 @@
 -- controller is the server's alone: clients simulate no bot's input controller, so this module,
 -- its parts and its classes run on the server and nothing of them is sent; a class that draws
 -- something on clients sends its own files from its init.lua, as any addon does. A bot is made of
--- one (Create), or an existing bot player made one (Attach), on a server where the binary has
--- given bot players an intention (player.CreateNextBot2), else a plain bot player run from Lua
--- alone. Either is a regular player in the game: its team, spawns, health, loadout and death are
--- the gamemode's, as any player's, and its class hears of them. The mode hosting them installs
--- the services they reach the game through (Install, SERVICES) before it makes any.
+-- one (Create), or an existing bot player made one (Attach), only on a server where the binary has
+-- given bot players an intention (player.CreateNextBot2) and walks them along their paths: with no
+-- binary, or one that follows no path, none is made, and Refused says why (nothing of a bot
+-- player runs from Lua alone). It is a regular player in the game: its team, spawns, health,
+-- loadout and death are the gamemode's, as any player's, and its class hears of them. The mode
+-- hosting them installs the services they reach the game through (Install, SERVICES) before it
+-- makes any.
 local Port = core.port
 local G = _G
 local error, ipairs, pairs, rawget, setmetatable, tostring, type = error, ipairs, pairs, rawget, setmetatable, tostring, type
@@ -32,9 +34,8 @@ module ("nextbot2.player")
 
 -- What a CLuaNextBotPlayer reaches the game through, each a function, and Engine, the binary's
 -- nextbot2.engine (a table, which says why it is not bound in its `refused`):
---   CreateBot(name) -> a bot player, or nil (no slot): one whose intention runs the engine's
---     Behavior where the binary is bound (player.CreateNextBot2), else a plain one
---     (player.CreateNextBot)
+--   CreateBot(name) -> a bot player whose intention runs the engine's Behavior
+--     (player.CreateNextBot2), or nil (no slot)
 --   Now() -> the game's time (CurTime)
 --   Angle(pitch, yaw, roll) -> the engine's Angle
 --   RunConCommand(ply, name, args, argStr) -> whether a console command of Lua's ran
@@ -233,8 +234,10 @@ end
 
 -- Makes an existing bot player (one made by services.CreateBot) a bot of the class named: an input controller
 -- of its own, an instance of the class (its ClassName the name), handed the player in its
--- Initialize.
+-- Initialize. Refused, saying why, on a server that makes no bot player (Refused).
 function Attach (ply, name)
+	local refused = Refused ()
+	if refused then error ("no bot player is made here: " .. refused, 2) end
 	local inputController = { ClassName = name }
 	Adopt (inputController, Get (name))
 	inputControllers [ply] = inputController
@@ -258,14 +261,28 @@ function Refresh (name)
 	return count
 end
 
--- A bot of the class named, called botName, a regular player in the game: nil when the game made
--- no player (no slot). Without the binary it is a plain bot player its class runs from Lua alone
--- (state.unbound says why).
+-- Why no bot player can be made on this server, or nil where one can: the binary is not bound
+-- (its engine says why in its `refused`), drives no bot player, or follows no path
+-- (`DrivePathRefused`). A bot player's tree, keys and walks are the engine's: none runs without.
+NO_SLOT = "the game made no player (no slot free)"
+
+function Refused ()
+	local services = current or error ("no NextBotPlayer services installed (nextbot2.player.Install)", 2)
+	local engine = services.Engine
+	if engine.refused then return "nextbot2.engine is not bound: " .. tostring (engine.refused) end
+	if not (engine.Insert and engine.Drive and engine.ComputePath) then return "nextbot2.engine drives no bot player" end
+	if engine.DrivePathRefused then return "nextbot2.engine follows no path: " .. tostring (engine.DrivePathRefused) end
+	return nil
+end
+
+-- A bot of the class named, called botName, a regular player in the game; or nil and why: the
+-- server makes no bot player (Refused), or the game made no player (NO_SLOT).
 function Create (name, botName)
 	Get (name)
-	local services = current or error ("no NextBotPlayer services installed (nextbot2.player.Install)", 2)
-	local ply = services.CreateBot (botName)
-	if not ply then return nil end
+	local refused = Refused ()
+	if refused then return nil, refused end
+	local ply = current.CreateBot (botName)
+	if not ply then return nil, NO_SLOT end
 	return Attach (ply, name)
 end
 
@@ -304,9 +321,7 @@ local HOOKS =
 		if inputController then inputController:OnDied (ply, inflictor, attacker) end
 	end,
 	Think = function ()
-		local now = current.Now ()
 		for ply, inputController in pairs (inputControllers) do
-			inputController:UpdateUnbound (ply, now)
 			inputController:Think (ply)
 			inputController:BodyUpdate (ply)
 		end

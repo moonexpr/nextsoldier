@@ -6,16 +6,22 @@
 --   PlanRetreat(mesh, from, threat, range, limits) -> the goal's point (the area's centre) and the walk's
 --     areas (ids, from's first), or nil where the mesh has nowhere to go: the areas within range of
 --     from, never the threat's own area nor one beyond the threat (on its far side from the
---     walker: that way lies through it), each step held to limits.climb and limits.drop where two
---     areas meet (nav_route's)
+--     walker: that way lies through it), each step held to limits.climb, the most it rises from
+--     one area onto the next where they meet, and limits.drop, the most it falls
 --
--- The mesh is nav_route's port (MESH): AreaAt(p), Neighbors(id), Center(id), Closest(id, p).
+-- The mesh is the caller's port (MESH):
+--   AreaAt(p)         the id of the area p stands in or over, or nil
+--   Neighbors(id)     the ids of the areas it walks onto from id
+--   Center(id)        id's centre, { x, y, z }
+--   Closest(id, p)    the point of id nearest p, { x, y, z }
 local Heap = tree.heap
 local Geometry = math.geometry
-local NavRoute = nextbot2.locomotion.nav_route
 local Distance, Distance2D, ClosestOnSegment = Geometry.Distance, Geometry.Distance2D, Geometry.ClosestOnSegment
 local error, ipairs, type, abs = error, ipairs, type, math.abs
 module ("nextbot2.locomotion.retreat_search")
+
+-- What a mesh answers.
+MESH = { "AreaAt", "Neighbors", "Center", "Closest" }
 
 -- A step within DANGER_RANGE of the threat costs DANGER_WEIGHT at the threat, falling off to
 -- nothing at the range (L4D2's maxThreatRange and dangerDensity); each unit of height a step
@@ -42,7 +48,7 @@ local function BeyondThreat (p, threat, toward)
 end
 
 function PlanRetreat (mesh, from, threat, range, limits)
-	for _, method in ipairs (NavRoute.MESH) do
+	for _, method in ipairs (MESH) do
 		if type (mesh [method]) ~= "function" then error ("a retreat's mesh has no " .. method, 2) end
 	end
 	local start = mesh:AreaAt (from)

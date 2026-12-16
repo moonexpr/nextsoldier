@@ -1,5 +1,4 @@
--- GMod's nav mesh as the port the Lua planners read (nextbot2.locomotion.nav_route's MESH, which
--- retreat_search shares): one home for what nextbot_walker and a mode's bot soldiers each built.
+-- GMod's nav mesh as the port a planner in Lua reads (nextbot2.locomotion.retreat_search's MESH).
 --
 --   MeshPort(navmesh, Vector, reach) -> a mesh: AreaAt(p) (the id of the area within reach under
 --     or beside p, navmesh.GetNearestNavArea's, or nil), Neighbors(id), Center(id), Closest(id, p);
