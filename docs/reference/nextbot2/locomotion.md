@@ -1,0 +1,150 @@
+# nextbot2.locomotion
+
+**Realm:** server · **Source:** `lua/nextbot2/locomotion/`
+
+How a bot gets from one place to another.
+
+- A **`base_nextbot2` entity** moves with its own three tools, `ENT:FollowPath`,
+  `ENT:ChasePath` and `ENT:PrecisePath`, documented under
+  [base_nextbot2](base-nextbot2.md#movement). They are built on GMod's `PathFollower`,
+  calibrated by [pursuit mode](extensions.md#nextbot2extensionspursuit).
+- A **bot player** is walked by the engine's own path follower. See below.
+- A **flyer** (a physics body, as HL2's scanner) uses `nextbot2.locomotion.flight`.
+
+!!! warning "Stub"
+    Apart from the section on the engine's follower, this page lists every exported name
+    with its signature and a one-line description from the source. Parameters, returns and
+    examples are not written yet.
+
+## Walking a bot player with the engine's follower
+
+A bot player's path across the nav mesh is searched for and followed by the binary module.
+Nothing of the walk runs in Lua: no route is planned, no steering is done, and no user
+command is composed while it is driven. The calls, as
+[`nextbot_walker`](nextbot-walker.md) makes them:
+
+```lua
+-- named nb2 here so that GMod's own `engine` library stays in reach
+local nb2 = nextbot2.engine
+local controller = nextbot2.player.InputController (bot)
+local profile = controller.LocomotionDefaults
+
+-- 1. Tell the binary the body's measures (once a life: its hull is set as it spawns).
+local measures = controller:BodyMeasures (bot)
+nb2.Body (bot, measures)
+
+-- 2. Search for the path. Path ("follow") is a PathFollower calibrated to follow.
+local path = Path ("follow")
+local found = nb2.ComputePath (
+	path,
+	bot,
+	goal,
+	{
+		clearance = nextbot2.host.current:PathClearance (bot),
+		annotations = controller:PricedAnnotations (bot),
+		jumpHeight = profile.MaxJumpHeight,
+		deathDropHeight = profile.DeathDropHeight,
+		fit = measures
+	}
+)
+
+-- 3. Drive the bot along it. From here its keys are the engine's.
+if found and path:IsValid () then
+	nb2.Drive (
+		bot,
+		{
+			now = CurTime (),
+			interval = engine.TickInterval (),
+			speed = profile.RunSpeed,
+			pan = { frequency = 2, damping = 1, pursuit = 1 },
+			path = path
+		}
+	)
+end
+
+-- 4. Later: how it ended, and letting go.
+local outcome = nb2.PathOutcome (bot) -- "arrived", "failed", or nil while under way
+nb2.Undrive (bot)
+```
+
+Notes on those calls:
+
+- All of them are on [`nextbot2.engine`](engine.md) and exist only where the binary is bound,
+  on win64 and linux64 servers. On linux64, following a path has been checked live on one map
+  only, `ctf_2fort`.
+- `engine.DrivePathRefused` is set when the binary could not read GMod's own `Path:Update` in
+  the running server; it says why, and `engine.Drive` then takes no `path`. No bot player is
+  made on such a server ([`nextbot2.player.Refused`](player.md#nextbot2playerrefused)), so a
+  bot's class need not check it.
+- `engine.ComputePath` returns a second value where `fit` was given: how many points were
+  moved to fit the body, or a string saying why the path was left as the engine laid it.
+- While a bot is driven, its class must not write its own user command: `nextbot_walker`
+  returns early from `BOT:StartCommand` while it follows.
+- `path:IsValid ()` turns false when the follower lets the path go, whether it arrived or
+  failed; `engine.PathOutcome` says which.
+- To share the per-tick search budget with every other bot, call
+  [`Path.ComputeBudgeted`](extensions.md#pathcomputebudgeted-follower-bot-goal-spec) or
+  [`BOT:ComputePath`](base-nextbot-player.md#paths) instead of `engine.ComputePath`.
+- `interval` is the server's tick interval, from GMod's own `engine.TickInterval ()`.
+
+## nextbot2.locomotion.flight
+
+A physics flyer's locomotion, as HL2's physics flying NPCs move: the binary flies a physics
+box toward where the bot is asked to go, over the map's air nodes, keeping a hover height.
+It plans no nav path and climbs nothing. The entity
+[`nextbot_cscanner`](nextbot-cscanner.md) is built on it.
+
+<!-- reference: module nextbot2.locomotion.flight lua/nextbot2/locomotion/flight.lua -->
+
+| Name | What |
+|---|---|
+| `Routes (hull)` | The map's air routes for a hull (`HULL_*`), read from `maps/graphs/<map>.ain` once a map; `nil` where the map has none |
+| `New (bot, config)` | Makes the bot's flight locomotion; an error where the binary cannot fly it, which refuses the spawn. `config`: `speed` (its top), `hover` (its height over the floor), `mins` and `maxs` (its box), `hull`, `random` (draws from 0 to 1, for its bob), `look (bot)` → where it faces, `alarmed (bot)` → whether it has an enemy; optional `force` and `turn` |
+
+Its orders, `Cmd_FlyTo (p)` and `Cmd_Hover ()`, and its ways to move (`Pursue`, `Follow`,
+`Precise`, `Chase`) are methods of the locomotion `New` returns; they are not listed here
+yet.
+
+## nextbot2.locomotion.retreat_search
+
+Where to retreat to from a threat, over a nav mesh: Left 4 Dead 2's retreat search. The
+reachable area farthest from the threat is the goal, and the walk there the cheapest by its
+length, its climbs and how near the threat it passes.
+
+<!-- reference: module nextbot2.locomotion.retreat_search lua/nextbot2/locomotion/retreat_search.lua -->
+
+| Name | What |
+|---|---|
+| `MESH` | The methods a mesh must answer: `AreaAt (p)`, `Neighbors (id)`, `Center (id)`, `Closest (id, p)`, as [navmesh_port](world.md#nextbot2worldnavmesh_port)'s does |
+| `DANGER_RANGE` | A step within this range of the threat costs extra, most at the threat and nothing at the range |
+| `DANGER_WEIGHT` | What a step at the threat costs |
+| `CLIMB_WEIGHT` | What each unit of height a step climbs or drops costs |
+| `PlanRetreat (mesh, from, threat, range, limits)` | The goal's point and the walk's area ids, or `nil` where there is nowhere to go. Considers the areas within `range` of `from`, never the threat's own area nor one beyond it; each step held to `limits.climb` and `limits.drop`, the most it rises or falls from one area onto the next. An error where `mesh` lacks a method of `MESH` |
+
+## nextbot2.locomotion.straight_walk
+
+Two checks for a body that walks straight at a near goal where it can: where the floor under
+the walk is looked for, and whether a computed path is only a straight line. Points are
+`{ x, y, z }`.
+
+<!-- reference: module nextbot2.locomotion.straight_walk lua/nextbot2/locomotion/straight_walk.lua -->
+
+| Name | What |
+|---|---|
+| `RADIUS` | `48`: a path's first point is where its body stands when it is within this |
+| `FOOTING_SPACING` | `24`: how far apart the floor under a straight walk is looked for |
+| `FOOTING_MAX` | `12`: the most places it is looked for; a longer walk spaces them wider |
+| `Footing (from, to)` | The points between `from` and `to`, evenly spaced and at the line's height, at which to look for a floor. A clear line has a floor all along it, not only room to pass |
+| `Trivial (points, from, near)` | Whether a computed path is the one `Path:Compute` builds when it finds no way: two points, the first within `RADIUS` of `from` and the goal farther than `near`. Walking it runs the body straight into whatever lies between |
+
+## nextbot2.locomotion.path_cost
+
+Published by the binary module, not by a Lua file, so it exists only where the module is
+installed.
+
+<!-- reference: none -->
+
+| Function | What |
+|---|---|
+| `nextbot2.locomotion.path_cost.New (spec)` | Makes a path cost function from a spec ([`ENT:PathCostSpec`](base-nextbot2.md#path-cost)), for `Path:Compute` |
+| `nextbot2.locomotion.path_cost.Direct` | Present where the binary reads the engine's nav areas directly. `base_nextbot2` uses the native cost only when this is set and the class asks (`ENT.NativePathCost`). What it is beyond a flag was not determined |

@@ -3,3 +3,7 @@ native/target/
 
 # an experiment's results stay out of git
 .workbench/experiments/*/results/
+
+# the API reference, built (mkdocs build)
+site/
+__pycache__/

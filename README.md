@@ -3,12 +3,12 @@
 NextSoldier is a soldier AI for Garry's Mod built on Source's NextBot. It
 covers how a soldier moves (paths, doors, ladders, leaps, rappels), what it
 senses (sight, hearing, attention), its body (aim, gaze, gestures, voice) and
-its behaviours. It ships as a GMod addon (`addon.json`) and has two optional
-Rust binary modules: `gmsv_nextbot2_win64.dll`, NextBot2's engine, and
+its behaviours. It ships as a GMod addon (`addon.json`) and has two
+Rust binary modules: `gmsv_nextbot2_win64.dll`, NextBot2's engine, which every bot needs, and
 `gmsv_nextsoldier_win64.dll`, the soldier's kinds of action on it, which it
 reaches only through the engine's versioned C interface
 ([`docs/nextbot2-split-plan.md`](docs/nextbot2-split-plan.md) §4). On a win64
-server they run a soldier's behaviours as the engine's own
+or linux64 server they run a soldier's behaviours as the engine's own
 `Action<CLuaNextBot>` objects, so they live inside the real `IIntention` and
 `Behavior` and no Lua copy of the statechart is needed
 ([`native/src/lib.rs`](native/src/lib.rs)).
@@ -39,7 +39,7 @@ batteries, [docs/batteries.md](docs/batteries.md).
 | `lua/nextsoldier/` | The soldier's collections: `world`, `body`, `locomotion`, `senses`, `behavior`, `squad`, `player`, plus `host` (the port a mode implements) and `base` (the DrGBase interface the base entity reimplements) |
 | `lua/entities/base_nextbot2/` | The NextBot base: GMod's `base_nextbot` remade on NextSoldier, TF2-shaped (no coroutine, no `MoveToPos`). `init.lua` builds `self.state.{body, life, loco, senses, net, cache}` and adopts its behaviour (`ENT.Behavior`, an engine `Action` registered by name) at its root in place of `CLuaBehaviour`, its legs (`ENT.Legs`) beside it (`sv_main.lua`); each component's update lives in its own `sv_*.lua` ([init.lua L1-L10](lua/entities/base_nextbot2/init.lua#L1-L10)). Needs the binary |
 | `lua/entities/base_nextsoldier/` | The soldier on it: relations and factions, its intention, weapons and aim (`sv_intention`, `sv_weapons`, `sv_aim`) ([init.lua L1-L5](lua/entities/base_nextsoldier/init.lua#L1-L5)) |
-| `lua/nextbot2/player.lua`, `lua/nextbot2/player/`, `lua/nextbots/` | The CLuaNextBotPlayer: a bot player run by a Lua class, as a CLuaNextBot is by its ENT. `nextbot2.player` registers classes (`Register`, `Get`), loads them from the `nextbots/` folders on the server (`LoadFolders`; clients simulate no input controller, so nothing of it is sent), and makes bots of them (`Create`, `Attach`), each with an input controller of its own (`InputController(ply)`; every input controller method takes the player as `me`); `base_nextbot_player` (in `lua/nextbots/`) is `base_nextbot2`'s interface on a player, plus console commands (`RunCommand`, `commands`) and a user command it is given (`SetUserCmd`, `usercmd`); `actors` are what its locomotion, body and vision answer the engine |
+| `lua/nextbot2/player.lua`, `lua/nextbot2/player/`, `lua/nextbots/` | The CLuaNextBotPlayer: a bot player run by a Lua class, as a CLuaNextBot is by its ENT. `nextbot2.player` registers classes (`Register`, `Get`), loads them from the `nextbots/` folders on the server (`LoadFolders`; clients simulate no input controller, so nothing of it is sent), and makes bots of them (`Create`, `Attach`), each with an input controller of its own (`InputController(ply)`; every input controller method takes the player as `me`). Needs the binary: without it none is made, and `Refused` says why; `base_nextbot_player` (in `lua/nextbots/`) is `base_nextbot2`'s interface on a player, plus console commands (`RunCommand`, `commands`) and a user command it is given (`SetUserCmd`, `usercmd`); `actors` are what its locomotion, body and vision answer the engine |
 | `lua/includes/modules/responserules*.lua`, `scripts/responserules/` | Response rules: what a soldier says, and when |
 | `native/` | The Rust crate (`cdylib` + `rlib`). It depends on foundation's crate by path at `../../foundation/native` ([Cargo.toml](native/Cargo.toml#L12)) |
 | `native/src/memory/layout.rs` | GMod's win64 NextBot object layout: slots, offsets and `#[repr(C)]` structs |
@@ -50,7 +50,7 @@ batteries, [docs/batteries.md](docs/batteries.md).
 | `native/src/behavior/` | `main_nextsoldier` (a bot player's intention), `main_nextbot` (a NextBot's intention with legs), `main_nextlegs` (the tree that runs beside them), and the native `TacticalMonitor` and `ScenarioMonitor`. These three are pure `Act`s (`act.rs`): decisions only, no vtable, pointer or Lua stack. An `Act` may answer any of Action's own hooks (InitialContainedAction, OnStart, Update, OnEnd, OnSuspend, OnResume), all nineteen `INextBotEventResponder` events, and the `ShouldHurry`/`ShouldRetreat` queries; `native/nextsoldier/src/engine/act_bind.rs` binds every `Act` to the engine, at the slots `native/api/src/memory/action_layout.rs` holds |
 | `native/src/body/` | `look` (IBody head aim, run every tick), `attention` (the focus model, which also has a Lua twin), `reach` (engine functions read from the Lua glue) |
 | `native/src/{locomotion,vision,outcome,scenarios}.rs` | Plain-Rust models that the tests cover: group separation, closest known entity, action results, the scenario registry |
-| `native/src/engine/unbound.rs` | The entry point on any build other than win64. It publishes `nextbot2.engine` as refused and gives the reason |
+| `native/src/engine/unbound.rs` | The entry point on any build other than win64 and linux64. It publishes `nextbot2.engine` as refused and gives the reason |
 | `native/src/nb_player/component.rs`, `native/src/nb_player/actors.rs`, `native/src/nb_player/actors_bind.rs` | A bot player's `ILocomotion`, `IBody` and `IVision` answering from an actor (`engine.Actor`). `component.rs` is the pure interface: the `Locomotion`, `Body` and `Vision` traits, a typed method per slot, made from the one table of the slots an actor may take (as MSVC lays out the SDK's interfaces). `actors_bind.rs` is the lifting: a hook per slot that dispatches to the actor (a Lua table is one, `LuaActor`) and otherwise falls back to the component's own slot |
 
 ## How it loads
@@ -84,8 +84,10 @@ batteries, [docs/batteries.md](docs/batteries.md).
 
 Clients always run Lua. The binary is server-only: win64 binds whole, and
 linux64 (GMod's x86-64 branch, `bin/linux64/server.so`) binds the engine's
-statechart (actions, the root, legs, native kinds) while the parts not yet
-read from GCC's code refuse by name. Each engine's layout is one value of
+statechart (actions, the root, legs, native kinds), a bot's vision and body, a
+flyer's physics, a bot player's keys, and the engine's path search and follower
+(what has been checked live is under [Status](#status)). On both, a part the
+running server does not hold as read refuses by name. Each engine's layout is one value of
 each row in [layout.toml](native/layout.toml) and [api/layout.toml](native/api/layout.toml),
 which `build.rs` makes the constants of [layout.rs](native/src/memory/layout.rs) and its calling
 convention is [platform.rs](native/api/src/memory/platform.rs)'s. Any other
@@ -225,7 +227,7 @@ under plain LuaJIT from the repository root: `luajit tests/lua/components_test.l
   from the binary and held by a test on both engines. On linux64 a plain bot player's three
   components have answered from Lua on a live server (the smoke run), and CLuaNextBotPlayers
   with their own intentions have fought an 8v8 war on one, walked by the engine's
-  `PathFollower` as on win64 ([ARCHITECTURE §1.1](docs/ARCHITECTURE.md#11-adopting-the-cluanextbotplayer)).
+  `PathFollower` as on win64, on `ctf_2fort` alone ([ARCHITECTURE §1.1](docs/ARCHITECTURE.md#11-adopting-the-cluanextbotplayer)).
 - On linux64 a NextBot's vision and body bind (`engine.Components`, `NextBotVision`,
   `NextBotBody`, a bot player's `"locomotion"`, `"body"` and `"vision"` actors), and a flyer's
   physics (`engine.AdoptFlight`'s reads of and pushes on `vphysics.so`'s `CPhysicsObject`, held
