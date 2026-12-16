@@ -1,0 +1,84 @@
+# The Lua API reference for NextBot2 and NextSoldier: a static site built from docs/reference/
+# alone (the rest of docs/ is design notes and no part of it).
+#
+#   .workbench/bin/reference_check.py      holds the pages to the names the source exports
+#   mkdocs build --strict                   builds site/ (ignored by git)
+site_name: NextBot2 and NextSoldier Lua API
+site_description: Lua API reference for NextBot2, a NextBot base for Garry's Mod, and NextSoldier, the soldier AI on it.
+docs_dir: docs/reference
+site_dir: site
+use_directory_urls: true
+
+theme:
+  name: material
+  features:
+    - navigation.sections
+    - navigation.indexes
+    - navigation.top
+    - content.code.copy
+    - search.highlight
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - def_list
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.highlight
+  - pymdownx.superfences
+  - pymdownx.inlinehilite
+
+nav:
+  - Home: index.md
+  - Getting started:
+      - What NextBot2 and NextSoldier are: getting-started/overview.md
+      - How they load: getting-started/loading.md
+      - The host a gamemode installs: getting-started/host.md
+      - A first bot on base_nextbot2: getting-started/first-nextbot.md
+      - A first bot player: getting-started/first-bot-player.md
+  - NextBot2:
+      - nextbot2/index.md
+      - nextbot2.host: nextbot2/host.md
+      - nextbot2.bots: nextbot2/bots.md
+      - nextbot2.world: nextbot2/world.md
+      - nextbot2.body: nextbot2/body.md
+      - nextbot2.locomotion: nextbot2/locomotion.md
+      - Extensions to navmesh and Path: nextbot2/extensions.md
+      - nextbot2.senses: nextbot2/senses.md
+      - nextbot2.behavior: nextbot2/behavior.md
+      - nextbot2.behavior.action: nextbot2/action.md
+      - action_registry: nextbot2/action-registry.md
+      - nextbot2.components: nextbot2/components.md
+      - nextbot2.player: nextbot2/player.md
+      - base_nextbot_player: nextbot2/base-nextbot-player.md
+      - nextbot2.player.usercmd and commands: nextbot2/usercmd.md
+      - nextbot2.player.actors: nextbot2/player-actors.md
+      - nextbot_walker: nextbot2/nextbot-walker.md
+      - nextbot2.engine: nextbot2/engine.md
+      - base_nextbot2: nextbot2/base-nextbot2.md
+      - nextbot_cscanner: nextbot2/nextbot-cscanner.md
+      - Other entities: nextbot2/other-entities.md
+      - Console commands and convars: nextbot2/console.md
+      - nextbot2.debug: nextbot2/debug.md
+  - NextSoldier:
+      - nextsoldier/index.md
+      - nextsoldier.host: nextsoldier/host.md
+      - nextsoldier.body: nextsoldier/body.md
+      - nextsoldier.locomotion: nextsoldier/locomotion.md
+      - nextsoldier.behavior: nextsoldier/behavior.md
+      - nextsoldier.squad: nextsoldier/squad.md
+      - nextsoldier.engine: nextsoldier/engine.md
+      - base_nextsoldier: nextsoldier/base-nextsoldier.md
+  - Status: status.md

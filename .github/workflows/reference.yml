@@ -1,0 +1,54 @@
+# Builds the Lua API reference (mkdocs.yml, docs/reference/) and deploys it to GitHub Pages.
+#
+# This does nothing useful until Pages is enabled for the repository with "GitHub Actions" as
+# its source (Settings > Pages): until then the deploy job fails and nothing is published.
+# Enabling it is the repository owner's decision; the repository is private.
+name: reference
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "docs/reference/**"
+      - "mkdocs.yml"
+      - "lua/**"
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: The check's own tests
+        run: python .workbench/bin/test_reference_check.py
+      - name: The reference against the source
+        run: python .workbench/bin/reference_check.py
+      - name: Install MkDocs Material
+        run: pip install mkdocs-material
+      - name: Build
+        run: mkdocs build --strict
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

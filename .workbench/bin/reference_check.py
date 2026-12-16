@@ -15,8 +15,9 @@
 #   <!-- reference: none -->
 #       ends a section: what follows is checked against nothing
 #
-# An entry is the first code span of a heading, or of a table row's first cell, and its name is
-# the identifier it begins with (`nextbot2.host.Install (host)` is Install; `ENT:Hop (p)` is
+# An entry is the first code span of a heading, or of a row's first cell in a table whose first
+# column is headed Name (a table of parameters or of a port's methods is headed otherwise, and
+# lists no entries), and its name is the identifier it begins with (`nextbot2.host.Install (host)` is Install; `ENT:Hop (p)` is
 # ENT.Hop). A name the source exports with no entry is missing; an entry whose name the source
 # has neither as an export nor as a method of anything in that file is stale. Either fails.
 #
@@ -52,6 +53,7 @@ CONSOLE_NAME = re.compile(
 MARKER = re.compile(r"^<!--\s*reference:\s*(.*?)\s*-->\s*$")
 HEADING_ENTRY = re.compile(r"^#{1,6}\s+`([^`]+)`")
 ROW_ENTRY = re.compile(r"^\|\s*`([^`]+)`")
+TABLE_OF_NAMES = re.compile(r"^\|\s*Name\s*\|")
 ENTRY_NAME = re.compile(r"^([A-Za-z_]\w*)(?:[.:]([A-Za-z_]\w*))?")
 
 
@@ -236,6 +238,7 @@ def read_page_sections(page, text):
     """A page's sections, each with the entries between its marker and the next."""
     sections = []
     kind, args, entries = "none", (), []
+    in_table, listing = False, False
 
     def close_section():
         if kind != "none":
@@ -252,7 +255,14 @@ def read_page_sections(page, text):
             continue
         if kind == "none":
             continue
-        found = HEADING_ENTRY.match(line) or ROW_ENTRY.match(line)
+        if line.startswith("|"):
+            if not in_table:
+                listing = TABLE_OF_NAMES.match(line) is not None
+            in_table = True
+            found = listing and ROW_ENTRY.match(line)
+        else:
+            in_table = False
+            found = HEADING_ENTRY.match(line)
         if found:
             name = parse_entry_name(found.group(1), _section_prefix(kind, args))
             if name:

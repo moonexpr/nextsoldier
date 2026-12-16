@@ -104,6 +104,10 @@ Prose with `Install` in it is not an entry.
 
 ### `fixture.host.Install (host)`
 
+| Parameter | What |
+|---|---|
+| `host` | a table whose first cell is no entry: its table's first heading is not Name |
+
 | Name | What |
 |---|---|
 | `IsSpent ()` | spent |
