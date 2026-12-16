@@ -30,6 +30,16 @@ On `base_nextbot2` and `base_nextbot_player`, the methods a class is most likely
 override have a section each; the remaining methods are in tables with a full sentence
 each, not a section of their own.
 
+## Guides (2)
+
+Each is built round a complete example addon in the repository's `examples/` folder, and
+quotes its files; the check fails when a quoted listing no longer matches its file.
+
+| Page | Example | Tested |
+|---|---|---|
+| [Creating a player bot: a simple TTT bot](guides/ttt-bot.md) | `examples/nextbot2_ttt_bot/` | Its choice of whom to fight, under LuaJIT (11 tests). **Not yet run in game** |
+| [Creating an NPC: a haunted doll](guides/haunted-doll.md) | `examples/nextbot2_haunted_doll/` | Its rules, under LuaJIT (32 tests). **Not yet run in game**; its latency handling needs `net_fakelag` and two clients |
+
 ## Stub pages (20)
 
 | Page | |
@@ -59,9 +69,10 @@ each, not a section of their own.
 
 - **Examples have not been run in the game.** They are written against the source. Treat
   one as a sketch to check, and report one that does not work.
-- **Being removed.** `nextbot2.locomotion.path_delegate`, `nextbot2.locomotion.nav_route`
-  and the convars `nb2_walker_follow_engine` and `ns_bots_follow_engine` are being retired.
-  They are listed and marked, and not documented in depth.
+- **Being removed.** `nextbot2.locomotion.path_delegate`, `nextbot2.locomotion.nav_route`,
+  the convars `nb2_walker_follow_engine` and `ns_bots_follow_engine`, and the Lua-only
+  fallback for bot players on a server without the binary module are being retired. They
+  are listed and marked where the source still has them, and not documented in depth.
 - **"Not determined".** Where a page says something was not determined from the source, it
   was left unsaid instead of guessed. Where a stub says a description was "read from its
   name", the source has no comment on that export.
@@ -80,6 +91,8 @@ them with these pages:
 - for `nextbot2.engine`, every name in the Rust table that registers its functions;
 - for the console, every command and convar made with a literal name, and the keys of the
   command tables.
+
+It also holds every listing a guide quotes to the example file it is quoted from.
 
 It fails, listing each, when the source exports a name with no entry here, when an entry's
 name is no longer in the source, and when a module, entity or class has no page at all.

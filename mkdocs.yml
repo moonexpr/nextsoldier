@@ -53,6 +53,9 @@ nav:
       - The host a gamemode installs: getting-started/host.md
       - A first bot on base_nextbot2: getting-started/first-nextbot.md
       - A first bot player: getting-started/first-bot-player.md
+  - Guides:
+      - "Creating a player bot: a simple TTT bot": guides/ttt-bot.md
+      - "Creating an NPC: a haunted doll": guides/haunted-doll.md
   - NextBot2:
       - nextbot2/index.md
       - nextbot2.host: nextbot2/host.md

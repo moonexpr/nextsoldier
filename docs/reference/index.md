@@ -19,6 +19,8 @@ This reference is for addon and gamemode developers who know GLua and GMod's sto
 | Run bots on your own gamemode | [The host a gamemode installs](getting-started/host.md) |
 | Write an NPC | [A first bot on base_nextbot2](getting-started/first-nextbot.md) |
 | Write a bot that is a player | [A first bot player](getting-started/first-bot-player.md) |
+| Follow a complete worked example of a bot player | [Creating a player bot: a simple TTT bot](guides/ttt-bot.md) |
+| Follow a complete worked example of an NPC, with latency handled | [Creating an NPC: a haunted doll](guides/haunted-doll.md) |
 | Write a behaviour | [nextbot2.behavior.action](nextbot2/action.md) and [action_registry](nextbot2/action-registry.md) |
 
 ## How to read a page

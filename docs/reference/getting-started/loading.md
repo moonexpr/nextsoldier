@@ -44,7 +44,7 @@ Both are optional to *load*, but parts of the API need them.
 
 | Module | Publishes | Without it |
 |---|---|---|
-| `gmsv_nextbot2` | [`nextbot2.engine`](../nextbot2/engine.md), `player.CreateNextBot2`, a native `nextbot2.body.attention`, `nextbot2.locomotion.path_cost` | `base_nextbot2` entities refuse to spawn. Bot players still work: they are plain bot players whose root action is updated from Lua |
+| `gmsv_nextbot2` | [`nextbot2.engine`](../nextbot2/engine.md), `player.CreateNextBot2`, a native `nextbot2.body.attention`, `nextbot2.locomotion.path_cost` | `base_nextbot2` entities refuse to spawn, and bot players are not supported: the Lua-only fallback still in the source is being removed |
 | `gmsv_nextsoldier` | [`nextsoldier.engine`](../nextsoldier/engine.md) | Its native action kinds and path walkers are absent |
 
 `require` only runs where `util.IsBinaryModuleInstalled` says the module is there, so a
@@ -68,7 +68,8 @@ end
 ```
 
 `base_nextbot2` does this check itself in `ENT:Initialize` and removes a bot it cannot run,
-printing the reason. A bot player's input controller records it in `self.state.unbound`.
+printing the reason. A bot player's input controller records it in `self.state.unbound`; a
+bot player class should refuse to run when that is set.
 
 ## Load order inside your own addon
 

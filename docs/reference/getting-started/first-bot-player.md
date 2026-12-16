@@ -117,10 +117,12 @@ function BOT:OnSpawn (me)
 end
 ```
 
-**With and without the binary.** With `gmsv_nextbot2` bound, the bot is made by
-`player.CreateNextBot2` and the engine runs its actions. Without it, the bot is a plain bot
-player: its root action is started and updated from Lua, but `BOT:InitialAction` is not
-run, so the `Jumping` action above never starts. `self.state.unbound` holds the reason.
+**The binary module is required.** A bot player needs `gmsv_nextbot2` bound on the server:
+the engine runs its actions and walks it. The source still has a Lua-only fallback (a plain
+bot player whose root action is updated from Lua, `self.state.unbound` holding the reason),
+but it is being removed and runs neither `BOT:InitialAction` nor any path. Do not build on
+it: check `self.state.unbound` in `BOT:Initialize` and refuse to run, as the
+[TTT bot guide](../guides/ttt-bot.md#step-1-the-class) does.
 
 **Walking somewhere.** A path across the nav mesh is searched for and followed by the engine
 (`nextbot2.engine.ComputePath`, then `nextbot2.engine.Drive` with the path in its orders).
@@ -129,6 +131,7 @@ shows the calls.
 
 ## Next
 
+- [Creating a player bot: a simple TTT bot](../guides/ttt-bot.md): a complete worked example.
 - [nextbot2.player](../nextbot2/player.md): registering classes and making bots.
 - [base_nextbot_player](../nextbot2/base-nextbot-player.md): every method and hook of the class.
 - [nextbot2.player.usercmd](../nextbot2/usercmd.md): the user command's fields and buttons.

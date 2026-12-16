@@ -156,5 +156,6 @@ an exhausted bot is held to its walk.
 
 ## Next
 
+- [Creating an NPC: a haunted doll](../guides/haunted-doll.md): a complete worked example.
 - [base_nextbot2](../nextbot2/base-nextbot2.md): the whole entity.
 - [nextbot2.behavior.action](../nextbot2/action.md): writing actions.

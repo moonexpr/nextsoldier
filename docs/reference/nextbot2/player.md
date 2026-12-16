@@ -11,7 +11,13 @@ instance of its class, its **input controller**, and every method of an input co
 called `(inputController, me, ...)` where `me` is the player. Nothing is stored on the
 player entity.
 
-For a walkthrough, see [A first bot player](../getting-started/first-bot-player.md).
+For a walkthrough, see [A first bot player](../getting-started/first-bot-player.md), and for
+a complete example, [Creating a player bot: a simple TTT bot](../guides/ttt-bot.md).
+
+!!! note "Bot players need the binary module"
+    Where this page and [base_nextbot_player](base-nextbot-player.md) describe what happens
+    without `gmsv_nextbot2` (a plain bot player run from Lua, `state.unbound`), they describe
+    a fallback that is being removed. Treat the binary module as required.
 
 <!-- reference: module nextbot2.player lua/nextbot2/player.lua -->
 

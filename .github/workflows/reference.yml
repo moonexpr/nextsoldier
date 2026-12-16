@@ -13,6 +13,7 @@ on:
       - "docs/reference/**"
       - "mkdocs.yml"
       - "lua/**"
+      - "examples/**"
 
 permissions:
   contents: read
@@ -33,6 +34,11 @@ jobs:
           python-version: "3.12"
       - name: The check's own tests
         run: python .workbench/bin/test_reference_check.py
+      - name: The examples' rules
+        run: |
+          sudo apt-get install -y luajit
+          luajit tests/lua/haunted_doll_rules_test.lua
+          luajit tests/lua/ttt_bot_targets_test.lua
       - name: The reference against the source
         run: python .workbench/bin/reference_check.py
       - name: Install MkDocs Material
