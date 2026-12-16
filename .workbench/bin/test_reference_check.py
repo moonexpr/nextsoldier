@@ -50,6 +50,7 @@ local function Hidden () end
 LUA_ENTITY = '''\
 ENT.Base = "base_nextbot"
 ENT.Behavior = "NextBot2"
+ENT.Low, ENT.High = 1, 2
 
 function ENT:Initialize ()
 	self.inner = 1
@@ -141,7 +142,7 @@ class ExtractTest(unittest.TestCase):
 
     def test_methods_of_a_prefix(self):
         exports = rc.read_method_exports([LUA_ENTITY], "ENT")
-        self.assertEqual(exports.required, frozenset({"ENT.Base", "ENT.Behavior", "ENT.Initialize"}))
+        self.assertEqual(exports.required, frozenset({"ENT.Base", "ENT.Behavior", "ENT.Initialize", "ENT.Low", "ENT.High"}))
 
     def test_rust_table_names_one_table_only(self):
         exports = rc.read_rust_exports(RUST_TABLE, "FUNCTIONS")
@@ -206,6 +207,15 @@ class CheckTest(unittest.TestCase):
     def test_a_complete_page_passes(self):
         page = PAGE.replace("| Plain cell |", "| `HIGH` |")
         self.assertEqual(rc.check_reference(self.make_tree(page)), [])
+
+    def test_a_methods_section_may_show_its_prefix_under_another_name(self):
+        layout = self.make_tree(PAGE.replace("| Plain cell |", "| `HIGH` |") + """
+<!-- reference: methods path=Path lua/fixture/path.lua -->
+
+### `Path.SharedBudget ()`
+""")
+        (layout.root / "lua/fixture/path.lua").write_text("local path = {}\nfunction path.SharedBudget () end\n")
+        self.assertEqual([problem.render() for problem in rc.check_reference(layout)], [])
 
     def test_a_module_with_no_section_is_listed(self):
         layout = self.make_tree("# nothing\n")

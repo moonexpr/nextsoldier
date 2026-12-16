@@ -7,6 +7,7 @@
 #       a Lua file declaring module ("nextbot2.host"): its globals must each have an entry
 #   <!-- reference: methods ENT lua/entities/base_nextbot2 -->
 #       a file or folder whose `function ENT:Name` and `ENT.Name =` must each have an entry
+#       (`methods path=Path FILE`: the source's `path.Name`, shown and entered as `Path.Name`)
 #   <!-- reference: rust nextbot2.engine FUNCTIONS native/src/engine/binding.rs -->
 #       a Rust table `const FUNCTIONS: &[(&CStr, CFunction)]` whose names must each have one
 #   <!-- reference: console lua -->
@@ -44,7 +45,8 @@ MODULE_LINE = re.compile(r'^module\s*\(\s*"([^"]+)"')
 GLOBAL_FUNCTION = re.compile(r"^function\s+([A-Za-z_]\w*)\s*(\(.*?\))")
 MEMBER_FUNCTION = re.compile(r"^(\s*)function\s+([A-Za-z_]\w*)([.:])([A-Za-z_]\w*)\s*(\(.*?\))")
 GLOBAL_ASSIGNMENT = re.compile(r"^([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*)\s*=(?!=)")
-MEMBER_ASSIGNMENT = re.compile(r"^([A-Za-z_]\w*)\.([A-Za-z_]\w*)\s*=(?!=)")
+MEMBER = r"[A-Za-z_]\w*\.[A-Za-z_]\w*"
+MEMBER_ASSIGNMENT = re.compile(r"^(%s(?:\s*,\s*%s)*)\s*=(?!=)" % (MEMBER, MEMBER))
 COMMENT_LINE = re.compile(r"^\s*--\s?(.*)$")
 RUST_NAME = re.compile(r'c"([A-Za-z_]\w*)"')
 CONSOLE_NAME = re.compile(
@@ -168,8 +170,8 @@ def _read_lua_definitions(text, prefix=None):
             continue
         field = MEMBER_ASSIGNMENT.match(line)
         if field:
-            owner, name = field.groups()
-            definitions.append(Definition("%s.%s" % (owner, name), "%s.%s" % (owner, name), comment, owner == prefix))
+            for member in re.split(r"\s*,\s*", field.group(1)):
+                definitions.append(Definition(member, member, comment, member.split(".")[0] == prefix))
             continue
         if prefix is not None or not module:
             continue
@@ -293,10 +295,20 @@ def _read_section_exports(layout, section):
             raise ReferenceFault("%s: %s declares no module" % (section.page, path))
         return exports
     if section.kind == "methods":
-        return read_method_exports(_read_texts(source), section.args[0])
+        return read_method_exports(_read_texts(source), section.args[0].split("=")[0])
     if section.kind == "rust":
         return read_rust_exports(source.read_text(encoding="utf-8"), section.args[1])
     return read_console_exports(_read_texts(source))
+
+
+def _source_name(section, name):
+    """An entry's name as the source has it: a methods section written `source=shown` (the
+    local `path` published as the global `Path`) shows the prefix its readers call it by."""
+    if section.kind == "methods" and "=" in section.args[0]:
+        source, shown = section.args[0].split("=", 1)
+        if name.startswith(shown + "."):
+            return source + name[len(shown):]
+    return name
 
 
 def _compare_section(layout, section):
@@ -307,7 +319,7 @@ def _compare_section(layout, section):
     problems = []
     if section.kind == "module" and exports.module != section.args[0]:
         problems.append(Problem(section.page, "section says %s but %s is module %s" % (section.args[0], path, exports.module)))
-    documented = {entry.name for entry in section.entries}
+    documented = {_source_name(section, entry.name) for entry in section.entries}
     for name in sorted(exports.required - documented):
         problems.append(Problem(where, "`%s` is exported by %s but has no entry" % (name, path)))
     for name in sorted(documented - exports.required - exports.allowed):
