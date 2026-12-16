@@ -25,7 +25,7 @@ use crate::nb_intention::main_nextbotplayer::{
     self, create_next_bot2, release_soldier, Head, Soldier,
 };
 use crate::nb_intention::outcome::{Made, Outcome, Reason};
-use crate::nb_locomotion::group;
+use crate::nb_locomotion::{group, path_follow};
 use foundation::lua::{
     api, push_str, set_function, string_at, CFunction, GLOBALSINDEX, L, TFUNCTION, TTABLE,
 };
@@ -2546,12 +2546,16 @@ unsafe fn bind(l: L) -> Result<Binding, String> {
         crate::memory::area_layout::read(&image),
     );
     let path_compute = crate::nb_locomotion::path_compute::read(&image);
+    let path_type = path_compute.as_ref().map(|layout| layout.path_type);
+    let path_held = path_type
+        .map_err(Clone::clone)
+        .and_then(|path_type| path_follow::layout_held(&image, path_type).map(|()| path_type));
     crate::nb_player::follow_bind::set_update(
-        path_compute
-            .as_ref()
-            .map_err(Clone::clone)
-            .and_then(|layout| crate::nb_locomotion::path_follow::read(&image, layout.path_type)),
+        path_held
+            .clone()
+            .and_then(|path_type| path_follow::read(&image, path_type)),
     );
+    crate::nb_locomotion::path_fit_bind::set_layout(path_held.map(|_| ()));
     crate::nb_locomotion::path_compute_bind::set_layout(base as usize, path_compute);
     Ok(Binding {
         lua: l,

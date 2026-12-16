@@ -12,7 +12,7 @@
 //! removal), and an address the table no longer holds is never called.
 //!
 //! Where a PathFollower's `Update` is in its vtable is read from GMod's own `Path:Update`
-//! (`path_follow`): win64 only, so a path is refused on linux64, saying so.
+//! (`path_follow`). A server whose binary no longer holds it as read follows no path, saying so.
 
 use crate::debug::timers::{Span, TIMERS};
 use crate::engine::binding;

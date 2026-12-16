@@ -9,8 +9,8 @@
 //! (`IsEntityTraversable`: a door, a brush that is not always solid). A trace that stops at one
 //! is made again past it, so a shut door hides no jamb.
 //!
-//! win64 only: linux64's layout of a path is not checked against its binary, and a path there is
-//! left as the engine laid it (`engine.FitPathRefused` says so).
+//! Where the running server's paths do not lie as the layout has them (`path_follow::layout_held`),
+//! a path is left as the engine laid it, and `engine.ComputePath`'s second answer says why.
 
 use crate::engine::trace::{Ray, Trace};
 use crate::engine::{binding, eye_position};
@@ -20,6 +20,7 @@ use crate::nb_locomotion::path_segments;
 use crate::nb_player::actors::Kind;
 use crate::nb_player::actors_bind::player_component;
 use crate::nb_player::measures::Measures;
+use std::sync::OnceLock;
 
 /// `FL_CLIENT | FL_NPC` of an entity's `m_fFlags`: a player or an NPC, which walks about.
 const FL_WALKS_ABOUT: u32 = (1 << 8) | (1 << 14);
@@ -35,9 +36,21 @@ const LANDING_SLACK: f32 = 24.0;
 /// the body's own hull starts in the wall.
 const FLOOR_PROBE: f32 = 8.0;
 
-/// Why paths are not fitted in this build, if they are not.
-pub(crate) fn refused() -> Option<&'static str> {
-    cfg!(engine = "linux64").then_some("a path's layout is not checked against linux64's server")
+/// Whether the running server's paths lie as the layout has them, or why not.
+static LAYOUT: OnceLock<Result<(), String>> = OnceLock::new();
+
+/// The binding's word on a path's layout (`path_follow::layout_held` over the running server).
+pub(crate) fn set_layout(held: Result<(), String>) {
+    let _ = LAYOUT.set(held);
+}
+
+/// Why paths are not fitted on this server, if they are not.
+fn refused() -> Option<String> {
+    match LAYOUT.get() {
+        Some(Ok(())) => None,
+        Some(Err(why)) => Some(format!("a path's layout is not as read: {why}")),
+        None => Some("the engine is not bound".to_owned()),
+    }
 }
 
 /// A bot player's body in the engine's world: what `path_fit` asks of it.
@@ -139,7 +152,7 @@ pub(crate) unsafe fn fit(
     measures: Measures,
 ) -> Result<usize, String> {
     if let Some(why) = refused() {
-        return Err(why.to_owned());
+        return Err(why);
     }
     let b = binding();
     let traversable = locomotion_slot("IsEntityTraversable")

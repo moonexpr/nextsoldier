@@ -275,6 +275,8 @@ mod tests {
         assert!(why.contains("IVision"), "{why}");
     }
 
+    /// win64's addresses, of its server.dll.
+    #[cfg(not(engine = "linux64"))]
     #[test]
     fn test_read_the_servers_binary_has_the_components() {
         let Ok(home) = std::env::var("HOME") else {
