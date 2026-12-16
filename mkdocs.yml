@@ -29,6 +29,11 @@ theme:
         icon: material/weather-sunny
         name: Switch to light mode
 
+# A link to a heading that does not exist fails a strict build, as a link to a missing page does.
+validation:
+  links:
+    anchors: warn
+
 markdown_extensions:
   - admonition
   - attr_list
