@@ -217,6 +217,27 @@ class CheckTest(unittest.TestCase):
         (layout.root / "lua/fixture/path.lua").write_text("local path = {}\nfunction path.SharedBudget () end\n")
         self.assertEqual([problem.render() for problem in rc.check_reference(layout)], [])
 
+    def test_a_quote_that_matches_its_file_passes_and_one_that_strays_is_listed(self):
+        quoted = "function Install (host)\n\tcurrent = host\n\treturn current\nend\n"
+        guide = "# A guide\n\n<!-- reference: quote lua/fixture/host.lua -->\n\n```lua\n%s```\n"
+        layout = self.make_tree(PAGE.replace("| Plain cell |", "| `HIGH` |"))
+        (layout.pages / "guide.md").write_text(guide % quoted)
+        self.assertEqual(rc.check_reference(layout), [])
+        (layout.pages / "guide.md").write_text(guide % quoted.replace("return current", "return host"))
+        self.assertEqual(
+            [problem.render() for problem in rc.check_reference(layout)],
+            ["docs/reference/guide.md:5: the quoted code is not in lua/fixture/host.lua as it is written there"],
+        )
+
+    def test_a_quote_marker_with_no_code_block_after_it_is_refused(self):
+        with self.assertRaises(rc.ReferenceFault):
+            rc.read_page_quotes("g.md", "<!-- reference: quote a.lua -->\n\nNo code follows.\n")
+
+    def test_a_quote_marker_leaves_the_section_it_is_in_open(self):
+        page = PAGE.replace("### `fixture.host.Install (host)`", "<!-- reference: quote lua/fixture/host.lua -->\n\n```lua\nStray = 1\n```\n\n### `fixture.host.Install (host)`")
+        names = [entry.name for entry in rc.read_page_sections("host.md", page)[0].entries]
+        self.assertIn("Install", names)
+
     def test_a_module_with_no_section_is_listed(self):
         layout = self.make_tree("# nothing\n")
         self.assertEqual(

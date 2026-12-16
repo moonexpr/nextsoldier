@@ -13,6 +13,9 @@
 #   <!-- reference: console lua -->
 #       the console commands and convars made under a folder: those named by a literal, and
 #       the keys of a COMMANDS table a file registers in a loop
+#   <!-- reference: quote examples/nextbot2_haunted_doll/lua/haunted_doll/rules.lua -->
+#       the fenced code block that follows is quoted from that file: whole lines, as they are
+#       written there, in one run. It opens and closes no section
 #   <!-- reference: none -->
 #       ends a section: what follows is checked against nothing
 #
@@ -33,13 +36,15 @@ from pathlib import Path
 from typing import Iterable, List, Optional, Sequence, Tuple
 
 __all__ = [
-    "Definition", "Entry", "Exports", "Layout", "Problem", "ReferenceFault", "Section",
+    "Definition", "Entry", "Exports", "Layout", "Problem", "Quote", "ReferenceFault", "Section",
     "check_reference", "parse_entry_name", "read_console_exports", "read_method_exports",
-    "read_module_exports", "read_page_sections", "read_rust_exports", "render_method_skeleton",
+    "read_module_exports", "read_page_quotes", "read_page_sections", "read_rust_exports", "render_method_skeleton",
     "render_module_skeleton",
 ]
 
 KINDS = {"module": 2, "methods": 2, "rust": 3, "console": 1, "none": 0}
+QUOTE = "quote"
+FENCE = re.compile(r"^(\s*)```")
 
 MODULE_LINE = re.compile(r'^module\s*\(\s*"([^"]+)"')
 GLOBAL_FUNCTION = re.compile(r"^function\s+([A-Za-z_]\w*)\s*(\(.*?\))")
@@ -249,8 +254,10 @@ def read_page_sections(page, text):
     for number, line in enumerate(text.splitlines(), 1):
         marker = MARKER.match(line)
         if marker:
-            close_section()
             words = marker.group(1).split()
+            if words and words[0] == QUOTE:
+                continue
+            close_section()
             if not words or words[0] not in KINDS or len(words) - 1 != KINDS[words[0]]:
                 raise ReferenceFault("%s:%d: not a reference marker: %s" % (page, number, line.strip()))
             kind, args, entries = words[0], tuple(words[1:]), []
@@ -271,6 +278,49 @@ def read_page_sections(page, text):
                 entries.append(Entry(name, number))
     close_section()
     return sections
+
+
+@dataclass(frozen=True)
+class Quote:
+    """A code block a page quotes from a file of the repository."""
+    page: str
+    line: int
+    path: str
+    code: str
+
+
+def read_page_quotes(page, text):
+    """A page's quotes: each `quote FILE` marker with the fenced code block that follows it."""
+    quotes = []
+    lines = text.splitlines()
+    for index, line in enumerate(lines):
+        marker = MARKER.match(line)
+        words = marker.group(1).split() if marker else []
+        if not words or words[0] != QUOTE:
+            continue
+        if len(words) != 2:
+            raise ReferenceFault("%s:%d: a quote names one file: %s" % (page, index + 1, line.strip()))
+        start = index + 1
+        while start < len(lines) and not lines[start].strip():
+            start += 1
+        if start >= len(lines) or not FENCE.match(lines[start]):
+            raise ReferenceFault("%s:%d: no code block follows the quote of %s" % (page, index + 1, words[1]))
+        end = start + 1
+        while end < len(lines) and not FENCE.match(lines[end]):
+            end += 1
+        quotes.append(Quote(page, start + 1, words[1], "\n".join(lines[start + 1:end]) + "\n"))
+    return quotes
+
+
+def _compare_quote(layout, quote):
+    source = layout.root / quote.path
+    if not source.is_file():
+        return [Problem("%s:%d" % (quote.page, quote.line), "quotes %s, which is no file" % quote.path)]
+    text = "\n" + source.read_text(encoding="utf-8")
+    if "\n" + quote.code in text:
+        return []
+    return [Problem("%s:%d" % (quote.page, quote.line),
+                    "the quoted code is not in %s as it is written there" % quote.path)]
 
 
 def _list_lua_files(path):
@@ -351,10 +401,14 @@ def _find_uncovered(layout, sections):
 
 def check_reference(layout):
     """Every problem between the pages and the source, none when they agree."""
-    sections = []
+    sections, quotes = [], []
     for page in sorted(layout.pages.rglob("*.md")):
-        sections.extend(read_page_sections(_relative(layout, page), page.read_text(encoding="utf-8")))
+        text = page.read_text(encoding="utf-8")
+        sections.extend(read_page_sections(_relative(layout, page), text))
+        quotes.extend(read_page_quotes(_relative(layout, page), text))
     problems = []
+    for quote in quotes:
+        problems.extend(_compare_quote(layout, quote))
     seen = {}
     for section in sections:
         key = (section.kind, section.args)
