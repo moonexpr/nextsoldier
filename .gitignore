@@ -6,3 +6,4 @@ native/target/
 
 # the API reference, built (mkdocs build)
 site/
+__pycache__/
