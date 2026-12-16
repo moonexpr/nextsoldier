@@ -1003,8 +1003,8 @@ unsafe extern "C-unwind" fn compute_path(l: L) -> c_int {
     let found = TIMERS.time(Span::Search, || {
         gmod::search(l, engine, path, bot, goal, &mut cost)
     });
-    // a build whose search does not lay the path to fit (linux64's) says why here: the fit
-    // refuses there before it reads anything of the path
+    // where the search itself does not lay the path to fit (linux64's, GMod's whole method), it
+    // is laid here
     fit_path(path, &mut cost);
     if let Some(error) = cost.error {
         raise_where(l, format!("ComputePath: {error}"));

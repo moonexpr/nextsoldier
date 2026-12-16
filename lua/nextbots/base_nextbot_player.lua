@@ -161,8 +161,8 @@ end
 
 -- Its profile first, which the class has its say over (OnProfile); then its state, its actors and
 -- last its root in the engine's Behavior, which hands its actions the player. A class with more
--- calls this through, then builds its own. Without the binary its root is run from Lua
--- (UpdateUnbound), and state.unbound says why.
+-- calls this through, then builds its own. The engine is bound: no bot player is made where it is
+-- not (nextbot2.player.Refused).
 function BOT:Initialize (me)
 	local engine = Player.current.Engine
 	self:SetupProfile (me)
@@ -171,29 +171,10 @@ function BOT:Initialize (me)
 	self:Reset (me)
 	self:ActorComponents (me, engine)
 	local root = self:RootAction (me)
-	if engine.Insert then
-		if root then engine.Insert (me, root, me) end
-		local legs = self:LegsAction (me)
-		if legs then engine.InsertGroup (me, legs, me) end
-		self.state.debug = Action.DebugNpc (me, engine.Stack, engine.GroupStack)
-	else
-		self.state.unbound = engine.refused or "nextbot2.engine is not bound"
-		self.state.root = root and { action = root }
-	end
-end
-
--- Unbound, its root is started at its first tick and updated each one after with the time
--- since, as the engine would (an InitialAction, the engine's, is not run); bound, the engine
--- runs it.
-function BOT:UpdateUnbound (me, now)
-	local root = self.state.root
-	if not root then return end
-	if not root.at then
-		if root.action.OnStart then root.action:OnStart (me) end
-	else
-		root.action:Update (me, now - root.at)
-	end
-	root.at = now
+	if root then engine.Insert (me, root, me) end
+	local legs = self:LegsAction (me)
+	if legs then engine.InsertGroup (me, legs, me) end
+	self.state.debug = Action.DebugNpc (me, engine.Stack, engine.GroupStack)
 end
 
 -- Its components answer the engine from its actors, each the input controller's own (its
@@ -301,7 +282,7 @@ end
 -- Removed: what its root holds ends now, while it is whole. The binary's own EntityRemoved may
 -- have let its tree go already, and then there is nothing to end.
 function BOT:OnRemove (me)
-	if not self.state.unbound then pcall (Player.current.Engine.End, me) end
+	pcall (Player.current.Engine.End, me)
 end
 
 -------------------------------------------------------------------------------

@@ -15,10 +15,6 @@
 -- answers true. A class with actors of its own returns them from its Actor(me, kind), extending
 -- these (setmetatable(own, { __index = Actors.Body })).
 local Player = nextbot2.player
--- base_nextbot2's locomotion model, whose rules a bot player steers by as base_nextbot2's own
--- bodies do: a server's alone (no client walks a bot).
-local Model = include ("entities/base_nextbot2/locomotion/sv_model.lua")
-local G, setmetatable = _G, setmetatable
 module ("nextbot2.player.actors")
 
 -- How the engine's components go: ILocomotion.
@@ -51,30 +47,6 @@ function Locomotion:GetWalkSpeed (ply) return self.inputController.LocomotionDef
 function Locomotion:GetStepHeight (ply) return self.inputController.LocomotionDefaults.StepHeight end
 function Locomotion:GetMaxJumpHeight (ply) return self.inputController.LocomotionDefaults.MaxJumpHeight end
 function Locomotion:GetDeathDropHeight (ply) return self.inputController.LocomotionDefaults.DeathDropHeight end
-
--- Steering along a route by the locomotion model (base_nextbot2's Steering), kept a bot, its
--- traces the realm's against its hull: what a path delegate's walker asks of it
--- (nextbot2.locomotion.path_delegate). Not the engine's: no actor call reaches these.
-local steerings = setmetatable ({}, { __mode = "k" })
-local function Hull (ply) return ply:GetHull () end
-
-function Locomotion:Steering (ply)
-	local steering = steerings [ply]
-	if not steering then
-		steering = Model.Steering ({ util = G.util, Vector = G.Vector, mask = G.MASK_PLAYERSOLID }, ply, Hull)
-		steerings [ply] = steering
-	end
-	return steering
-end
-
--- The point it makes for from pos, its route's next being point, and whether it is stepping off
--- a drop: off the drop's ledge, else off a jamb.
-function Locomotion:Steer (ply, pos, point) return self:Steering (ply):Steer (pos, point) end
-
--- Its route with each point it cannot stand on moved to where it can (going: as StandOnRoute's),
--- and with each turn rounded until clear(a, b) says its body passes.
-function Locomotion:StandOnRoute (ply, points, going) return self:Steering (ply):StandOnRoute (points, going) end
-function Locomotion:RoundCorners (ply, points, clear) return Model.RoundCorners (points, clear) end
 
 -- Its head, posture and hull: IBody.
 Body = {}

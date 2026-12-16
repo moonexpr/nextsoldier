@@ -24,6 +24,10 @@ pub(crate) mod path_cost_bind;
 pub mod path_fit;
 #[cfg(engine_bound)]
 pub(crate) mod path_fit_bind;
+#[cfg(not(engine = "linux64"))]
+pub mod path_follow;
+#[cfg(engine = "linux64")]
+#[path = "path_follow_linux64.rs"]
 pub mod path_follow;
 pub(crate) mod path_pricer_bind;
 pub mod path_pricers;

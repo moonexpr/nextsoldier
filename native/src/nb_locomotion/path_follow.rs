@@ -8,7 +8,7 @@
 //!
 //! So the engine's method takes any INextBot, a bot player's as well as a CLuaNextBot's, and what
 //! calls it natively (`nb_player::follow_bind`) goes through the same slot. That is MSVC's build:
-//! GCC's is not read, and what needs the slot is refused there.
+//! `path_follow_linux64` reads GCC's.
 
 use crate::memory::image::Image;
 
@@ -42,9 +42,6 @@ pub fn update_offset(code: &[u8]) -> Result<usize, String> {
 /// The offset as the binary has it, or what it no longer holds. `path_type` is the
 /// PathFollower's type as `path_compute` read it: the method must ask for the same.
 pub fn read(image: &Image, path_type: usize) -> Result<usize, String> {
-    if cfg!(engine = "linux64") {
-        return Err("Path:Update is not read from linux64's server".into());
-    }
     let entry = image.lua_method("Update").ok_or("no Lua method Update")?;
     let code = image
         .code(entry, METHOD_LENGTH)
@@ -53,6 +50,12 @@ pub fn read(image: &Image, path_type: usize) -> Result<usize, String> {
         return Err("the Lua method Update is not a PathFollower's".into());
     }
     update_offset(code)
+}
+
+/// Whether the binary's paths lie as `layout.toml`'s [path] has them. Nothing of MSVC's build is
+/// read for it: the layout was made from that build, and `path_segments` holds each path to it.
+pub fn layout_held(_image: &Image, _path_type: usize) -> Result<(), String> {
+    Ok(())
 }
 
 #[cfg(test)]

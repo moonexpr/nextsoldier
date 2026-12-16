@@ -1,22 +1,14 @@
 -- nextbot_walker: the bot player any gamemode can put in the game (a CLuaNextBotPlayer, on
--- base_nextbot_player), which walks where it is sent: by the engine's own follower where the
--- binary drives it (below), else by a route planned over the nav mesh in Lua
--- (nextbot2.locomotion.nav_route), followed by its path delegate
--- (nextbot2.locomotion.path_delegate) and walked by the keys its locomotion presses
--- (base_nextbot_player's ComposeUserCmd), where it climbs no higher than a stair step (it does
--- not jump) and falls no further than its profile's death drop.
+-- base_nextbot_player), which walks where it is sent, by the engine: its path searched for by
+-- NextBot2's native search and laid where its body fits (engine.ComputePath's spec.fit), followed
+-- by the engine's own PathFollower (engine.Drive's orders.path), its keys made natively. Nothing
+-- of the walk runs in Lua: no route planned, no steering, no command composed; WalkStatus reads
+-- how its path stands when it is asked.
 --
---   inputController:WalkTo(me, goal) -> its route's points, or nil (WalkStatus UNREACHABLE)
---   inputController:WalkStatus(me) -> MOVING, REACHED, STUCK (path_delegate's), UNREACHABLE, or
---     nil (sent nowhere, or its walk ended by a death or a new life)
+--   inputController:WalkTo(me, goal) -> its path's points, or nil (WalkStatus UNREACHABLE)
+--   inputController:WalkStatus(me) -> MOVING, REACHED, STUCK, UNREACHABLE, or nil (sent nowhere,
+--     or its walk ended by a death or a new life)
 -- where inputController is the bot's (nextbot2.player.InputController(me)) and me the player.
---
--- With nb2_walker_follow_engine on, as it is unless turned off, where the binary drives bot
--- players, its walks are the engine's: its path searched for by NextBot2's native search and laid
--- where its body fits (engine.ComputePath's spec.fit), followed by the engine's own PathFollower
--- (engine.Drive's orders.path), its keys made natively. Nothing of the walk runs in Lua: no route
--- planned, no path delegate, no steering, no command composed; WalkStatus reads how its path
--- stands when it is asked.
 --
 -- Its file is a folder of init.lua alone in NextBot2's nextbots/: the server's, no client has it.
 -- Its constants are its class's fields (nextbot2.player.Get("nextbot_walker").UNREACHABLE).
@@ -26,130 +18,27 @@
 --   nb2_walker_add [name]       a walker in the game
 --   nb2_walker_goto [x y z]     every walker sent to the point, else where its caller looks
 local Player = nextbot2.player
-local Registry = action_registry
-local PathDelegate = nextbot2.locomotion.path_delegate
-local Route = nextbot2.locomotion.nav_route
-local NavmeshPort = nextbot2.world.navmesh_port
 local G, ipairs, pairs, tonumber = _G, ipairs, pairs, tonumber
 
--- Its class's name, and its root's.
+-- Its class's name.
 local NAME = "nextbot_walker"
-local ROOT_NAME = "NextBotWalker"
-BOT.NAME, BOT.ROOT_NAME = NAME, ROOT_NAME
+BOT.NAME = NAME
 
--- No route to where it was sent.
-local UNREACHABLE = "unreachable"
-BOT.UNREACHABLE = UNREACHABLE
+-- How a walk stands (WalkStatus): under way, at its goal, let go of short of it, and no path to
+-- where it was sent.
+local MOVING, REACHED, STUCK, UNREACHABLE = "moving", "reached", "stuck", "unreachable"
+BOT.MOVING, BOT.REACHED, BOT.STUCK, BOT.UNREACHABLE = MOVING, REACHED, STUCK, UNREACHABLE
 
--- How far below a straight walk's line the floor is looked for under it.
-local FOOTING_DROP = 64
-BOT.FOOTING_DROP = FOOTING_DROP
-
--- How far from a point the mesh's area under it is looked for (navmesh.GetNearestNavArea's).
-local AREA_REACH = 200
-BOT.AREA_REACH = AREA_REACH
-
--- Its walks by the engine's follower: the switch, and how near its goal a path let go is a walk
--- reached (across the ground, and in height).
-local FOLLOW_ENGINE_CONVAR, FOLLOW_ENGINE_DEFAULT = "nb2_walker_follow_engine", "1"
-BOT.FOLLOW_ENGINE_CONVAR, BOT.FOLLOW_ENGINE_DEFAULT = FOLLOW_ENGINE_CONVAR, FOLLOW_ENGINE_DEFAULT
+-- How near its goal a path let go of is a walk reached (across the ground, and in height).
 local FOLLOW_ARRIVE_RANGE, FOLLOW_ARRIVE_HEIGHT = 64, 80
 BOT.FOLLOW_ARRIVE_RANGE, BOT.FOLLOW_ARRIVE_HEIGHT = FOLLOW_ARRIVE_RANGE, FOLLOW_ARRIVE_HEIGHT
 -- How its drive pans its eyes along its way: it aims at nothing.
 local DRIVE_PAN = { frequency = 2, damping = 1, pursuit = 1 }
-local followEngine = G.CreateConVar and G.CreateConVar (
-	FOLLOW_ENGINE_CONVAR,
-	FOLLOW_ENGINE_DEFAULT,
-	G.FCVAR_NONE or 0,
-	"nextbot_walker's walks by the engine's PathFollower (1), or by its path delegate in Lua (0)",
-	0,
-	1
-)
 
 BOT.Base = Player.ROOT_CLASS
-BOT.Behavior = ROOT_NAME
-
--------------------------------------------------------------------------------
--- Its root: base_nextbot_player's, then a tick of its walk.
-
-local Base = Registry.Get ("NextBotPlayer")
-local Root = Registry.Register (ROOT_NAME, {}, "NextBotPlayer")
-BOT.ROOT = Root
-
-function Root:Update (me, interval)
-	Base.Update (self, me, interval)
-	local inputController = Player.InputController (me)
-	if inputController:IsAlive (me) then inputController:UpdateWalk (me, Player.current.Now ()) end
-	return self:Continue ()
-end
 
 -------------------------------------------------------------------------------
 -- Its walk
-
--- The nav mesh as nav_route's port: GMod's navmesh, on the server (nextbot2.world.navmesh_port).
-function BOT:NavMesh (me)
-	return NavmeshPort.MeshPort (G.navmesh, G.Vector, AREA_REACH)
-end
-
--- Whether a straight walk from `from` to `to` is clear for its hull, lifted a step, with a floor
--- all along it (path_delegate's Footing).
-function BOT:WalkClear (me, from, to)
-	local util, Vector = G.util, G.Vector
-	local step = self.LocomotionDefaults.StepHeight
-	local up = Vector (0, 0, step)
-	local mins, maxs = me:GetHull ()
-	local hull = util.TraceHull (
-		{
-			start = Vector (from.x, from.y, from.z) + up,
-			endpos = Vector (to.x, to.y, to.z) + up,
-			mins = mins,
-			maxs = maxs - up,
-			mask = G.MASK_PLAYERSOLID,
-			filter = me
-		}
-	)
-	if hull.Hit then return false end
-	for _, p in ipairs (PathDelegate.Footing (from, to)) do
-		local floor = util.TraceLine (
-			{
-				start = Vector (p.x, p.y, p.z + step),
-				endpos = Vector (p.x, p.y, p.z - FOOTING_DROP),
-				mask = G.MASK_PLAYERSOLID,
-				filter = me
-			}
-		)
-		if not floor.Hit then return false end
-	end
-	return true
-end
-
--- The point it makes for on its way from pos to point: its locomotion's steering.
-function BOT:WalkSteer (me, pos, point)
-	local way = self:ActorOf (me, "locomotion"):Steer (me, pos, point)
-	return way
-end
-
--- What its path delegate asks of it: the player's position, its input controller's walk and its locomotion.
-function BOT:PathWalker (me)
-	local inputController = self
-	return
-	{
-		Position = function () return me:GetPos () end,
-		Clear = function (_, from, to) return inputController:WalkClear (me, from, to) end,
-		Steer = function (_, pos, point) return inputController:WalkSteer (me, pos, point) end,
-		Approach = function (_, point) inputController:ActorOf (me, "locomotion"):Approach (me, point) end
-	}
-end
-
--------------------------------------------------------------------------------
--- Its walks by the engine's follower
-
--- Whether its walks are the engine's: the switch on, and the binary driving it.
-function BOT:FollowsEngine (me)
-	local engine = Player.current.Engine
-	return followEngine ~= nil and followEngine:GetBool () and not self.state.unbound
-		and engine.Drive ~= nil and engine.ComputePath ~= nil and engine.DrivePathRefused == nil
-end
 
 -- A path follower for its walks: NextBot2's, calibrated to follow.
 function BOT:NewPath (me) return G.Path ("follow") end
@@ -171,7 +60,7 @@ function BOT:FollowTo (me, goal)
 	local state, engine, profile = self.state, Player.current.Engine, self.LocomotionDefaults
 	local measures = self:BodyMeasures (me)
 	local path = state.followPath or self:NewPath (me)
-	state.followPath, state.walk, state.loco.goal = path, nil, nil
+	state.followPath, state.loco.goal = path, nil
 	engine.Body (me, measures)
 	local found = engine.ComputePath (
 		path,
@@ -213,11 +102,11 @@ end
 -- where it stands at its goal, else stuck.
 function BOT:FollowStatus (me)
 	local follow = self.state.follow
-	if follow.path:IsValid () then return PathDelegate.MOVING end
+	if follow.path:IsValid () then return MOVING end
 	local pos, goal = me:GetPos (), follow.goal
 	local across = math.sqrt ((pos.x - goal.x) ^ 2 + (pos.y - goal.y) ^ 2)
 	local there = across <= FOLLOW_ARRIVE_RANGE and math.abs (pos.z - goal.z) <= FOLLOW_ARRIVE_HEIGHT
-	return there and PathDelegate.REACHED or PathDelegate.STUCK
+	return there and REACHED or STUCK
 end
 
 -- While the engine's follower walks it, its keys are its drive's: no command is composed.
@@ -226,40 +115,17 @@ function BOT:StartCommand (me, cmd)
 	return Player.Get (Player.ROOT_CLASS).StartCommand (self, me, cmd)
 end
 
-function BOT:WalkTo (me, goal)
-	if self:FollowsEngine (me) then return self:FollowTo (me, goal) end
-	self:StopFollowing (me)
-	local state, profile = self.state, self.LocomotionDefaults
-	local limits = { climb = profile.StepHeight, drop = profile.DeathDropHeight }
-	local points = Route.Plan (self:NavMesh (me), me:GetPos (), goal, limits)
-	state.loco.goal = nil
-	if not points then
-		state.walk, state.walked = nil, UNREACHABLE
-		return nil
-	end
-	state.walk, state.walked = PathDelegate.New (points, self:PathWalker (me)), PathDelegate.MOVING
-	return points
-end
+function BOT:WalkTo (me, goal) return self:FollowTo (me, goal) end
 
 function BOT:WalkStatus (me)
 	if self.state.follow then return self:FollowStatus (me) end
 	return self.state.walked
 end
 
--- A tick of its walk: over (reached or stuck), it stops.
-function BOT:UpdateWalk (me, now)
-	local state = self.state
-	local walk = state.walk
-	if not walk then return end
-	local status = walk:Update (now)
-	state.walked = status
-	if status ~= PathDelegate.MOVING then state.walk, state.loco.goal = nil, nil end
-end
-
--- A death, or a new life, ends its walk, the engine's follower's too.
+-- A death, or a new life, ends its walk.
 local function Halt (inputController, me)
 	inputController:StopFollowing (me)
-	inputController.state.walk, inputController.state.walked = nil, nil
+	inputController.state.walked = nil
 end
 
 function BOT:OnDeath (me, dmg) Halt (self, me) end
@@ -285,9 +151,9 @@ BOT.COMMANDS = COMMANDS
 
 function COMMANDS.nb2_walker_add (ply, args, tell)
 	local name = args [1] or ("Walker " .. (#Walkers () + 1))
-	local bot = Player.Create (NAME, name)
+	local bot, why = Player.Create (NAME, name)
 	if not bot then
-		tell (ply, "nb2_walker_add: the game made no player (no slot free)")
+		tell (ply, "nb2_walker_add: " .. why)
 		return
 	end
 	tell (ply, "nb2_walker_add: " .. bot:Nick () .. " is in the game")

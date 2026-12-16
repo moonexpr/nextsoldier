@@ -223,8 +223,9 @@ under plain LuaJIT from the repository root: `luajit tests/lua/components_test.l
   by a test to those `actor.rs` reads from the binary. Its `ILocomotion` answers too:
   the class's slot order (103 slots under MSVC, the SDK's 102 and GMod's one extra) is read
   from the binary and held by a test on both engines. On linux64 a plain bot player's three
-  components have answered from Lua on a live server (the smoke run); no
-  CLuaNextBotPlayer with its own intention has run on one yet ([ARCHITECTURE §1.1](docs/ARCHITECTURE.md#11-adopting-the-cluanextbotplayer)).
+  components have answered from Lua on a live server (the smoke run), and CLuaNextBotPlayers
+  with their own intentions have fought an 8v8 war on one, walked by the engine's
+  `PathFollower` as on win64 ([ARCHITECTURE §1.1](docs/ARCHITECTURE.md#11-adopting-the-cluanextbotplayer)).
 - On linux64 a NextBot's vision and body bind (`engine.Components`, `NextBotVision`,
   `NextBotBody`, a bot player's `"locomotion"`, `"body"` and `"vision"` actors), and a flyer's
   physics (`engine.AdoptFlight`'s reads of and pushes on `vphysics.so`'s `CPhysicsObject`, held

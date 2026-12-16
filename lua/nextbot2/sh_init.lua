@@ -19,125 +19,123 @@ nextbot2 = nextbot2 or {}
 -- gmsv_nextbot2 publishes nextbot2.engine, nextbot2.body.attention,
 -- nextbot2.locomotion.path_cost and player.CreateNextBot2 itself, and the interface the binaries
 -- adding kinds to it read (NextSoldier's, which Lua requires after this).
-if SERVER and util.IsBinaryModuleInstalled("nextbot2") then require("nextbot2") end
+if SERVER and util.IsBinaryModuleInstalled ("nextbot2") then require ("nextbot2") end
 
 -- The actions a NextBot's engine runs, registered by name as player classes are
 -- (base_nextbot2's ENT.Behavior and ENT.Legs): a global, before the action contract
 -- registers its root. The server's alone: no client runs a bot's actions.
-if not CLIENT then require("action_registry") end
+if not CLIENT then require ("action_registry") end
 
 -- The live bots on this base, which others' noises reach; and, read through its metatable so
 -- it is no key among them, ACTIVE_TARGET: how many agents active at once NextBot2 is built and
 -- measured for, the reference its per-agent budgets are set against (docs/PERFORMANCE.md §3.2).
 -- Nothing is refused past it.
-nextbot2.bots = nextbot2.bots or setmetatable({}, { __mode = "k", __index = { ACTIVE_TARGET = 32 } })
+nextbot2.bots = nextbot2.bots or setmetatable ({}, { __mode = "k", __index = { ACTIVE_TARGET = 32 } })
 
 -- A file clients run too: only what a client's own files read (it draws bots, hears their steps,
 -- shows the nb2_* view), since clients simulate no bot's input controller and what is sent them can be read
 -- and tampered with there (tests/nextbot2_client_files_test.lua holds the list).
-local function Load(path)
-	if SERVER then AddCSLuaFile(path) end
-	include(path)
+local function Load (path)
+	if SERVER then AddCSLuaFile (path) end
+	include (path)
 end
 
 -- A file only the server runs: not sent to clients, nor run on one (a harness outside GMod,
 -- neither realm, runs it as the server does).
-local function LoadServer(path)
-	if not CLIENT then include(path) end
+local function LoadServer (path)
+	if not CLIENT then include (path) end
 end
 
 -- A file only clients run: sent to them, run on none but them.
-local function LoadClient(path)
-	if SERVER then AddCSLuaFile(path) end
-	if CLIENT then include(path) end
+local function LoadClient (path)
+	if SERVER then AddCSLuaFile (path) end
+	if CLIENT then include (path) end
 end
 
-if SERVER then AddCSLuaFile("nextbot2/sh_init.lua") end
+if SERVER then AddCSLuaFile ("nextbot2/sh_init.lua") end
 
-Load("nextbot2/host.lua")
+Load ("nextbot2/host.lua")
 
-LoadServer("nextbot2/world.lua")
-LoadServer("nextbot2/world/doors.lua")
-LoadServer("nextbot2/world/portal.lua")
-LoadServer("nextbot2/world/annotations.lua")
--- GMod's nav mesh as the Lua planners' port (nav_route, retreat_search)
-LoadServer("nextbot2/world/navmesh_port.lua")
+LoadServer ("nextbot2/world.lua")
+LoadServer ("nextbot2/world/doors.lua")
+LoadServer ("nextbot2/world/portal.lua")
+LoadServer ("nextbot2/world/annotations.lua")
+-- GMod's nav mesh as the port of a planner in Lua (retreat_search)
+LoadServer ("nextbot2/world/navmesh_port.lua")
 
 -- What a head attends to: native where the binary put it at its global (it keeps
 -- the twin's contract), else its Lua twin, on the server alone: no client reads it.
-if not (nextbot2.body and nextbot2.body.attention) then LoadServer("nextbot2/body/attention.lua") end
-Load("nextbot2/body/gaze.lua")
-LoadServer("nextbot2/body/area_exposure.lua")
-Load("nextbot2/body/noise.lua")
-LoadServer("nextbot2/body/player_body.lua")
-LoadServer("nextbot2/body/sentences.lua")
-LoadServer("nextbot2/body/melee_interval.lua")
-LoadServer("nextbot2/body/watching.lua")
+if not (nextbot2.body and nextbot2.body.attention) then LoadServer ("nextbot2/body/attention.lua") end
+Load ("nextbot2/body/gaze.lua")
+LoadServer ("nextbot2/body/area_exposure.lua")
+Load ("nextbot2/body/noise.lua")
+LoadServer ("nextbot2/body/player_body.lua")
+LoadServer ("nextbot2/body/sentences.lua")
+LoadServer ("nextbot2/body/melee_interval.lua")
+LoadServer ("nextbot2/body/watching.lua")
 
--- A walker's path delegate: TF2's PathFollower for a body that is not a NextBot (a bot player),
--- following a route and handing each tick's point to its walker's locomotion
-LoadServer("nextbot2/locomotion/path_delegate.lua")
--- and the route it follows over the nav mesh, planned in Lua (Path:Compute plans for a NextBot)
-LoadServer("nextbot2/locomotion/nav_route.lua")
-
--- and where it retreats to from a threat over that mesh (L4D2's RetreatPathBuilder)
-LoadServer("nextbot2/locomotion/retreat_search.lua")
+-- A straight walk across the mesh: where its floor is looked for, and the path that is only one
+LoadServer ("nextbot2/locomotion/straight_walk.lua")
+-- Where a walker retreats to from a threat over the nav mesh (L4D2's RetreatPathBuilder)
+LoadServer ("nextbot2/locomotion/retreat_search.lua")
 -- Extensions to GMod's libraries: the nav mesh's sprint jumps and ladders, and Path's
 -- followers calibrated by pursuit mode (each installs itself on the server).
-LoadServer("nextbot2/extensions/nav_ladder.lua")
-LoadServer("nextbot2/extensions/nav_area.lua")
-LoadServer("nextbot2/extensions/navmesh.lua")
-LoadServer("nextbot2/extensions/pursuit.lua")
-LoadServer("nextbot2/extensions/path.lua")
+LoadServer ("nextbot2/extensions/nav_ladder.lua")
+LoadServer ("nextbot2/extensions/nav_area.lua")
+LoadServer ("nextbot2/extensions/navmesh.lua")
+LoadServer ("nextbot2/extensions/pursuit.lua")
+LoadServer ("nextbot2/extensions/path.lua")
 -- A physics flyer's locomotion, the binary's flight on its physics box, on pursuit's modes
-LoadServer("nextbot2/locomotion/flight.lua")
+LoadServer ("nextbot2/locomotion/flight.lua")
 
-LoadServer("nextbot2/senses.lua")
-LoadServer("nextbot2/senses/sight.lua")
+LoadServer ("nextbot2/senses.lua")
+LoadServer ("nextbot2/senses/sight.lua")
 
-Load("nextbot2/behavior.lua")
-LoadServer("nextbot2/behavior/intention.lua")
-LoadServer("nextbot2/behavior/battery.lua")
-LoadServer("nextbot2/behavior/action.lua")
+Load ("nextbot2/behavior.lua")
+LoadServer ("nextbot2/behavior/intention.lua")
+LoadServer ("nextbot2/behavior/battery.lua")
+LoadServer ("nextbot2/behavior/action.lua")
 
 -- The debug layer (nb2_*, and a context menu on every bot): its rules and wire on both realms,
 -- its controller on the server, its view and menu on clients
-Load("nextbot2/debug/model.lua")
-Load("nextbot2/debug/wire.lua")
-LoadServer("nextbot2/debug/subjects.lua")
-LoadServer("nextbot2/debug/sv.lua")
+Load ("nextbot2/debug/model.lua")
+Load ("nextbot2/debug/wire.lua")
+LoadServer ("nextbot2/debug/subjects.lua")
+LoadServer ("nextbot2/debug/sv.lua")
 -- its operations on steps (nb2_select, nb2_track, nb2_watch, nb2_report, nb2_probe) and searches
 -- (nb2_routes): rules, then commands
-LoadServer("nextbot2/debug/trace.lua")
-LoadServer("nextbot2/debug/route_record.lua")
-LoadServer("nextbot2/debug/sv_trace.lua")
-LoadClient("nextbot2/debug/cl.lua")
-LoadClient("nextbot2/debug/cl_menu.lua")
+LoadServer ("nextbot2/debug/trace.lua")
+LoadServer ("nextbot2/debug/route_record.lua")
+LoadServer ("nextbot2/debug/sv_trace.lua")
+LoadClient ("nextbot2/debug/cl.lua")
+LoadClient ("nextbot2/debug/cl_menu.lua")
 
 -- A base_nextbot2 bot's components: their interfaces, which implementation of each a class
 -- builds (ENT.Cut, ENT.Components), and the stand-ins for those cut; on the server alone: no
 -- client builds a bot
-LoadServer("nextbot2/components.lua")
-LoadServer("nextbot2/components/standins.lua")
+LoadServer ("nextbot2/components.lua")
+LoadServer ("nextbot2/components/standins.lua")
 
 -- The CLuaNextBotPlayer: a bot player run by a Lua class, as a CLuaNextBot is by its ENT; its
 -- components answer the engine from Lua (nextbot2.engine.Actor)
-LoadServer("nextbot2/player.lua")
-LoadServer("nextbot2/player/usercmd.lua")
-LoadServer("nextbot2/player/commands.lua")
-LoadServer("nextbot2/player/actors.lua")
+LoadServer ("nextbot2/player.lua")
+LoadServer ("nextbot2/player/usercmd.lua")
+LoadServer ("nextbot2/player/commands.lua")
+LoadServer ("nextbot2/player/actors.lua")
 
--- What its bots reach the game through, on the server: the engine's bot players where the binary
--- is bound, else plain ones run from Lua alone
+-- What its bots reach the game through, on the server: the engine's bot players. Where the binary
+-- is not bound none is made (nextbot2.player.Refused says why)
 if SERVER then
-	nextbot2.player.Install({
-		CreateBot = function(name) return (player.CreateNextBot2 or player.CreateNextBot)(name) end,
-		Engine = nextbot2.engine or { refused = "gmsv_nextbot2 is not installed" },
-		Now = CurTime,
-		Angle = Angle,
-		RunConCommand = concommand.Run,
-		AddHook = hook.Add,
-	})
+	nextbot2.player.Install (
+		{
+			CreateBot = function (name) return player.CreateNextBot2 (name) end,
+			Engine = nextbot2.engine or { refused = "gmsv_nextbot2 is not installed" },
+			Now = CurTime,
+			Angle = Angle,
+			RunConCommand = concommand.Run,
+			AddHook = hook.Add
+		}
+	)
 end
 
 -- The bot player classes, in the nextbots/ folders as entities are in entities/ (an addon's
@@ -147,16 +145,17 @@ end
 -- A folder scan, as GMod's own of entities/, where NextBot2's own files are each a line above.
 -- The server's alone: clients simulate no input controller, so none is read or sent there.
 if not CLIENT then
-	hook.Add("Initialize", "nextbot2.player", function()
-		nextbot2.player.LoadFolders({
-			Find = function(dir) return file.Find(dir .. "*", "LUA") end,
-			Include = include,
-		}, gmod.GetGamemode())
-		nextbot2.player.Get("nextbot_walker").InstallCommands(
+	hook.Add ("Initialize", "nextbot2.player", function ()
+		nextbot2.player.LoadFolders (
+			{
+				Find = function (dir) return file.Find (dir .. "*", "LUA") end,
+				Include = include
+			}, gmod.GetGamemode ())
+		nextbot2.player.Get ("nextbot_walker").InstallCommands (
 			concommand.Add,
-			function(ply) return not IsValid(ply) or ply:IsSuperAdmin() end,
-			function(ply, text)
-				if IsValid(ply) then ply:PrintMessage(HUD_PRINTCONSOLE, text) else print(text) end
+			function (ply) return not IsValid (ply) or ply:IsSuperAdmin () end,
+			function (ply, text)
+				if IsValid (ply) then ply:PrintMessage (HUD_PRINTCONSOLE, text) else print (text) end
 			end
 		)
 	end)
