@@ -207,15 +207,51 @@ Test ("test_earliest_watcher_wins", function ()
 	assert (Rules.Earliest ({}) == nil)
 end)
 
+-- A clear line to everywhere.
+local function Open () return true end
+
 Test ("test_a_claim_holds_when_any_held_position_was_in_the_widened_view", function ()
 	local positions = { Bearing (70, 300), Bearing (52, 300) }
-	assert (Rules.ClaimHolds (ORIGIN, AHEAD, 45, 10, positions), "52 degrees off is within 45 and a margin of 10")
+	assert (Rules.ClaimHolds (ORIGIN, AHEAD, 45, 10, positions, Open), "52 degrees off is within 45 and a margin of 10")
 end)
 
 Test ("test_a_claim_no_held_position_supports_is_refused", function ()
 	local positions = { Bearing (70, 300), Bearing (120, 300) }
-	assert (not Rules.ClaimHolds (ORIGIN, AHEAD, 45, 10, positions))
-	assert (not Rules.ClaimHolds (ORIGIN, AHEAD, 45, 10, {}), "with nothing held there is nothing to support it")
+	assert (not Rules.ClaimHolds (ORIGIN, AHEAD, 45, 10, positions, Open))
+	assert (not Rules.ClaimHolds (ORIGIN, AHEAD, 45, 10, {}, Open), "with nothing held there is nothing to support it")
+end)
+
+Test ("test_a_claim_through_a_wall_is_refused", function ()
+	local positions = { Bearing (0, 300), Bearing (10, 300) }
+	assert (not Rules.ClaimHolds (ORIGIN, AHEAD, 45, 10, positions, function () return false end))
+end)
+
+Test ("test_a_claim_needs_one_position_both_in_view_and_in_a_clear_line", function ()
+	local hidden, behind = Bearing (0, 300), Bearing (120, 300)
+	local function Clear (position) return position ~= hidden end
+	assert (not Rules.ClaimHolds (ORIGIN, AHEAD, 45, 10, { hidden, behind }, Clear), "one in view, another clear: neither is seen")
+	assert (Rules.ClaimHolds (ORIGIN, AHEAD, 45, 10, { hidden, behind, Bearing (20, 300) }, Clear))
+end)
+
+Test ("test_reports_bunched_by_the_network_are_all_heard", function ()
+	local count = Rules.NewReportCount (10)
+	for i = 1, Rules.REPORTS_A_SECOND do assert (count:Admit (10), "report " .. i .. " of one moment") end
+	assert (not count:Admit (10.5), "one more inside the second is a flood")
+	assert (count:Admit (11),       "the next second starts afresh")
+end)
+
+Test ("test_an_honest_client_stays_within_what_the_server_hears", function ()
+	assert (1 / Rules.REPORT_SPACING < Rules.REPORTS_A_SECOND)
+end)
+
+-------------------------------------------------------------------------------
+-- A vanishing in plain view, as a client that holds the doll frozen hears of it
+
+Test ("test_it_has_vanished_once_both_the_count_and_the_place_have_changed", function ()
+	local held, far = { x = 0, y = 0, z = 0 }, { x = 900, y = 0, z = 0 }
+	assert (Rules.HasVanished (3, 4, held, far))
+	assert (not Rules.HasVanished (3, 4, held, held), "the count came first: its new place is still to come")
+	assert (not Rules.HasVanished (3, 3, held, far),  "it moved or hid unseen: the freeze stays")
 end)
 
 print (("%d of %d passed"):format (ran - failures, ran))

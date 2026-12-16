@@ -23,8 +23,6 @@ local HIDE_RETRY = 1
 local HIDE_STEP = 512
 -- How long a stalk's sound takes to fade once the doll is looked at.
 local STALK_FADE = 1.5
--- The least time between two reports the server hears from one player.
-local REPORT_SPACING = 0.05
 
 local STALK_SOUNDS = {}
 for _, name in ipairs (file.Find ("sound/ambient/chatter/*.wav", "GAME")) do
@@ -52,8 +50,8 @@ function ENT:Initialize ()
 		history = Rules.NewHistory (Rules.HISTORY_SPAN),
 		-- the players who say they see it: player -> the time each began to
 		watchers = {},
-		-- when each player's last report was heard, and how many claims were refused
-		heard = {},
+		-- how many reports each player has sent of late, and how many claims were refused
+		reports = {},
 		refused = 0,
 		hideRetryAt = 0
 	}
@@ -117,24 +115,28 @@ end
 -- began to, and where the doll was then, are the server's to work out.
 function ENT:HearReport (ply, seeing, now)
 	local doll = self.state.doll
-	if now - (doll.heard [ply] or 0) < REPORT_SPACING then return end
-	doll.heard [ply] = now
+	doll.reports [ply] = doll.reports [ply] or Rules.NewReportCount (now)
+	if not doll.reports [ply]:Admit (now) then return end
 	if not seeing or not ply:Alive () then
 		doll.watchers [ply] = nil
 		return
 	end
-	local since = Rules.SeenSince (now, ply:Ping () / 1000, Rules.INTERP_DELAY)
+	local since = Rules.SeenSince (now, ply:Ping () / 1000, Rules.DRAW_DELAY)
 	local positions = doll.history:Between (since, now)
 	local centre = self:OBBCenter ()
 	for i, position in ipairs (positions) do
 		positions [i] = { x = position.x + centre.x, y = position.y + centre.y, z = position.z + centre.z }
 	end
-	local eye = ply:EyePos ()
-	if not Rules.ClaimHolds (eye, ply:GetAimVector (), ViewHalfAngle (ply), Rules.CLAIM_MARGIN, positions) then
+	local eye, forward, half = ply:EyePos (), ply:GetAimVector (), ViewHalfAngle (ply)
+	local function Clear (position)
+		return self:ClearLine (eye, Vector (position.x, position.y, position.z), ply)
+	end
+	if not Rules.ClaimHolds (eye, forward, half, Rules.CLAIM_MARGIN, positions, Clear) then
 		doll.refused = doll.refused + 1
 		return
 	end
-	doll.watchers [ply] = since
+	-- said again, it still began when it first did
+	doll.watchers [ply] = Rules.Earliest ({ since, doll.watchers [ply] })
 	self:Rewind ()
 end
 
@@ -202,8 +204,9 @@ function ENT:HidingPlace (prey)
 end
 
 -- Teleports to a hiding place out of prey's sight. Whether it found one: after a search
--- finds none, the next waits HIDE_RETRY.
-function ENT:Hide (prey)
+-- finds none, the next waits HIDE_RETRY. Done while watched, the clients are told it vanished,
+-- or one holding it frozen would go on drawing it where it was.
+function ENT:Hide (prey, watched)
 	local doll, now = self.state.doll, CurTime ()
 	if now < doll.hideRetryAt then return false end
 	local spot = self:HidingPlace (prey)
@@ -213,6 +216,7 @@ function ENT:Hide (prey)
 	end
 	self:SetPos (spot)
 	self:Halt ()
+	if watched then self:SetNW2Int (self.VanishedKey, self:GetNW2Int (self.VanishedKey, 0) + 1) end
 	-- a new track: nothing joins where it was to where it is
 	doll.history = Rules.NewHistory (Rules.HISTORY_SPAN)
 	doll.history:Record (now, spot)
@@ -289,8 +293,8 @@ function Stalking:OnStart (me)
 end
 
 -- To a new hiding place, where it has NOTICE_WINDOW to be noticed.
-function Stalking:Settle (me, prey, now)
-	if not me:Hide (prey) then return end
+function Stalking:Settle (me, prey, now, watched)
+	if not me:Hide (prey, watched) then return end
 	me:StartStalkSound ()
 	self.settled, self.noticed, self.vanishAt = true, false, nil
 	self.noticeBy = now + Rules.NOTICE_WINDOW
@@ -301,7 +305,7 @@ function Stalking:Update (me, interval)
 	if not prey then return self:Continue () end
 	local watched = me:IsWatched ()
 	if not self.settled then
-		if Rules.MayTeleport (watched, now, self.vanishAt) then self:Settle (me, prey, now) end
+		if Rules.MayTeleport (watched, now, self.vanishAt) then self:Settle (me, prey, now, watched) end
 		return self:Continue ()
 	end
 	if watched then
@@ -309,12 +313,12 @@ function Stalking:Update (me, interval)
 		me:FadeStalkSound ()
 		self.noticed = true
 		self.vanishAt = self.vanishAt or now + WatchedCooldown ()
-		if Rules.MayTeleport (true, now, self.vanishAt) then self:Settle (me, prey, now) end
+		if Rules.MayTeleport (true, now, self.vanishAt) then self:Settle (me, prey, now, true) end
 		return self:Continue ()
 	end
 	if self.noticed then
 		-- noticed, and now looked away from: off to another hiding place, unseen
-		self:Settle (me, prey, now)
+		self:Settle (me, prey, now, false)
 		return self:Continue ()
 	end
 	local nextPhase = Rules.Next (PHASE.STALKING, { unnoticed = now >= self.noticeBy })
@@ -363,8 +367,8 @@ function Retreating:Update (me, interval)
 	local now = CurTime ()
 	if not self.restUntil then
 		me:Halt ()
-		local prey = me:Prey ()
-		if prey and Rules.MayTeleport (me:IsWatched (), now, self.vanishAt) and me:Hide (prey) then
+		local prey, watched = me:Prey (), me:IsWatched ()
+		if prey and Rules.MayTeleport (watched, now, self.vanishAt) and me:Hide (prey, watched) then
 			self.restUntil = now + Rules.Cooldown (Rules.RETREAT_COOLDOWN_MIN, Rules.RETREAT_COOLDOWN_MAX, math.random ())
 		end
 		return self:Continue ()

@@ -33,3 +33,5 @@ ENT.Cut = { vision = true }
 
 -- The net message a client says "I see it" or "I no longer see it" in: the doll, and a boolean.
 ENT.SeenMessage = "haunted_doll.seen"
+-- The NW2 int counting the times it has vanished while watched.
+ENT.VanishedKey = "haunted_doll_vanished"

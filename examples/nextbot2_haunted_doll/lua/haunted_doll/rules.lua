@@ -34,14 +34,21 @@ Rules.VIEW_MARGIN = 8
 Rules.SERVER_ASPECT = 16 / 9
 
 -- Latency. The server keeps HISTORY_SPAN seconds of where the doll was; a player sees the
--- world INTERP_DELAY behind what its client last heard (GMod's cl_interp default); a doll found
--- to have moved more than REWIND_TOLERANCE since a player began seeing it is put back; and a
--- player's claim to see it is believed when the server's own test agrees within CLAIM_MARGIN
--- degrees more.
+-- doll DRAW_DELAY behind what its client last heard (base_nextbot2's smoothing: DELAY in its
+-- body/cl_smooth.lua); a doll found to have moved more than REWIND_TOLERANCE since a player
+-- began seeing it is put back; and a player's claim to see it is believed when the server's own
+-- test agrees within CLAIM_MARGIN degrees more.
 Rules.HISTORY_SPAN = 1
-Rules.INTERP_DELAY = 0.1
+Rules.DRAW_DELAY = 0.15
 Rules.REWIND_TOLERANCE = 16
 Rules.CLAIM_MARGIN = 15
+
+-- Reports: a client sends two at least REPORT_SPACING apart, and says "I see it" again every
+-- REPORT_REPEAT while it does, so one refused or lost is made good; the server hears up to
+-- REPORTS_A_SECOND from one player, more than that sends, since a network bunches them.
+Rules.REPORT_SPACING = 0.05
+Rules.REPORT_REPEAT = 0.25
+Rules.REPORTS_A_SECOND = 40
 
 Rules.PHASE =
 {
@@ -196,8 +203,8 @@ end
 -- A player's report that it sees the doll
 
 -- When a player whose report arrives now began seeing what it reports: its latency ago, and
--- the interpolation delay its client draws the world behind.
-function Rules.SeenSince (now, latency, interp) return now - latency - interp end
+-- the delay its client draws the doll behind.
+function Rules.SeenSince (now, latency, delay) return now - latency - delay end
 
 -- Where the doll must be put back to, for a player seeing it since `since`: where it was then,
 -- when it has moved more than tolerance from there to current; nil when it has not (it only
@@ -220,12 +227,35 @@ end
 
 -- Whether a player's claim to see the doll is one the server's own view test supports: one of
 -- the positions it held (its history's, over the time the claim covers) lies within the
--- player's view widened by margin degrees.
-function Rules.ClaimHolds (eye, forward, halfAngle, margin, positions)
+-- player's view widened by margin degrees, with a clear line to it (clear (position): a trace).
+function Rules.ClaimHolds (eye, forward, halfAngle, margin, positions, clear)
 	for _, position in ipairs (positions) do
-		if Rules.InView (eye, forward, position, halfAngle + margin) then return true end
+		if Rules.InView (eye, forward, position, halfAngle + margin) and clear (position) then return true end
 	end
 	return false
+end
+
+-- One player's reports, counted a second at a time: Admit (now) is false past REPORTS_A_SECOND.
+local ReportCount = {}
+ReportCount.__index = ReportCount
+
+function Rules.NewReportCount (now)
+	return setmetatable ({ from = now, heard = 0 }, ReportCount)
+end
+
+function ReportCount:Admit (now)
+	if now - self.from >= 1 then self.from, self.heard = now, 0 end
+	self.heard = self.heard + 1
+	return self.heard <= Rules.REPORTS_A_SECOND
+end
+
+-------------------------------------------------------------------------------
+-- A vanishing in plain view
+
+-- Whether a doll a client holds frozen at `held` has vanished: the server's count of its
+-- vanishings has changed, and its new place has arrived too (the two may come apart).
+function Rules.HasVanished (countThen, countNow, held, current)
+	return countNow ~= countThen and Rules.Distance (held, current) > Rules.REWIND_TOLERANCE
 end
 
 return Rules

@@ -136,14 +136,21 @@ Rules.VIEW_MARGIN = 8
 Rules.SERVER_ASPECT = 16 / 9
 
 -- Latency. The server keeps HISTORY_SPAN seconds of where the doll was; a player sees the
--- world INTERP_DELAY behind what its client last heard (GMod's cl_interp default); a doll found
--- to have moved more than REWIND_TOLERANCE since a player began seeing it is put back; and a
--- player's claim to see it is believed when the server's own test agrees within CLAIM_MARGIN
--- degrees more.
+-- doll DRAW_DELAY behind what its client last heard (base_nextbot2's smoothing: DELAY in its
+-- body/cl_smooth.lua); a doll found to have moved more than REWIND_TOLERANCE since a player
+-- began seeing it is put back; and a player's claim to see it is believed when the server's own
+-- test agrees within CLAIM_MARGIN degrees more.
 Rules.HISTORY_SPAN = 1
-Rules.INTERP_DELAY = 0.1
+Rules.DRAW_DELAY = 0.15
 Rules.REWIND_TOLERANCE = 16
 Rules.CLAIM_MARGIN = 15
+
+-- Reports: a client sends two at least REPORT_SPACING apart, and says "I see it" again every
+-- REPORT_REPEAT while it does, so one refused or lost is made good; the server hears up to
+-- REPORTS_A_SECOND from one player, more than that sends, since a network bunches them.
+Rules.REPORT_SPACING = 0.05
+Rules.REPORT_REPEAT = 0.25
+Rules.REPORTS_A_SECOND = 40
 ```
 
 ## Step 3: "looked at"
@@ -385,8 +392,8 @@ function Stalking:OnStart (me)
 end
 
 -- To a new hiding place, where it has NOTICE_WINDOW to be noticed.
-function Stalking:Settle (me, prey, now)
-	if not me:Hide (prey) then return end
+function Stalking:Settle (me, prey, now, watched)
+	if not me:Hide (prey, watched) then return end
 	me:StartStalkSound ()
 	self.settled, self.noticed, self.vanishAt = true, false, nil
 	self.noticeBy = now + Rules.NOTICE_WINDOW
@@ -397,7 +404,7 @@ function Stalking:Update (me, interval)
 	if not prey then return self:Continue () end
 	local watched = me:IsWatched ()
 	if not self.settled then
-		if Rules.MayTeleport (watched, now, self.vanishAt) then self:Settle (me, prey, now) end
+		if Rules.MayTeleport (watched, now, self.vanishAt) then self:Settle (me, prey, now, watched) end
 		return self:Continue ()
 	end
 	if watched then
@@ -405,12 +412,12 @@ function Stalking:Update (me, interval)
 		me:FadeStalkSound ()
 		self.noticed = true
 		self.vanishAt = self.vanishAt or now + WatchedCooldown ()
-		if Rules.MayTeleport (true, now, self.vanishAt) then self:Settle (me, prey, now) end
+		if Rules.MayTeleport (true, now, self.vanishAt) then self:Settle (me, prey, now, true) end
 		return self:Continue ()
 	end
 	if self.noticed then
 		-- noticed, and now looked away from: off to another hiding place, unseen
-		self:Settle (me, prey, now)
+		self:Settle (me, prey, now, false)
 		return self:Continue ()
 	end
 	local nextPhase = Rules.Next (PHASE.STALKING, { unnoticed = now >= self.noticeBy })
@@ -439,8 +446,8 @@ function Retreating:Update (me, interval)
 	local now = CurTime ()
 	if not self.restUntil then
 		me:Halt ()
-		local prey = me:Prey ()
-		if prey and Rules.MayTeleport (me:IsWatched (), now, self.vanishAt) and me:Hide (prey) then
+		local prey, watched = me:Prey (), me:IsWatched ()
+		if prey and Rules.MayTeleport (watched, now, self.vanishAt) and me:Hide (prey, watched) then
 			self.restUntil = now + Rules.Cooldown (Rules.RETREAT_COOLDOWN_MIN, Rules.RETREAT_COOLDOWN_MAX, math.random ())
 		end
 		return self:Continue ()
@@ -505,8 +512,8 @@ harder than it sounds, for two reasons:
 
 - The server learns that a player turned their head one latency *late*. In that time the
   doll, at 420 units a second, has kept running: 42 units at 100 ms.
-- A client draws other entities a little in the *past* (the interpolation delay, 100 ms by
-  default), so what the player sees is not where the server has the doll now.
+- A client draws a bot a little in the *past* (`base_nextbot2` smooths its movement by
+  drawing it 150 ms behind), so what the player sees is not where the server has the doll now.
 
 The server alone cannot close that gap, so the work is split in two, along one line: **the
 client decides what it draws; the server decides where the doll is.** The client is never
@@ -522,26 +529,31 @@ last drawn and keeps drawing it there:
 
 ```lua
 function ENT:UpdateSeen ()
+	local vanished, current = self:GetNW2Int (self.VanishedKey, 0), self:GetNetworkOrigin ()
 	local frozen = self.DollFrozen
+	if frozen and Rules.HasVanished (frozen.vanished, vanished, frozen.origin, current) then
+		self:Unfreeze ()
+		frozen = nil
+	end
+	local origin, angles = self:ShownAt ()
 	local seen
 	if self:IsDormant () then
 		seen = false
 	elseif frozen then
-		seen = ViewHas (self, frozen.origin) or ViewHas (self, self:GetPos ())
+		seen = ViewHas (self, frozen.origin) or ViewHas (self, current)
 	else
-		seen = ViewHas (self, self.DollDrawnAt or self:GetPos ())
+		seen = ViewHas (self, origin)
 	end
 	if seen and not frozen then
 		self.DollFrozen =
 		{
-			origin = self.DollDrawnAt or self:GetPos (),
-			angles = self.DollDrawnAngles or self:GetAngles (),
-			cycle = self:GetCycle ()
+			origin = origin,
+			angles = angles,
+			cycle = self:GetCycle (),
+			vanished = vanished
 		}
 	elseif frozen and not seen then
-		self.DollFrozen = nil
-		-- the base's smoothing starts afresh from where the server has it
-		self.state.smooth = nil
+		self:Unfreeze ()
 	end
 	self:ReportSeen (seen)
 end
@@ -559,8 +571,12 @@ function ENT:Draw ()
 	local frozen = self.DollFrozen
 	if not frozen then
 		Base.Draw (self)
-		self.DollDrawnAt = self:GetRenderOrigin () or self:GetPos ()
-		self.DollDrawnAngles = self:GetRenderAngles () or self:GetAngles ()
+		self.DollDrawn =
+		{
+			frame = FrameNumber (),
+			origin = self:GetRenderOrigin () or self:GetPos (),
+			angles = self:GetRenderAngles () or self:GetAngles ()
+		}
 		return
 	end
 	self:SetRenderOrigin (frozen.origin)
@@ -573,21 +589,32 @@ end
 
 The freeze is kept while *either* the frozen place *or* the place the server has the doll
 is in view, and dropped only when both are out of view. So the jump from where it was drawn
-to where it really is always happens off screen. When the two differ by less than the
-tolerance below there is nothing to see in any case.
+to where it really is always happens off screen.
+
+"Where it was last drawn" holds only for the frame before. A doll that was off screen has
+moved since it was last drawn, so one coming into view is frozen where the server has it
+(`ShownAt`), not at a place it left.
+
+The one exception is a doll that vanishes in plain view ([teleports](#5-teleports)). The
+server counts those in an NW2 variable; when the count and the doll's place have both
+changed, the client drops the freeze at once, or it would go on drawing a doll that has gone.
 
 ### 2. The client tells the server only that it sees it
 
 The message carries the doll and one boolean. It is sent when the answer changes, at most
-once every `REPORT_SPACING` seconds:
+once every `REPORT_SPACING` seconds, and "I see it" is said again every `REPORT_REPEAT`
+seconds while it stays true, so that a claim the server refused at the edge of a turn is made
+again:
 
 <!-- reference: quote examples/nextbot2_haunted_doll/lua/entities/npc_haunted_doll/cl_init.lua -->
 
 ```lua
 function ENT:ReportSeen (seen)
-	if seen == (self.DollReported or false) then return end
+	local changed = seen ~= (self.DollReported or false)
+	if not (changed or seen) then return end
 	local now = RealTime ()
-	if now - (self.DollReportedAt or 0) < REPORT_SPACING then return end
+	local spacing = changed and Rules.REPORT_SPACING or Rules.REPORT_REPEAT
+	if now - (self.DollReportedAt or 0) < spacing then return end
 	self.DollReported, self.DollReportedAt = seen, now
 	net.Start (MESSAGE)
 	net.WriteEntity (self)
@@ -615,14 +642,14 @@ end
 ```
 
 When a report arrives, the server places it in time itself: the player began seeing the
-doll roughly its latency ago, plus the interpolation delay its client draws behind. This is
+doll roughly its latency ago, plus `DRAW_DELAY`, the delay its client draws behind. This is
 the reckoning lag compensation uses. It then looks up where the doll was at that moment in
 its own history:
 
 <!-- reference: quote examples/nextbot2_haunted_doll/lua/haunted_doll/rules.lua -->
 
 ```lua
-function Rules.SeenSince (now, latency, interp) return now - latency - interp end
+function Rules.SeenSince (now, latency, delay) return now - latency - delay end
 
 -- Where the doll must be put back to, for a player seeing it since `since`: where it was then,
 -- when it has moved more than tolerance from there to current; nil when it has not (it only
@@ -674,32 +701,38 @@ the server had moved it in the meantime.
 
 A client's "I see it" is a claim. Before acting on it the server asks whether its own view
 test could support it: was the doll, anywhere along its track over the time the claim
-covers, inside that player's view cone widened by `CLAIM_MARGIN` degrees? If not, the claim
-is ignored and counted.
+covers, inside that player's view cone widened by `CLAIM_MARGIN` degrees, with a clear line
+from the player's eyes to it? If not, the claim is ignored and counted. A player facing the
+doll through a wall supports no claim. Reports are also limited, to `REPORTS_A_SECOND` from
+each player: more than an honest client sends, because a network can deliver several at once.
 
 <!-- reference: quote examples/nextbot2_haunted_doll/lua/entities/npc_haunted_doll/init.lua -->
 
 ```lua
 function ENT:HearReport (ply, seeing, now)
 	local doll = self.state.doll
-	if now - (doll.heard [ply] or 0) < REPORT_SPACING then return end
-	doll.heard [ply] = now
+	doll.reports [ply] = doll.reports [ply] or Rules.NewReportCount (now)
+	if not doll.reports [ply]:Admit (now) then return end
 	if not seeing or not ply:Alive () then
 		doll.watchers [ply] = nil
 		return
 	end
-	local since = Rules.SeenSince (now, ply:Ping () / 1000, Rules.INTERP_DELAY)
+	local since = Rules.SeenSince (now, ply:Ping () / 1000, Rules.DRAW_DELAY)
 	local positions = doll.history:Between (since, now)
 	local centre = self:OBBCenter ()
 	for i, position in ipairs (positions) do
 		positions [i] = { x = position.x + centre.x, y = position.y + centre.y, z = position.z + centre.z }
 	end
-	local eye = ply:EyePos ()
-	if not Rules.ClaimHolds (eye, ply:GetAimVector (), ViewHalfAngle (ply), Rules.CLAIM_MARGIN, positions) then
+	local eye, forward, half = ply:EyePos (), ply:GetAimVector (), ViewHalfAngle (ply)
+	local function Clear (position)
+		return self:ClearLine (eye, Vector (position.x, position.y, position.z), ply)
+	end
+	if not Rules.ClaimHolds (eye, forward, half, Rules.CLAIM_MARGIN, positions, Clear) then
 		doll.refused = doll.refused + 1
 		return
 	end
-	doll.watchers [ply] = since
+	-- said again, it still began when it first did
+	doll.watchers [ply] = Rules.Earliest ({ since, doll.watchers [ply] })
 	self:Rewind ()
 end
 ```
@@ -731,8 +764,9 @@ What a dishonest client can and cannot do:
 - A client that **never reports** gains nothing for anyone else: the server's own test
   still freezes the doll for it. It only loses the early freeze on its own screen.
 - A client that **claims to see it when it does not** is refused unless the server's
-  widened test agrees, which means it nearly was looking. The most it can do is freeze the
-  doll, and move it back by at most a second along the track it really walked.
+  widened test agrees: the doll was near its view, with nothing between them. The most it
+  can do then is freeze the doll, and move it back by at most a second along the track it
+  really walked.
 - No client can put the doll anywhere the server did not already have it.
 
 ### 5. Teleports
@@ -740,7 +774,8 @@ What a dishonest client can and cannot do:
 A teleport is the one change of place that is not movement along a path. The doll teleports
 only when the rules allow it: when nobody watches it (by the server's test and the
 standing claims together), or when it has been watched for its whole cooldown. That second
-case is the single allowed visible change: **it vanishes in plain view**. Nothing in this
+case is the single allowed visible change: **it vanishes in plain view**, and the server
+tells the clients so (`VanishedKey`). Nothing in this
 example tries to time the vanishing for a moment the watcher's view is broken.
 
 When the doll teleports, the server starts a fresh history, so that no "where was it"
@@ -750,15 +785,15 @@ lookup ever lands between the old place and the new.
 
 | Constant | What it trades | How to choose it |
 |---|---|---|
-| `REWIND_TOLERANCE` (16 units) | Below it the doll just stops; above it the doll is put back | Smaller than a watcher would notice as a shift, and larger than one tick of movement, or every stop becomes a rewind. One tick at 420 units a second on a 66-tick server is about 6 units |
-| `INTERP_DELAY` (0.1 s) | How far behind the server's present a client is assumed to draw | The clients' `cl_interp`. GMod's default is 0.1 |
-| `HISTORY_SPAN` (1 s) | The oldest moment the doll can be put back to | At least the worst latency you want to cover plus `INTERP_DELAY`. A player with more latency than this is treated as having this much |
+| `REWIND_TOLERANCE` (16 units) | Below it the doll just stops; above it the doll is put back | Small enough that stopping short of a rewind makes no difference to the rules. The engine moves a NextBot in steps (`nb_update_frequency`, 0.1 s by default), about 42 units each at 420 units a second, so a rewind lands within a step of what the watcher saw; the watcher, whose drawing is frozen, does not see the difference |
+| `DRAW_DELAY` (0.15 s) | How far behind what it last heard a client is assumed to draw the doll | `DELAY` in `base_nextbot2/body/cl_smooth.lua`. A client with `nextbot2_smooth 0` draws by the engine's interpolation instead (`cl_interp`, 0.1 s by default) |
+| `HISTORY_SPAN` (1 s) | The oldest moment the doll can be put back to | At least the worst latency you want to cover plus `DRAW_DELAY`. A player with more latency than this is treated as having this much |
 | `CLAIM_MARGIN` (15 degrees) | How far past the server's cone a client's claim is still believed | How far a head can turn in the latency you cover. It also bounds what a lying client can do |
 | `VIEW_MARGIN` (8 degrees) | How early, before the screen's edge, the doll stops | Larger is safer and makes the doll more timid |
 
 The quantity to keep in mind is **latency × burst speed**: at 420 units a second, 100 ms of
-latency plus 100 ms of interpolation is 84 units of movement the server made that the
-watcher must never see. That is most of the critical step, which is why the rewind exists:
+latency plus 150 ms of drawing delay is 105 units of movement the server made that the
+watcher must never see. That is twice the critical step, which is why the rewind exists:
 without it a doll could cross from 100 to 50 units inside the delay.
 
 ### What this does not cover
@@ -797,7 +832,12 @@ Nothing below has been done yet.
 - Retreating: it leaves unseen when possible, rests, and stalks again.
 - Latency: with `net_fakelag` at several values and two clients, no client ever sees the
   doll change position while it is on screen, including at the screen's edges and
-  corners; the rewind puts it back where the watcher saw it; two watchers agree.
+  corners; the rewind puts it back where the watcher saw it, within a step; two watchers agree.
+- Look away from an approaching doll and back to where it was: it is drawn where it is now,
+  never at the place it left.
+- Watched for its whole cooldown, it disappears from the watcher's screen at once, also when
+  its new place is close enough for the client still to be sent it.
+- A player facing the doll through a wall neither freezes it nor puts it back.
 - A client that sends no reports, and one that sends false ones, change nothing for other
   players.
 - `nav` maps without hiding spots, maps with no nav mesh, a server with no players, and a
