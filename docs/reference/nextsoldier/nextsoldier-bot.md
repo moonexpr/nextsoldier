@@ -25,8 +25,13 @@ the mode's, so a reload of the derived class reaches a live bot's port.
 
 It opts into a vision (`BOT.Sight`), and its port judges threats on it. What it does as a
 soldier is its mode's to run: it has no root of its own, and whoever enlists it inserts its
-tree and hands it an entry, `{ soldier, intention }`. A live check of a full match of these bots
-is still owed.
+tree and hands it an entry, `{ soldier, intention }`. Nothing in the class looks or steers on
+its own, so each look the mode makes three calls (WetSands' `LookAround`, run by its war's
+calendar): the port's `Steer (now)`, which lays its kept move toward where its body is sent;
+its vision's `Look ()`; and `BOT:TellSight (me, vision:Events ())`, which tells its orders what
+the vision saw. A mode that makes none leaves the vision unread and the bot standing. Two live
+checks are owed (the API plan's C5, `docs/api-authoring-plan.md`): a full 8v8 match of these bots, and a
+plain `nextsoldier_bot` walking on the kept move under a mode that makes these calls.
 
 !!! warning "Stub"
     This page lists every exported name with its signature and a one-line description from

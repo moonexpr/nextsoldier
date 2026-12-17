@@ -426,7 +426,7 @@ Count: 5 precondition (2 done), 10 tooling, 3 pilot, 14 build, 12 documentation 
 | C2, `OnSound` and `OnWeaponFired` from the engine | a decision to fan them out ourselves or leave hearing to the host |
 | C3, events without Valve's arguments | each layout held by a check on both engines |
 | C4, unbound platforms | a binding for 32-bit; more than one linux64 build read |
-| C5, live checks owed | a live server; A-01, A-08 and A-13 add to this list and say so on their pages. A-01 (PR #14's parts): a NextBot2 bot end to end under parts, and a ladder or drop pair under parts (`base-nextbot2.md`, `nav-notes.md`). A-08: `ShouldAttack` and `ShouldPickUp` seen to fire on win64, as `query_smoke.lua` saw them on linux64 (`engine.md`) |
+| C5, live checks owed | a live server; A-01, A-08 and A-13 add to this list and say so on their pages. A-01 (PR #14's parts): a NextBot2 bot end to end under parts, and a ladder or drop pair under parts (`base-nextbot2.md`, `nav-notes.md`). A-08: `ShouldAttack` and `ShouldPickUp` seen to fire on win64, as `query_smoke.lua` saw them on linux64 (`engine.md`). A-13: an 8v8 match of WetSands' `ws_bot_soldier` on `nextsoldier_bot`, and a plain `nextsoldier_bot` walking on the kept move under a mode that steers it, looks and tells it its sight each look (`nextsoldier-bot.md`) |
 | C6, performance items | none is specified as API |
 | B4's build | A-12's result |
 | B6's sentries, teleporters and buffs | jaycemod #7 |

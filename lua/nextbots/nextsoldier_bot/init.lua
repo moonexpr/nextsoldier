@@ -16,7 +16,10 @@
 -- tree inserted by whoever enlists it (Enlisted, with an entry { soldier, intention }); its
 -- components are the engine's own (Actor). Its port walks on base_nextbot_player's kept move
 -- (FollowPath), judges threats on the vision its class opts into (BOT.Sight, A-05's) and is armed
--- by the player's own class (EquipKit).
+-- by the player's own class (EquipKit). Nothing in the class looks or steers on its own: each look
+-- (WetSands' LookAround, run by its war's calendar), the mode calls the port's Steer (now), which lays
+-- its kept move, then its vision's Look () and hands TellSight (me, vision:Events ()) what it saw;
+-- a mode that makes neither call leaves the vision unread and the bot standing.
 local Player = nextbot2.player
 local CLASS_NAME = "nextsoldier_bot"
 
