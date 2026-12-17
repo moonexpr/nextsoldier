@@ -81,7 +81,6 @@ class's to its base class's. `Initialize` calls it.
 | Name | Default | |
 |---|---|---|
 | `ENT.Behavior` | `"NextBot2"` | The name, in [`action_registry`](action-registry.md), of the action at the root of the bot's behaviour |
-| `ENT.Legs` | `nil` | The name of the first action of its legs: a second tree run beside the main one, after it, each update. `nil` for none |
 
 The root action `"NextBot2"` sets the bot's pace each update while it is alive and not
 climbing (`CalcDesiredSpeed`; held to its walk while its battery is exhausted; a sprint
@@ -116,9 +115,20 @@ function ENT:InitialAction () return Action ("GuardPatrol"):New () end
 **Returns** a new instance of the root action (`action_registry.New (self.Behavior)`).
 Override it when the root takes more than a name to make.
 
-### `ENT:LegsAction ()`
+### Legs
 
-**Returns** a new instance of the legs' first action when `ENT.Legs` is set, else `nil`.
+The base has no legs. A class that wants the second tree, run beside the main one after it
+each update, equips it once the base has spawned:
+
+```lua
+function ENT:Initialize ()
+	BaseClass.Initialize (self)
+	nextbot2.engine.InsertGroup (self, action_registry.New ("MyLegs"), self)
+end
+```
+
+See [`engine.InsertGroup`](engine.md). Legs run beside the behaviour, so such a class keeps
+its behaviour component on.
 
 ### `ENT:CalcDesiredSpeed ()`
 

@@ -52,7 +52,7 @@ NextSoldier has two kinds of soldier:
   intention before it calls Lua's `Initialize`, so the root holds for the
   bot's life (read from `server.dll`: slot 22 calls the base `Spawn`, whose
   `INextBot::Reset` is `[rcx+0x2240]`'s slot 42, before `"Initialize"`). The
-  legs, the second Behavior (`ENT.Legs`, `engine.InsertGroup`), give the
+  legs, the second Behavior (`engine.InsertGroup`, which a bot calls to equip them), give the
   intention a copy of its vtable whose `NextContainedResponder` answers them
   after the primary and whose `Update` runs GMod's own and then them: the
   engine's events reach both, its queries ask the primary first, and nothing
@@ -212,8 +212,8 @@ order: its body (its model and blood, its hull, and `self.body`, the
 set once from the profile and the host), `battery`, its vision (`self.vision`,
 the `CLuaNextBotVision`) and its attention. A refusal by either component
 removes the bot. It then adopts its root (`engine.Adopt`, from `RootAction`, which names
-`ENT.Behavior` in `action_registry`) and its legs (`engine.InsertGroup`, from
-`LegsAction`, `ENT.Legs`, or none). A refusal of either removes the bot too
+`ENT.Behavior` in `action_registry`). A refusal of it removes the bot too. Legs are not the
+base's: a class that wants them equips them after this, with `engine.InsertGroup`
 ([init.lua L73-L117](../lua/entities/base_nextbot2/init.lua#L73-L117)).
 
 **Its components, and what implements them.** The bot is its components'
@@ -243,8 +243,7 @@ Each component has three kinds of implementation, each a spec
 - an unknown name or a malformed spec;
 - a component that is both off and given;
 - a kept implementation that needs one turned off;
-- a class that needs one turned off (`base_nextsoldier` needs all four; the base needs
-  behaviour when it has `Legs`).
+- a class that needs one turned off (`base_nextsoldier` needs all four; the base needs none).
 
 `parts:Make` checks what each implementation makes against its interface as it is
 made, so a missing method fails at the spawn, not at its first call.
@@ -451,7 +450,7 @@ fakes, the binding compiles for win64 and the Lua parses.
 `CustomClimbing`, `OnSound`; with defaults of use: `CalcDesiredSpeed`,
 `AttentionStrategy`, `Disposition`, `ScenarioViolence`, `HoldType`,
 `BodyAim`, `PlaysJump`, `NetworkedFields`, `InitialAction`,
-`RootAction`, `LegsAction`, `GetPathGenerator`, `PathCostSpec`.
+`RootAction`, `GetPathGenerator`, `PathCostSpec`.
 
 **Not here.** No coroutine; no `Run` or `Walk` (the root sets the speed);
 `IsPotentiallyTraversable` is answered through the path cost's clearance
