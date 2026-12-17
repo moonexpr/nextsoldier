@@ -6,13 +6,13 @@
     This page lists every exported name with its signature and a one-line description from
     the source. Parameters, returns and examples are not written yet.
 
-The controller of the map's [nav annotations](world.md#nextbot2worldannotations). A map has
+The controller of the map's [nav annotations](nav-notes.md). A map has
 one: its own where a mapper placed it, else one NextBot2 makes as the map loads and again
-after a cleanup. Reach it with `nextbot2.world.Annotator ()`.
+after a cleanup. Reach it with `nav_notes.Annotator ()`.
 
 ```lua
 -- close the nav areas within 128 units of a point for 30 seconds
-nextbot2.world.Annotator ():Drop ({ kind = "no_pass", pos = Vector (0, 0, 0), radius = 128, life = 30 })
+nav_notes.Annotator ():Drop ({ kind = "no_pass", pos = Vector (0, 0, 0), radius = 128, life = 30 })
 ```
 
 `Drop` takes `{ kind, pos, radius }` and, optionally, `life` (seconds), `factor`, `filter`

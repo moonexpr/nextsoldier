@@ -68,6 +68,7 @@ nav:
   - NextBot2 libraries:
       - About NextBot2: nextbot2/index.md
       - action_registry: nextbot2/action-registry.md
+      - nav_notes: nextbot2/nav-notes.md
       - navmesh and Path additions: nextbot2/extensions.md
       - nextbot2.behavior: nextbot2/behavior.md
       - nextbot2.behavior.action: nextbot2/action.md

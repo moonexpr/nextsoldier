@@ -33,6 +33,10 @@ end
 -- registers its root. The server's alone: no client runs a bot's actions.
 if not CLIENT then require ("action_registry") end
 
+-- The nav annotations a map's info_annotator holds (nav_notes.Annotator ()): a global too, and
+-- the server's alone, where paths are priced.
+if not CLIENT then require ("nav_notes") end
+
 -- The live bots on this base, which others' noises reach; and, read through its metatable so
 -- it is no key among them, ACTIVE_TARGET: how many agents active at once NextBot2 is built and
 -- measured for, the reference its per-agent budgets are set against (docs/PERFORMANCE.md §3.2).
@@ -66,7 +70,6 @@ Load ("nextbot2/host.lua")
 LoadServer ("nextbot2/world.lua")
 LoadServer ("nextbot2/world/doors.lua")
 LoadServer ("nextbot2/world/portal.lua")
-LoadServer ("nextbot2/world/annotations.lua")
 -- GMod's nav mesh as the port of a planner in Lua (retreat_search)
 LoadServer ("nextbot2/world/navmesh_port.lua")
 

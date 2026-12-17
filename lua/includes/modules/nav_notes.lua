@@ -1,5 +1,5 @@
--- Ephemeral nav annotations (docs/nav-annotations-plan.md): what Lua drops on the nav mesh to
--- guide NextBot2's bots, held by the map's info_annotator as a gamerules proxy holds its
+-- nav_notes: ephemeral nav annotations (docs/nav-annotations-plan.md), a global library as
+-- action_registry is. What Lua drops on the nav mesh to guide NextBot2's bots, held by the map's info_annotator as a gamerules proxy holds its
 -- rules. Each covers the nav areas within its radius, found once as it is dropped, binds the
 -- bots its filter names (every bot when it names none), and lasts its life or until removed:
 --   no_pass      its areas closed (Source's func_nav_blocker)
@@ -11,7 +11,7 @@
 -- the caller's, and the areas come through the areasNear port.
 local error, ipairs, pairs, setmetatable, tostring, type = error, ipairs, pairs, setmetatable, tostring, type
 local table_remove = table.remove
-module ("nextbot2.world.annotations")
+module ("nav_notes")
 
 KINDS = { no_pass = true, avoid_pass = true, prefer_pass = true, must_pass = true }
 FILTER_KEYS = { classes = true, entities = true, players = true, teams = true }

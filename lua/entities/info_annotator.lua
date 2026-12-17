@@ -1,8 +1,8 @@
 -- info_annotator: the controller of NextBot2's ephemeral nav annotations
 -- (docs/nav-annotations-plan.md), as tf_gamerules is TF2's rules: one a map holds, its own where a
 -- mapper placed one (its kv and I/O), else one NextBot2 makes as the map loads and again
--- after a cleanup. Everything reaches the annotations through it, nextbot2.world.Annotator():
--- it holds them (nextbot2.world.annotations, its state), expires them as it thinks, and briefs
+-- after a cleanup. Everything reaches the annotations through it, nav_notes.Annotator ():
+-- it holds them (nav_notes, its state), expires them as it thinks, and briefs
 -- each bot on what binds it.
 --   kv  avoidfactor, preferfactor (a drop's factor when it gives none), startdisabled
 --   Inputs     Enable, Disable, Drop ("kind target radius [life]": at the named entity, binding
@@ -12,10 +12,10 @@ ENT.Type = "point"
 ENT.Base = "base_point"
 
 -- The annotator is the server's: GMod runs this file on clients too, which make none and read
--- nothing of nextbot2.world (sent them no longer).
+-- nothing of nav_notes (the server alone requires it).
 if CLIENT then return end
 
-local Annotations = nextbot2.world.annotations
+local Annotations = nav_notes
 
 -- how often it looks for annotations whose life ended
 local EXPIRE_INTERVAL = 0.25
@@ -30,7 +30,7 @@ local function AreasNear (pos, radius)
 end
 
 -- The map's annotator, made where it has none.
-function nextbot2.world.Annotator ()
+function nav_notes.Annotator ()
 	if IsValid (current) then return current end
 	local made = ents.Create ("info_annotator")
 	made:Spawn ()
@@ -78,7 +78,7 @@ function ENT:Initialize ()
 	if not IsValid (current) then current = self end
 end
 
--- Drop(spec) -> the annotation (nextbot2.world.annotations' Drop, now the clock's).
+-- Drop(spec) -> the annotation (nav_notes' Drop, now the clock's).
 function ENT:Drop (spec)
 	local note = self.annotations:Drop (spec, CurTime ())
 	self:TriggerOutput ("OnDropped", self, note.name or "")
@@ -145,5 +145,5 @@ function ENT:AcceptInput (name, activator, caller, value)
 end
 
 -- NextBot2 makes one where a map has none, as the map loads and again after a cleanup removes it.
-hook.Add ("InitPostEntity", "nextbot2.info_annotator", function () nextbot2.world.Annotator () end)
-hook.Add ("PostCleanupMap", "nextbot2.info_annotator", function () nextbot2.world.Annotator () end)
+hook.Add ("InitPostEntity", "nextbot2.info_annotator", function () nav_notes.Annotator () end)
+hook.Add ("PostCleanupMap", "nextbot2.info_annotator", function () nav_notes.Annotator () end)

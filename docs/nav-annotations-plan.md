@@ -33,7 +33,7 @@ tf_gamerule"). One point entity a map holds, as `tf_gamerules` is to TF2's rules
 (Sandcastle's `sc_gamerules`): the map's own where a mapper placed one, with its keyvalues and
 I/O, else one NextBot2 makes as the map loads and again after a cleanup (`game.CleanUpMap`
 removes it; a map's own comes back with the map). Everything reaches annotations through it:
-`nextbot2.world.Annotator()` returns it, as `TeamplayRoundBasedRules()` returns the rules. It
+`nav_notes.Annotator()` returns it, as `TeamplayRoundBasedRules()` returns the rules. It
 owns the live annotations (the model below is its state), their expiry (its `Think`), the told
 cache, and what a map says:
 
@@ -47,7 +47,7 @@ cache, and what a map says:
 never by a map's brushes; a handle comes back:
 
 ```lua
-local note = nextbot2.world.Annotator ():Drop {
+local note = nav_notes.Annotator ():Drop {
 	kind = "avoid_pass",            -- no_pass | avoid_pass | prefer_pass | must_pass
 	pos = Vector (0, 0, 0),
 	radius = 192,                   -- the nav areas it covers, found once as it is made
@@ -66,7 +66,7 @@ team is in `teams` (any one suffices). An empty filter binds every bot. A bad ki
 above 0, a factor not above 1, or a filter key not one of these four is refused as it is made
 (the caller's mistake), never later.
 
-**The model** is `nextbot2.world.annotations` (pure Lua, no GMod globals; the clock and
+**The model** is `nav_notes` (`lua/includes/modules/nav_notes.lua`, a global library) (pure Lua, no GMod globals; the clock and
 `navmesh.Find` are its ports), the annotator's state: the live annotations, a version bumped on each add, remove and
 expiry, and `For(bot) -> told`, what binds that bot as one value:
 
@@ -114,10 +114,10 @@ several, their order is the cheapest, not the nearest.
 Each with its tests first, `check_lua.sh nextsoldier` (and `war` from phase 3) green in both
 passes, and the live map (§4).
 
-1. **The model and the annotator.** `nextbot2.world.annotations` (`Drop`, `Remove`, `For`,
+1. **The model and the annotator.** `nav_notes` (`Drop`, `Remove`, `For`,
    `Version`, expiry on a clock port), the filter's parse, overlaps, audiences;
    `info_annotator` (the singleton made where a map has none, again after a cleanup; its
-   keyvalues, inputs, outputs) and `nextbot2.world.Annotator()`; its FGD entry in NextBot2's
+   keyvalues, inputs, outputs) and `nav_notes.Annotator()`; its FGD entry in NextBot2's
    own `nextbot2.fgd` (NextBot2 stands without Sandcastle's). LuaJIT tests: refusals,
    binding, overlap arithmetic, expiry, the cache, the singleton, each input.
 2. **The cost.** `told` in the spec: the native `Told` userdata and price, `PricedInLua`'s twin,

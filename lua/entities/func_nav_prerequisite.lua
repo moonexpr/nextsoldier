@@ -39,7 +39,7 @@ function ENT:InputEnable ()
 	local areas = {}
 	for _, area in ipairs (navmesh.FindInBox (mins, maxs)) do areas [#areas + 1] = area:GetID () end
 	local team = self.kv.teamnum
-	self.note = nextbot2.world.Annotator ():Drop (
+	self.note = nav_notes.Annotator ():Drop (
 		{
 			kind = "must_pass",
 			pos = Vector ((mins.x + maxs.x) * 0.5, (mins.y + maxs.y) * 0.5, (mins.z + maxs.z) * 0.5),

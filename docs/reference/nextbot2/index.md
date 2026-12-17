@@ -1,7 +1,7 @@
 # NextBot2
 
 The NextBot base, published as the global `nextbot2`, with its registry of actions
-(`action_registry`), its entities and its bot player classes.
+(`action_registry`), its nav annotations (`nav_notes`), its entities and its bot player classes.
 
 ## Start here
 
@@ -10,6 +10,7 @@ The NextBot base, published as the global `nextbot2`, with its registry of actio
 | [base_nextbot2](base-nextbot2.md) | The entity an NPC derives from | Full |
 | [nextbot2.behavior.action](action.md) | Writing actions: hooks, results, events, queries | Full |
 | [action_registry](action-registry.md) | Registering actions by name; required responders | Full |
+| [nav_notes](nav-notes.md) | Annotations dropped on the nav mesh at run time | Stub |
 | [nextbot2.player](player.md) | Bot players: classes, loading, making bots | Full |
 | [base_nextbot_player](base-nextbot-player.md) | The class a bot player's class derives from | Full |
 | [nextbot2.player.usercmd and commands](usercmd.md) | A bot player's keys and console commands | Full |
@@ -20,7 +21,7 @@ The NextBot base, published as the global `nextbot2`, with its registry of actio
 | Page | What it covers | State |
 |---|---|---|
 | [nextbot2.bots](bots.md) | The set of live `base_nextbot2` bots | Full |
-| [nextbot2.world](world.md) | Clips, doors, portals between nav areas, annotations | Stub |
+| [nextbot2.world](world.md) | Clips, doors, portals between nav areas | Stub |
 | [nextbot2.body](body.md) | Attention, gaze, noise, a bot player's aim, sentences, melee timing | Stub |
 | [nextbot2.locomotion](locomotion.md) | Walking a bot player with the engine's follower; flight; retreat search | Stub |
 | [Extensions to navmesh and Path](extensions.md) | `Path ("follow")`, sprint jumps, `CNavArea` and `CNavLadder` additions | Stub |

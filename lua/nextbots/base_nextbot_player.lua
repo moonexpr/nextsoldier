@@ -426,7 +426,7 @@ end
 -- Its annotations as its path's cost reads them (info_annotator's closed areas and factors for
 -- its class, its team, a player), or nil where none prices.
 function BOT:GetPricedAnnotations (me)
-	local Annotator = nextbot2.world.Annotator
+	local Annotator = nav_notes.Annotator
 	return Annotator and Annotator ():BriefPathCost (me) or nil
 end
 
