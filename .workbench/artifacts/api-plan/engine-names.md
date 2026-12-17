@@ -202,4 +202,4 @@ renames above with these changes.
 | `Panics` | `DrainPanicPool` | The PROMPTER's name. These are program faults, the Rust panics the binary caught in the hooks it runs for Lua, kept in a pool and emptied on read (`binding.rs` 1635). They are not the AI's panic, NextLegs' `MODE.PANIC` (`group_identity.lua` 29). The reference page says which panic it means. |
 | `PathTimers` | `FreePathClocks` | The PROMPTER's name. It returns the path searches' timings and empties them on read (`timers_bind.rs` 24). Its reference page says that the call returns the readings it frees. |
 
-The B15 decisions of the PROMPTER are `SetupNextBot2`, `IsNextBot2`, `SetupFlight`, `StopDriving`, `DrainPanicPool`, `FreePathClocks` and `GetActionCount`.
+The B15 decisions of the PROMPTER are `SetupNextBot2`, `IsNextBot2`, `SetupFlight`, `StopDriving`, `DrainPanicPool`, `FreePathClocks`, `GetActionCount` and `SetDefaultHooks`.
