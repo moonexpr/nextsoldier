@@ -796,7 +796,9 @@ unsafe fn read_cost(l: L, engine: &Engine, direct: &'static Direct, who: &str) -
     if spec_kind(l, 4, c"parts") != TNIL {
         raise_where(
             l,
-            format!("{who}: spec.parts reads each area's parent: price it with path_cost or its twin"),
+            format!(
+                "{who}: spec.parts reads each area's parent: price it with path_cost or its twin"
+            ),
         );
     }
     for name in [c"cost", c"extra"] {
