@@ -386,6 +386,14 @@ D-03 to D-09 run in parallel once the pilot is accepted. D-10 to D-13 wait for P
 
 Count: 5 precondition (2 done), 10 tooling, 3 pilot, 14 build, 12 documentation and 4 closing tasks; 48 in all.
 
+### Phase 3b: the renames (after phase 3 merges; one at a time, in this order)
+
+| Id | What | Role | Written first | Acceptance | After | Size |
+|---|---|---|---|---|---|---|
+| R-01 | B13: `nextbot2.senses` becomes `nextbot2.vision`, `senses.sight` lifted onto it, the contract field `Sight` becomes `Vision` on both bodies and every class, `senses.md` becomes `vision.md` with no redirect; every caller in the four repositories changed, no alias kept | programmer | a test that `nextbot2.vision` publishes `World`, `Factions`, `Vision` and `HeardLookAt` and that `nextbot2.senses` is gone; the contract test naming `Vision` | `LUA` with `ws features war`, `REF` and `RUST` pass; no old name left outside history | phase 3 | M |
+| R-03 | B15, B16, B17: the engine renames of `engine-names.md`; `player.GetNextBots (bIncludeRegularNextBots)` in place of `nextbot2.player.All`; `nextbot2.NPCIterator`, `BotIterator`, `Iterator` and `nav_notes.Iterator`, the debug loops on them | programmer | the registration test naming the new names and refusing the old; the iterators' tests (order, a set changed between loops, no table built by a loop); `GetNextBots`' cases | as R-01; a live probe first says how a GMod NextBot player is told from an engine bot | R-01 | L |
+| R-02 | B14: `AIWAR` leaves `nextbot2.debug.model`; `GAME1`, `ADDON1` to `ADDON3` with `Claim`, `IsVacant`, `FirstVacant`, `Release`; Wetsands' overlay claims `GAME1`; NextSoldier's layer (squads, leaders, orders, the legs' mode) claims the first vacant addon slot | programmer | the slots' cases (claim, a second holder refused naming the first, the same holder replacing its claim, release); NextSoldier's layer model | as R-01 | R-03 | M |
+
 ## 7. Working beside daily commits
 
 - A batch is a branch off `indev`, rebased before every push and at least daily, and merged within
