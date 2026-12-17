@@ -100,6 +100,16 @@ class Code(unittest.TestCase):
         self.assertEqual(rp.lint_page("page.md", 'The flag "NPCs\nCan\'t" is kept.\nIt isn\'t.\n'),
                          [rp.Finding("page.md", 3, rp.Pattern.CONTRACTION, "isn't")])
 
+    def test_an_inch_mark_opens_no_quotation(self):
+        self.assertEqual(_lint_line('The plate is 5" wide. It isn\'t large, the "Big" one is.'),
+                         [rp.Pattern.CONTRACTION])
+
+    def test_a_quote_left_open_hides_none_of_the_prose_after_it(self):
+        self.assertEqual(_lint_line('The flag "Use Opens is set. It isn\'t large.'), [rp.Pattern.CONTRACTION])
+
+    def test_a_quotation_ends_at_a_quote_closing_a_word(self):
+        self.assertEqual(_lint_line('The flag "Use 5"x6" Opens" is set. It isn\'t large.'), [rp.Pattern.CONTRACTION])
+
 class Wrapped(unittest.TestCase):
     def _found(self, page):
         return [(f.line, f.pattern) for f in rp.lint_page("page.md", page)]

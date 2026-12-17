@@ -88,7 +88,9 @@ IMAGE = re.compile(r"!\[")
 URL = re.compile(r"<?https?://[^\s>)]+>?")
 ADMONITION = re.compile(r"^\s*(?:!!!|\?\?\?)\+?\s*[\w-]*")
 CODE_STANDIN = "code"
-QUOTATION = re.compile(r'"[^"]*"|\u201c[^\u201d]*\u201d')
+# A straight quote opens a quotation only where no word comes before it and closes one only where none comes after it,
+# so an inch mark (`5"`) neither opens nor closes one and an unpaired quote hides none of the prose after it.
+QUOTATION = re.compile(r'(?<!\w)"[^"]*?"(?!\w)|\u201c[^\u201d]*\u201d')
 QUOTE_STANDIN = "quoted"
 # The line a convar's or a command's help string is handed to the console on.
 HELP_CALL = re.compile(r"\b(?:concommand\.Add|CreateConVar|CreateClientConVar)\s*\(")
