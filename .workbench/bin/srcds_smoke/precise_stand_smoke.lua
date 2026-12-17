@@ -18,7 +18,7 @@ end
 local GOALS, NEAREST, FARTHEST, LEVEL, AREA_SIDE = 3, 250, 900, 24, 96
 local MOVE_LIMIT, SETTLE_HOLD, SEED = 20, 1, 20261217
 
-local function Across (a, b) return math.sqrt ((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) end
+local function MeasureAcross (a, b) return math.sqrt ((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) end
 
 -- The goals: centres of large level areas within reach of start, drawn by math.choice's Draw with
 -- a source seeded here.
@@ -26,7 +26,7 @@ local function FindGoals (start)
 	local candidates = {}
 	for _, area in ipairs (navmesh.GetAllNavAreas ()) do
 		local centre = area:GetCenter ()
-		local across = Across (centre, start)
+		local across = MeasureAcross (centre, start)
 		if across >= NEAREST and across <= FARTHEST and math.abs (centre.z - start.z) <= LEVEL
 			and area:GetSizeX () >= AREA_SIDE and area:GetSizeY () >= AREA_SIDE then
 			candidates [#candidates + 1] = centre
@@ -44,46 +44,47 @@ local function StartFollowCalibration ()
 	return function () Path.Calibrate = calibrate end
 end
 
-local cases, current, ply, inputController, start, StopBreak = {}, nil, nil, nil, nil, nil
+local cases, current, ply, inputController, start, StopFollowCalibration = {}, nil, nil, nil, nil, nil
 
-local function Report (case, what)
+local function ReportCase (case, what)
 	local pos = ply:GetPos ()
-	Say ("case", case.label, case.kind, "goal", tostring (case.goal), what, string.format ("%.2f", Across (pos, case.goal)),
+	local across = MeasureAcross (pos, case.goal)
+	Say ("case", case.label, case.kind, "goal", tostring (case.goal), what, string.format ("%.2f", across),
 		string.format ("dz %.1f", pos.z - case.goal.z))
 end
 
-local function Begin (case, now)
+local function BeginCase (case, now)
 	ply:SetPos (start)
 	ply:SetVelocity (-ply:GetVelocity ())
 	inputController:StopMoving (ply)
-	if case.broken then StopBreak = StartFollowCalibration () end
+	if case.broken then StopFollowCalibration = StartFollowCalibration () end
 	case.move = inputController [case.kind] (inputController, ply, case.goal, case.how)
 	case.began = now
 end
 
-local function Step ()
+local function StepCase ()
 	local now = CurTime ()
 	local case = current and cases [current]
 	if not case then return end
 	if not case.began then
-		if not case.from or now >= case.from then Begin (case, now) end
+		if not case.from or now >= case.from then BeginCase (case, now) end
 		return
 	end
 	if not case.settled then
 		if inputController:GetMove (ply) ~= case.move then
 			case.settled = now
-			if StopBreak then StopBreak () StopBreak = nil end
-			Report (case, "settled_after " .. string.format ("%.2fs", now - case.began) .. " across")
+			if StopFollowCalibration then StopFollowCalibration () StopFollowCalibration = nil end
+			ReportCase (case, "settled_after " .. string.format ("%.2fs", now - case.began) .. " across")
 		elseif now - case.began > MOVE_LIMIT then
 			case.settled = now
-			if StopBreak then StopBreak () StopBreak = nil end
+			if StopFollowCalibration then StopFollowCalibration () StopFollowCalibration = nil end
 			inputController:StopMoving (ply)
-			Report (case, "timeout across")
+			ReportCase (case, "timeout across")
 		end
 		return
 	end
 	if now - case.settled < SETTLE_HOLD then return end
-	Report (case, "still across")
+	ReportCase (case, "still across")
 	current = current + 1
 	if cases [current] then
 		cases [current].from = now + 0.2
@@ -93,7 +94,7 @@ local function Step ()
 	Say ("done")
 end
 
-local function Run ()
+local function StartRun ()
 	Say ("refused", tostring (nextbot2.player.Refused ()))
 	local precise, follow = Path.Mode ("precise"), Path.Mode ("follow")
 	Say ("modes", "precise tolerance", tostring (precise.tolerance), "lookahead", tostring (precise.lookahead),
@@ -117,7 +118,7 @@ local function Run ()
 		cases [#cases + 1] = { label = "broken", kind = "PrecisePath", goal = goals [1], broken = true }
 		current = 1
 		hook.Add ("Think", "ns_precise_stand", function ()
-			local ok, err = pcall (Step)
+			local ok, err = pcall (StepCase)
 			if not ok then
 				Say ("FAIL", "step", tostring (err))
 				hook.Remove ("Think", "ns_precise_stand")
@@ -127,6 +128,6 @@ local function Run ()
 end
 
 hook.Add ("InitPostEntity", "ns_precise_stand", function () timer.Simple (3, function ()
-	local ok, err = pcall (Run)
+	local ok, err = pcall (StartRun)
 	if not ok then Say ("FAIL", "run", tostring (err)) end
 end) end)

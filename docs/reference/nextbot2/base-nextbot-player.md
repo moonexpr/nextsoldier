@@ -341,11 +341,11 @@ end
 
 How near the engine's follower stands it, measured on GMod's linux64 dedicated server
 (gm_construct, `run_srcds_smoke_linux.sh SERVER 150 precise_stand_smoke.lua`, 2026-12-17): a
-`nextbot_walker` sent from a spawn point to three level goals, twice over. As the move settled it
-stood 1.5 to 2.7 units from a precise goal (tolerance 4), 14.4 to 17.3 from a followed one (20),
-and 42.4 to 44.9 from a precise goal with `how.tolerance` 48. Its drive let go, it coasts on: a
+`nextbot_walker` sent from a spawn point to three level goals, in three runs. As the move settled
+it stood 1.5 to 2.7 units from a precise goal (tolerance 4), 12.8 to 17.3 from a followed one (20),
+and 42.3 to 44.9 from a precise goal with `how.tolerance` 48. Its drive let go, it coasts on: a
 second later it stood 5.7 to 8.2 units from the precise goal. With the follow mode's calibration
-put in a precise move's place, it settled 16.5 to 17.3 units away.
+put in a precise move's place, it settled 12.8 to 17.3 units away.
 
 ## Enemies, sight and relations
 
