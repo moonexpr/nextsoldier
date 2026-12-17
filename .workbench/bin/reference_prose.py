@@ -56,8 +56,11 @@ class Pattern(Enum):
 
 
 APOSTROPHE = "['\u2019]"
+# `n't`, `'re`, `'ve`, `'ll` and `'d` are contractions after any word (`should've`, `bots'll`); `'s` is one
+# only after a pronoun or a wh-word (`it's`, `how's`), since after a noun it is a possessive.
 CONTRACTION = re.compile(
-    r"\b(?:[A-Za-z]+n{a}t|I{a}m|(?:I|you|we|they|he|she|it|that|there|here|what|who|where|let){a}(?:s|re|ve|ll|d))\b"
+    r"\b(?:[A-Za-z]+n{a}t|I{a}m|[A-Za-z]+{a}(?:re|ve|ll|d)"
+    r"|(?:he|she|it|that|there|here|what|who|where|when|why|how|let){a}s)\b"
     .format(a=APOSTROPHE), re.IGNORECASE)
 SPACED_DASH = re.compile(r"\s[\u2014\u2013]|[\u2014\u2013]\s|\s--\s")
 NOT_BUT = re.compile(r"\bnot\b[^.;:?!]*?\bbut\b", re.IGNORECASE)
@@ -131,8 +134,16 @@ def lint_page(file, text) -> List[Finding]:
     return findings
 
 
-def lint_contract(contract: Contract) -> List[Finding]:
-    """The findings of an export's description, parameters and returns, at the export's line."""
+def lint_contract(contract) -> List[Finding]:
+    """The findings of an export's description, parameters and returns, at the export's line; a
+    class's own, then each of its fields' at the field's line."""
+    findings = _lint_described(contract)
+    for field in getattr(contract, "fields", ()):
+        findings.extend(lint_contract(field))
+    return findings
+
+
+def _lint_described(contract) -> List[Finding]:
     if not contract.description:
         return []
     texts = [contract.description]

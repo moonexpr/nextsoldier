@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 import reference_prose as rp
-from reference_source import Contract, Kind, Parameter, Return
+from reference_source import ClassContract, Contract, Kind, Parameter, Return
 
 
 def _patterns(findings):
@@ -24,8 +24,18 @@ class Patterns(unittest.TestCase):
         self.assertEqual(_lint_line("It’s the door it waits for."), [rp.Pattern.CONTRACTION])
         self.assertEqual(_lint_line("They'll wait, and we've seen it."), [rp.Pattern.CONTRACTION] * 2)
 
+    def test_a_modal_or_noun_contraction_is_found(self):
+        self.assertEqual(_lint_line("It should've walked."), [rp.Pattern.CONTRACTION])
+        self.assertEqual(_lint_line("The bots'll wait, and the door'd open."), [rp.Pattern.CONTRACTION] * 2)
+        self.assertEqual(_lint_line("Bots're slow."), [rp.Pattern.CONTRACTION])
+
+    def test_a_wh_word_contraction_is_found(self):
+        self.assertEqual(_lint_line("How's it walk."), [rp.Pattern.CONTRACTION])
+        self.assertEqual(_lint_line("Why's it wait, and when's it go."), [rp.Pattern.CONTRACTION] * 2)
+
     def test_a_possessive_is_no_contraction(self):
         self.assertEqual(_lint_line("The bot's path is the engine's own."), [])
+        self.assertEqual(_lint_line("The bots' paths are O'Donnell's."), [])
 
     def test_a_spaced_em_dash_is_found(self):
         self.assertEqual(_lint_line("The path — once laid — is kept."), [rp.Pattern.SPACED_DASH] * 2)
@@ -92,6 +102,25 @@ class Contracts(unittest.TestCase):
             returns=(Return("boolean", "open", "Whether it opened?"),),
         )
         self.assertEqual(_patterns(rp.lint_contract(contract)), [rp.Pattern.CONTRACTION, rp.Pattern.QUESTION_MARK])
+
+    def test_a_class_and_its_fields_are_prose(self):
+        contract = ClassContract(
+            "fix.Door", Kind.CLASS, "lua/fix/door.lua", 2, description="A door.",
+            fields=(
+                Contract("open", Kind.FIELD, "lua/fix/door.lua", 3, description="Whether it's open.", owner="fix.Door"),
+                Contract("Shut", Kind.METHOD, "lua/fix/door.lua", 4, description="Shuts it", owner="fix.Door"),
+            ),
+        )
+        findings = rp.lint_contract(contract)
+        self.assertEqual([(f.line, f.pattern) for f in findings],
+                         [(3, rp.Pattern.CONTRACTION), (4, rp.Pattern.NO_FULL_STOP)])
+
+    def test_a_class_with_no_description_still_has_its_fields_linted(self):
+        contract = ClassContract(
+            "fix.Door", Kind.CLASS, "lua/fix/door.lua", 2,
+            fields=(Contract("open", Kind.FIELD, "lua/fix/door.lua", 3, description="Whether it isn't shut.", owner="fix.Door"),),
+        )
+        self.assertEqual(_patterns(rp.lint_contract(contract)), [rp.Pattern.CONTRACTION])
 
 
 FILES = {
