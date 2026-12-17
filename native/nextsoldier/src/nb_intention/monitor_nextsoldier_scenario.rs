@@ -128,7 +128,23 @@ fn interrupted(port: &mut dyn ScenarioPort) -> Option<u32> {
         .find_map(|(index, holds)| holds.then_some(index))
 }
 
-/// The scenario monitor.
+/// nextsoldier.engine.ScenarioMonitor(config)
+///
+/// Makes the action that runs the behaviour of the scenario a soldier plays, as TF2's
+/// CTFBotScenarioMonitor does. Every `rechoose` seconds it asks `choose(me)` for a place, and it
+/// starts over with the behaviour that place names whenever the choice changes.
+///
+/// Its interrupts are asked on every update, in their order, and it suspends for the first that
+/// holds, so that an event such as a flag picked up is heard at once.
+///
+/// @param config table The action's config: `choose(me)`, which answers the place chosen, a whole
+/// number, or nil (required); `monitors`, the name of the behaviour each place runs; `behaviors`,
+/// functions of the soldier by behaviour name, each making that behaviour; `sides(me)`, which
+/// makes what it runs for a place that names no behaviour; `interrupts`, a list of
+/// `{ when(me), action(me), reason }`; `rechoose`, the seconds between its choices (one second
+/// where none is given).
+/// @return table config The config itself, marked as a ScenarioMonitor's, for `scenario` in a
+/// TacticalMonitor's config. A config without a `choose` function is refused with a Lua error.
 pub struct ScenarioMonitor;
 
 impl Act for ScenarioMonitor {

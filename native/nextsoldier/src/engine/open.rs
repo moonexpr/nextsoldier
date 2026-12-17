@@ -40,14 +40,19 @@ pub unsafe extern "C-unwind" fn gmod13_open(l: L) -> c_int {
     let api = api();
     (api.createtable)(l, 0, 4);
     let table = (api.gettop)(l);
+    // Why the soldier's kinds could not be registered: NextBot2's engine was not found (none
+    // bound, another version, or `nextbot2` not required first), or the engine refused a kind.
+    // Where it is set, some or all of TacticalMonitor, ScenarioMonitor and NextLegs are missing.
     if let Err(why) = bind(l, table) {
         push_str(l, &why);
         (api.setfield)(l, table, c"refused".as_ptr());
     }
+    // Why CreatePathWalker is missing: NextBot2's path pricers were not found in Lua's registry.
     if let Err(why) = path_walker_bind::provide(l, table) {
         push_str(l, &why);
         (api.setfield)(l, table, c"CreatePathWalkerRefused".as_ptr());
     }
+    // Why CreateSearchWalker is missing: foundation's pricers were not found in Lua's registry.
     if let Err(why) = path_walker_bind::provide_search(l, table) {
         push_str(l, &why);
         (api.setfield)(l, table, c"CreateSearchWalkerRefused".as_ptr());

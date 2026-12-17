@@ -7,7 +7,7 @@ full; the rest are stubs.
 - **Full**: each entry has a description, its parameters and returns, and an example.
 - **Stub**: each entry has its signature and a one-line description taken from the source.
 
-## Full pages (16)
+## Full pages (17)
 
 | Page | |
 |---|---|
@@ -27,6 +27,7 @@ full; the rest are stubs.
 | [action_registry](nextbot2/action-registry.md) | NextBot2 |
 | [base_nextbot2](nextbot2/base-nextbot2.md) | NextBot2 |
 | [nextsoldier.host](nextsoldier/host.md) | NextSoldier |
+| [nextsoldier.engine](nextsoldier/engine.md) | NextSoldier |
 
 On `base_nextbot2` and `base_nextbot_player`, the methods a class is most likely to call or
 override have a section each; the remaining methods are in tables with a full sentence
@@ -43,7 +44,7 @@ quotes its files; the check fails when a quoted listing no longer matches its fi
 | [Creating an NPC: a haunted doll](guides/haunted-doll.md) | `examples/nextbot2_haunted_doll/` | Its listings against its files |
 | [Shaping routes: the cost calculator and nav annotations](guides/route-costs.md) | `examples/nextbot2_route_courier/` | Its listings against its files |
 
-## Stub pages (20)
+## Stub pages (19)
 
 | Page | |
 |---|---|
@@ -66,7 +67,6 @@ quotes its files; the check fails when a quoted listing no longer matches its fi
 | [nextsoldier.locomotion](nextsoldier/locomotion.md) | NextSoldier |
 | [nextsoldier.behavior](nextsoldier/behavior.md) | NextSoldier |
 | [nextsoldier.squad](nextsoldier/squad.md) | NextSoldier |
-| [nextsoldier.engine](nextsoldier/engine.md) | NextSoldier |
 
 ## What to know before relying on a page
 
@@ -89,21 +89,22 @@ them with these pages:
 - for an entity or a bot player class, every `ENT` or `BOT` method and field defined at
   the top level of its files;
 - for `nextbot2.engine`, every name in the Rust table that registers its functions;
+- for `nextsoldier.engine`, every function and refusal field its Rust source registers one
+  by one;
 - for the console, every command and convar made with a literal name, and the keys of the
   command tables.
 
 It also holds every listing a guide quotes to the example file it is quoted from.
 
-On a contracted page (so far `nextbot2.world`, `nextbot2.behavior` and `nextbot2.host`), the
-source owns each export's contract: its description, parameters and returns are annotations
-beside its code, the check fails where one lacks any of them, and the site fills them into the
-page as it is built. The methods of the objects and ports those pages name are held the same way.
+On a contracted page (so far `nextbot2.world`, `nextbot2.behavior`, `nextbot2.host` and
+`nextsoldier.engine`), the source owns each export's contract: its description, parameters and
+returns are annotations beside its code, the check fails where one lacks any of them, and the
+site fills them into the page as it is built. The methods of the objects and ports those pages name are held the same way.
 
 It fails, listing each, when the source exports a name with no entry here, when an entry's
 name is no longer in the source, and when a module, entity or class has no page at all.
 The workflow that builds this site runs it first.
 
-Not covered by the check: `nextsoldier.engine` (its functions are registered one by one in
-Rust), the few `nextbot2.engine` functions registered outside its table, the binary's
-`nextbot2.locomotion.path_cost`, and, on the pages not yet contracted, the port methods and
-object methods shown in tables that are not headed "Name".
+Not covered by the check: the few `nextbot2.engine` functions registered outside its table,
+the binary's `nextbot2.locomotion.path_cost`, and, on the pages not yet contracted, the port
+methods and object methods shown in tables that are not headed "Name".

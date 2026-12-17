@@ -12,7 +12,7 @@ bot that holds weapons, belongs to factions, speaks, and works in a squad; for a
 | [nextsoldier.behavior](behavior.md) | The soldier port, the legs and their actions, danger and pace | Stub |
 | [nextsoldier.squad](squad.md) | Orders, radio, director, chain of command, missions | Stub |
 | [nextsoldier.locomotion](locomotion.md) | Path cost strategies | Stub |
-| [nextsoldier.engine](engine.md) | The binary module's native action kinds and path walkers | Stub |
+| [nextsoldier.engine](engine.md) | The binary module's native action kinds and path walkers | Full |
 
 ## How the pieces fit
 

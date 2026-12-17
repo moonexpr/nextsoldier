@@ -1,30 +1,22 @@
 # nextsoldier.engine
 
 **Realm:** server, and only where the binary module `gmsv_nextsoldier` is installed ·
-**Source:** `native/nextsoldier/src/engine/` (Rust)
+**Source:** `native/nextsoldier/src/` (Rust)
 
 What NextSoldier's binary module publishes: constructors for three kinds of action that run
-natively inside the engine's behaviour, and two constructors for native path walkers. Where
-the module did not bind, the table has a `refused` field saying why.
+natively inside the engine's behaviour, two constructors for native path walkers, and a field
+for each part it could not publish, saying why.
 
-!!! warning "Stub"
-    This page lists each function with a one-line description from the Rust source's own
-    comments. The config tables' fields are named but not described in full, and there are
-    no examples yet. These functions are registered one by one in Rust, not from a table
-    the reference check can read, so this page is **not covered by the check**.
+The contract of each function and field (its description, parameters and returns) is written in
+the Rust source beside the code that registers it, and the site fills it in under each section.
+Read on GitHub, this page holds only the overview and the examples.
 
-<!-- reference: none -->
+<!-- reference: rust-fn nextsoldier.engine native/nextsoldier/src -->
 
 ## Native action kinds
 
 Each constructor takes a config table and returns an action to hand to
 [`nextbot2.engine.Insert`](../nextbot2/engine.md#running-actions) or `InsertGroup`.
-
-| Function | What |
-|---|---|
-| `nextsoldier.engine.TacticalMonitor (config)` | The top of a soldier's main tree. `config`: `scenario` (the action it runs), `never_retreats`, `retreat` (a function of the soldier making the action it suspends for when retreating), `commands` (functions of the soldier, each making what it suspends for on a command), `health` and `ammo` (each `{ when, action }`: `when (me)` whether the soldier is hurt, or low on ammo; `action (me, where)` the action it suspends for to fetch it from `where`, the place the host's `NearestHealth` or `NearestAmmo` answered). It looks to health, then ammo, about every 0.4 s and not while its actions say it is in a hurry, as TF2's CTFBotTacticalMonitor does; a config with neither seeks neither |
-| `nextsoldier.engine.ScenarioMonitor (config)` | Runs the behaviour of the scenario a soldier plays. `config`: `choose (me)` → the place chosen (a whole number) or `nil`; `monitors` (place → the name of the behaviour it runs); `behaviors` (name → a function of the soldier making it); `sides (me)` (what it runs for a place naming none); `interrupts` (a list, in order, of `{ when (me), action (me), reason }`); `rechoose` (seconds between its choices) |
-| `nextsoldier.engine.NextLegs (config)` | The root of the legs tree, for `nextbot2.engine.InsertGroup`. `config`: `initial`, the action it runs first |
 
 ```lua
 local engine, kinds = nextbot2.engine, nextsoldier.engine
@@ -44,15 +36,38 @@ gamemode provides. [`nextsoldier.behavior.ctfbot`](behavior.md#nextsoldierbehavi
 and [`nextsoldier.behavior.group_identity`](behavior.md#nextsoldierbehaviorgroup_identity)
 are worked uses of them.
 
+### `nextsoldier.engine.TacticalMonitor (config)`
+
+<!-- reference: entry nextsoldier.engine.TacticalMonitor -->
+
+### `nextsoldier.engine.ScenarioMonitor (config)`
+
+<!-- reference: entry nextsoldier.engine.ScenarioMonitor -->
+
+### `nextsoldier.engine.NextLegs (config)`
+
+<!-- reference: entry nextsoldier.engine.NextLegs -->
+
 ## Native path walkers
 
-| Function | What |
-|---|---|
-| `nextsoldier.engine.CreatePathWalker (model)` | Registers a walker model with NextBot2's path pricers and returns its handle, so that a path search prices each link natively. [`nextsoldier.locomotion.path_walker.New`](locomotion.md#nextsoldierlocomotionpath_walker) wraps it |
-| `nextsoldier.engine.CreateSearchWalker (model)` | Registers a walker model with foundation's pricers and returns its handle. `path_walker.NewPricer` wraps it |
+[`nextsoldier.locomotion.path_walker`](locomotion.md#nextsoldierlocomotionpath_walker) wraps both
+constructors: its `New` calls `CreatePathWalker`, and its `NewPricer` calls `CreateSearchWalker`.
 
-## Notes
+### `nextsoldier.engine.CreatePathWalker (model)`
 
-- `nextsoldier.engine.refused`, when set, is the reason the module did not bind (for
-  instance, NextBot2's engine was not bound first).
-- Whether other functions are published on this table was not determined.
+<!-- reference: entry nextsoldier.engine.CreatePathWalker -->
+
+### `nextsoldier.engine.CreateSearchWalker (model)`
+
+<!-- reference: entry nextsoldier.engine.CreateSearchWalker -->
+
+## Refusals
+
+A field below is set only where its part of the module could not be published. A gamemode reads
+it to say why a constructor is missing.
+
+```lua
+if nextsoldier.engine.refused then print ("No native kinds: " .. nextsoldier.engine.refused) end
+```
+
+<!-- reference: rest nextsoldier.engine -->
