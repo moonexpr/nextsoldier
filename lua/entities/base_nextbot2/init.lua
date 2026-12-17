@@ -415,7 +415,7 @@ function ENT:IsAdopted() return nextbot2.engine.Adopted(self) end
 -------------------------------------------------------------------------------
 -- The hooks' defaults, for a class that does not define one or calls this one through. The
 -- ones with work of their own are their component's: ShouldClimb
--- (sv_jumps), OnSound (sv_vision), GetPathGenerator and GetLinkCost (sv_locomotion).
+-- (sv_jumps), OnSoundHeard (sv_vision), GetPathGenerator and GetLinkCost (sv_locomotion).
 
 -- Its own copy of its profile (self.BodyDefaults and the rest), before anything is built from
 -- it: a class changes this bot's (a model drawn at random, a pace varied).

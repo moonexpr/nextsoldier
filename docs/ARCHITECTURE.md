@@ -450,7 +450,7 @@ fakes, the binding compiles for win64 and the Lua parses.
 **Hooks a class overrides**, all with empty defaults here: `OnProfile`,
 `OnDeath`, `OnNewEnemy`, `OnEnemyChange`, `OnLastEnemy`,
 `OnSpotted`, `OnLost`, `GetAnimation`, `GetLinkCost`, `ShouldClimb`,
-`CustomClimbing`, `OnSound`; with defaults of use: `GetDesiredSpeed`,
+`OnSoundHeard`; with defaults of use: `GetDesiredSpeed`,
 `GetAttentionStrategy`, `GetDisposition`, `GetShock`, `GetHoldType`,
 `OnBodyAim`, `ShouldPlayJump`, `NetworkedFields`, `GetInitialAction`,
 `GetRootAction`, `GetPathGenerator`, `GetPathCostSpec`.

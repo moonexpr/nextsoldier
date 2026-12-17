@@ -459,15 +459,15 @@ function Tell(bot, events)
 	end
 end
 
--- A noise heard (DrGBase's OnSound: sound = { Entity, Pos, SoundLevel,
+-- A noise heard (DrGBase's OnSound: soundData = { Entity, Pos, SoundLevel,
 -- Volume }): a hostile source is known where it was heard, noticed for its
 -- next looks wherever it stands, and one with no enemy turns toward it. Whether
 -- it is heard at its range, and how long it takes to be recognized, are the
 -- vision's rules (L4D2's) over two draws made here, the one place chance enters.
-function ENT:OnSound(ent, sound)
+function ENT:OnSoundHeard(ent, soundData)
 	if not IsValid(ent) or not Hostile(self:GetDisposition(ent)) then return end
-	if not self:HasEnemy() then self:FaceTowards(sound.Pos) end
-	self.vision:Hear(ent, sound.Pos, math.random(), math.random())
+	if not self:HasEnemy() then self:FaceTowards(soundData.Pos) end
+	self.vision:Hear(ent, soundData.Pos, math.random(), math.random())
 end
 
 return {
