@@ -31,7 +31,7 @@ local LEAD_ON_MESH = 64
 --   fail    no path computed again for its goal, the last having found no way
 --           to it (Path.FailWait)
 --   still   it stands still, its path waiting (HoldStill: a taunt played whole)
---   impact  slowed, recovering from a hard landing (HardLanding)
+--   impact  slowed, recovering from a hard landing (Land)
 local FAIL, STILL, IMPACT = "fail", "still", "impact"
 local CLOCK = { Now = function() return CurTime() end }
 -- A point looked at along a path, at eye height.
@@ -81,6 +81,8 @@ function Loco.New(bot)
 		end),
 		-- what it waits out (FAIL, STILL, IMPACT)
 		cooldowns = Cooldowns.New(CLOCK),
+		-- the fastest it has fallen since it left the ground (sv_model's Fall)
+		fall = 0,
 		-- when it last stuck against what its mesh does not know, or nil: it looks ahead for a
 		-- way over for a while after (sv_model's LooksAhead)
 		stuckAt = nil,
@@ -100,6 +102,10 @@ end
 function Loco:Update(now)
 	-- a vault's push across, once it has risen past the top (sv_jumps' PushVault)
 	Jumps.PushVault(self.bot)
+	-- its fall, and the landing that ends it: a hard one is its own to recover from
+	local impact
+	self.fall, impact = Model.Fall(self.fall, self.bot:IsOnGround(), -self.bot.loco:GetVelocity().z)
+	if impact and Model.LandsHard(impact) then self:Land(now, impact) end
 	self.motion.path = self.path
 	Motion.Tick(self.motion, self.engine, now)
 end
@@ -134,7 +140,11 @@ function Loco:PlanFollow(goal, tolerance, now) return self:Plan(FOLLOW, goal, to
 function Loco:Pace(gait, now) self.bot.loco:SetDesiredSpeed(self:Recovering(gait, now)) end
 
 -- It hit the ground hard: slowed while it recovers.
-function Loco:Land(now) self.cooldowns:Start(IMPACT, Model.IMPACT_RECOVERY) end
+function Loco:Land(now, fallSpeed)
+	self.cooldowns:Start(IMPACT, Model.IMPACT_RECOVERY)
+	self.bot:DebugStep("locomotion", "landed hard")
+	self.bot:OnFallImpact(fallSpeed)
+end
 
 -- It stands still for seconds, its path waiting (a taunt played whole).
 function Loco:Hold(seconds, now) self.cooldowns:Extend(STILL, seconds) end
@@ -552,11 +562,9 @@ function Loco:Arrived(goal, within)
 	return Model.Arrived(bot:GetPos(), goal, within, maxs.z - mins.z)
 end
 
--- It hit the ground hard: slowed while it recovers.
-function ENT:HardLanding()
-	self.state.loco:Land(CurTime())
-	self:DebugStep("locomotion", "landed hard")
-end
+-- A hook: it has landed hard, at fallSpeed (units a second), and its locomotion has begun its
+-- recovery (slowed a while). For what a class adds of its own: a grunt, a gesture. Nothing here.
+function ENT:OnFallImpact(fallSpeed) end
 
 -- It stands still for seconds, its path waiting (a taunt played whole).
 function ENT:HoldStill(seconds) self.state.loco:Hold(seconds, CurTime()) end

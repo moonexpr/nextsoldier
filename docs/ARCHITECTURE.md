@@ -342,7 +342,8 @@ rather retreat ([init.lua L145-L162](../lua/entities/base_nextbot2/init.lua#L145
   momentum stopped each step, with the animation it plays; nothing else moves
   the bot and its intention waits until it ends. *Ladders* are climbed this
   way (`ClimbPathLadder`), as GMod's follower never moves up one. `HoldStill`
-  stands it for seconds (a taunt); `HardLanding` slows it.
+  stands it for seconds (a taunt); a hard landing, which its locomotion notices itself, slows it
+  and tells its class (`OnFallImpact`).
 
 **Jumps** ([sv_jumps.lua](../lua/entities/base_nextbot2/locomotion/sv_jumps.lua)), each
 a climb:

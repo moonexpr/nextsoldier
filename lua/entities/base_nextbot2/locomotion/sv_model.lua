@@ -146,6 +146,18 @@ end
 IMPACT_SPEED = 100
 IMPACT_RECOVERY = 0.45
 
+-- A body's fall, kept by its locomotion each tick: `fall` the fastest it has fallen since it left
+-- the ground, `down` how fast it falls now. The fall kept, and the speed it landed at the tick it is
+-- on the ground again (nil: it has not landed).
+function Fall (fall, onGround, down)
+	if not onGround then return down > fall and down or fall, nil end
+	if fall > 0 then return 0, fall end
+	return 0, nil
+end
+
+-- Whether a landing at fallSpeed is a hard one (its body staggers: nextbot2.body.noise's).
+function LandsHard (fallSpeed) return Noise.HardLanding (fallSpeed) end
+
 -- The speed a body in this gait moves at now, recovering until recoveredAt (nil: not).
 function Recovering (gait, now, recoveredAt)
 	if recoveredAt and now < recoveredAt and gait > IMPACT_SPEED then return IMPACT_SPEED end
