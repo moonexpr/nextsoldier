@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Tests of reference_render.py: an entry rendered from its contract, and a section's rest without its placed entries."""
+import shutil
+import subprocess
 import unittest
 
 import reference_render as rr
@@ -164,6 +166,70 @@ class Meta(unittest.TestCase):
 
     def test_the_console_holds_no_lua_name_and_writes_nothing(self):
         self.assertEqual(rr.render_meta([rr.MetaSection("console", "console", "", (ADD,), library="fix")]), {})
+
+
+DOOR = Contract("fix.doors.Door", Kind.FUNCTION, "lua/fix/doors.lua", 50, description="A door.",
+                arguments=("name", "spec?"),
+                parameters=(Parameter("name", "string", "", False), Parameter("spec", "table", "", True)),
+                returns=(Return("fix.doors.DoorClass", "door", ""),))
+SHUT = Contract("fix.doors.DoorClass.Shut", Kind.METHOD, "lua/fix/doors.lua", 60, description="Shuts it.",
+                owner="DoorClass", receiver=True, arguments=("now", "how"),
+                parameters=(Parameter("now", "number|nil", "", False), Parameter("how", "any", "", False)),
+                returns=(Return("boolean", "", ""),))
+
+
+class Witness(unittest.TestCase):
+    """The calls of the contracted sections as jaycemod's type witness loads them: each parameter's
+    and return's tag as the values of Lua's type () it admits."""
+
+    def test_a_tag_admits_the_lua_types_its_alternatives_are(self):
+        self.assertEqual(rr.list_lua_types("number|nil"), ("nil", "number"))
+        self.assertEqual(rr.list_lua_types("string", optional=True), ("nil", "string"))
+        self.assertEqual(rr.list_lua_types("integer"), ("number",))
+        self.assertEqual(rr.list_lua_types("Entity|Vector|table"), ("table", "userdata"))
+        self.assertEqual(rr.list_lua_types("fix.doors.DoorClass"), ("table", "userdata"))
+        self.assertEqual(rr.list_lua_types("fun(self, ent: Entity): table"), ("function",))
+        self.assertEqual(rr.list_lua_types("string[]|table<string, number>|{ x: number }"), ("table",))
+        self.assertEqual(rr.list_lua_types('"OnSound"|"OnWeaponFired"|true|3'), ("boolean", "number", "string"))
+        self.assertEqual(rr.list_lua_types("(string|number)?"), ("nil", "number", "string"))
+
+    def test_any_admits_every_value(self):
+        self.assertIsNone(rr.list_lua_types("any"))
+        self.assertIsNone(rr.list_lua_types("number|any"))
+
+    def test_a_modules_functions_are_named_by_their_global_path(self):
+        text = rr.render_witness([rr.MetaSection("module", "fix.doors", "", (BLOCKED, TOP, OPEN), library="fix")])
+        self.assertIn('name = "fix.doors.BlockedTeam", place = "lua/fix/doors.lua:20", receiver = false,', text)
+        self.assertIn('{ name = "door", at = 1, types = { "table" } }', text)
+        self.assertIn('{ name = "team", at = 2, types = { "nil", "number", "string" } }', text)
+        self.assertIn('returns = { { types = { "string" } } }', text)
+        self.assertNotIn("TS_AT_TOP", text)
+
+    def test_a_classs_methods_are_under_its_name_and_a_return_naming_it_says_so(self):
+        text = rr.render_witness([rr.MetaSection("module", "fix.doors", "", (DOOR,), library="fix"),
+                                  rr.MetaSection("class", "fix.doors.DoorClass", "", (SHUT,), library="fix")])
+        self.assertIn('returns = { { types = { "table", "userdata" }, class = "fix.doors.DoorClass" } }', text)
+        self.assertIn('["fix.doors.DoorClass"] =', text)
+        self.assertIn('name = "Shut", place = "lua/fix/doors.lua:60", receiver = true,', text)
+        self.assertIn('{ name = "how", at = 2 }', text)
+
+    def test_the_console_and_values_give_no_call(self):
+        text = rr.render_witness([rr.MetaSection("console", "console", "", (ADD,), library="fix")])
+        self.assertNotIn("fix_add", text)
+
+    def test_the_witness_parses_under_luajit_and_is_the_same_each_time(self):
+        sections = [rr.MetaSection("module", "fix.doors", "", (BLOCKED, DOOR), library="fix"),
+                    rr.MetaSection("class", "fix.doors.DoorClass", "", (SHUT,), library="fix")]
+        text = rr.render_witness(sections)
+        self.assertEqual(text, rr.render_witness(sections))
+        luajit = shutil.which("luajit")
+        self.assertIsNotNone(luajit, "LuaJIT is not on the path (apt-get install luajit)")
+        loaded = subprocess.run(
+            [luajit, "-e", "local w = assert (loadstring (io.read ('*a'))) () "
+                           "print (#w.functions, #w.classes ['fix.doors.DoorClass'])"],
+            input=text, capture_output=True, text=True)
+        self.assertEqual(loaded.returncode, 0, loaded.stderr)
+        self.assertEqual(loaded.stdout.split(), ["2", "1"])
 
 
 if __name__ == "__main__":

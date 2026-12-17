@@ -14,7 +14,7 @@
 | `bin/reference_render.py` | Renders contracts as the reference's Markdown (an entry's description, parameters and returns, and a section's rest) and as lua-language-server's meta. |
 | `bin/reference_site.py` | MkDocs hook that draws docs/reference as GMod's wiki does: each entry with its realm's block. |
 | `bin/reference_source.py` | Reads the source, Lua and Rust, into immutable contracts: the one reader the reference's tools stand on. |
-| `bin/reference_tool.py` | The reference's command line: the annotation block to paste, the file-to-page table, a page as the build fills it, the names a Rust file registers, lua-language-server's meta. |
+| `bin/reference_tool.py` | The reference's command line: the annotation block to paste, the file-to-page table, a page as the build fills it, the names a Rust file registers, lua-language-server's meta, the type witness's calls. |
 | `bin/run_cscanner_smoke.sh` | A live smoke run of nextbot_cscanner on GMod's win64 dedicated server, under Wine (in Docker |
 | `bin/run_srcds_smoke.sh` | A live smoke run of gmsv_nextbot2_win64.dll and gmsv_nextsoldier_win64.dll on GMod's win64 |
 | `bin/run_srcds_smoke_linux.sh` | A live smoke run of gmsv_nextbot2_linux64.dll and gmsv_nextsoldier_linux64.dll on GMod's own |

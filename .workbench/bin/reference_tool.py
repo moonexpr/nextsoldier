@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The reference's command line: the annotation block to paste, the file-to-page table, a page as the build fills it, the names a Rust file registers, lua-language-server's meta."""
+"""The reference's command line: the annotation block to paste, the file-to-page table, a page as the build fills it, the names a Rust file registers, lua-language-server's meta, the type witness's calls."""
 # It reads the source through reference_source.py and fills pages as the MkDocs hook does
 # (reference_site.py's fill_page), so what it prints is what the build makes. It writes nothing
 # but the meta, and that only into the folder it is given.
@@ -18,6 +18,12 @@
 #   reference_tool.py --meta DIR       the `---@meta` files of every contracted section (one with a
 #                                      fill marker), a file a root, written into DIR (made if
 #                                      absent): what the site's build writes into site/meta/
+#   reference_tool.py --witness FILE   the calls of every contracted section, a Lua file returning
+#                                      their parameters' and returns' types (reference_render's
+#                                      render_witness), and `FILE: N functions` on standard output:
+#                                      what jaycemod's check_lua.sh hands its harness's type witness
+#                                      (tests/witness.lua), written where it is told, never into
+#                                      docs/reference
 import argparse
 import sys
 from dataclasses import dataclass
@@ -61,6 +67,10 @@ class Reference:
     def write_meta(self, folder: Path) -> List[Path]:
         """The meta files written into `folder`, made if absent; the paths written."""
         return reference_site.write_meta(self.sources, self.pages, folder)
+
+    def write_witness(self, path: Path) -> int:
+        """The witness's calls written to `path`; how many it holds."""
+        return reference_site.write_witness(self.sources, self.pages, path)
 
     def read_definitions(self, page, kind, args):
         try:
@@ -129,6 +139,7 @@ def main(argv):
     action.add_argument("--preview", metavar="PAGE")
     action.add_argument("--names", nargs="+", metavar=("PATH", "TABLE"))
     action.add_argument("--meta", type=Path, metavar="DIR")
+    action.add_argument("--witness", type=Path, metavar="FILE")
     options = parser.parse_args(argv)
     if options.names and len(options.names) > 2:
         parser.error("--names takes a PATH and at most one TABLE")
@@ -147,6 +158,8 @@ def main(argv):
         elif options.meta:
             for path in reference.write_meta(options.meta):
                 print(path)
+        elif options.witness:
+            print("%s: %d functions" % (options.witness, reference.write_witness(options.witness)))
         elif options.names:
             sys.stdout.write(render_names(options.root, *options.names))
         elif options.owners:

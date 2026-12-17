@@ -455,6 +455,16 @@ def write_meta(sources, pages, folder):
     return written
 
 
+def write_witness(sources, pages, path):
+    """The type witness's calls of the contracted sections written to `path` (its folder made if
+    absent); how many functions and methods it holds."""
+    sections = read_meta_sections(sources, pages)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(reference_render.render_witness(sections), encoding="utf-8")
+    return sum(1 for section in sections if section.kind != "console"
+               for contract in section.contracts if contract.kind.value in ("function", "method"))
+
+
 @dataclass(frozen=True)
 class Drawn:
     """An entry as drawn on a page: the heading it is, or stands under, and what links to it."""

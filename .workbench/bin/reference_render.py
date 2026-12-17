@@ -19,15 +19,22 @@
 #                  An argument written as no Lua name (`"OnSound" | "OnWeaponFired"`, a table's shape)
 #                  is declared by its place (`arg2`) and described as written. The console names no
 #                  Lua name: no file
+#   render_witness the calls of the contracted sections as a Lua file returning a table, for
+#                  jaycemod's type witness (tests/witness.lua): each module's and binary table's
+#                  functions by their global path, each class's methods under its name, every
+#                  parameter (by its place in the call) and return as the values of type () its tag
+#                  admits (list_lua_types; none listed for `any`), a return naming a class with
+#                  methods saying so, so the witness follows the objects a function makes
 #
 # Order is the source's: by file and line, and a run on one line as the reader gives it.
 import re
 from dataclasses import dataclass
-from typing import Dict, FrozenSet, Iterable, List, Sequence, Tuple
+from typing import Dict, FrozenSet, Iterable, List, Optional, Sequence, Tuple
 
 from reference_source import Contract, Kind
 
-__all__ = ["MetaSection", "list_tags", "render_entry", "render_heading", "render_meta", "render_rest", "render_type"]
+__all__ = ["MetaSection", "list_lua_types", "list_tags", "render_entry", "render_heading", "render_meta", "render_rest",
+           "render_type", "render_witness"]
 
 CALLABLE = frozenset({Kind.FUNCTION, Kind.METHOD})
 
@@ -313,3 +320,131 @@ def render_meta(sections: Sequence[MetaSection]) -> Dict[str, str]:
         if section.file is not None:
             files.setdefault(section.file, []).append(section)
     return {name: _render_file(sorted(found, key=lambda s: s.is_class)) for name, found in sorted(files.items())}
+
+
+# The type witness's calls.
+
+WITNESS_HEADER = (
+    "-- The calls of the reference's contracted sections, for jaycemod's type witness (tests/witness.lua).\n"
+    "-- Written by .workbench/bin/reference_tool.py --witness: edit the source.\n"
+)
+LUA_TYPES = frozenset({"nil", "boolean", "number", "string", "table", "function", "userdata", "thread"})
+ANY_TYPES = frozenset({"any", "self", "unknown"})
+NUMBER_LITERAL = re.compile(r"-?\d+(\.\d+)?\Z")
+OBJECT_TYPES = ("table", "userdata")  # a GMod class or a class the source declares: a fake is a table
+
+
+def _list_alternative_types(part):
+    """The values of type () one alternative of a tag admits; None for any value."""
+    if part.endswith("?"):
+        found = _list_alternative_types(part[:-1].strip())
+        return None if found is None else found | {"nil"}
+    if part.startswith("(") and part.endswith(")"):
+        found = list_lua_types(part[1:-1])
+        return None if found is None else set(found)
+    if part in ANY_TYPES:
+        return None
+    if part in LUA_TYPES:
+        return {part}
+    if part == "integer" or NUMBER_LITERAL.match(part):
+        return {"number"}
+    if part in ("true", "false"):
+        return {"boolean"}
+    if part[:1] in "\"'":
+        return {"string"}
+    if part == "fun" or part.startswith("fun("):
+        return {"function"}
+    if part.endswith("[]") or part.startswith(("{", "table<")):
+        return {"table"}
+    return set(OBJECT_TYPES)
+
+
+def list_lua_types(type_: str, optional: bool = False) -> Optional[Tuple[str, ...]]:
+    """The values of Lua's type () a tag's type admits, sorted, `nil` among them where it is
+    optional; None where it admits any value (`any` among its alternatives)."""
+    found = {"nil"} if optional else set()
+    for part in _split_union(type_):
+        admitted = _list_alternative_types(part)
+        if admitted is None:
+            return None
+        found |= admitted
+    return tuple(sorted(found))
+
+
+def _quote(text):
+    return '"%s"' % text.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
+
+
+def _render_types(types):
+    return "" if types is None else ", types = { %s }" % ", ".join(_quote(name) for name in types)
+
+
+def _list_places(contract):
+    """Each tagged parameter with its place in the call: the code's order, the tags' where the code
+    names none."""
+    arguments = [argument.rstrip("?") for argument in contract.arguments or ()]
+    places = []
+    for order, parameter in enumerate(contract.parameters, 1):
+        place = arguments.index(parameter.name) + 1 if parameter.name in arguments else order
+        places.append((place, parameter))
+    return places
+
+
+def _render_witnessed_return(returned, classes):
+    """A return as the witness reads it: the types it admits, and the class it names where that class
+    has methods to follow."""
+    types = list_lua_types(returned.type)
+    made = [part for part in _split_union(returned.type) if part != "nil"]
+    said = [] if types is None else ["types = { %s }" % ", ".join(_quote(name) for name in types)]
+    if len(made) == 1 and made[0] in classes:
+        said.append("class = %s" % _quote(made[0]))
+    return "{ %s }" % ", ".join(said) if said else "{}"
+
+
+def _render_call(contract, name, classes, indent):
+    parameters = ", ".join("{ name = %s, at = %d%s }" % (
+        _quote(parameter.name), place, _render_types(list_lua_types(parameter.type, parameter.optional)))
+        for place, parameter in _list_places(contract))
+    returns = ", ".join(_render_witnessed_return(returned, classes) for returned in contract.returns)
+    inner = indent + "\t"
+    return "%s{\n%sname = %s, place = %s, receiver = %s,\n%sparameters = %s,\n%sreturns = %s\n%s}" % (
+        indent, inner, _quote(name), _quote("%s:%d" % (contract.file, contract.line)),
+        "true" if contract.receiver else "false", inner, _render_list(parameters), inner, _render_list(returns),
+        indent)
+
+
+def _render_list(text):
+    return "{ %s }" % text if text else "{}"
+
+
+def _render_block(items, indent):
+    return "{\n%s\n%s}" % (",\n".join(items), indent) if items else "{}"
+
+
+def _witnessed_class(section):
+    """The class name a section's methods stand under, or None for a section of global functions."""
+    if section.is_class or section.kind == "methods":
+        return section.name
+    return None
+
+
+def render_witness(sections: Sequence[MetaSection]) -> str:
+    """The Lua file of the contracted sections' calls the type witness loads: `functions`, a list of
+    calls named by their global path, and `classes`, each class's methods by name."""
+    callable_sections = [s for s in sections if s.kind != "console"]
+    classes = {_witnessed_class(s) for s in callable_sections} - {None}
+    functions, methods = [], {}
+    for section in callable_sections:
+        owner = _witnessed_class(section)
+        for contract in sorted(section.contracts, key=lambda c: (c.file, c.line)):
+            if contract.kind not in CALLABLE:
+                continue
+            if owner is None:
+                functions.append(_render_call(contract, contract.name, classes, "\t\t"))
+            else:
+                methods.setdefault(owner, []).append(
+                    _render_call(contract, _member_of(section, contract), classes, "\t\t\t"))
+    blocks = ["\t\t[%s] =\n\t\t%s" % (_quote(name), _render_block(found, "\t\t"))
+              for name, found in sorted(methods.items())]
+    return "%sreturn\n{\n\tfunctions =\n\t%s,\n\tclasses =\n\t%s\n}\n" % (
+        WITNESS_HEADER, _render_block(functions, "\t"), _render_block(blocks, "\t"))
