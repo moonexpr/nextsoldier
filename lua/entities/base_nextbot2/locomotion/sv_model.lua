@@ -265,6 +265,9 @@ local GO_NORTH, GO_WEST = MeshSearch.GO_NORTH, MeshSearch.GO_WEST
 local GO_LADDER_UP, GO_LADDER_DOWN = MeshSearch.GO_LADDER_UP, MeshSearch.GO_LADDER_DOWN
 -- Source's NavTraverseType the other way
 local REVERSE = { [0] = 2, 3, 0, 1, 5, 4, 6, 8, 7 }
+-- how Path::Compute's trivial path (BuildTrivialPath) crosses, NUM_TRAVERSE_TYPES: by no link,
+-- a straight line to the goal's area where the search reached nothing past the start
+local NO_LINK = MeshSearch.TRAVERSE_TYPES
 local NONE = {}
 
 --- How many times a finished route found broken is searched again before it is refused.
@@ -290,9 +293,10 @@ end
 -- The components a judged area's link has (none where its side is covered).
 local function Components (judged, link) return judged.links [link] or NONE end
 
--- Whether two lists of components share one; entered nil: any, so whether there is one.
+-- Whether two lists of components share one; entered nil: any, so every link, a covered one too
+-- (graph.meshsearch's ANY: a start on no component leaves its area by any link).
 local function Shares (entered, list)
-	if entered == nil then return #list > 0 end
+	if entered == nil then return true end
 	for _, a in ipairs (entered) do
 		for _, b in ipairs (list) do
 			if a == b then return true end
@@ -328,20 +332,25 @@ local function Entered (spec, judged, fromArea)
 end
 
 -- Whether the parts let a move from fromArea into area: not refused, and by some way it
--- crosses, out of a judged fromArea by a component it was entered by, into the judged goal's
--- area by the goal's component.
+-- crosses, out of a judged fromArea by a component it was entered by, into a judged area by a
+-- link not covered (a covered one would claim it as its parent and leave it no way on), the
+-- judged goal's area by the goal's component.
 local function Admits (spec, area, fromArea, ladder, elevator)
 	local parts = spec.parts
 	local fromId, toId = fromArea:GetID (), area:GetID ()
 	local refused = spec.refused and spec.refused [fromId]
 	if refused and refused [toId] then return false end
-	local out = parts [fromId]
-	local into = toId == spec.goal and parts [toId] or nil
+	local out, into = parts [fromId], parts [toId]
 	if not (out or into) then return true end
 	local entered = out and Entered (spec, out, fromArea)
+	local goal = toId == spec.goal
 	for _, how in ipairs (Hows (area, fromArea, ladder, elevator)) do
 		local leaves = not out or Shares (entered, Components (out, Link (toId, how)))
-		local arrives = not into or Holds (Components (into, Link (fromId, REVERSE [how])), spec.to)
+		local arrives = true
+		if into then
+			local by = Components (into, Link (fromId, REVERSE [how]))
+			if goal then arrives = Holds (by, spec.to) else arrives = #by > 0 end
+		end
 		if leaves and arrives then return true end
 	end
 	return false
@@ -366,12 +375,16 @@ end
 
 --- The first move of a route the parts refuse. Only the move's first area is given where no
 --- search can mend the break: the route is the start's area alone and its start and goal lie
---- apart in it.
+--- apart in it, or a move crosses by no link (the engine's trivial path, a straight line the
+--- parts cannot vouch for).
 ---@param spec table A path cost's spec with `parts`, `start`, `from`, `goal` and `to`.
 ---@param route table `{ id, how }`s, as `PartsRoute` gives them.
 ---@return number? fromId The area the refused move leaves, or nil where the parts refuse none.
 ---@return number? toId The area it enters, or nil where the break stands.
 function RouteBreak (spec, route)
+	for i = 2, #route do
+		if route [i].how == NO_LINK then return route [i - 1].id end
+	end
 	local parts = spec.parts
 	for i, step in ipairs (route) do
 		local judged = parts [step.id]
