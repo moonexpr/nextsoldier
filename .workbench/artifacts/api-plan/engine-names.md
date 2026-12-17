@@ -199,5 +199,6 @@ renames above with these changes.
 | `Live` | `CountAllActions` | It takes no bot and counts every Lua-backed action across all bots (`binding.rs` 1651). `CountActions` with no subject invites a per-bot call that does not exist. |
 | `SightKeep` | `AddVisibleBody` | It adds an entity, or brings one already added up to date. `SetVisibleBody` could be read as setting a body's visibility. |
 | `SightLeave` | `RemoveVisibleBody` | Unchanged, and now an even pair with `AddVisibleBody`. |
+| `Panics` | `DrainPanicPool` | The PROMPTER's name. These are program faults, the Rust panics the binary caught in the hooks it runs for Lua, kept in a pool and emptied on read (`binding.rs` 1635). They are not the AI's panic, NextLegs' `MODE.PANIC` (`group_identity.lua` 29). The reference page says which panic it means. |
 
-The B15 decisions of the PROMPTER are `SetupNextBot2`, `IsNextBot2`, `SetupFlight` and `StopDriving`.
+The B15 decisions of the PROMPTER are `SetupNextBot2`, `IsNextBot2`, `SetupFlight`, `StopDriving` and `DrainPanicPool`.
