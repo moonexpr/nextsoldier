@@ -94,6 +94,14 @@ impl Area {
         f64::from(north + v * (south - north))
     }
 
+    /// `CNavArea::GetClosestPointOnArea`: the point of its floor nearest `p` across the
+    /// ground, `p` held to its extent and set on its floor there.
+    pub fn closest_point(&self, p: [f64; 3]) -> [f64; 3] {
+        let x = p[0].clamp(f64::from(self.nw[0]), f64::from(self.se[0]));
+        let y = p[1].clamp(f64::from(self.nw[1]), f64::from(self.se[1]));
+        [x, y, self.z_at(x, y)]
+    }
+
     fn must_crouch(&self) -> bool {
         self.attributes & NAV_MESH_CROUCH != 0
     }

@@ -917,3 +917,13 @@ fn test_mesh_new_refuses_what_is_no_mesh() {
     areas[0].0.id = u32::MAX;
     assert!(refused(areas).contains("id"));
 }
+
+#[test]
+fn test_closest_point_is_held_to_the_areas_extent_on_its_floor() {
+    let mut slope = area(1, [0.0, 0.0], [100.0, 100.0], 0.0);
+    slope.ne_z = 10.0;
+    slope.se[2] = 10.0;
+    assert_eq!(slope.closest_point([50.0, 50.0, 99.0]), [50.0, 50.0, 5.0]);
+    assert_eq!(slope.closest_point([150.0, -20.0, 0.0]), [100.0, 0.0, 10.0]);
+    assert_eq!(slope.closest_point([-5.0, 200.0, 0.0]), [0.0, 100.0, 0.0]);
+}

@@ -252,6 +252,30 @@ end
 | `ENT:GetDeathDropHeight ()` | **Returns** its locomotion's death drop height |
 | `ENT:IsOnGround ()` | **Returns** whether it stands on the ground |
 
+### Spatial queries
+
+Questions a behaviour asks without moving the bot or laying a path. They are answered by the
+binary's walk over the mesh ([nextbot2.world.travel](world.md#nextbot2worldtravel)), each move
+priced by the bot's native path spec for the route named (a name in `ENT.Routes`; the default
+where none is), so they agree with the paths it lays. A ladder is not walked. A class that
+prices its links in Lua (`GetLinkCost`) has no native spec, and its queries are refused.
+
+| Name | |
+|---|---|
+| `ENT:CanReach (goal[, route])` | **Returns** whether it can walk to `goal` (a Vector or an entity) |
+| `ENT:GetTravelDistance (goal[, route])` | **Returns** the walk's cost to `goal`, or `nil` where it cannot get there |
+| `ENT:GetReachableAreas (range[, route])` | **Returns** area id → cost, of every area it reaches within `range` |
+| `ENT:GetNearestReachableArea (goal[, range[, route]])` | **Returns** the nav area it reaches nearest `goal`, its cost, and how far `goal` is from that area's floor; `nil` where it reaches none |
+| `ENT:GetTravelSpec ([route])` | **Returns** the spec its queries are priced by: `GetNativePathSpec` for the route |
+
+```lua
+function Hunt:Update (me, interval)
+	local enemy = me:GetEnemy ()
+	if enemy and not me:CanReach (enemy) then return self:SuspendFor (Action ("Snipe")) end
+	...
+end
+```
+
 ### Climbs, jumps and ladders
 
 A climb is a movement carried out over several ticks along a curve (onto a ledge, across a

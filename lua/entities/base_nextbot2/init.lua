@@ -31,6 +31,7 @@ local Vision = include("vision/sv_vision.lua")
 local Speech = include("body/sv_speech.lua")
 include("body/sv_melee.lua")
 include("behavior/sv_main.lua")
+include("behavior/sv_travel.lua")
 
 local Action = nextbot2.behavior.action
 local Battery = nextbot2.behavior.battery

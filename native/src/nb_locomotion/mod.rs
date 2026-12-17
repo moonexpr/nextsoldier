@@ -6,7 +6,8 @@
 //! refused for now). Where a PathFollower's `Update` is in its vtable (`path_follow`), for the
 //! engine's follower walking a bot player (`nb_player::follow_bind`); a computed path laid where
 //! its body fits (`path_fit`, over `path_segments`). Whether a hull fits the areas and crosses the
-//! links a search prices, measured ahead of it and kept (`clearance`).
+//! links a search prices, measured ahead of it and kept (`clearance`). A walk over the mesh that
+//! lays no path, priced as a path's search prices (`travel`), for the queries a behaviour asks.
 
 pub mod clearance;
 #[cfg(engine_bound)]
@@ -36,3 +37,4 @@ pub mod path_follow;
 pub(crate) mod path_pricer_bind;
 pub mod path_pricers;
 pub mod path_segments;
+pub mod travel;

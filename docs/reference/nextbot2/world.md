@@ -81,6 +81,32 @@ Where a path crosses from one nav area into the next: a port of the engine's
 | `Exit (from, x, y, dir)` | The crossing `(x, y)` on `from`'s side `dir`, as left from inside `from`. Returns `x, y` |
 | `Entry (to, x, y, dir)` | The crossing `(x, y)` into `to`, as entered at its near edge. Returns `x, y` |
 
+## nextbot2.world.travel
+
+The spatial questions a behaviour asks without moving its bot or laying a path: how far it walks
+to a goal, whether it can, which areas lie within a walk, and the area it reaches nearest a goal
+it cannot. The binary walks the mesh (`nextbot2.engine.Travel`, NextBot's
+`NavAreaTravelDistance`), each move priced by the bot's own spec exactly as its path's search
+prices it, so a query and the path agree. A ladder is not walked. You normally ask through the
+bodies' methods ([base_nextbot2](base-nextbot2.md#spatial-queries),
+[base_nextbot_player](base-nextbot-player.md#spatial-queries)), not this module.
+
+<!-- reference: module nextbot2.world.travel lua/nextbot2/world/travel.lua -->
+
+| Name | What |
+|---|---|
+| `PORTS` | What the queries read: `Travel (start, bot, query, spec)` (the binary's walk; `nil` where there is none, `Refused` saying why), `AreaNear (p)`, `AreaById (id)` |
+| `New (ports)` | Queries over the ports: `Distance (bot, spec, goal[, range])` → the walk's cost to the goal's area, or `nil`; `CanReach (bot, spec, goal[, range])`; `Areas (bot, spec, range)` → area id → cost; `Nearest (bot, spec, goal[, range])` → the area reached nearest the goal, its cost, and how far the goal is from its floor, or `nil`. A goal is a point or an entity. The walk starts at the area under the bot. Without the binary's walk each is refused, saying why |
+| `Default (navmesh, engine, Vector)` | GMod's queries, made once: the binary's walk and GMod's `navmesh` |
+| `AREA_REACH` | `128`: how far beside a point its area is looked for |
+
+The walk itself, on the engine table where the binary is bound:
+
+| Function | What |
+|---|---|
+| `engine.Travel (start, bot, query, spec)` | Walks from the nav area `start`, priced for `bot` by `spec` as `engine.ComputePath` prices it, cut at `query.range` and `spec.bound`. `query.goal` (a nav area) → its cost or `nil`; `query.near` (a Vector) → the id of the area reached nearest it, its cost, and its distance; neither → area id → cost of every area reached |
+| `engine.TravelRefused` | Why there is no walk, where the binary cannot read the areas' connections |
+
 ## nextbot2.world.navmesh_port
 
 GMod's nav mesh behind the small interface a planner in Lua reads: that of

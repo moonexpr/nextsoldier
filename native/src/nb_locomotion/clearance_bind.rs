@@ -121,6 +121,43 @@ unsafe fn connected(
         .collect())
 }
 
+/// An area as its clearance reads it, copied out of the engine.
+///
+/// # Safety
+/// `area` is a live CNavArea, on the game's thread.
+unsafe fn copy_area(area: *const u8, state: &State) -> Area {
+    let (layout, mesh) = (&state.direct.layout, &state.layout);
+    Area {
+        id: field(area, layout.id),
+        attributes: field(area, layout.attributes),
+        nw: field(area, mesh.nw),
+        se: field(area, mesh.se),
+        ne_z: field(area, mesh.ne_z),
+        sw_z: field(area, mesh.sw_z),
+        center: field(area, layout.center),
+    }
+}
+
+/// An area as its clearance reads it, and the areas it connects to over its sides (each once),
+/// as the engine's pointers: what a walk over the live mesh reads (`travel_bind`); or why the
+/// mesh's layout is not known.
+///
+/// # Safety
+/// `area` is a live CNavArea, on the game's thread, the binding open.
+pub(crate) unsafe fn around(area: *const u8) -> Result<(Area, Vec<*const u8>), String> {
+    let state = binding().clearance.as_ref().map_err(Clone::clone)?;
+    let mut next: Vec<*const u8> = Vec::new();
+    for side in 0..SIDES {
+        for other in connected(area, side, &state.layout)? {
+            let other = other as *const u8;
+            if !next.contains(&other) {
+                next.push(other);
+            }
+        }
+    }
+    Ok((copy_area(area, state), next))
+}
+
 /// The mesh of these areas, copied out of the engine.
 ///
 /// # Safety
@@ -132,15 +169,7 @@ unsafe fn read_mesh(areas: &[*const u8], state: &State) -> Result<Mesh, String> 
         .map(|&area| (area as usize, field(area, layout.id)))
         .collect();
     let read = |&area: &*const u8| {
-        let copy = Area {
-            id: field(area, layout.id),
-            attributes: field(area, layout.attributes),
-            nw: field(area, mesh.nw),
-            se: field(area, mesh.se),
-            ne_z: field(area, mesh.ne_z),
-            sw_z: field(area, mesh.sw_z),
-            center: field(area, layout.center),
-        };
+        let copy = copy_area(area, state);
         let mut sides: [Vec<u32>; SIDES] = Default::default();
         for (side, others) in sides.iter_mut().enumerate() {
             for other in connected(area, side, mesh)? {

@@ -43,6 +43,9 @@ use crate::nb_locomotion::path_cost_bind::{direct, Direct};
 use crate::nb_locomotion::path_fit_bind;
 use crate::nb_locomotion::path_pricer_bind::{self, handle_at};
 use crate::nb_locomotion::path_pricers;
+use crate::nb_locomotion::clearance::Area;
+use crate::nb_locomotion::travel::{self, Walks};
+use std::collections::HashMap;
 use crate::nb_player::drive_bind::measures_at;
 use crate::nb_player::measures::Measures;
 use foundation::lua::{api, push_str, raise_where, L, TBOOLEAN, TFUNCTION, TNIL, TNUMBER, TTABLE};
@@ -463,7 +466,8 @@ unsafe fn sprint_allowed(l: L, cost: &mut NativeCost, from: u32, to: u32) -> Opt
     Some(allowed)
 }
 
-/// The price of moving from `from` into `area`, or IMPASSABLE.
+/// The price of moving from `from` into `area`, or IMPASSABLE, as the engine's search asks it:
+/// what it has spent read off `from`.
 unsafe fn price(
     cost: &mut NativeCost,
     area: *const u8,
@@ -474,13 +478,26 @@ unsafe fn price(
     if from.is_null() {
         return 0.0;
     }
+    let so_far = f64::from(field::<f32>(from, cost.direct.layout.cost_so_far));
+    price_from(cost, so_far, area, from, ladder, length)
+}
+
+/// The price of moving from `from`, reached at `so_far`, into `area`: what was spent and the
+/// move, or IMPASSABLE. The engine's search and a walk (`travel`) both price by it.
+unsafe fn price_from(
+    cost: &mut NativeCost,
+    so_far: f64,
+    area: *const u8,
+    from: *const u8,
+    ladder: *const u8,
+    length: f32,
+) -> f64 {
     let l = cost.l;
     let layout = cost.direct.layout;
     if cost.links < 1.0 {
         return IMPASSABLE;
     }
     cost.links -= 1.0;
-    let so_far = f64::from(field::<f32>(from, layout.cost_so_far));
     if past_bound(so_far, cost.bound) {
         return IMPASSABLE;
     }
@@ -680,10 +697,10 @@ unsafe fn annotated(l: L, cost: &NativeCost, to: u32) -> Option<f64> {
     Some(factor)
 }
 
-/// The spec's number `name` at the table `spec`; nil gives `absent`.
-unsafe fn spec_number(l: L, spec: c_int, name: &CStr, absent: Option<f64>) -> f64 {
+/// The spec's number `name` (the spec at 4); nil gives `absent`.
+unsafe fn spec_number(l: L, who: &str, name: &CStr, absent: Option<f64>) -> f64 {
     let api = api();
-    (api.getfield)(l, spec, name.as_ptr());
+    (api.getfield)(l, 4, name.as_ptr());
     let kind = (api.type_of)(l, -1);
     let value = (api.tonumber)(l, -1);
     (api.settop)(l, -2);
@@ -692,7 +709,7 @@ unsafe fn spec_number(l: L, spec: c_int, name: &CStr, absent: Option<f64>) -> f6
         (TNIL, Some(absent)) => absent,
         _ => raise_where(
             l,
-            format!("ComputePath: spec.{} is a number", name.to_string_lossy()),
+            format!("{who}: spec.{} is a number", name.to_string_lossy()),
         ),
     }
 }
@@ -764,35 +781,18 @@ unsafe fn next_bot(l: L, index: c_int) -> *mut u8 {
     }
 }
 
-/// engine.ComputePath(path, bot, goal, spec) -> whether it found the goal, and, where
-/// `spec.fit` asked for the path laid to fit its bot player, how many points that moved (a
-/// number) or why none was (a string).
-unsafe extern "C-unwind" fn compute_path(l: L) -> c_int {
+/// The cost a search or a walk prices by, read from the spec at 4 (the bot at 2, `spec.fit`'s
+/// player), its tables resolved raw onto the stack at 5 to 11; a Lua error naming `who` for a
+/// spec that is not one.
+unsafe fn read_cost(l: L, engine: &Engine, direct: &'static Direct, who: &str) -> NativeCost {
     let api = api();
-    let (Some(Ok(engine)), Some(direct)) = (ENGINE.get(), direct()) else {
-        raise_where(l, "ComputePath: not bound".into());
-    };
-    (api.settop)(l, 4);
-    (api.checktype)(l, 4, TTABLE);
-    let path = (engine.get_userdata)(engine.path_type, 1);
-    if path.is_null() {
-        raise_where(l, "ComputePath: argument 1 is not a PathFollower".into());
-    }
     let layout = engine.layout;
-    if field::<f32>(path, layout.computing) != 0.0 {
-        raise_where(l, "ComputePath: the path is computing already".into());
-    }
-    let bot = next_bot(l, 2);
-    let goal = (engine.get_vector)(3);
-    if goal.is_null() {
-        raise_where(l, "ComputePath: argument 3 is not a Vector".into());
-    }
     for name in [c"cost", c"extra"] {
         if spec_kind(l, 4, name) != TNIL {
             raise_where(
                 l,
                 format!(
-                    "ComputePath: spec.{} calls Lua a link: price it with path_cost or its twin",
+                    "{who}: spec.{} calls Lua a link: price it with path_cost or its twin",
                     name.to_string_lossy()
                 ),
             );
@@ -813,17 +813,18 @@ unsafe extern "C-unwind" fn compute_path(l: L) -> c_int {
     {
         raise_where(
             l,
-            "ComputePath: spec.sprints, spec.annotations, spec.passBeside, \
-             spec.rooms and spec.uncrossable are tables, spec.sprintJump a function"
-                .into(),
+            format!(
+                "{who}: spec.sprints, spec.annotations, spec.passBeside, \
+                 spec.rooms and spec.uncrossable are tables, spec.sprintJump a function"
+            ),
         );
     }
     raw_string(l, 4, c"clearance");
-    let hull = clearance_bind::hull_at(l, 5, "ComputePath: spec.clearance");
+    let hull = clearance_bind::hull_at(l, 5, &format!("{who}: spec.clearance"));
     (api.settop)(l, 4);
     let fit = fit_at(l);
-    let bound = spec_number(l, 4, c"bound", Some(f64::INFINITY));
-    let links = spec_number(l, 4, c"links", Some(f64::INFINITY));
+    let bound = spec_number(l, who, c"bound", Some(f64::INFINITY));
+    let links = spec_number(l, who, c"links", Some(f64::INFINITY));
     raw_string(l, 4, c"pricer");
     let given = (api.type_of)(l, 5) != TNIL;
     let handle = handle_at(l, 5);
@@ -831,26 +832,27 @@ unsafe extern "C-unwind" fn compute_path(l: L) -> c_int {
     if given && handle.is_none() {
         raise_where(
             l,
-            format!("ComputePath: spec.pricer is {}", path_pricer_bind::WANTED),
+            format!("{who}: spec.pricer is {}", path_pricer_bind::WANTED),
         );
     }
     if handle.is_none() && spec_kind(l, 4, c"pricerTwin") != TNIL {
         raise_where(
             l,
-            "ComputePath: spec.pricerTwin is the Lua twin of spec.pricer, which this prices by: \
-             give the handle too"
-                .into(),
+            format!(
+                "{who}: spec.pricerTwin is the Lua twin of spec.pricer, which this prices by: \
+                 give the handle too"
+            ),
         );
     }
     let pricing = if let Some(handle) = handle {
         let Some(pricer) = path_pricers::get(handle) else {
-            raise_where(l, path_pricer_bind::RELEASED.replace("{}", "ComputePath"));
+            raise_where(l, path_pricer_bind::RELEASED.replace("{}", who));
         };
         Pricing::Pricer(pricer)
     } else {
         Pricing::Base(Limits {
-            jump_height: spec_number(l, 4, c"jumpHeight", None),
-            death_drop_height: spec_number(l, 4, c"deathDropHeight", None),
+            jump_height: spec_number(l, who, c"jumpHeight", None),
+            death_drop_height: spec_number(l, who, c"deathDropHeight", None),
         })
     };
     // resolved once a search: 5 the sprint jumps told (the bot's own, kept across its searches:
@@ -883,7 +885,7 @@ unsafe extern "C-unwind" fn compute_path(l: L) -> c_int {
             0
         }
     };
-    let mut cost = NativeCost {
+    NativeCost {
         vtable: VTABLE.as_ptr(),
         l,
         direct,
@@ -905,7 +907,33 @@ unsafe extern "C-unwind" fn compute_path(l: L) -> c_int {
         error: None,
         fit,
         fitted: None,
+    }
+}
+
+/// engine.ComputePath(path, bot, goal, spec) -> whether it found the goal, and, where
+/// `spec.fit` asked for the path laid to fit its bot player, how many points that moved (a
+/// number) or why none was (a string).
+unsafe extern "C-unwind" fn compute_path(l: L) -> c_int {
+    let api = api();
+    let (Some(Ok(engine)), Some(direct)) = (ENGINE.get(), direct()) else {
+        raise_where(l, "ComputePath: not bound".into());
     };
+    (api.settop)(l, 4);
+    (api.checktype)(l, 4, TTABLE);
+    let path = (engine.get_userdata)(engine.path_type, 1);
+    if path.is_null() {
+        raise_where(l, "ComputePath: argument 1 is not a PathFollower".into());
+    }
+    let layout = engine.layout;
+    if field::<f32>(path, layout.computing) != 0.0 {
+        raise_where(l, "ComputePath: the path is computing already".into());
+    }
+    let bot = next_bot(l, 2);
+    let goal = (engine.get_vector)(3);
+    if goal.is_null() {
+        raise_where(l, "ComputePath: argument 3 is not a Vector".into());
+    }
+    let mut cost = read_cost(l, engine, direct, "ComputePath");
     let found = TIMERS.time(Span::Search, || {
         gmod::search(l, engine, path, bot, goal, &mut cost)
     });
@@ -924,6 +952,177 @@ unsafe extern "C-unwind" fn compute_path(l: L) -> c_int {
     2
 }
 
+/// The live mesh as a walk reads it (`travel::Walks`): each area by its id, its pointer and its
+/// copy kept as the walk meets it, each move priced by `price_from`, as the engine's search
+/// prices it. A ladder is not walked: the areas' connections are their sides'.
+struct LiveMesh<'a> {
+    cost: &'a mut NativeCost,
+    areas: HashMap<u32, (*const u8, Area)>,
+    /// Why the mesh could not be read, raised once the walk is done.
+    error: Option<String>,
+}
+
+impl LiveMesh<'_> {
+    /// Keeps `area` by its id, read with what it connects to; its id, and those it leads to.
+    unsafe fn meet(&mut self, area: *const u8) -> Result<(u32, Vec<*const u8>), String> {
+        let (copy, next) = clearance_bind::around(area)?;
+        self.areas.insert(copy.id, (area, copy));
+        Ok((copy.id, next))
+    }
+}
+
+impl Walks for LiveMesh<'_> {
+    fn neighbors(&mut self, from: u32, out: &mut Vec<u32>) {
+        let Some(&(area, _)) = self.areas.get(&from) else {
+            return;
+        };
+        // SAFETY: an area of the engine's mesh, met this walk, on the game's thread in a Lua call.
+        let next = match unsafe { clearance_bind::around(area) } {
+            Ok((_, next)) => next,
+            Err(why) => {
+                self.error.get_or_insert(why);
+                return;
+            }
+        };
+        for other in next {
+            // SAFETY: as above: the engine's own connection.
+            match unsafe { self.meet(other) } {
+                Ok((id, _)) => out.push(id),
+                Err(why) => {
+                    self.error.get_or_insert(why);
+                }
+            }
+        }
+    }
+
+    fn price(&mut self, so_far: f64, from: u32, to: u32) -> f64 {
+        let (Some(&(from, _)), Some(&(area, _))) = (self.areas.get(&from), self.areas.get(&to)) else {
+            return IMPASSABLE;
+        };
+        let cost = &mut *self.cost;
+        guard(
+            "Travel cost",
+            // SAFETY: two adjacent areas of the engine's mesh; the spec's tables on the stack.
+            || unsafe { price_from(cost, so_far, area, from, std::ptr::null(), 0.0) },
+            || IMPASSABLE,
+        )
+    }
+}
+
+/// engine.Travel(start, bot, query, spec): a walk from the nav area `start` that lays no path,
+/// each move priced for `bot` by `spec` as `ComputePath` prices it (a ladder not walked), cut
+/// at `query.range` (none: no cut) and at `spec.bound`. By the query:
+///   query.goal (a nav area)  -> the cost of reaching it, or nil
+///   query.near (a Vector)    -> the id of the area reached nearest it, its cost and how far its
+///                               floor's nearest point is; nil where none was reached
+///   neither                  -> area id -> cost, of every area reached (the start's 0)
+unsafe extern "C-unwind" fn travel(l: L) -> c_int {
+    let api = api();
+    let (Some(Ok(engine)), Some(direct)) = (ENGINE.get(), direct()) else {
+        raise_where(l, "Travel: not bound".into());
+    };
+    (api.settop)(l, 4);
+    (api.checktype)(l, 3, TTABLE);
+    (api.checktype)(l, 4, TTABLE);
+    let start = (direct.get_area)(1);
+    if start.is_null() {
+        raise_where(l, "Travel: argument 1 is not a nav area".into());
+    }
+    next_bot(l, 2);
+    (api.getfield)(l, 3, c"range".as_ptr());
+    let range = match (api.type_of)(l, -1) {
+        TNIL => f64::INFINITY,
+        TNUMBER => (api.tonumber)(l, -1),
+        _ => raise_where(l, "Travel: query.range is a number".into()),
+    };
+    (api.settop)(l, 4);
+    (api.getfield)(l, 3, c"goal".as_ptr());
+    let goal_area = if (api.type_of)(l, -1) == TNIL {
+        None
+    } else {
+        let area = (direct.get_area)((api.gettop)(l));
+        if area.is_null() {
+            raise_where(l, "Travel: query.goal is not a nav area".into());
+        }
+        Some(area)
+    };
+    (api.settop)(l, 4);
+    (api.getfield)(l, 3, c"near".as_ptr());
+    let near = if (api.type_of)(l, -1) == TNIL {
+        None
+    } else {
+        let at = (engine.get_vector)((api.gettop)(l));
+        if at.is_null() {
+            raise_where(l, "Travel: query.near is not a Vector".into());
+        }
+        let at = *at;
+        Some([f64::from(at[0]), f64::from(at[1]), f64::from(at[2])])
+    };
+    (api.settop)(l, 4);
+    if goal_area.is_some() && near.is_some() {
+        raise_where(l, "Travel: a query asks for a goal or for near, not both".into());
+    }
+    let mut cost = read_cost(l, engine, direct, "Travel");
+    cost.fit = None;
+    let mut mesh = LiveMesh {
+        cost: &mut cost,
+        areas: HashMap::new(),
+        error: None,
+    };
+    let first = mesh.meet(start);
+    let goal = match goal_area.map(|area| mesh.meet(area)) {
+        Some(Ok((id, _))) => Some(id),
+        Some(Err(why)) => raise_where(l, format!("Travel: {why}")),
+        None => None,
+    };
+    let start = match first {
+        Ok((id, _)) => id,
+        Err(why) => raise_where(l, format!("Travel: {why}")),
+    };
+    let walked = TIMERS.time(Span::Search, || travel::walk(&mut mesh, start, range, goal));
+    if let Some(why) = mesh.error.take() {
+        raise_where(l, format!("Travel: {why}"));
+    }
+    let areas = std::mem::take(&mut mesh.areas);
+    if let Some(why) = cost.error.take() {
+        raise_where(l, format!("Travel: {why}"));
+    }
+    if let Some(goal) = goal {
+        match walked.cost_of(goal) {
+            Some(spent) => (api.pushnumber)(l, spent),
+            None => (api.pushnil)(l),
+        }
+        return 1;
+    }
+    if let Some(at) = near {
+        let away = |id: u32| {
+            areas.get(&id).map_or(f64::NAN, |(_, area)| {
+                let p = area.closest_point(at);
+                ((p[0] - at[0]).powi(2) + (p[1] - at[1]).powi(2) + (p[2] - at[2]).powi(2)).sqrt()
+            })
+        };
+        return match walked.nearest(away) {
+            Some((id, spent, distance)) => {
+                (api.pushnumber)(l, f64::from(id));
+                (api.pushnumber)(l, spent);
+                (api.pushnumber)(l, distance);
+                3
+            }
+            None => {
+                (api.pushnil)(l);
+                1
+            }
+        };
+    }
+    (api.createtable)(l, 0, walked.reached.len() as c_int);
+    for (id, spent) in walked.reached {
+        (api.pushnumber)(l, f64::from(id));
+        (api.pushnumber)(l, spent);
+        (api.rawset)(l, -3);
+    }
+    1
+}
+
 /// Puts `ComputePath` on the engine table at the top, or `ComputePathRefused` saying why not.
 ///
 /// # Safety
@@ -938,9 +1137,18 @@ pub(crate) unsafe fn provide(l: L) {
     };
     match refused {
         None => foundation::lua::set_function(l, c"ComputePath", compute_path),
-        Some(why) => {
-            push_str(l, &why);
+        Some(ref why) => {
+            push_str(l, why);
             (api.setfield)(l, -2, c"ComputePathRefused".as_ptr());
+        }
+    }
+    // a walk reads the areas' connections as a hull's clearance does
+    let travel_refused = refused.or_else(|| binding().clearance.as_ref().err().cloned());
+    match travel_refused {
+        None => foundation::lua::set_function(l, c"Travel", travel),
+        Some(why) => {
+            push_str(l, &format!("no walk over the mesh: {why}"));
+            (api.setfield)(l, -2, c"TravelRefused".as_ptr());
         }
     }
 }

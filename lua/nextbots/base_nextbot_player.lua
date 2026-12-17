@@ -547,6 +547,38 @@ function BOT:UpdateMove (me)
 end
 
 -------------------------------------------------------------------------------
+-- Its spatial queries, base_nextbot2's with the player as me: asked without moving it or laying a
+-- path, by the binary's walk over the mesh (nextbot2.world.travel), priced by its path spec for a
+-- route it takes (GetPathSpec, the default where none is named) and the annotations binding it.
+
+local Travel = nextbot2.world.travel
+
+local function Queries () return Travel.Default (navmesh, nextbot2.engine, Vector) end
+
+-- The spec its queries are priced by, for route.
+function BOT:GetTravelSpec (me, route)
+	route = route or Move.DEFAULT_ROUTE
+	if not self.Routes [route] then error ("no route its body takes is " .. tostring (route), 3) end
+	local spec = self:GetPathSpec (me, route)
+	spec.annotations = self:GetPricedAnnotations (me)
+	return spec
+end
+
+function BOT:CanReach (me, goal, route) return Queries ():CanReach (me, self:GetTravelSpec (me, route), goal) end
+
+function BOT:GetTravelDistance (me, goal, route)
+	return Queries ():Distance (me, self:GetTravelSpec (me, route), goal)
+end
+
+function BOT:GetReachableAreas (me, range, route)
+	return Queries ():Areas (me, self:GetTravelSpec (me, route), range)
+end
+
+function BOT:GetNearestReachableArea (me, goal, range, route)
+	return Queries ():Nearest (me, self:GetTravelSpec (me, route), goal, range)
+end
+
+-------------------------------------------------------------------------------
 -- Its paths: searched for by the engine on the player itself (a NextBotPlayer is an INextBot: no
 -- other body stands in for it), as base_nextbot2's are.
 

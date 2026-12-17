@@ -334,6 +334,19 @@ end
 | `BOT.CHASE_REPLAN` | `0.5`: the fewest seconds between a chase's searches |
 | `BOT.CHASE_DRIFT` | `64`: how far a chased target moves before the chase is laid again |
 
+## Spatial queries
+
+`base_nextbot2`'s ([Spatial queries](base-nextbot2.md#spatial-queries)) with the player as `me`,
+priced by `GetPathSpec` for the route and the annotations binding the bot.
+
+| Name | |
+|---|---|
+| `BOT:CanReach (me, goal[, route])` | **Returns** whether it can walk to `goal` |
+| `BOT:GetTravelDistance (me, goal[, route])` | **Returns** the walk's cost to `goal`, or `nil` |
+| `BOT:GetReachableAreas (me, range[, route])` | **Returns** area id → cost, of every area within `range` |
+| `BOT:GetNearestReachableArea (me, goal[, range[, route]])` | **Returns** the area it reaches nearest `goal`, its cost and how far; or `nil` |
+| `BOT:GetTravelSpec (me[, route])` | **Returns** the spec its queries are priced by: `GetPathSpec`'s, with `annotations` |
+
 ## Paths
 
 | Name | |
