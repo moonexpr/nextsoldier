@@ -80,7 +80,7 @@ end
 function Approaching:Update (me, interval)
 	local enemy, now = me:GetEnemy (), CurTime ()
 	if not enemy then return self:ChangeTo (Retreating:New (), "Nobody to haunt") end
-	local distance = me:GetRangeTo (enemy)
+	local distance = me:DistanceTo (enemy)
 	if me:IsWatched () then
 		if distance <= me.CRITICAL_RANGE then
 			return self:ChangeTo (Retreating:New (), "Noticed in the last step")

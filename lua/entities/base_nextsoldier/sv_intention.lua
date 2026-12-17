@@ -45,7 +45,7 @@ function Intention:Update(now)
 		return
 	end
 	local ranges = self.ranges
-	local distance = bot:GetRangeTo(enemy)
+	local distance = bot:DistanceTo(enemy)
 	local stage = Ranges.Stage(distance, ranges)
 	self.stage = stage
 	if bot:IsExhausted() then
@@ -63,7 +63,7 @@ function Intention:Update(now)
 		bot:FaceTowards(enemy)
 	end
 	local weapon = bot:GetActiveWeapon()
-	local visible = bot:Sees(enemy) and bot:Recognizes(enemy, now)
+	local visible = bot:CanSeeEntity(enemy) and bot:CanRecallEntity(enemy, now)
 	local attack = Ranges.Attack(distance, ranges, visible, bot:IsMeleeWeapon(weapon))
 	if attack == Ranges.MELEE then
 		if not bot:OnMeleeAttack(enemy, weapon) then bot:MeleeAttack(enemy, weapon) end

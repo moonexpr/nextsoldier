@@ -79,7 +79,7 @@ The port its actions drive it by. Positions are plain `{ x, y, z }` tables.
 | `ENT:Inspect ()` | Looks for someone to inspect and keeps them; `nil` when there is no one |
 | `ENT:Release ()` | Lets go of whom it inspects |
 | `ENT:FindTarget ()` | The nearest it sees in range that it does not like |
-| `ENT:Sees (who)` | Whether nothing opaque lies between it and `who` |
+| `ENT:CanSeeEntity (who)` | Whether nothing opaque lies between it and `who` |
 | `ENT:Ask (query)` | Its behaviour's answer to a query, from the innermost action out (`nextbot2.engine.Query`) |
 | `ENT:PatrolSpot ()` | A spot to fly to, or `nil` |
 | `ENT:FlyTo (p)` | Orders its locomotion to fly to `p` |
@@ -91,5 +91,5 @@ The port its actions drive it by. Positions are plain `{ x, y, z }` tables.
 
 ## Notes
 
-- `ENT:Sees (who)` here takes over the base's method of the same name with a different
+- `ENT:CanSeeEntity (who)` here takes over the base's method of the same name with a different
   meaning (a line-of-sight trace, not the vision's memory).

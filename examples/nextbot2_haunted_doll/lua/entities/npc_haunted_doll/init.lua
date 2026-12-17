@@ -193,7 +193,7 @@ function ENT:GetEnemy ()
 	local nearest, range
 	for _, ply in player.Iterator () do
 		if ply:Alive () then
-			local distance = self:GetRangeTo (ply)
+			local distance = self:DistanceTo (ply)
 			if not range or distance < range then nearest, range = ply, distance end
 		end
 	end

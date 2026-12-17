@@ -235,7 +235,7 @@ function ENT:TargetPosition ()
 end
 
 -- Nothing opaque between it and who (GatherConditions' MASK_BLOCKLOS trace before a photograph).
-function ENT:Sees (who) return self:Visible (who) end
+function ENT:CanSeeEntity (who) return self:Visible (who) end
 
 -- Its enemy a player wearing the suit (IsEnemyPlayerInSuit), whom it attacks from nearer.
 function ENT:EnemyInSuit ()

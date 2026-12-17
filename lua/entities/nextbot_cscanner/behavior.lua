@@ -34,7 +34,7 @@
 -- MaxHealth(), Position(), Speed(), YawTo(p) (degrees its facing is off the way to p, across the
 -- ground), Target() and TargetPosition() (whom it inspects, or nil), Inspect() (looks for someone
 -- to inspect and keeps them: CNPC_CScanner::BestInspectTarget, or nil), Release() (lets them go),
--- Sees(who) (nothing between), Enemy() and EnemyPosition() (whom it fights, or nil),
+-- CanSeeEntity(who) (nothing between), Enemy() and EnemyPosition() (whom it fights, or nil),
 -- EnemyInSuit(), HurtSince(t), HurtFrom() (where its last hurt came from, or nil), PatrolSpot()
 -- (a spot to fly to, or nil), FlyTo(p) (at p, at least its hover height over the floor), Hover()
 -- (hold where it is), Photograph(who), PreFlash(who) (its attack's red warning), Flash(who) (its
@@ -63,7 +63,7 @@ PORT = Port.New ("city scanner",
 		"TargetPosition",
 		"Inspect",
 		"Release",
-		"Sees",
+		"CanSeeEntity",
 		"Enemy",
 		"EnemyPosition",
 		"EnemyInSuit",
@@ -261,7 +261,7 @@ local function CanPhotograph (me, at, them)
 	local distance = Geometry.Distance2D (at, them)
 	if distance <= PHOTO_NEAR or distance >= PHOTO_FAR then return false end
 	if me:Speed () >= PHOTO_SPEED or me:YawTo (them) >= PHOTO_FACING then return false end
-	return me:Sees (me:Target ())
+	return me:CanSeeEntity (me:Target ())
 end
 
 function ScannerFollow:Update (me)

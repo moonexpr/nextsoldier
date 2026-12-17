@@ -35,7 +35,7 @@ function Engine:Valid (thing) return IsValid (thing) end
 function Engine:VisibleEnemy ()
 	local bot = self.bot
 	local enemy = bot:GetEnemy ()
-	if enemy and bot:Sees (enemy) then return enemy:GetPos () end
+	if enemy and bot:CanSeeEntity (enemy) then return enemy:GetPos () end
 	return nil
 end
 

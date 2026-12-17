@@ -221,7 +221,7 @@ mediator. Locomotion (`state.loco`), body (`self.body`) and vision (`self.vision
 are each an object behind an interface declared once
 ([components.lua](../lua/nextbot2/components.lua), `INTERFACES`): the methods
 the bot asks of it, and nothing else. No component touches another: locomotion
-asks the bot whether it `Sees` its enemy, the body asks it for the
+asks the bot whether it `CanSeeEntity` its enemy, the body asks it for the
 `CurrentClimb`, and attention, which is the vision's own (`Attend`, `Unattend`, its
 focus told among its events), lives beside it. Only `init.lua` and a component's own
 folder (`locomotion/`, `body/`, `vision/`) may touch its object, and only through its

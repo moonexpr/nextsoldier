@@ -3,7 +3,7 @@
 -- nextsoldier's native/src/nb_vision/nextbot_vision.rs), which looks, remembers, ranks and tells; a
 -- stand-in; or a class's own. This file is what that vision asks of a bot and its class, the
 -- class's hooks it tells in turn, and the ENT methods through which the rest of the bot asks it
--- (Sees, Recognizes, EstimateOf, Violence, GetEnemy).
+-- (CanSeeEntity, CanRecallEntity, PredictEntityMotion, Violence, GetEnemy).
 --
 -- What self.vision answers (a handle, never a table of Lua's):
 --   :Look()                  a look now, if it is time (the engine's own updates look too)
@@ -337,9 +337,9 @@ function ENT:ExposedAreas() return self.state.attention.areaExposure.areas end
 -- What its vision says of ent, as of its last look: in sight; in sight for its reaction time,
 -- or was; where it believes ent is at time at, and how fast it goes ({ x, y, z } x 2), or nil.
 -- And how violent it is about it now, from 0 to 1.
-function ENT:Sees(ent) return self.vision:Visible(ent) end
-function ENT:Recognizes(ent, now) return self.vision:Recognized(ent, now) end
-function ENT:EstimateOf(ent, at) return self.vision:Estimate(ent, at) end
+function ENT:CanSeeEntity(ent) return self.vision:Visible(ent) end
+function ENT:CanRecallEntity(ent, now) return self.vision:Recognized(ent, now) end
+function ENT:PredictEntityMotion(ent, at) return self.vision:Estimate(ent, at) end
 function ENT:Violence(now) return self.vision:Violence(now) end
 
 -- The enemy it settled on (its vision's contact), while it is there.
@@ -383,7 +383,7 @@ function ENT:ScenarioViolence(now) return 0 end
 function ENT:IsDeaf() return false end
 function ENT:GetHearingCoefficient() return self:IsDeaf() and 0 or 1 end
 
-function ENT:GetRangeTo(target)
+function ENT:DistanceTo(target)
 	if isentity(target) then target = target:GetPos() end
 	return self:GetPos():Distance(target)
 end

@@ -40,14 +40,14 @@ end
 function ENT:BodyAim(now)
 	local body = self.state.body
 	local enemy = self:GetEnemy()
-	local fighting = enemy ~= nil and self:Sees(enemy)
+	local fighting = enemy ~= nil and self:CanSeeEntity(enemy)
 	local facing = self:GetAngles().y
 	local aim, hand = body.aim, body.hand
 	if fighting then
 		local eye = self:GetEyePosition()
 		-- the vision tracks the enemy's centre (nextbot2.senses.sight's World): its
 		-- estimate is the point to aim at, whatever the enemy's size
-		local at, moving = self:EstimateOf(enemy, now)
+		local at, moving = self:PredictEntityMotion(enemy, now)
 		local point = { x = at.x, y = at.y, z = at.z }
 		local projectile = self:ProjectileOf(self:GetActiveWeapon())
 		if projectile then point = Weapons.Lead(eye, point, moving, projectile.speed) end
