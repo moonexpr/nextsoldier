@@ -129,16 +129,18 @@ them.
 | `engine.ForgetClearances ()` | Drops every verdict |
 | `engine.HullClearanceRefused` | Why there are none of these five (a string), when there are none. While it is set no bot player is made |
 
-The binary also publishes `player.CreateNextBot2 (name)`, which makes a bot player whose
-behaviour the engine runs, and the native
+`engine.CreateBotPlayer (name)` makes a bot player of no class, whose behaviour the engine
+runs once you [`Insert`](#also-on-the-engine-table) one. For a bot of a class use
+[`player.CreateNextBot2`](player.md#playercreatenextbot2-botname-class). The binary also
+publishes the native
 [`nextbot2.body.attention`](body.md#nextbot2bodyattention) and
 [`nextbot2.locomotion.path_cost`](locomotion.md#nextbot2locomotionpath_cost).
 
 ## Notes
 
 - In this page's signatures `bot` is a `base_nextbot2` entity or a bot player unless the
-  description says otherwise. The Rust comments call a bot player made by
-  `player.CreateNextBot2` a "soldier".
+  description says otherwise. The Rust comments call a bot player a
+  "soldier".
 - The engine delivers `OnInjured`, `OnStuck`, `OnCommandString`, `OnMoveToSuccess`,
   `OnMoveToFailure`, `OnPickUp` and `OnDrop` to Lua actions itself, and asks them
   `ShouldHurry`, `ShouldRetreat` and `IsHindrance`. Everything else goes through `Event` and

@@ -20,6 +20,23 @@ a complete example, [Creating a player bot: a simple TTT bot](../guides/ttt-bot.
     player is made: [`Create`](#nextbot2playercreate-name-botname) returns `nil` and why, and
     [`Refused`](#nextbot2playerrefused) gives the reason beforehand.
 
+## `player.CreateNextBot2 (botName, class)`
+
+The short way to call [`nextbot2.player.Create`](#nextbot2playercreate-name-botname), beside
+GMod's own `player.CreateNextBot`: the bot's name first, and the class optional.
+
+| Parameter | Type | |
+|---|---|---|
+| `botName` | string | The player's name |
+| `class` | string | A registered class. Default `"nextbot_walker"` |
+
+**Returns** and **errors** as `nextbot2.player.Create` does.
+
+```lua
+local alice = player.CreateNextBot2 ("Alice")
+local bob   = player.CreateNextBot2 ("Bob", "my_bot_class")
+```
+
 <!-- reference: module nextbot2.player lua/nextbot2/player.lua -->
 
 ## Making bots
@@ -40,7 +57,7 @@ player.
 **Errors** when the class, or a base of it, is not registered, or when no services are
 installed.
 
-The player is made by `player.CreateNextBot2`. It is a regular player: its team, spawn,
+The player is made by `nextbot2.engine.CreateBotPlayer`. It is a regular player: its team, spawn,
 health and loadout are the gamemode's.
 
 ```lua
@@ -79,7 +96,7 @@ own, whose `ClassName` is `name`, and the controller's `Initialize (ply)` runs.
 
 | Parameter | Type | |
 |---|---|---|
-| `ply` | Player | A bot player made by `player.CreateNextBot2` |
+| `ply` | Player | A bot player made by `nextbot2.engine.CreateBotPlayer` |
 | `name` | string | A registered class |
 
 **Returns** `ply`.
@@ -92,7 +109,7 @@ the class, or a base of it, is not registered; and for a player made any other w
 
 ```lua
 if nextbot2.player.Refused () then return end
-local ply = player.CreateNextBot2 ("Bob")
+local ply = nextbot2.engine.CreateBotPlayer ("Bob")
 if IsValid (ply) then nextbot2.player.Attach (ply, "nextbot_walker") end
 ```
 
@@ -272,7 +289,7 @@ The port `Install` holds the services to. Each is a plain function (not a method
 
 | Service | Signature | What NextBot2 installs |
 |---|---|---|
-| `CreateBot` | `(name)` → a bot player, or `nil` | `player.CreateNextBot2`. Called only where `Refused` gives no reason |
+| `CreateBot` | `(name)` → a bot player, or `nil` | `nextbot2.engine.CreateBotPlayer`. Called only where `Refused` gives no reason |
 | `Now` | `()` → the game's time | `CurTime` |
 | `Angle` | `(pitch, yaw, roll)` → an Angle | `Angle` |
 | `RunConCommand` | `(ply, name, args, argStr)` → whether a Lua console command ran | `concommand.Run` |

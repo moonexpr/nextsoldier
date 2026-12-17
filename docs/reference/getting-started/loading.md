@@ -44,7 +44,7 @@ Both are optional to *load*, but parts of the API need them.
 
 | Module | Publishes | Without it |
 |---|---|---|
-| `gmsv_nextbot2` | [`nextbot2.engine`](../nextbot2/engine.md), `player.CreateNextBot2`, a native `nextbot2.body.attention`, `nextbot2.locomotion.path_cost` | `base_nextbot2` entities refuse to spawn, and no bot player is made |
+| `gmsv_nextbot2` | [`nextbot2.engine`](../nextbot2/engine.md), a native `nextbot2.body.attention`, `nextbot2.locomotion.path_cost` | `base_nextbot2` entities refuse to spawn, and no bot player is made |
 | `gmsv_nextsoldier` | [`nextsoldier.engine`](../nextsoldier/engine.md) | Its native action kinds and path walkers are absent |
 
 `require` only runs where `util.IsBinaryModuleInstalled` says the module is there, so a

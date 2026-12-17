@@ -20,7 +20,7 @@
 -- its parts and its classes run on the server and nothing of them is sent; a class that draws
 -- something on clients sends its own files from its init.lua, as any addon does. A bot is made of
 -- one (Create), or an existing bot player made one (Attach), only on a server where the binary has
--- given bot players an intention (player.CreateNextBot2) and walks them along their paths: with no
+-- given bot players an intention (nextbot2.engine.CreateBotPlayer) and walks them along their paths: with no
 -- binary, or one that follows no path, none is made, and Refused says why (nothing of a bot
 -- player runs from Lua alone). It is a regular player in the game: its team, spawns, health,
 -- loadout and death are the gamemode's, as any player's, and its class hears of them. The mode
@@ -35,7 +35,7 @@ module ("nextbot2.player")
 -- What a CLuaNextBotPlayer reaches the game through, each a function, and Engine, the binary's
 -- nextbot2.engine (a table, which says why it is not bound in its `refused`):
 --   CreateBot(name) -> a bot player whose intention runs the engine's Behavior
---     (player.CreateNextBot2), or nil (no slot)
+--     (nextbot2.engine.CreateBotPlayer), or nil (no slot)
 --   Now() -> the game's time (CurTime)
 --   Angle(pitch, yaw, roll) -> the engine's Angle
 --   RunConCommand(ply, name, args, argStr) -> whether a console command of Lua's ran

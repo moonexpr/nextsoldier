@@ -29,7 +29,7 @@ If you have written a stock GMod NextBot, these are the differences that matter 
 :   A NextBot2 entity (an NPC on `base_nextbot2`), or a bot player.
 
 **Bot player**
-:   A player the server made with the binary's `player.CreateNextBot2` and that a Lua class
+:   A player the server made with the binary's `nextbot2.engine.CreateBotPlayer` and that a Lua class
     runs. The source also calls it a `CLuaNextBotPlayer`.
 
 **Input controller**

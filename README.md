@@ -141,7 +141,7 @@ same goal asked by another tool keeps its path, retuned
 The thresholds are in
 [`locomotion/pursuit.lua`](lua/nextbot2/locomotion/pursuit.lua#L24-L53).
 
-**A bot player.** `player.CreateNextBot2(name)` creates a
+**A bot player.** `nextbot2.engine.CreateBotPlayer(name)` creates a
 `NextBotPlayer` and swaps its plain `IIntention` vtable for one that owns an
 engine `Behavior`
 ([main_nextbotplayer.rs](native/src/nb_intention/main_nextbotplayer.rs)).
@@ -149,7 +149,7 @@ Then:
 
 ```lua
 local engine, kinds = nextbot2.engine, nextsoldier.engine
-local bot = player.CreateNextBot2("Soldier")
+local bot = engine.CreateBotPlayer("Soldier")
 -- the main tree: each config is checked by its constructor (native/nextsoldier/src/engine/act_bind.rs)
 engine.Insert(bot, kinds.TacticalMonitor({
 	scenario = kinds.ScenarioMonitor({ choose = Choose, monitors = MONITORS, behaviors = BEHAVIORS }),

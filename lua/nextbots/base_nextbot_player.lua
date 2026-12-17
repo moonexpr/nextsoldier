@@ -6,7 +6,7 @@
 -- nextbots/base_nextbot_player.lua, run with BOT its table (nextbot2.player.LoadFolders).
 --   its profile   NextBotDefaults, LocomotionDefaults, BodyDefaults and VisionDefaults, each
 --                 bot's own copy reading through to its class's (SetupProfile, OnProfile)
---   its behaviour the engine's Behavior that player.CreateNextBot2 gave its intention holds
+--   its behaviour the engine's Behavior that engine.CreateBotPlayer gave its intention holds
 --                 its root at its top: the action BOT.Behavior names in action_registry
 --                 (NextBotPlayer, here, or a class's deriving from it), which sets its pace each
 --                 update and contains InitialAction, as base_nextbot2's root does; its legs

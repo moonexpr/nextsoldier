@@ -28,7 +28,7 @@ Each constructor takes a config table and returns an action to hand to
 
 ```lua
 local engine, kinds = nextbot2.engine, nextsoldier.engine
-local bot = player.CreateNextBot2 ("Soldier")
+local bot = engine.CreateBotPlayer ("Soldier")
 
 engine.Insert (bot, kinds.TacticalMonitor (
 	{

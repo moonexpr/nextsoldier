@@ -7,7 +7,7 @@ A ready-made bot player class, deriving from
 gamemode can put one in the game, from the console or from Lua.
 
 ```lua
-local bot = assert (nextbot2.player.Create ("nextbot_walker", "Alice"))
+local bot = assert (player.CreateNextBot2 ("Alice"))
 local controller = nextbot2.player.InputController (bot)
 
 controller:WalkTo (bot, Vector (512, 0, 0))

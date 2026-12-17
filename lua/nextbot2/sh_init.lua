@@ -19,7 +19,14 @@ nextbot2 = nextbot2 or {}
 -- gmsv_nextbot2 publishes nextbot2.engine, nextbot2.body.attention,
 -- nextbot2.locomotion.path_cost and player.CreateNextBot2 itself, and the interface the binaries
 -- adding kinds to it read (NextSoldier's, which Lua requires after this).
-if SERVER and util.IsBinaryModuleInstalled ("nextbot2") then require ("nextbot2") end
+if SERVER and util.IsBinaryModuleInstalled ("nextbot2") then
+	require ("nextbot2")
+	-- The binary's own maker, of a bot player of no class, whose behaviour its maker inserts, kept
+	-- on the engine: player.CreateNextBot2 is taken below for a bot of a class. Kept once, so this
+	-- file run again does not take the one below for the binary's
+	local engine = nextbot2.engine
+	if not engine.refused and not engine.CreateBotPlayer then engine.CreateBotPlayer = player.CreateNextBot2 end
+end
 
 -- The actions a NextBot's engine runs, registered by name as player classes are
 -- (base_nextbot2's ENT.Behavior and ENT.Legs): a global, before the action contract
@@ -130,7 +137,7 @@ LoadServer ("nextbot2/player/actors.lua")
 if SERVER then
 	nextbot2.player.Install (
 		{
-			CreateBot = function (name) return player.CreateNextBot2 (name) end,
+			CreateBot = function (name) return nextbot2.engine.CreateBotPlayer (name) end,
 			Engine = nextbot2.engine or { refused = "gmsv_nextbot2 is not installed" },
 			Now = CurTime,
 			Angle = Angle,
@@ -138,6 +145,12 @@ if SERVER then
 			AddHook = hook.Add
 		}
 	)
+
+	-- A bot player called botName of the class named, nextbot_walker where none is: as
+	-- player.CreateNextBot makes GMod's own. nextbot2.player.Create's answers: the player, or nil and why
+	function player.CreateNextBot2 (botName, class)
+		return nextbot2.player.Create (class or "nextbot_walker", botName)
+	end
 end
 
 -- The bot player classes, in the nextbots/ folders as entities are in entities/ (an addon's

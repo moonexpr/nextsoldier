@@ -21,7 +21,7 @@ nb2_walker_goto
 `nb2_walker_goto` with no arguments sends every walker to where you are looking. From Lua:
 
 ```lua
-local bot, why = nextbot2.player.Create ("nextbot_walker", "Alice")
+local bot, why = player.CreateNextBot2 ("Alice")
 if bot then
 	local controller = nextbot2.player.InputController (bot)
 	controller:WalkTo (bot, Vector (0, 0, 0))
@@ -30,7 +30,7 @@ else
 end
 ```
 
-`Create` returns `nil` and the reason when no bot was made: the binary module is missing or
+`CreateNextBot2` returns `nil` and the reason when no bot was made: the binary module is missing or
 did not bind, or the server has no free player slot.
 
 ## Writing a class

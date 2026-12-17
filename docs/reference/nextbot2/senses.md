@@ -33,6 +33,6 @@ wraps it in the entity's own methods, which is where most code should reach it.
 
 | Name | What |
 |---|---|
-| `Vision (bot, sight)` | Makes the vision of `bot` (a `base_nextbot2` entity, or a bot player made by `player.CreateNextBot2`). `sight` is a table: `track`, `cullByPVS`, `reaction` and `memory` (seconds), `range` and `noticeNear` (units), `fieldOfView` (degrees), `hostility` (`"relations"`, with `defaultDisposition` and `allyDisposition`, or `"teams"`). An unknown key or a value out of range is an error naming it; so is a server whose binary has no vision |
+| `Vision (bot, sight)` | Makes the vision of `bot` (a `base_nextbot2` entity, or a bot player made by `nextbot2.engine.CreateBotPlayer`). `sight` is a table: `track`, `cullByPVS`, `reaction` and `memory` (seconds), `range` and `noticeNear` (units), `fieldOfView` (degrees), `hostility` (`"relations"`, with `defaultDisposition` and `allyDisposition`, or `"teams"`). An unknown key or a value out of range is an error naming it; so is a server whose binary has no vision |
 
 The methods of the vision it returns are not listed here yet.

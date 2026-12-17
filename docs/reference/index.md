@@ -29,7 +29,7 @@ Every function is written the way you call it, with the repository's Lua layout 
 between a callee and its parentheses):
 
 ```lua
-local bot = nextbot2.player.Create ("nextbot_walker", "Walker 1")
+local bot = player.CreateNextBot2 ("Walker 1")
 ```
 
 The block before a name is its **realm**, where it can be called, in the colours of Garry's
