@@ -134,8 +134,8 @@ pub trait World {
 pub struct Urgency {
     /// What its behaviour says of hurry (`ShouldHurry`).
     pub hurry: f64,
-    /// The violence its mode reckons about it, apart from its own.
-    pub violence: f64,
+    /// The stress its mode reckons about it, apart from its own.
+    pub stress: f64,
     /// How well its commander meets its director's commands; 1 for one with none.
     pub adherence: f64,
     /// Its battery is spent: it looks at its slowest.
@@ -145,22 +145,22 @@ pub struct Urgency {
 impl Urgency {
     /// An urgency of these, or none when any is not a finite number (each is held to 0..1
     /// where it is read: `known::urgency`).
-    pub fn new(hurry: f64, violence: f64, adherence: f64, exhausted: bool) -> Option<Urgency> {
-        [hurry, violence, adherence]
+    pub fn new(hurry: f64, stress: f64, adherence: f64, exhausted: bool) -> Option<Urgency> {
+        [hurry, stress, adherence]
             .iter()
             .all(|x| x.is_finite())
             .then_some(Urgency {
                 hurry,
-                violence,
+                stress,
                 adherence,
                 exhausted,
             })
     }
 
-    /// No hurry, no violence about it, full adherence, rested.
+    /// No hurry, no stress about it, full adherence, rested.
     pub const AT_EASE: Urgency = Urgency {
         hurry: 0.0,
-        violence: 0.0,
+        stress: 0.0,
         adherence: 1.0,
         exhausted: false,
     };

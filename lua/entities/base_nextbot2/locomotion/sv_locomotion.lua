@@ -528,9 +528,9 @@ function ENT:PerformClimb(motion)
 		duration = motion.duration,
 		-- its curve made once, not each step
 		curve = Motion.ClimbCurve(motion),
-		-- made with no violence about it (unseen, unhurt, fighting no one): clever, rewarded
+		-- made with no stress on it (unseen, unhurt, fighting no one): clever, rewarded
 		done = function()
-			if self:GetViolence(CurTime()) == 0 then self:RewardBattery("ManeuverReward") end
+			if self:GetStress(CurTime()) == 0 then self:RewardBattery("ManeuverReward") end
 			if done then done() end
 		end,
 		act = motion.act,

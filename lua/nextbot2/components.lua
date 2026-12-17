@@ -46,7 +46,7 @@ INTERFACES = {
 		"Tick", "Reset", "IsCrouching", "SetCrouching",
 	},
 	[VISION] = {
-		"Look", "Events", "Enemy", "Visible", "Recognized", "Estimate", "Violence",
+		"Look", "Events", "Enemy", "Visible", "Recognized", "Estimate", "Stress",
 		"Hurt", "Hear", "Reset",
 		-- its attention: what its head is asked to look at, under a key; a key let go (its
 		-- focus changing comes back among its Events)

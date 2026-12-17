@@ -381,7 +381,7 @@ Test("test_blind_sees_no_one", function()
 	assert(blind:Visible(FAKE_BOT) == false, "a blind vision sees")
 	assert(blind:Recognized(FAKE_BOT, 0) == false, "a blind vision recognizes")
 	assert(blind:Estimate(FAKE_BOT, 0) == nil, "a blind vision estimates")
-	assert(blind:Violence(0) == 0, "a blind vision is violent")
+	assert(blind:Stress(0) == 0, "a blind vision is stressed")
 	-- asked to look, it has no head to turn: its focus never changes, so it tells nothing
 	blind:Attend(1, { x = 0, y = 0, z = 0 }, 1, 1)
 	blind:Unattend(1)

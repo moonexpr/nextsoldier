@@ -2,7 +2,7 @@
 -- whole interface (nextbot2.components.INTERFACES) and does nothing, so the bot asks it as it
 -- asks any other and never checks whether it is there.
 --   BLIND     vision: sees and hears no one, so it has no enemy and tells its class nothing;
---             hurt or heard, it notes nothing; it is never violent about anything, so every
+--             hurt or heard, it notes nothing; it is never stressed by anything, so every
 --             climb its bot makes is rewarded as one made unseen; asked to look at something,
 --             it has no head to turn, so its focus never changes; it holds no relations (none
 --             set, no faction joined) and regards everyone as neutral; urged or pinned, it
@@ -31,7 +31,7 @@ function BLIND:Enemy() return nil end
 function BLIND:Visible(ent) return false end
 function BLIND:Recognized(ent, now) return false end
 function BLIND:Estimate(ent, at) return nil end
-function BLIND:Violence(now) return 0 end
+function BLIND:Stress(now) return 0 end
 function BLIND:Hurt(ent) end
 function BLIND:Hear(ent, pos) end
 function BLIND:Reset() end

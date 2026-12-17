@@ -951,7 +951,7 @@ unsafe extern "C-unwind" fn vision_disposition(l: L) -> c_int {
     2
 }
 
-/// vision:SetUrgency{ hurry, violence, adherence[, exhausted] }: its urgency from now on
+/// vision:SetUrgency{ hurry, stress, adherence[, exhausted] }: its urgency from now on
 /// (`pacing = "set"`), each a finite number (held to 0..1 where it is read), `exhausted` a
 /// boolean (false when none); else a Lua error naming the field.
 unsafe extern "C-unwind" fn vision_set_urgency(l: L) -> c_int {
@@ -965,8 +965,7 @@ unsafe extern "C-unwind" fn vision_set_urgency(l: L) -> c_int {
             )
         })
     };
-    let (hurry, violence, adherence) =
-        (factor(c"hurry"), factor(c"violence"), factor(c"adherence"));
+    let (hurry, stress, adherence) = (factor(c"hurry"), factor(c"stress"), factor(c"adherence"));
     l.getfield(2, c"exhausted");
     let exhausted = match l.type_of(-1) {
         TNIL => false,
@@ -974,7 +973,7 @@ unsafe extern "C-unwind" fn vision_set_urgency(l: L) -> c_int {
         _ => raise_where(l, "urgency.exhausted is not a boolean".into()),
     };
     l.settop(-2);
-    let Some(urgency) = Urgency::new(hurry, violence, adherence, exhausted) else {
+    let Some(urgency) = Urgency::new(hurry, stress, adherence, exhausted) else {
         raise_where(l, "urgency is not finite numbers".into())
     };
     vision_at(l).set_urgency(urgency);
@@ -1014,8 +1013,8 @@ pub(crate) unsafe extern "C-unwind" fn set_factions(l: L) -> c_int {
     0
 }
 
-unsafe extern "C-unwind" fn vision_violence(l: L) -> c_int {
-    l.pushnumber(vision_at(l).violence(l.checknumber(2)));
+unsafe extern "C-unwind" fn vision_stress(l: L) -> c_int {
+    l.pushnumber(vision_at(l).stress(l.checknumber(2)));
     1
 }
 
@@ -1033,7 +1032,7 @@ impl Native for NextBotVision {
         (c"GetEnemyLastKnownPos", vision_enemy_last_known_pos),
         (c"Hurt", vision_hurt),
         (c"Hear", vision_hear),
-        (c"Violence", vision_violence),
+        (c"Stress", vision_stress),
         (c"Attend", vision_attend),
         (c"Unattend", vision_unattend),
         (c"Focus", vision_focus),

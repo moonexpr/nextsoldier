@@ -34,13 +34,13 @@ fn unit(x: f64) -> f64 {
 /// Its urgency, from 0 to 1, of its factors: any one raises it, and together they raise it
 /// more, as independent chances do; full adherence leaves it to the others. Each factor is
 /// held to 0..=1.
-pub fn urgency(hurry: f64, violence: f64, adherence: f64) -> f64 {
-    1.0 - (1.0 - unit(hurry)) * (1.0 - unit(violence)) * unit(adherence)
+pub fn urgency(hurry: f64, stress: f64, adherence: f64) -> f64 {
+    1.0 - (1.0 - unit(hurry)) * (1.0 - unit(stress)) * unit(adherence)
 }
 
 /// Seconds until its next look, of its factors ([`urgency`]).
-pub fn scan_interval(hurry: f64, violence: f64, adherence: f64) -> f64 {
-    SCAN_MAX - (SCAN_MAX - SCAN_MIN) * urgency(hurry, violence, adherence)
+pub fn scan_interval(hurry: f64, stress: f64, adherence: f64) -> f64 {
+    SCAN_MAX - (SCAN_MAX - SCAN_MIN) * urgency(hurry, stress, adherence)
 }
 
 /// The gains of the filter that reads where an enemy goes: lower is slower to read a change

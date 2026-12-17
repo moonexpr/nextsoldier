@@ -253,7 +253,7 @@ made, so a missing method fails at the spawn, not at its first call.
 | `behavior` | no root adopted, no legs | GMod's `CLuaBehaviour`, which calls `BehaveStart` and `BehaveUpdate`: the class drives the bot there, or from `Think` |
 | `locomotion` | `Still`: no update. `Chase`, `Follow`, `Precise`, `PlanFollow` and `Begin` raise an error, and `CanClimb` is false, so ledge climbs are declined | `self.loco`, configured from the profile and paced as before: the bot still falls and turns |
 | `body` | `HEADLESS`: plays nothing and never crouches (`SetCrouching` raises an error). The model, blood and hull are still set (`Body.Form`) | GMod's own `IBody`, which calls `BodyUpdate`, where the class animates its model |
-| `vision` | `BLIND`: no events and no enemy, sees and recognizes no one, violence 0, and its head turns to nothing | nothing: `engine.Components(self, false)` leaves the stock `IVision` unmade. Only the native vision makes it, as it takes its place |
+| `vision` | `BLIND`: no events and no enemy, sees and recognizes no one, stress 0, and its head turns to nothing | nothing: `engine.Components(self, false)` leaves the stock `IVision` unmade. Only the native vision makes it, as it takes its place |
 
 Two tests hold this, under plain LuaJIT:
 - [components_test.lua](../tests/lua/components_test.lua) covers the parse, the
@@ -300,7 +300,7 @@ class's `OnDeath`, then a ragdoll (`RagdollOnDeath`) or removal once
 (`SprintCost`), a look (`ScanCost`, scaled by `ScanCurve`), a path computed
 (`RepathCost`), a climb (`ClimbCost`), a sprint jump
 (`SprintJumpCost`). Clever play gives some back (`RewardBattery`): a
-climb made with no violence about it (`ManeuverReward`), an ambush
+climb made with no stress on it (`ManeuverReward`), an ambush
 (`AmbushReward`). Exhausted, the bot walks, looks at its slowest and would
 rather retreat ([init.lua L145-L162](../lua/entities/base_nextbot2/init.lua#L145-L162);
 [batteries.md](batteries.md)).
@@ -373,7 +373,7 @@ too. A bot without the binary, or whose components it refuses, is removed.
 
 | Handle | Methods |
 |---|---|
-| `self.vision` | `Look()`, `Events()` (`{ kind, entity }`: `OnSight`, `OnLostSight`, `OnContact`, `OnContactLost`), `Enemy()`, `Visible(ent)`, `Recognized(ent, now)`, `Estimate(ent, at)` (position and velocity as `{ x, y, z }`), `Violence(now)`, `Hurt(ent)`, `Hear(ent, pos)`, `Forget(ent)`, `Reset()` |
+| `self.vision` | `Look()`, `Events()` (`{ kind, entity }`: `OnSight`, `OnLostSight`, `OnContact`, `OnContactLost`), `Enemy()`, `Visible(ent)`, `Recognized(ent, now)`, `Estimate(ent, at)` (position and velocity as `{ x, y, z }`), `Stress(now)`, `Hurt(ent)`, `Hear(ent, pos)`, `Forget(ent)`, `Reset()` |
 | `self.body` | `Tick()`, `IsCrouching()`, `SetCrouching(b)`, `Attend(key, pos, priority, seconds)`, `Focus()`, `Forget(key)`, `Reset()` |
 
 The Lua left in `sv_vision.lua` and `sv_body.lua` is what the handles ask of the bot and its
@@ -412,7 +412,7 @@ then the jump in the air (the start for 0.2 s, then the fall, once its feet have
 | Rust | What it is |
 |---|---|
 | [nextbot/known.rs](../native/src/nb_vision/known.rs) | What it knows of enemies: recognition after the reaction time, memory, the contact, the alpha-beta-gamma reading of where an enemy goes, and the urgency of a look |
-| [nextbot/vision.rs](../native/src/nb_vision/nextbot_vision.rs) | `CLuaNextBotVision`: the look, hearing, being hurt, violence, and the `IVision` slots it answers |
+| [nextbot/vision.rs](../native/src/nb_vision/nextbot_vision.rs) | `CLuaNextBotVision`: the look, hearing, being hurt, stress, and the `IVision` slots it answers |
 | [nextbot/body.rs](../native/src/nb_body/nextbot_body.rs) | `CLuaNextBotBody`: hull and posture, the choice of animation, what its head is asked to look at, and the `IBody` slots it answers |
 | [nextbot/world.rs](../native/src/engine/component_world.rs) | `World` and `Opinion`, what vision asks of the world and of the class; `body.rs` has `Anatomy` and `Style` |
 | [nextbot_bind.rs](../native/src/engine/nextbot_bind.rs) | The binding: Lua-table adapters for those interfaces, the two handles, and an entity removed forgotten by every vision at once so none keeps an address past its entity |

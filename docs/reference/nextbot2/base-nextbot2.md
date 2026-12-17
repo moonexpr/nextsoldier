@@ -325,7 +325,7 @@ end
 | `ENT:CanSeeEntity (ent)` | **Returns** whether `ent` is in sight, as of its last look |
 | `ENT:CanRecallEntity (ent, now)` | **Returns** whether `ent` has been in sight for its reaction time, or was |
 | `ENT:PredictEntityMotion (ent, at)` | **Returns** where it believes `ent` is at time `at`, and how fast it goes (two `{ x, y, z }`), or `nil` |
-| `ENT:GetViolence (now)` | **Returns** how violent things are about it now, from 0 to 1 |
+| `ENT:GetStress (now)` | **Returns** how stressed it is now, from 0 to 1 |
 | `ENT:DistanceTo (target)` | **Returns** its distance to a Vector or an entity |
 | `ENT:GetEyePosition ()` | **Returns** where it looks from: its model's eyes, else a player's eye height |
 | `ENT:GetEyePoint ()` | **Returns** where its eyes are for other bots' looks, computed cheaply |
@@ -344,8 +344,8 @@ Empty by default unless noted.
 | `ENT:OnEnemyChange (old, new)` | Its enemy changed |
 | `ENT:OnLastEnemy (enemy)` | It lost its last enemy |
 | `ENT:OnSoundHeard (ent, soundData)` | It heard a noise: `soundData` is `{ Entity, Pos, SoundLevel, Volume }`. The default makes a hostile source known where it was heard, and turns a bot with no enemy toward it |
-| `ENT:GetShock (now)` | **Return** how violent the gamemode reckons the fight about it, 0 to 1. `0` by default |
-| `ENT:ShouldWorry (now)` | **Returns** `hurry`, `violence`, `adherence`, each 0 to 1: what sets how often it looks |
+| `ENT:GetShock (now)` | **Return** how stressful the gamemode reckons the fight about it, 0 to 1. `0` by default |
+| `ENT:ShouldWorry (now)` | **Returns** `hurry`, `stress`, `adherence`, each 0 to 1: what sets how often it looks |
 
 ### Attention: where its head looks
 

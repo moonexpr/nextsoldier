@@ -3,7 +3,7 @@
 -- nextsoldier's native/src/nb_vision/nextbot_vision.rs), which looks, remembers, ranks and tells; a
 -- stand-in; or a class's own. This file is what that vision asks of a bot and its class, the
 -- class's hooks it tells in turn, and the ENT methods through which the rest of the bot asks it
--- (CanSeeEntity, CanRecallEntity, PredictEntityMotion, GetViolence, GetEnemy).
+-- (CanSeeEntity, CanRecallEntity, PredictEntityMotion, GetStress, GetEnemy).
 --
 -- What self.vision answers (a handle, never a table of Lua's):
 --   :Look()                  a look now, if it is time (the engine's own updates look too)
@@ -12,7 +12,7 @@
 --   :Visible(ent)            ent is in sight as of its last look
 --   :Recognized(ent, now)    ent has been in sight for its reaction time, or was
 --   :Estimate(ent, at)       where it believes ent is at, and how fast it goes: { x, y, z } x 2
---   :GetViolence(now)           how violent it is about it, from 0 to 1
+--   :GetStress(now)           how stressed it is, from 0 to 1
 --   :Hurt(ent)  :Hear(ent, pos[, chanceDraw, delayDraw])  :Forget(ent)  :Reset()
 --
 -- The bodies it may look at are the engine's roster, kept by nextbot2.senses.sight once a
@@ -101,11 +101,11 @@ local function Hostile(disposition) return disposition == D_HT or disposition ==
 -- What it sets on its vision and hears from it: the vision never calls into Lua. The bodies it
 -- looks at are every bot's (nextbot2.senses.sight's roster).
 
--- Its looks' urgency (ShouldWorry: its hurry, its mode's violence and its adherence), and
+-- Its looks' urgency (ShouldWorry: its hurry, its mode's stress and its adherence), and
 -- whether its battery leaves it the means to look often.
 local function Urgency(bot, now)
-	local hurry, violence, adherence = bot:ShouldWorry(now)
-	return { hurry = hurry, violence = violence, adherence = adherence, exhausted = bot:IsExhausted() }
+	local hurry, stress, adherence = bot:ShouldWorry(now)
+	return { hurry = hurry, stress = stress, adherence = adherence, exhausted = bot:IsExhausted() }
 end
 
 -- A look costs its battery by how fast it looks: a whole ScanCost at the shortest interval
@@ -336,11 +336,11 @@ function ENT:GetExposedAreas() return self.state.attention.areaExposure.areas en
 
 -- What its vision says of ent, as of its last look: in sight; in sight for its reaction time,
 -- or was; where it believes ent is at time at, and how fast it goes ({ x, y, z } x 2), or nil.
--- And how violent it is about it now, from 0 to 1.
+-- And how stressed it is now, from 0 to 1.
 function ENT:CanSeeEntity(ent) return self.vision:Visible(ent) end
 function ENT:CanRecallEntity(ent, now) return self.vision:Recognized(ent, now) end
 function ENT:PredictEntityMotion(ent, at) return self.vision:Estimate(ent, at) end
-function ENT:GetViolence(now) return self.vision:Violence(now) end
+function ENT:GetStress(now) return self.vision:Stress(now) end
 
 -- The enemy it settled on (its vision's contact), while it is there.
 function ENT:GetEnemy()
@@ -369,7 +369,7 @@ function ENT:GetFactions() return self.vision:Factions() end
 function ENT:GetDisposition(other) return self.vision:Disposition(other) end
 
 -- What its looks' interval is of, each from 0 to 1: hurry, its behaviour's ShouldHurry
--- answer; violence, its mode's (GetShock; its own fighting its vision adds); adherence,
+-- answer; stress, its mode's (GetShock; its own fighting its vision adds); adherence,
 -- full here (a class in a squad has its director's: base_nextsoldier).
 function ENT:ShouldWorry(now)
 	local engine, hurry = nextbot2.engine, 0
@@ -377,7 +377,7 @@ function ENT:ShouldWorry(now)
 	return hurry, self:GetShock(now), 1
 end
 
--- How violent its mode reckons the fight about it, from 0 to 1: none here.
+-- How stressful its mode reckons the fight about it, from 0 to 1: none here.
 function ENT:GetShock(now) return 0 end
 
 function ENT:IsDeaf() return false end

@@ -35,12 +35,12 @@ pub const NOTICE_NEAR: f32 = 200.0;
 pub const REACTION: f64 = 0.1;
 /// See [`REACTION`].
 pub const MEMORY: f64 = 30.0;
-/// How long being hurt keeps it violent about it, falling off over the span.
+/// How long being hurt keeps it stressed, falling off over the span.
 pub const HURT_SPAN: f64 = 5.0;
-/// How violent a hostile it heard lately counts, and an enemy fought in sight.
-pub const HEARD_VIOLENCE: f64 = 0.5;
-/// See [`HEARD_VIOLENCE`].
-pub const FIGHT_VIOLENCE: f64 = 1.0;
+/// How stressful a hostile it heard lately counts, and an enemy fought in sight.
+pub const HEARD_STRESS: f64 = 0.5;
+/// See [`HEARD_STRESS`].
+pub const FIGHT_STRESS: f64 = 1.0;
 /// How long a hostile noise it heard keeps its source noticed.
 pub const HEARD_NOTICE: f64 = 2.0;
 /// Seconds an enemy heard but never seen is remembered from its first hearing (L4D2's
@@ -630,22 +630,22 @@ impl CLuaNextBotVision {
             .regard(other, factions.of(self.me), factions.of(other))
     }
 
-    /// How violent it is about it now, from 0 to 1: an enemy fought in sight, being hurt
+    /// How stressed it is now, from 0 to 1: an enemy fought in sight, being hurt
     /// lately (falling off over [`HURT_SPAN`]), a hostile heard lately.
-    pub fn violence(&self, now: f64) -> f64 {
+    pub fn stress(&self, now: f64) -> f64 {
         let state = self.state.borrow();
-        let mut violence = (1.0 - (now - state.hurt_at) / HURT_SPAN).max(0.0);
+        let mut stress = (1.0 - (now - state.hurt_at) / HURT_SPAN).max(0.0);
         if state
             .known
             .contact()
             .is_some_and(|enemy| state.known.visible(enemy))
         {
-            violence = violence.max(FIGHT_VIOLENCE);
+            stress = stress.max(FIGHT_STRESS);
         }
         if state.noticed.values().any(|until| *until > now) {
-            violence = violence.max(HEARD_VIOLENCE);
+            stress = stress.max(HEARD_STRESS);
         }
-        violence
+        stress
     }
 
     /// A look at the bot's own pace: nothing before its time, else the hostile in sight
@@ -672,7 +672,7 @@ impl CLuaNextBotVision {
         } else {
             scan_interval(
                 urgency.hurry,
-                urgency.violence.max(self.violence(now)),
+                urgency.stress.max(self.stress(now)),
                 urgency.adherence,
             )
         };
@@ -1563,22 +1563,22 @@ mod tests {
     }
 
     #[test]
-    fn test_violence_rises_when_hurt_and_falls_off() {
+    fn test_stress_rises_when_hurt_and_falls_off() {
         let world = Table::new();
         let vision = bot(&world);
-        assert_eq!(vision.violence(0.0), 0.0);
+        assert_eq!(vision.stress(0.0), 0.0);
         vision.hurt(who(2));
-        assert_eq!(vision.violence(0.0), 1.0);
-        assert!((vision.violence(2.5) - 0.5).abs() < 1e-12);
-        assert_eq!(vision.violence(HURT_SPAN), 0.0);
+        assert_eq!(vision.stress(0.0), 1.0);
+        assert!((vision.stress(2.5) - 0.5).abs() < 1e-12);
+        assert_eq!(vision.stress(HURT_SPAN), 0.0);
     }
 
     #[test]
-    fn test_violence_a_noise_heard_counts_for_half() {
+    fn test_stress_a_noise_heard_counts_for_half() {
         let world = Table::new();
         let vision = bot(&world);
         vision.hear(who(2), at(1.0, 0.0), SURE);
-        assert_eq!(vision.violence(0.0), HEARD_VIOLENCE);
+        assert_eq!(vision.stress(0.0), HEARD_STRESS);
     }
 
     #[test]
@@ -1683,7 +1683,7 @@ mod tests {
         assert_eq!(vision.reset(), Some(()));
         assert!(!vision.visible(who(2)));
         assert_eq!(vision.enemy(), None);
-        assert_eq!(vision.violence(0.0), 0.0);
+        assert_eq!(vision.stress(0.0), 0.0);
         assert!(vision.take_events().is_empty());
     }
 
