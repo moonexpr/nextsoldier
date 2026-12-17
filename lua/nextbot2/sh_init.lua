@@ -6,7 +6,7 @@
 --   locomotion  where a hull fits the mesh, a straight walk, a retreat's search, the native path
 --               cost, HL2's physics flyer and its routes over air nodes (base_nextbot2 keeps its
 --               own walker's rules, and its jumps' acts, in its components)
---   senses      sight
+--   vision      what a bot perceives: its vision, the bodies it looks at, gunfire heard
 --   behavior    what behaviours hear and are asked; actions, battery, intention
 --   components  a bot's components and their stand-ins
 --   player      the CLuaNextBotPlayer
@@ -105,8 +105,8 @@ LoadServer ("nextbot2/extensions/path.lua")
 -- A physics flyer's locomotion, the binary's flight on its physics box, on pursuit's modes
 LoadServer ("nextbot2/locomotion/flight.lua")
 
-LoadServer ("nextbot2/senses.lua")
-LoadServer ("nextbot2/senses/sight.lua")
+-- What a bot perceives: its vision, and gunfire heard
+LoadServer ("nextbot2/vision.lua")
 
 Load ("nextbot2/behavior.lua")
 LoadServer ("nextbot2/behavior/intention.lua")

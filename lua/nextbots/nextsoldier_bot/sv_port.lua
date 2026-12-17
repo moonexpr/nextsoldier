@@ -1,7 +1,7 @@
 -- nextsoldier_bot's half of the soldier port (nextsoldier.behavior.PORT) over a bot player, beside
 -- base_nextsoldier's over a NextBot. Returns its Extend (Port), which defines the port's methods on a
 -- port class: nextsoldier_bot's own (init.lua), and a derived class's, whose own methods, defined
--- after, replace these. It sees through the vision its class opted into (BOT.Sight), walks on
+-- after, replace these. It sees through the vision its class opted into (BOT.Vision), walks on
 -- base_nextbot_player's kept move (Steer: FollowPath, its outcome told its trees by the engine as
 -- OnMoveToSuccess and OnMoveToFailure), and answers what a mode it does not know would (a cart, a
 -- pose, a gadget, a medic) as a soldier with none.

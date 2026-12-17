@@ -26,7 +26,7 @@ CORE = Port.New (
 	}
 )
 
---- The class fields both bodies read, each nil until a class sets it: `Sight`, the class's own
---- sight.
+--- The class fields both bodies read, each nil until a class sets it: `Vision`, the class's own
+--- vision, the keys its vision is made with.
 ---@type table
-FIELDS = { "Sight" }
+FIELDS = { "Vision" }

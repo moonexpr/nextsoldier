@@ -75,7 +75,7 @@ In the tables below `engine` is `nextbot2.engine`.
 
 | Name | What |
 |---|---|
-| `engine.NextBotVision (bot, host)` | Makes the bot's vision and returns its handle. `host` is `{ cullByPVS, track = { alpha, beta, gamma }, ... }`. [`nextbot2.senses.sight.Vision`](senses.md#nextbot2sensessight) wraps it |
+| `engine.NextBotVision (bot, host)` | Makes the bot's vision and returns its handle. `host` is `{ cullByPVS, track = { alpha, beta, gamma }, ... }`. [`nextbot2.vision.Vision`](vision.md#nextbot2vision) wraps it |
 | `engine.NextBotBody (bot, host)` | Makes the bot's body and returns its handle. `host` is `{ body = {...}, mins, maxs, crouchHeight, solidMask }` |
 | `engine.AdoptFlight (bot, config)` | Replaces the bot's ground locomotion with a flyer's, which leaves its body to its physics object, and returns its handle. [`nextbot2.locomotion.flight`](locomotion.md#nextbot2locomotionflight) wraps it |
 | `engine.NodeRoutes (graph, medium, hull)` | A body's routes over a decoded node graph through `"air"`; `"water"` is refused as not implemented |

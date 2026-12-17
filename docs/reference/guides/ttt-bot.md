@@ -164,7 +164,7 @@ function BOT:Suspect (me, ply) self.state.ttt.suspects [ply] = true end
 
 !!! note "Not NextBot2's vision component"
     NextBot2 has a native vision component for bots
-    ([nextbot2.senses.sight](../nextbot2/senses.md#nextbot2sensessight)) that remembers and
+    ([nextbot2.vision](../nextbot2/vision.md#nextbot2vision)) that remembers and
     ranks what it sees. This guide does not use it: its methods are not yet documented in
     this reference, and a plain test is enough for a bot this simple.
 

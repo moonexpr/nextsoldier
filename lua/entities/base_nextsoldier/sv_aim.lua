@@ -45,7 +45,7 @@ function ENT:OnBodyAim(now)
 	local aim, hand = body.aim, body.hand
 	if fighting then
 		local eye = self:GetEyePosition()
-		-- the vision tracks the enemy's centre (nextbot2.senses.sight's World): its
+		-- the vision tracks the enemy's centre (nextbot2.vision's roster): its
 		-- estimate is the point to aim at, whatever the enemy's size
 		local at, moving = self:PredictEntityMotion(enemy, now)
 		local point = { x = at.x, y = at.y, z = at.z }

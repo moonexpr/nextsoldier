@@ -1,6 +1,7 @@
--- Sight, on the server: a NextBot's CLuaNextBotVision (engine.NextBotVision, in Rust:
--- native/src/nb_vision/nextbot_vision.rs), and the world it looks at. The vision looks, remembers, ranks
--- and tells, and never calls into Lua. The bodies it may look at are read by Rust every tick,
+-- Vision, on the server, after NextBot's IVision: everything a bot perceives, gunfire heard
+-- included. A NextBot's CLuaNextBotVision (engine.NextBotVision, in Rust:
+-- native/src/nb_vision/nextbot_vision.rs), and the world it looks at. The vision looks, remembers,
+-- ranks and tells, and never calls into Lua. The bodies it may look at are read by Rust every tick,
 -- as Lua keeps them (engine.SightKeep, below); the line traced and the PVS tested are the
 -- engine's own (native/src/engine/world.rs); whether looks cull by the PVS is one setting for
 -- the server, which base_nextbot2's nextbot2_vision_pvs tells it (engine.SetCullByPVS).
@@ -14,7 +15,29 @@ local hook, timer, math, engine = hook, timer, math, engine
 local nextbot2 = nextbot2
 local Bots = nextbot2.bots
 
-module("nextbot2.senses.sight")
+module ("nextbot2.vision")
+
+-- Hearing gunfire (TF2's CTFBot::OnWeaponFired): a soldier who hears a shot
+-- within HEARING_RANGE (tf_bot_notice_gunfire_range) turns to look, and its
+-- own sight does the rest. An enemy's shot, or one from no side: at the
+-- shooter. An ally's: HEARING_AIM_REACH along its aim, toward what it fights.
+-- A listener is { team, pos }; a shot is { team (nil: no side), pos, dir
+-- (a unit vector) }.
+HEARING_RANGE = 3000
+HEARING_AIM_REACH = 1000
+
+-- Where the listener looks on hearing the shot, or nil when out of earshot.
+function HeardLookAt (listener, shot)
+	local dx, dy, dz = shot.pos.x - listener.pos.x, shot.pos.y - listener.pos.y, shot.pos.z - listener.pos.z
+	if dx * dx + dy * dy + dz * dz > HEARING_RANGE * HEARING_RANGE then return nil end
+	if shot.team == nil or shot.team ~= listener.team then return shot.pos end
+	return
+	{
+		x = shot.pos.x + shot.dir.x * HEARING_AIM_REACH,
+		y = shot.pos.y + shot.dir.y * HEARING_AIM_REACH,
+		z = shot.pos.z + shot.dir.z * HEARING_AIM_REACH
+	}
+end
 
 -- What any of them may look at: the players, NPCs and NextBots, and what
 -- else a mode marks as fought (ent.Combatant: a team's sentry). Kept as they
@@ -31,16 +54,16 @@ local combatants, places, cursor = {}, {}, 0
 -- A player always (whether to see one marked notarget is the vision's); any other body only
 -- while the engine counts it someone's target (FL_NOTARGET unset: a hidden helper body, a
 -- NextBot that only stands in for another, is none).
-local function IsCombatant(ent)
-	if ent:IsPlayer() then return true end
-	if ent:IsFlagSet(FL_NOTARGET) then return false end
-	return ent:IsNPC() or ent:IsNextBot() or ent.Combatant
+local function IsCombatant (ent)
+	if ent:IsPlayer () then return true end
+	if ent:IsFlagSet (FL_NOTARGET) then return false end
+	return ent:IsNPC () or ent:IsNextBot () or ent.Combatant
 end
 
 -- Another's eyes: a NextBot2's from its origin (GetEyePoint: no bone setup), else its EyePos.
-local function EyesOf(other)
-	if other.GetEyePoint then return other:GetEyePoint() end
-	return other:EyePos()
+local function EyesOf (other)
+	if other.GetEyePoint then return other:GetEyePoint () end
+	return other:EyePos ()
 end
 
 --- The factions an entity is in, as every vision reads them: a bot player's its own (its input
@@ -49,74 +72,74 @@ end
 --- body's its own (GetFactions).
 ---@param ent Entity The body asked of.
 ---@return table? factions A list of faction names, or nil for a body in none.
-function Factions(ent)
-	if ent:IsPlayer() then
-		local inputController = nextbot2.player and nextbot2.player.InputController(ent)
-		if inputController then return inputController:GetFactions(ent) end
+function Factions (ent)
+	if ent:IsPlayer () then
+		local inputController = nextbot2.player and nextbot2.player.InputController (ent)
+		if inputController then return inputController:GetFactions (ent) end
 		local host = nextbot2.host.current
-		return host.PlayerFactions and host:PlayerFactions(ent) or nil
+		return host.PlayerFactions and host:PlayerFactions (ent) or nil
 	end
 	if not ent.GetFactions then return nil end
-	return ent:GetFactions()
+	return ent:GetFactions ()
 end
 
 -- The factions it is in, for the one book every vision's relations read (engine.SetFactions). A
 -- bot on base_nextbot2 writes its own, its vision's Join and Leave.
-local function FactionsOf(ent)
-	if Bots[ent] then return nil end
-	return Factions(ent)
+local function FactionsOf (ent)
+	if Bots [ent] then return nil end
+	return Factions (ent)
 end
 
 -- What Rust is told of it: its eyes and centre from its engine eye position, its team, and the
 -- factions it is in.
-local function Keep(ent)
+local function Keep (ent)
 	local engine = nextbot2.engine
 	if not (engine and engine.SightKeep) then return end
 	local host = nextbot2.host.current
-	local eye = ent:EyePos()
-	engine.SightKeep(ent, EyesOf(ent) - eye, ent:WorldSpaceCenter() - eye, host:TeamOf(ent))
-	local factions = FactionsOf(ent)
-	if factions and engine.SetFactions then engine.SetFactions(ent, factions) end
+	local eye = ent:EyePos ()
+	engine.SightKeep (ent, EyesOf (ent) - eye, ent:WorldSpaceCenter () - eye, host:TeamOf (ent))
+	local factions = FactionsOf (ent)
+	if factions and engine.SetFactions then engine.SetFactions (ent, factions) end
 end
 
-local function Admit(ent)
-	if IsValid(ent) and not places[ent] and IsCombatant(ent) then
-		combatants[#combatants + 1] = ent
-		places[ent] = #combatants
-		Keep(ent)
+local function Admit (ent)
+	if IsValid (ent) and not places [ent] and IsCombatant (ent) then
+		combatants [#combatants + 1] = ent
+		places [ent] = #combatants
+		Keep (ent)
 	end
 end
 
 -- Its place taken by the last, so the list stays whole.
-local function Leave(ent)
-	local place = places[ent]
+local function Leave (ent)
+	local place = places [ent]
 	if not place then return end
-	local last = combatants[#combatants]
-	combatants[place], places[last] = last, place
-	combatants[#combatants], places[ent] = nil, nil
+	local last = combatants [#combatants]
+	combatants [place], places [last] = last, place
+	combatants [#combatants], places [ent] = nil, nil
 	local engine = nextbot2.engine
-	if engine and engine.SightLeave then engine.SightLeave(ent) end
+	if engine and engine.SightLeave then engine.SightLeave (ent) end
 end
 
-hook.Add("OnEntityCreated", "nextbot2.senses.sight", function(ent)
-	timer.Simple(0, function() Admit(ent) end)
+hook.Add ("OnEntityCreated", "nextbot2.vision", function (ent)
+	timer.Simple (0, function () Admit (ent) end)
 end)
-hook.Add("EntityRemoved", "nextbot2.senses.sight", Leave)
+hook.Add ("EntityRemoved", "nextbot2.vision", Leave)
 
 -- Each tick, the next few told again, so each is every REFRESH_SECONDS.
-hook.Add("Think", "nextbot2.senses.sight", function()
+hook.Add ("Think", "nextbot2.vision", function ()
 	local count = #combatants
 	if count == 0 then return end
-	local due = math.ceil(count * engine.TickInterval() / REFRESH_SECONDS)
-	for _ = 1, math.min(due, count) do
+	local due = math.ceil (count * engine.TickInterval () / REFRESH_SECONDS)
+	for _ = 1, math.min (due, count) do
 		cursor = cursor % count + 1
-		local ent = combatants[cursor]
-		if IsValid(ent) then Keep(ent) end
+		local ent = combatants [cursor]
+		if IsValid (ent) then Keep (ent) end
 	end
 end)
 
 -- Those already here as this loads (a reload mid-map): gathered this once.
-for _, ent in ents.Iterator() do Admit(ent) end
+for _, ent in ents.Iterator () do Admit (ent) end
 
 -- The vision of bot (a CLuaNextBot, or a bot player engine.CreateBotPlayer made), as sight
 -- says: every key of sight is the host's (engine.NextBotVision parses them once,
@@ -125,14 +148,14 @@ for _, ent in ents.Iterator() do Admit(ent) end
 -- ("relations", the vision's own, with defaultDisposition and allyDisposition; or "teams").
 -- The vision never calls into Lua: its class sets it (relations, Pin, SetUrgency) and hears
 -- what changed from its Events. An error where the binary has no vision or refuses it.
-function Vision(bot, sight)
+function Vision (bot, sight)
 	local engine = nextbot2.engine
 	if not (engine and engine.NextBotVision) then
-		error("nextbot2.engine has no NextBotVision" .. (engine and engine.refused and ": " .. engine.refused or ""), 2)
+		error ("nextbot2.engine has no NextBotVision" .. (engine and engine.refused and ": " .. engine.refused or ""), 2)
 	end
 	local host = {}
-	for key, value in pairs(sight) do
-		host[key] = value
+	for key, value in pairs (sight) do
+		host [key] = value
 	end
-	return engine.NextBotVision(bot, host)
+	return engine.NextBotVision (bot, host)
 end

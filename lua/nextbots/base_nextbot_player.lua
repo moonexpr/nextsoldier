@@ -236,8 +236,8 @@ function BOT:GetResponder (me) end
 -- Its first behaviour, an engine action contained under its root; none by default.
 function BOT:GetInitialAction (me) end
 
--- Its vision, for a class that declares its sight (BOT.Sight): made the first time through
--- nextbot2.senses.sight.Vision, as base_nextbot2's is (hostile by its own relations, liking whoever
+-- Its vision, for a class that declares its vision (BOT.Vision): made the first time through
+-- nextbot2.vision.Vision, as base_nextbot2's is (hostile by its own relations, liking whoever
 -- shares a faction, else its default; the class's keys over these), and joined to the factions it
 -- is in; afterwards reset, so a new life forgets what the last one knew. The class looks with it
 -- (vision:Look ()) and hears its events (vision:Events ()) as it chooses, as the AI war's soldiers do.
@@ -253,8 +253,8 @@ local function Sees (self, me)
 		defaultDisposition = self.NextBotDefaults.DefaultRelationship or D_NU,
 		allyDisposition = D_LI
 	}
-	for key, value in pairs (self.Sight) do settings [key] = value end
-	local vision = nextbot2.senses.sight.Vision (me, settings)
+	for key, value in pairs (self.Vision) do settings [key] = value end
+	local vision = nextbot2.vision.Vision (me, settings)
 	for _, faction in ipairs (self:GetFactions (me)) do vision:Join (faction) end
 	self.vision = vision
 end
@@ -268,7 +268,7 @@ function BOT:Reset (me)
 	state.body = {}
 	state.vision = {}
 	state.input = { held = 0 }
-	if self.Sight then Sees (self, me) end
+	if self.Vision then Sees (self, me) end
 	if state.moving then Undrive (self, me) end
 	local function Tell (event, move, reason) Player.current.Engine.Event (me, event, move, reason) end
 	state.mover = Move.Mover (Tell, self.Routes)
@@ -642,16 +642,16 @@ end
 -------------------------------------------------------------------------------
 -- Enemies, sight and relations: the core contract's (nextbot2.contract), base_nextbot2's with the
 -- player as me. A bot player's vision is its class's choice: a class that declares its sight
--- (BOT.Sight) is given one at spawn (Sees, above), kept as the input controller's `vision`; one
+-- (BOT.Vision) is given one at spawn (Sees, above), kept as the input controller's `vision`; one
 -- that declares none has none and pays nothing for it, and the getters answer as a body that sees
 -- nothing. Its relations are its own: the factions it is in, which every vision reads of it
--- (nextbot2.senses.sight's Factions), and how it regards another by them.
+-- (nextbot2.vision's Factions), and how it regards another by them.
 
---- A class's own sight, as base_nextbot2's `ENT.Sight`: nil, so a bot player has no vision. A class
---- that sets it (the keys of `nextbot2.senses.sight.Vision`: reaction, memory, range, fieldOfView,
+--- A class's own vision, as base_nextbot2's `ENT.Vision`: nil, so a bot player has none. A class
+--- that sets it (the keys of `nextbot2.vision.Vision`: reaction, memory, range, fieldOfView,
 --- noticeNear...) is given a vision at spawn by them.
 ---@type table?
-BOT.Sight = nil
+BOT.Vision = nil
 
 --- The enemy its vision has settled on, while it is there.
 ---@param me Player The bot player.
@@ -738,7 +738,7 @@ end
 ---@return number priority 0: a bot player sets no priorities.
 function BOT:GetDisposition (me, other)
 	local theirs = {}
-	for _, faction in ipairs (nextbot2.senses.sight.Factions (other) or {}) do theirs [faction] = true end
+	for _, faction in ipairs (nextbot2.vision.Factions (other) or {}) do theirs [faction] = true end
 	for _, faction in ipairs (self:GetFactions (me)) do
 		if theirs [faction] then return D_LI, 0 end
 	end

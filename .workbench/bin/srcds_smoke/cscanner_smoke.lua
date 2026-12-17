@@ -146,7 +146,7 @@ local VARIANTS = {}
 function VARIANTS.trace (class)
 	TraceAll (class,                                       "")
 	TraceAll (scripted_ents.GetStored ("base_nextbot2").t, "base.")
-	TraceAll (nextbot2.senses.sight.World,                 "World.")
+	TraceAll (nextbot2.vision,                             "vision.")
 	local root = action_registry.Get ("NextBot2")
 	for _, name in ipairs ({ "Update", "OnStart", "InitialContainedAction", "ShouldRetreat" }) do
 		if rawget (root, name) then Trace (root, name, "NextBot2." .. name) end

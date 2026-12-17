@@ -184,7 +184,7 @@ function ENT:GetEyePosition()
 	return self:GetPos() + Vector(0, 0, self:IsCrouching() and CROUCH_EYE_HEIGHT or EYE_HEIGHT)
 end
 
--- Where its eyes are for others' looks (nextbot2.senses.sight's snapshot, every tick for
+-- Where its eyes are for others' looks (nextbot2.vision's snapshot, every tick for
 -- every bot): its eyes attachment's offset from its origin, found once (EyeOffset), turned
 -- with it, lowered as it crouches; no bone setup, as GetEyePosition's attachment costs.
 function ENT:GetEyePoint()

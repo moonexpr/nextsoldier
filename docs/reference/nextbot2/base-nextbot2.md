@@ -73,7 +73,7 @@ it, and a behaviour meant for both bodies calls none of them.
 | `ENT.IsNextBot2` | `true` | Marks an entity as on this base: `if ent.IsNextBot2 then` |
 | `ENT.CrouchHeight` | `36` | Its hull's height crouching |
 | `ENT.CullByPVS` | `true` | Whether its looks skip tracing toward what its PVS leaves out. The convar `nextbot2_vision_pvs` turns it off for every bot |
-| `ENT.Sight` | `nil` | A class's own sight, each key replacing the vision's default where set: `reaction` and `memory` (seconds), `range` and `noticeNear` (units), `fieldOfView` (degrees). An unknown key or a value out of range refuses the bot at its spawn, naming it |
+| `ENT.Vision` | `nil` | A class's own vision, each key replacing the vision's default where set: `reaction` and `memory` (seconds), `range` and `noticeNear` (units), `fieldOfView` (degrees). An unknown key or a value out of range refuses the bot at its spawn, naming it |
 | `ENT.Routes` | `{ default = true }` | The route names its locomotion's moves take (`me.loco:FollowPath (goal, { route = "retreat" })`). Each is passed to `GetLinkCost` and the path cost methods as `route`, so the class prices it as it likes; a move naming another is refused |
 | `ENT.NativePathCost` | `false` | Whether its path search uses the binary's cost function instead of the Lua one. The Lua one is the default |
 

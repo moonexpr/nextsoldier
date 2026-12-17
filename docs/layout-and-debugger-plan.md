@@ -70,7 +70,7 @@ and 3.
 
 These stay in the library because other code reads them: `body/sentences`
 (`responserules`), `body/gaze` (Club Random's `core/sh_nextsoldier.lua`),
-`body/melee_interval` (Club Random), `senses/sight`, `behavior/intention`
+`body/melee_interval` (Club Random), `vision`, `behavior/intention`
 (`base_nextsoldier`, `host`), and `host`.
 
 Target layout:

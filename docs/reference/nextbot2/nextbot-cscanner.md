@@ -43,7 +43,7 @@ them of what is running and suspends for the first answered yes.
 | `ENT.HULL_MAXS` | `Vector (8, 8, 4)`: its hull's upper corner |
 | `ENT.CrouchHeight` | A crouch height inside its small hull: a flyer never crouches, but the body component still needs one |
 | `ENT.NextBotOverrideComponents` | Gives its own locomotion: the physics flyer |
-| `ENT.Sight` | Its sight, HL2's scanner's: its look distance and field of view; whom it sees it fights at once |
+| `ENT.Vision` | Its vision, HL2's scanner's: its look distance and field of view; whom it sees it fights at once |
 
 ## Setup and hooks
 

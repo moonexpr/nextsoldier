@@ -221,7 +221,7 @@ pilot is the calibration: what the PROMPTER changes on it is folded into the pro
 | Need | What covers it | Use |
 |---|---|---|
 | A contract two bodies answer | foundation's `core.port`; `lua/nextbot2/locomotion/move.lua` (the kept move) | used and extended |
-| A bot player's vision | `nextbot2.senses.sight.Vision (bot, opinion, sight)`, either body | used |
+| A bot player's vision | `nextbot2.vision.Vision (bot, sight)`, either body | used |
 | Attention's verbs and enum | `nextbot2.body.attention` and `nb_attention`; `core.enum` | extended |
 | Annotations drawn live | `nextbot2.debug`'s layers, `nav_notes`, GMod's `debugoverlay` | extended |
 | Health and ammo for the monitor | `nextsoldier.host`'s `PORT` | extended |
@@ -246,7 +246,7 @@ A section is legacy or contracted by its own markup, so mixed mode is supported 
 **B1, the core contract.** `lua/nextbot2/contract.lua` declares `CORE`, a `core.port` over: the move
 intents (`FollowPath`, `ChasePath`, `PrecisePath`, `GetMove`, `StopMoving`, `IsMoving`,
 `HasArrivedAt`, `DistanceTo`, `FaceTowards`), enemies and sight (`GetEnemy`, `HasEnemy`,
-`CanSeeEntity`, `Sight`) and relations (`JoinFaction`, `LeaveFaction`, `GetFactions`,
+`CanSeeEntity`, `Vision`) and relations (`JoinFaction`, `LeaveFaction`, `GetFactions`,
 `GetDisposition`). The test, `tests/nextbot2_body_contract_test.lua` in jaycemod, holds that `ENT`
 and `BOT` each define every name, that a `BOT` method's parameters are the `ENT` method's with `me`
 first, and that both answer alike in the cases it sets up with fakes. The failure reasons of A2
