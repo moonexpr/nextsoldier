@@ -7,3 +7,6 @@ native/target/
 # the API reference, built (mkdocs build)
 site/
 __pycache__/
+
+# the history search's log of questions
+.workbench/artifacts/rag/
