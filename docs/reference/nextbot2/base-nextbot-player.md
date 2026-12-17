@@ -65,7 +65,6 @@ end
 | Name | Default | |
 |---|---|---|
 | `BOT.Behavior` | `"NextBotPlayer"` | The name, in [`action_registry`](action-registry.md), of the action at the root of the bot's behaviour |
-| `BOT.Legs` | `nil` | The name of the first action of its legs, the second tree that runs beside the main one, or `nil` for none |
 | `BOT.ROOT` | the `"NextBotPlayer"` class | The root action class itself, for a class that wants to call its hooks through |
 
 The root action `"NextBotPlayer"` does three things: each update it sets the bot's pace
@@ -104,10 +103,12 @@ function BOT:InitialAction (me) return Action ("GuardPatrol"):New () end
 Override it when the root takes more than a name to make, or return `nil` when the
 gamemode inserts each life's tree itself.
 
-### `BOT:LegsAction (me)`
+### `BOT:GetResponder (me)`
 
-**Returns** a new instance of the legs' first action when `BOT.Legs` is set, else `nil`.
-Override it when the legs take more than a name.
+A hook. **Returns** the responder the bot equips, or `nil` for none (the default): the first
+action of an optional second tree that runs beside the main one, after it, each update, and
+hears the engine's events after it (legs, as Left 4 Dead 2's survivors have). `Initialize`
+gives it to the engine with [`engine.InsertGroup`](engine.md).
 
 ### `BOT:CalcDesiredSpeed (me)`
 
@@ -128,7 +129,7 @@ end
 Called once, by [`nextbot2.player.Attach`](player.md#nextbot2playerattach-ply-name). It sets
 up the profile (`SetupProfile`, `OnProfile`), makes `self.state`, begins a life (`Reset`),
 connects its components to the engine (`ActorComponents`), and puts its root action and
-legs in the engine's behaviour. A class with more to build calls this through first:
+the responder it equips, if any (`GetResponder`), in the engine's behaviour. A class with more to build calls this through first:
 
 ```lua
 function BOT:Initialize (me)

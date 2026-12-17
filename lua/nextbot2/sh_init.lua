@@ -29,7 +29,7 @@ if SERVER and util.IsBinaryModuleInstalled ("nextbot2") then
 end
 
 -- The actions a NextBot's engine runs, registered by name as player classes are
--- (base_nextbot2's ENT.Behavior and ENT.Legs): a global, before the action contract
+-- (base_nextbot2's ENT.Behavior): a global, before the action contract
 -- registers its root. The server's alone: no client runs a bot's actions.
 if not CLIENT then require ("action_registry") end
 

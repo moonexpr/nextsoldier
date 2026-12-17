@@ -60,8 +60,9 @@ If you have written a stock GMod NextBot, these are the differences that matter 
 
 **Legs**
 :   An optional second tree of actions that runs beside the main one, after it, each update
-    (as Left 4 Dead 2's survivors have). A class names its first action in `ENT.Legs` or
-    `BOT.Legs`.
+    (as Left 4 Dead 2's survivors have). No bot has them by default. An entity equips them
+    with [`engine.InsertGroup`](../nextbot2/engine.md); a bot player's class returns their first
+    action from `BOT:GetResponder`.
 
 **Profile**
 :   A class's tunable values, grouped in tables named `...Defaults`

@@ -12,8 +12,7 @@
 --                                      the line played
 --   melee   body/sv_melee              what it measures of a victim for a swing's blow
 --                                      (MeleeInterval)
---   root    behavior/sv_main           its behaviour, at its Behavior's top (ENT.Behavior),
---                                      and its legs beside it (ENT.Legs)
+--   root    behavior/sv_main           its behaviour, at its Behavior's top (ENT.Behavior)
 --   life    here            alive, lingering, its death sequence
 -- The bot is their mediator: each component is an object behind its interface
 -- (nextbot2.components.INTERFACES), reached only by this file and its own folder's, and asks
@@ -26,7 +25,7 @@ AddCSLuaFile("sh_helpers.lua")
 AddCSLuaFile("body/cl_smooth.lua")
 include("shared.lua")
 local Loco = include("locomotion/sv_locomotion.lua")
-local Jumps = include("locomotion/sv_jumps.lua")
+local Jumps = Loco.Jumps
 local Body = include("body/sv_body.lua")
 local Vision = include("vision/sv_vision.lua")
 local Speech = include("body/sv_speech.lua")
@@ -54,11 +53,11 @@ local function Life()
 end
 
 -- What it runs, by name in action_registry: its behaviour, the action at its Behavior's root
--- (sv_main's NextBot2, or a class's deriving from it), and its legs', the tree beside it
--- (L4D2's survivors' legs: its intention runs them after its behaviour and tells them the
--- engine's events after it), or none.
+-- (sv_main's NextBot2, or a class's deriving from it). Legs, the tree beside it (L4D2's
+-- survivors' legs: its intention runs them after its behaviour and tells them the engine's
+-- events after it), are no part of the base: a bot that wants them equips them itself, once it
+-- has spawned, with nextbot2.engine.InsertGroup (bot, action, me).
 ENT.Behavior = "NextBot2"
-ENT.Legs = nil
 
 -- What it is built of (nextbot2.components): the native implementations by default.
 -- ENT.NextBotFeatures says which of the four a class has. A class names the ones it changes
@@ -188,12 +187,8 @@ function ENT:Initialize()
 	-- turned off, GMod's CLuaBehaviour stays its root
 	if not parts:Kept(Components.BEHAVIOR) then return end
 	-- its behaviour, in CLuaBehaviour's place: CLuaNextBot::Spawn resets the intention before
-	-- it calls this, so the root holds for the bot's life; then its legs
+	-- it calls this, so the root holds for the bot's life
 	local adopted, why = pcall(engine.Adopt, self, self:RootAction(), self)
-	if adopted then
-		local legs = self:LegsAction()
-		if legs then adopted, why = pcall(engine.InsertGroup, self, legs, self) end
-	end
 	if not adopted then
 		Refuse(self, "its behaviour was refused: " .. tostring(why))
 		return
@@ -205,23 +200,14 @@ end
 -- returns its own.
 function ENT:RootAction() return action_registry.New(self.Behavior) end
 
--- Its legs' first action (ENT.Legs), or none: a class whose legs take more than a name (a
--- native kind's config, made by the binary that registered the kind) returns its own.
-function ENT:LegsAction()
-	if self.Legs then return action_registry.New(self.Legs) end
-end
-
 -- Its first behaviour, an engine action contained under its root, started by the engine
 -- before the root; none by default.
 function ENT:InitialAction() end
 
 -- The components its class cannot run without (nextbot2.components' names), its spawn
--- refused where its class turned one off: its behaviour, where it has legs, which run beside it. A
--- class that needs more answers them all.
-function ENT:NeededComponents()
-	if self.Legs then return { Components.BEHAVIOR } end
-	return {}
-end
+-- refused where its class turned one off: none of the base's own. A class that needs one
+-- answers them all (one equipping legs, which run beside its behaviour, needs that).
+function ENT:NeededComponents() return {} end
 
 -- Begins again (TF2's INextBot::Reset): a new life, its senses, path, climb and jumps
 -- afresh, and its networked properties at their defaults. What it holds and how it stands are
@@ -331,8 +317,8 @@ function ENT:DeathSequence(sequence)
 	return self:SequenceDuration(sequence)
 end
 
--- No longer one of the live bots others' noises reach; what its root holds and its legs end
--- now, while it is whole (the engine's own end comes from its destructor, when an OnEnd could
+-- No longer one of the live bots others' noises reach; what its root holds and any legs it
+-- equipped end now, while it is whole (the engine's own end comes from its destructor, when an OnEnd could
 -- no longer use it). Its root goes with it.
 function ENT:OnRemove()
 	Bots[self] = nil
@@ -345,7 +331,7 @@ end
 -------------------------------------------------------------------------------
 -- The update: no coroutine. The engine's hooks update its components each tick, as TF2's
 -- INextBot::Update does: Think its locomotion and senses, BodyUpdate its body, and its
--- intention its behaviour (the root, sv_main) and then its legs.
+-- intention its behaviour (the root, sv_main) and then any legs it equipped.
 
 -- Only CLuaBehaviour calls these: on a bot whose behaviour was refused and is about to go, and
 -- each update on one whose class turned its behaviour off (ENT.NextBotFeatures), which drives it here: nothing.

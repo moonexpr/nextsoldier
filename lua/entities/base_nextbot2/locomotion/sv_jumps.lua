@@ -21,7 +21,7 @@ local LEAP_INSET, LEAP_RETRY = 2, 1
 -- That wait, a cooldown of its jumps' own, on the server's clock.
 local LEAP = "leap"
 local CLOCK = { Now = function() return CurTime() end }
--- A vault (Vault) over what it cannot stand on, a railing: how far ahead
+-- A vault (PerformVault) over what it cannot stand on, a railing: how far ahead
 -- it looks for the obstacle; past its face, how far it looks for the floor
 -- beyond, in steps of how much; and how far onto that floor it lands.
 local VAULT_REACH, VAULT_SCAN, VAULT_SCAN_STEP, VAULT_LAND_IN = 48, 64, 8, 8
@@ -47,15 +47,15 @@ function Jumps.New()
 		-- the hop asked for (Hop), run at its next step, and why no vault fitted
 		hop = nil,
 		hopWhy = nil,
-		-- its sprint verdicts (SprintTold), and what they were told for
+		-- its sprint verdicts (Jumps.SprintTold), and what they were told for
 		sprintToldKey = nil,
 		sprintTold = nil,
 		-- the tops it found no way round (PassBesidePathGoal), its paths' passBeside without them
 		besideRefused = {},
 		besideTold = nil,
 		besideToldKey = nil,
-		-- a vault under way (VaultRun): the push across, given once its sole has risen past
-		-- the top (VaultPush), or nil
+		-- a vault under way (RunVault): the push across, given once its sole has risen past
+		-- the top (Jumps.PushVault), or nil
 		push = nil,
 	}
 end
@@ -65,17 +65,17 @@ end
 local TAKEOFF_REACH, SPENT_HOLD = 48, 0.5
 
 -- Its own limits for a sprint jump: its run, its jump, its gravity.
-function ENT:SprintLimits()
-	return self.LocomotionDefaults.RunSpeed, self.loco:GetJumpHeight(), self.loco:GetGravity()
+function Jumps.SprintLimits(bot)
+	return bot.LocomotionDefaults.RunSpeed, bot.loco:GetJumpHeight(), bot.loco:GetGravity()
 end
 
 -- Its verdicts on the laid sprint jumps, told[fromId][toId] = whether it makes the jump: kept
 -- across its path searches (each laid jump's arc is checked once, not once a search), anew when
 -- its run, jump or gravity change or the jumps are laid again.
-function ENT:SprintTold()
-	local run, height, gravity = self:SprintLimits()
+function Jumps.SprintTold(bot)
+	local run, height, gravity = Jumps.SprintLimits(bot)
 	local key = run .. " " .. height .. " " .. gravity .. " " .. navmesh.GetSprintGeneration()
-	local jumps = self.state.jumps
+	local jumps = bot.state.jumps
 	if jumps.sprintToldKey ~= key then jumps.sprintToldKey, jumps.sprintTold = key, {} end
 	return jumps.sprintTold
 end
@@ -83,13 +83,28 @@ end
 -- The sprint jump laid from area fromId into toId (navmesh.GetSprintJump: its navmesh extension), when it
 -- can make it itself (SprintJumps, and its own run, jump and gravity carry it); else nil. Its
 -- path's cost refuses the link where it cannot (GetPathGenerator).
-function ENT:SprintJumpOf(fromId, toId)
-	if not self.LocomotionDefaults.SprintJumps then return nil end
+function Jumps.SprintJumpOf(bot, fromId, toId)
+	if not bot.LocomotionDefaults.SprintJumps then return nil end
 	local jump = navmesh.GetSprintJump(fromId, toId)
 	if not jump then return nil end
-	local run, height, gravity = self:SprintLimits()
+	local run, height, gravity = Jumps.SprintLimits(bot)
 	if not Leap.Sprint(jump.from, jump.to, run, height, gravity) then return nil end
 	return jump
+end
+
+-- A sprint jump made: from `from` along its flight's arc onto `to` (model points), playing its
+-- jump, its path planned again from there; it costs its battery (SprintJumpCost, beside a
+-- climb's), and made unseen it rewards it.
+local function Sprint(bot, from, to, flight, gravity)
+	bot:SpendBattery("SprintJumpCost")
+	bot:FaceTowards(V(to))
+	local arc = Leap.SprintPath(from, to, flight, gravity)
+	bot:StartClimb({
+		duration = flight.duration,
+		at = function(t) return V(arc:At(t)) end,
+		jumps = true,
+		done = function() bot:Repath() end,
+	})
 end
 
 -- A sprint jump its path crosses next (sv_leap's Sprint), begun
@@ -97,35 +112,56 @@ end
 -- landing, playing its jump, its path planned again from there; it costs its battery
 -- (SprintJumpCost, beside a climb's), and made unseen it rewards it. Spent, it holds and
 -- recharges instead. Whether it did either.
-function ENT:SprintPathGoal(path)
+function Jumps.SprintPathGoal(bot, path)
 	local goal = path:GetCurrentGoal()
 	if not goal or not IsValid(goal.area) then return false end
 	local prior = path:PriorSegment(goal)
 	if not prior or not IsValid(prior.area) then return false end
-	local jump = self:SprintJumpOf(prior.area:GetID(), goal.area:GetID())
+	local jump = Jumps.SprintJumpOf(bot, prior.area:GetID(), goal.area:GetID())
 	if not jump then return false end
-	local pos = self:GetPos()
+	local pos = bot:GetPos()
 	if (pos - V(jump.from)):Length2D() > TAKEOFF_REACH then return false end
-	if self:IsExhausted() then
-		self:HoldStill(SPENT_HOLD)
+	if bot:IsExhausted() then
+		bot:HoldStill(SPENT_HOLD)
 		return true
 	end
-	local run, height, gravity = self:SprintLimits()
+	local run, height, gravity = Jumps.SprintLimits(bot)
 	local from = { x = pos.x, y = pos.y, z = pos.z }
 	local flight = Leap.Sprint(from, jump.to, run, height, gravity)
 	if not flight then
 		-- from where it stands it falls short: from the take-off the mesh swept
 		from, flight = jump.from, Leap.Sprint(jump.from, jump.to, run, height, gravity)
 	end
-	self:SpendBattery("SprintJumpCost")
-	self:FaceTowards(V(jump.to))
-	local arc = Leap.SprintPath(from, jump.to, flight, gravity)
-	self:StartClimb({
-		duration = flight.duration,
-		at = function(t) return V(arc:At(t)) end,
-		jumps = true,
-		done = function() self:Repath() end,
-	})
+	Sprint(bot, from, jump.to, flight, gravity)
+	return true
+end
+
+-- A sprint jump on a command, now, from where it stands: to a point (a Vector), or into a nav
+-- area by the jump the mesh laid into it from the area it stands on, within TAKEOFF_REACH of
+-- that jump's take-off. Whether it took it; false and why where it is too far or cannot be made
+-- (its run and jump fall short, no jump is laid, it is spent). Its path's own sprint jumps are
+-- its locomotion's (Jumps.SprintPathGoal).
+function ENT:PerformSprintJump(goal)
+	local run, height, gravity = Jumps.SprintLimits(self)
+	local pos = self:GetPos()
+	local from, to, takeoff = Point(pos), nil, nil
+	if isvector(goal) then
+		to = Point(goal)
+	else
+		local here = navmesh.GetNearestNavArea(pos)
+		local jump = IsValid(here) and Jumps.SprintJumpOf(self, here:GetID(), goal:GetID())
+		if not jump then return false, "no sprint jump it can make is laid from here into that area" end
+		if (pos - V(jump.from)):Length2D() > TAKEOFF_REACH then return false, "too far from the jump's take-off" end
+		to, takeoff = jump.to, jump.from
+	end
+	local flight = Leap.Sprint(from, to, run, height, gravity)
+	if not flight and takeoff then
+		-- from where it stands it falls short: from the take-off the mesh swept
+		from, flight = takeoff, Leap.Sprint(takeoff, to, run, height, gravity)
+	end
+	if not flight then return false, "its run and jump fall short of it" end
+	if self:IsExhausted() then return false, "spent" end
+	Sprint(self, from, to, flight, gravity)
 	return true
 end
 
@@ -340,16 +376,16 @@ end
 -- farther down than it falls (the death drop), and its hull clears the
 -- way up, over and down (Leap.VaultFits). The plan, { from, top, land },
 -- or nil and why there is no way over.
-function ENT:VaultPlan(dir)
-	local from = self:GetPos()
+function Jumps.PlanVault(bot, dir)
+	local from = bot:GetPos()
 	-- what it collides with here: a players' map's player clips too (the
 	-- rail along a walkway a bullet passes), which MASK_NPCSOLID misses
 	local mask = Host.current:SolidMask()
-	local _, maxs = self:GetCollisionBounds()
-	local step = self.loco:GetStepHeight()
-	local hull = InsetHull(self)
+	local _, maxs = bot:GetCollisionBounds()
+	local step = bot.loco:GetStepHeight()
+	local hull = InsetHull(bot)
 	local function Sweep(a, b)
-		return util.TraceHull({ start = a, endpos = b, mins = hull.mins, maxs = hull.maxs, mask = mask, filter = self })
+		return util.TraceHull({ start = a, endpos = b, mins = hull.mins, maxs = hull.maxs, mask = mask, filter = bot })
 	end
 	-- nil when the hull passes from a to b, else what it hit
 	local function Hits(a, b)
@@ -358,7 +394,7 @@ function ENT:VaultPlan(dir)
 		return tr.HitWorld and "the map" or tostring(tr.Entity)
 	end
 	local function Line(a, b)
-		return util.TraceLine({ start = a, endpos = b, mask = mask, filter = self })
+		return util.TraceLine({ start = a, endpos = b, mask = mask, filter = bot })
 	end
 	local blocked = Sweep(from, from + dir * VAULT_REACH)
 	if not blocked.Hit then return nil, "nothing in the way" end
@@ -366,7 +402,7 @@ function ENT:VaultPlan(dir)
 	-- step and within reach, over TOP_SCAN past the face, each line down
 	-- from under whatever hangs above (a ceiling, a pipe)
 	local face = from + dir * (blocked.Fraction * VAULT_REACH + maxs.x)
-	local reach = self.LocomotionDefaults.ClimbLedgesMaxHeight
+	local reach = bot.LocomotionDefaults.ClimbLedgesMaxHeight
 	local top
 	for d = -LEAP_INSET, TOP_SCAN, TOP_SCAN_STEP do
 		local p = face + dir * d
@@ -382,7 +418,7 @@ function ENT:VaultPlan(dir)
 	-- beyond and the way over checked as for a vault
 	if not top then top = face + Vector(0, 0, reach) end
 	-- the floor beyond: the first lower than the top, landed on a hull's width in
-	local drop = self.loco:GetDeathDropHeight()
+	local drop = bot.loco:GetDeathDropHeight()
 	local function Down(p)
 		return Line(Vector(p.x, p.y, top.z + Leap.CLEARANCE), Vector(p.x, p.y, from.z - drop - 1))
 	end
@@ -417,15 +453,15 @@ end
 -- How long a vault's push across waits for its body to rise past the top, before it is let go.
 local PUSH_WAIT = 1
 
--- A vault planned (VaultPlan), as impulses (sv_leap's VaultImpulses): a jump straight up now,
--- the push across once its sole has risen past the top (VaultPush); physics carries it the rest
+-- A vault planned (Jumps.PlanVault), as impulses (sv_leap's VaultImpulses): a jump straight up now,
+-- the push across once its sole has risen past the top (Jumps.PushVault); physics carries it the rest
 -- of the way, so what flies at it in the air meets it.
-function ENT:VaultRun(plan)
+local function RunVault(bot, plan)
 	local from, top, land = plan.from, plan.top, plan.land
-	local _, maxs = self:GetCollisionBounds()
-	local loco = self.loco
+	local _, maxs = bot:GetCollisionBounds()
+	local loco = bot.loco
 	local push = Leap.VaultImpulses(from, top, land, loco:GetGravity(), maxs.x)
-	self:FaceTowards(land)
+	bot:FaceTowards(land)
 	-- the engine's jump takes its height from JumpHeight, whatever velocity is set beside it: the
 	-- vault's for this jump, its own back once it is pushed across; asked for more than its apex,
 	-- as the engine's jump falls short of what it is asked (sv_leap's JumpHeightFor)
@@ -433,7 +469,7 @@ function ENT:VaultRun(plan)
 	local jumpHeight = loco:GetJumpHeight()
 	loco:SetJumpHeight(Leap.JumpHeightFor(push.up * push.up / (2 * gravity), gravity))
 	loco:Jump()
-	self.state.jumps.push = {
+	bot.state.jumps.push = {
 		height = from.z + push.rise,
 		across = Vector(push.across.x, push.across.y, 0),
 		expires = CurTime() + PUSH_WAIT,
@@ -443,39 +479,56 @@ end
 
 -- Each tick: the push across a vault under way waits for, given once its sole has risen past
 -- the top; let go if it never rises so far.
-function ENT:VaultPush()
-	local push = self.state.jumps.push
+function Jumps.PushVault(bot)
+	local push = bot.state.jumps.push
 	if not push then return end
 	if CurTime() > push.expires then
-		self.state.jumps.push = nil
-		self.loco:SetJumpHeight(push.jumpHeight)
-	elseif self:GetPos().z >= push.height then
-		self.state.jumps.push = nil
-		self.loco:SetJumpHeight(push.jumpHeight)
-		self.loco:SetVelocity(push.across + Vector(0, 0, self.loco:GetVelocity().z))
+		bot.state.jumps.push = nil
+		bot.loco:SetJumpHeight(push.jumpHeight)
+	elseif bot:GetPos().z >= push.height then
+		bot.state.jumps.push = nil
+		bot.loco:SetJumpHeight(push.jumpHeight)
+		bot.loco:SetVelocity(push.across + Vector(0, 0, bot.loco:GetVelocity().z))
 	end
+end
+
+-- A vault on a command, now: over what stands toward a direction (a Vector, read flat), planned
+-- here (Jumps.PlanVault), or a plan already made ({ from, top, land }). Whether it vaulted; false
+-- and why where there is no way over. Planning, the push across each tick and the vault of what
+-- holds up its path are its locomotion's (sv_locomotion asks Jumps).
+function ENT:PerformVault(way)
+	local plan, why = way, nil
+	if isvector(way) then
+		local dir = Vector(way.x, way.y, 0)
+		if dir:LengthSqr() < 1e-6 then return false, "no direction to vault in" end
+		dir:Normalize()
+		plan, why = Jumps.PlanVault(self, dir)
+	end
+	if not plan then return false, why end
+	RunVault(self, plan)
+	return true
 end
 
 -- Its path held up by an obstacle it cannot stand on (a railing, where
 -- its route drops to the floor beyond, as a player jumps it), it vaults
--- it toward its path's next goal (VaultPlan). Not again for LEAP_RETRY
+-- it toward its path's next goal (Jumps.PlanVault). Not again for LEAP_RETRY
 -- after finding no way over. Whether it vaulted.
-function ENT:Vault()
-	local cooldowns = self.state.jumps.cooldowns
+function Jumps.VaultPath(bot)
+	local cooldowns = bot.state.jumps.cooldowns
 	-- one under way, or in the air: none
-	if self.state.jumps.push or not self:IsOnGround() then return false end
+	if bot.state.jumps.push or not bot:IsOnGround() then return false end
 	if cooldowns:Active(LEAP) then return false end
 	cooldowns:Start(LEAP, LEAP_RETRY)
-	local path = self:GetPath()
+	local path = bot:GetPath()
 	if not (path and path:IsValid()) then return false end
-	local dir = path:GetCurrentGoal().pos - self:GetPos()
+	local dir = path:GetCurrentGoal().pos - bot:GetPos()
 	dir.z = 0
 	if dir:Length2DSqr() < 1 then return false end
-	local plan = self:VaultPlan(dir:GetNormalized())
+	local plan = Jumps.PlanVault(bot, dir:GetNormalized())
 	if not plan then return false end
 	cooldowns:Clear(LEAP)
-	self:DebugStep("locomotion", "vault", "over what holds up its path")
-	self:VaultRun(plan)
+	bot:DebugStep("locomotion", "vault", "over what holds up its path")
+	RunVault(bot, plan)
 	return true
 end
 
@@ -489,7 +542,7 @@ function ENT:Hop(p)
 	dir.z = 0
 	if dir:Length2DSqr() < 1 then return false end
 	dir:Normalize()
-	local vault, why = self:VaultPlan(dir)
+	local vault, why = Jumps.PlanVault(self, dir)
 	local jumps = self.state.jumps
 	jumps.hop = vault or { dir = dir }
 	jumps.hopWhy = why
@@ -515,7 +568,7 @@ function ENT:TakeHop()
 		self:DebugStep("locomotion", "hop")
 		return "hopped"
 	end
-	self:VaultRun(plan)
+	RunVault(self, plan)
 	self:DebugStep("locomotion", "vault", "as a hop")
 	return "vaulted"
 end

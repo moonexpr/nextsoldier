@@ -11,7 +11,7 @@
 --   navmesh.GetSprintLinks()          the same as links [fromId] [toId] = true, the table
 --                                     itself: what a path's cost reads raw, a call saved a link
 --   navmesh.GetSprintGeneration()     how many times they were cleared: what is kept of them
---                                     elsewhere (a bot's verdicts, base_nextbot2's SprintTold)
+--                                     elsewhere (a bot's verdicts, base_nextbot2's sv_jumps)
 --                                     is kept by it
 --   navmesh.ClearSprintJumps()        as the mesh's links are made anew
 local PairMap = world.pairmap

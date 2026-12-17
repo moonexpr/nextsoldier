@@ -6,7 +6,7 @@ The registry of action classes, by name. It is a global module, loaded with
 `require ("action_registry")` by NextBot2 on the server, in the way GMod's `player_manager`
 holds player classes.
 
-An entity or bot class names the actions it runs (`ENT.Behavior`, `ENT.Legs`), and the
+An entity or bot class names the actions it runs (`ENT.Behavior`, `BOT.Behavior`), and the
 registry makes instances of them. Registering by name is also what makes live reloading
 work: registering a name again refills the same class table in place, so every class
 deriving from it, and every bot running it, reads the new hooks.
