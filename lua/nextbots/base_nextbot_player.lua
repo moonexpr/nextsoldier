@@ -236,8 +236,31 @@ function BOT:GetResponder (me) end
 -- Its first behaviour, an engine action contained under its root; none by default.
 function BOT:GetInitialAction (me) end
 
+-- Its vision, for a class that declares its sight (BOT.Sight): made the first time through
+-- nextbot2.senses.sight.Vision, as base_nextbot2's is (hostile by its own relations, liking whoever
+-- shares a faction, else its default; the class's keys over these), and joined to the factions it
+-- is in; afterwards reset, so a new life forgets what the last one knew. The class looks with it
+-- (vision:Look ()) and hears its events (vision:Events ()) as it chooses, as the AI war's soldiers do.
+local function Sees (self, me)
+	if self.vision then
+		self.vision:Reset ()
+		return
+	end
+	local settings =
+	{
+		track = nextbot2.host.current:Marksmanship ().track,
+		hostility = "relations",
+		defaultDisposition = self.NextBotDefaults.DefaultRelationship or D_NU,
+		allyDisposition = D_LI
+	}
+	for key, value in pairs (self.Sight) do settings [key] = value end
+	local vision = nextbot2.senses.sight.Vision (me, settings)
+	for _, faction in ipairs (self:GetFactions (me)) do vision:Join (faction) end
+	self.vision = vision
+end
+
 -- Begins again (TF2's INextBot::Reset): a new life, what its components mean to do and its
--- input afresh.
+-- input afresh, and its vision, where its class declares its sight.
 function BOT:Reset (me)
 	local state = self.state
 	state.life = { alive = true }
@@ -245,6 +268,7 @@ function BOT:Reset (me)
 	state.body = {}
 	state.vision = {}
 	state.input = { held = 0 }
+	if self.Sight then Sees (self, me) end
 	if state.moving then Undrive (self, me) end
 	local function Tell (event, move, reason) Player.current.Engine.Event (me, event, move, reason) end
 	state.mover = Move.Mover (Tell, self.Routes)
@@ -617,31 +641,41 @@ end
 
 -------------------------------------------------------------------------------
 -- Enemies, sight and relations: the core contract's (nextbot2.contract), base_nextbot2's with the
--- player as me. A bot player makes no vision of its own (its class may, as the AI war's soldiers
--- do theirs), so it has no enemy and sees nothing here. Its relations are its own: the factions it
--- is in, which every vision reads of it (nextbot2.senses.sight's Factions), and how it regards
--- another by them.
+-- player as me. A bot player's vision is its class's choice: a class that declares its sight
+-- (BOT.Sight) is given one at spawn (Sees, above), kept as the input controller's `vision`; one
+-- that declares none has none and pays nothing for it, and the getters answer as a body that sees
+-- nothing. Its relations are its own: the factions it is in, which every vision reads of it
+-- (nextbot2.senses.sight's Factions), and how it regards another by them.
 
---- A class's own sight, as base_nextbot2's `ENT.Sight`: nil. A bot player makes no vision from it
---- yet, so the getters below answer as a body with none.
+--- A class's own sight, as base_nextbot2's `ENT.Sight`: nil, so a bot player has no vision. A class
+--- that sets it (the keys of `nextbot2.senses.sight.Vision`: reaction, memory, range, fieldOfView,
+--- noticeNear...) is given a vision at spawn by them.
 ---@type table?
 BOT.Sight = nil
 
---- The enemy it has settled on: none, a bot player having no vision of its own.
+--- The enemy its vision has settled on, while it is there.
 ---@param me Player The bot player.
----@return Entity? enemy Always nil here.
-function BOT:GetEnemy (me) return nil end
+---@return Entity? enemy Nil without a vision, or with no enemy.
+function BOT:GetEnemy (me)
+	local vision = self.vision
+	if not vision then return nil end
+	local enemy = vision:Enemy ()
+	return IsValid (enemy) and enemy or nil
+end
 
 --- Whether it has an enemy.
 ---@param me Player The bot player.
 ---@return boolean has True while GetEnemy answers one.
 function BOT:HasEnemy (me) return self:GetEnemy (me) ~= nil end
 
---- Whether an entity is in sight: nothing is, a bot player having no vision of its own.
+--- Whether an entity is in sight, as of its vision's last look.
 ---@param me Player The bot player.
 ---@param ent Entity The entity asked of.
----@return boolean visible Always false here.
-function BOT:CanSeeEntity (me, ent) return false end
+---@return boolean visible False without a vision.
+function BOT:CanSeeEntity (me, ent)
+	local vision = self.vision
+	return vision ~= nil and vision:Visible (ent)
+end
 
 -- The factions it joined itself, kept on its input controller across its lives.
 local function Joined (self)
@@ -649,7 +683,7 @@ local function Joined (self)
 	return self.joinedFactions
 end
 
---- Puts it in a faction. Bots sharing a faction like each other.
+--- Puts it in a faction, and its vision too where it has one. Bots sharing a faction like each other.
 ---@param me Player The bot player.
 ---@param faction string The faction's name.
 ---@return nil
@@ -659,9 +693,10 @@ function BOT:JoinFaction (me, faction)
 		if held == faction then return end
 	end
 	joined [#joined + 1] = faction
+	if self.vision then self.vision:Join (faction) end
 end
 
---- Takes it out of a faction it joined.
+--- Takes it out of a faction it joined, and its vision too where it has one.
 ---@param me Player The bot player.
 ---@param faction string The faction's name.
 ---@return nil
@@ -670,6 +705,7 @@ function BOT:LeaveFaction (me, faction)
 	for i, held in ipairs (joined) do
 		if held == faction then
 			table.remove (joined, i)
+			if self.vision then self.vision:Leave (faction) end
 			return
 		end
 	end

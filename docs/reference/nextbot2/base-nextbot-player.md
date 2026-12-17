@@ -348,19 +348,23 @@ put in a precise move's place, it settled 12.8 to 17.3 units away.
 ## Enemies, sight and relations
 
 The [core contract](contract.md)'s, as a `base_nextbot2` entity's with the player as `me`. A bot
-player makes no vision of its own, so it has no enemy and sees nothing here. A class that gives
-its bots a vision ([nextbot2.senses.sight](senses.md)), as the AI war's soldiers do, reads it
-through its own methods. Its relations are its own, kept on the input controller across its
-lives.
+player's vision is its class's choice. A class that sets `BOT.Sight` is given one at spawn through
+[nextbot2.senses.sight](senses.md)'s `Vision`, by the same defaults as an entity's (hostile by its
+own relations, liking whoever shares a faction) with the class's keys over them. It is kept as the
+input controller's `vision`, made once a bot and reset each life after; the class looks with it
+(`vision:Look ()`) and reads its events (`vision:Events ()`) as it chooses. A class that sets no
+sight, `nextbot_walker` among them, has no vision and pays nothing for one, so it has no enemy and
+sees nothing. Its relations are its own, kept on the input controller across its lives, and its
+vision joins and leaves the same factions.
 
 | Name | |
 |---|---|
-| `BOT.Sight` | `nil`: the class's own sight, as `ENT.Sight`. A bot player makes no vision from it yet |
-| `BOT:GetEnemy (me)` | **Returns** `nil`: it has no vision of its own |
+| `BOT.Sight` | `nil`: the class's own sight, as `ENT.Sight`. A class that sets it (the keys of `nextbot2.senses.sight.Vision`) is given a vision at spawn |
+| `BOT:GetEnemy (me)` | **Returns** the enemy its vision has settled on while it is there; `nil` without a vision |
 | `BOT:HasEnemy (me)` | **Returns** whether `GetEnemy` answers an enemy |
-| `BOT:CanSeeEntity (me, ent)` | **Returns** `false`: it has no vision of its own |
-| `BOT:JoinFaction (me, faction)` | Puts it in a faction, once. Bots sharing a faction like each other |
-| `BOT:LeaveFaction (me, faction)` | Takes it out of a faction it joined |
+| `BOT:CanSeeEntity (me, ent)` | **Returns** whether `ent` was in sight at its vision's last look; `false` without a vision |
+| `BOT:JoinFaction (me, faction)` | Puts it in a faction, once, and its vision too. Bots sharing a faction like each other |
+| `BOT:LeaveFaction (me, faction)` | Takes it out of a faction it joined, and its vision too |
 | `BOT:GetFactions (me)` | **Returns** the factions it is in: its mode's for a player (the host's `PlayerFactions`, where it has one), then those it joined, each once. Every vision reads this of it (`nextbot2.senses.sight.Factions`) |
 | `BOT:GetDisposition (me, other)` | **Returns** how it regards `other`, and a priority of 0: `D_LI` where they share a faction, else `NextBotDefaults.DefaultRelationship` (`D_NU` where unset) |
 
