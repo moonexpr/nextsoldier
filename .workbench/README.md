@@ -2,10 +2,11 @@
 
 <!-- Written by `dt devtools/index`: edit the tools' first lines, not this file. -->
 
-## Tools (16)
+## Tools (17)
 
 | Tool | What |
 |---|---|
+| `bin/comment_only.py` | Whether a range of commits changes only comments in Lua: each Lua file it touches, comments stripped, is the same on both sides. |
 | `bin/draw_action_layout.py` | Draws docs/img/action-layout.svg: Action<CLuaNextBot> and our LuaAction as a |
 | `bin/fetch_server_dll.sh` | Fetches GMod's Windows dedicated server (app 4020, about 7 GB) with SteamCMD in Docker, and |
 | `bin/reference_check.py` | Holds docs/reference to the source: every exported name has an entry, and every entry a name. |
