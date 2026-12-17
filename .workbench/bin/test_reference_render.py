@@ -110,6 +110,8 @@ LANDING = Contract("CNavArea.GetLandingNear", Kind.METHOD, "lua/fix/nav_area.lua
                    owner="CNavArea", receiver=True, arguments=("point",),
                    parameters=(Parameter("point", "Vector", "Near what.", False),))
 ADD = Contract("fix_add", Kind.CONSTANT, "lua/fix/world.lua", 3, description="Adds one.", type="string")
+PROBE = Contract("fix.engine.Probe", Kind.FUNCTION, "native/src/binding.rs", 12, description="Probes it.",
+                 arguments=("bot", '"OnSound" | "OnWeaponFired"', "{ faction, ... } | nil", "end", "..."))
 
 
 class Meta(unittest.TestCase):
@@ -150,6 +152,15 @@ class Meta(unittest.TestCase):
                                               library="fix")])["fix.lua"]
         self.assertIn("\t---@class CNavArea\n\tlocal CNavArea = {}\n", meta)
         self.assertNotIn("\nCNavArea = {}", meta)
+
+    def test_an_argument_written_as_no_lua_name_is_declared_by_its_place_and_described_as_written(self):
+        meta = rr.render_meta([rr.MetaSection("rust", "fix.engine", "", (PROBE,), library="fix")])["fix.lua"]
+        self.assertIn("---@param bot any\n"
+                      '---@param arg2 any "OnSound" | "OnWeaponFired"\n'
+                      "---@param arg3 any { faction, ... } | nil\n"
+                      "---@param arg4 any end\n"
+                      "---@param ... any\n", meta)
+        self.assertIn("function fix.engine.Probe (bot, arg2, arg3, arg4, ...) end\n", meta)
 
     def test_the_console_holds_no_lua_name_and_writes_nothing(self):
         self.assertEqual(rr.render_meta([rr.MetaSection("console", "console", "", (ADD,), library="fix")]), {})

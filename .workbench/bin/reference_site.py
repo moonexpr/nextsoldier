@@ -57,6 +57,7 @@ PAGE_REALM = re.compile(r"\*\*Realm:\*\* (server|client|shared)\b")
 PAGE_REALM_LINE = re.compile("^" + PAGE_REALM.pattern, re.MULTILINE)
 LONGEST_TYPE = 24
 BINARY_KINDS = ("rust", "rust-fn", "handle")
+BINARY_TABLE_KINDS = ("rust", "rust-fn")  # a table of functions a binary publishes, named as its page shows it
 FILE_KINDS = ("module", "port", "class")
 MEMBER_KINDS = ("rust-fn", "handle", "port", "class")
 
@@ -411,6 +412,14 @@ def _read_extended_class(sources, kind, args):
     return ""
 
 
+def _qualify_binary_table(library, name, contracts):
+    """A binary's table as the meta declares it: under its page's library, as the binary publishes it
+    (`engine` on nextbot2's page is `nextbot2.engine`), never a global of its own, which would stand
+    over GMod's (`engine`)."""
+    prefix = library + "."
+    return prefix + name, [replace(contract, name=prefix + contract.name) for contract in contracts]
+
+
 def read_meta_sections(sources, pages):
     """The contracted sections of the pages under `pages` as the meta declares them."""
     found = []
@@ -420,10 +429,15 @@ def read_meta_sections(sources, pages):
         except ReferenceFault as fault:
             raise ReferenceFault("%s: %s" % (page, fault)) from fault
         name = _label_section(kind, args)
+        library = page.split("/")[0] if "/" in page else ""
+        if kind in BINARY_TABLE_KINDS and name.split(".")[0] != library:
+            if not library:
+                raise ReferenceFault("%s: %s %s is a binary's table, which the meta writes under its page's "
+                                     "library, and the page is in no library's folder" % (page, kind, name))
+            name, contracts = _qualify_binary_table(library, name, contracts)
         section = reference_render.MetaSection(
             kind, name, _read_class_description(sources, kind, args), tuple(contracts),
-            library=page.split("/")[0] if "/" in page else "",
-            extends=_read_extended_class(sources, kind, args))
+            library=library, extends=_read_extended_class(sources, kind, args))
         if section.is_extension and not section.library:
             raise ReferenceFault("%s: %s extends GMod's %s, which the meta writes to its library's file, "
                                  "and the page is in no library's folder" % (page, kind, name))

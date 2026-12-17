@@ -14,9 +14,14 @@
 #                  the source is, so an author's editor completes and checks what `module (...)` hides.
 #                  What a library adds to GMod's own goes to its page's library's file and leaves
 #                  GMod's declaration standing: a metatable (`CNavArea`) as GMod's class, a library
-#                  (`navmesh`) its functions on GMod's table. The console names no Lua name: no file
+#                  (`navmesh`) its functions on GMod's table. A binary's table is its library's
+#                  (`nextbot2.engine`, which reference_site.py names so), never a global of its own.
+#                  An argument written as no Lua name (`"OnSound" | "OnWeaponFired"`, a table's shape)
+#                  is declared by its place (`arg2`) and described as written. The console names no
+#                  Lua name: no file
 #
 # Order is the source's: by file and line, and a run on one line as the reader gives it.
+import re
 from dataclasses import dataclass
 from typing import Dict, FrozenSet, Iterable, List, Sequence, Tuple
 
@@ -187,16 +192,37 @@ def _flatten(text):
     return " ".join(text.split())
 
 
+LUA_KEYWORDS = frozenset((
+    "and break do else elseif end false for function goto if in local nil not or repeat return then true "
+    "until while").split())
+LUA_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
+
+
+def _is_lua_name(text):
+    """Whether a parameter can be declared by this name: a Lua name, or `...`."""
+    return text == "..." or (bool(LUA_NAME.match(text)) and text not in LUA_KEYWORDS)
+
+
+def _name_argument(place, argument):
+    """An argument as the meta declares it: its own name, or, written as no Lua name (a literal, a
+    table's shape: `"OnSound" | "OnWeaponFired"`), `arg` and its place."""
+    name = argument.rstrip("?")
+    return name if _is_lua_name(name) else "arg%d" % place
+
+
 def list_tags(contract: Contract) -> List[Tuple[str, str]]:
     """A contract's tags as (tag, text): its parameters by the code's names, each the code names and
-    no tag types `any`, then its returns, `any` where none is tagged."""
+    no tag types `any`, one written as no Lua name declared by its place and described as written,
+    then its returns, `any` where none is tagged."""
     tagged = {parameter.name: parameter for parameter in contract.parameters}
     arguments = contract.arguments if contract.arguments is not None else tuple(tagged)
     tags = []
-    for argument in arguments:
+    for place, argument in enumerate(arguments, 1):
         name = argument.rstrip("?")
         parameter = tagged.get(name)
-        if parameter is None:
+        if not _is_lua_name(name):
+            tags.append(("param", "%s any %s" % (_name_argument(place, argument), _flatten(argument))))
+        elif parameter is None:
             tags.append(("param", "%s any" % argument))
         else:
             tags.append(("param", _join_said(name + ("?" if parameter.optional else ""), parameter.type,
@@ -214,7 +240,7 @@ def _describe(description, indent):
 
 def _call_arguments(contract):
     if contract.arguments is not None:
-        return ", ".join(argument.rstrip("?") for argument in contract.arguments)
+        return ", ".join(_name_argument(place, argument) for place, argument in enumerate(contract.arguments, 1))
     return ", ".join(parameter.name for parameter in contract.parameters)
 
 
