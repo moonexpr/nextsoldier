@@ -15,7 +15,15 @@ pub enum LegsMake {
     Initial,
 }
 
-/// NextLegs: it reads nothing of the world and keeps nothing.
+/// nextsoldier.engine.NextLegs(config)
+///
+/// Makes the root of the legs tree, which a soldier runs beside its main one as L4D2's survivors
+/// run their legs. It runs the action its config names as `initial`, reads nothing of the world
+/// and keeps nothing; how a group keeps apart is the engine's own work.
+///
+/// @param config table The action's config: `initial`, the action it runs first (required).
+/// @return table config The config itself, marked as NextLegs', for
+/// `nextbot2.engine.InsertGroup`. A config without an `initial` table is refused with a Lua error.
 pub struct NextLegs;
 
 impl Act for NextLegs {

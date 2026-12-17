@@ -42,9 +42,13 @@ ON_DROP = { win64 = 74, linux64 = 75 }
 ON_COMMAND_STRING = { win64 = 82, linux64 = 83 }
 # IContextualQuery's slots, in the vtable at +8, in TF2's order (GMod's NextBot is TF2's): the
 # destructor, ShouldPickUp, ShouldHurry, ShouldRetreat, ShouldAttack, IsHindrance,
-# SelectTargetPoint, IsPositionAllowed, SelectMoreDangerousThreat: QUERY_SLOTS of them.
+# SelectTargetPoint, IsPositionAllowed, SelectMoreDangerousThreat: QUERY_SLOTS of them. The five
+# an action of ours answers are held to the binary by action_layout_binary.rs: each is the slot
+# Behavior's walk of it asks, with the argument after `me` the header gives it, or none.
+SHOULD_PICK_UP = { win64 = 1, linux64 = 2 }
 SHOULD_HURRY = { win64 = 2, linux64 = 3 }
 SHOULD_RETREAT = { win64 = 3, linux64 = 4 }
+SHOULD_ATTACK = { win64 = 4, linux64 = 5 }
 IS_HINDRANCE = { win64 = 5, linux64 = 6 }
 # INextBotEventResponder's OnCommandString, on an INextBot: the event's way in.
 RESPONDER_COMMAND_STRING = { win64 = 34, linux64 = 35 }

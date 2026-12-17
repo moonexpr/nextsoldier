@@ -25,6 +25,11 @@
 # no description is the check's to report, not this lint's. A finding names its file and line: a
 # page's line, or the line of the export in the source.
 #
+# Two kinds of text are not the author's prose and are left alone. Text in double quotes, straight
+# or curly, is quoted from elsewhere (a Hammer flag's name, "NPCs Can't"). A console variable's or a
+# command's help string, the text a `CreateConVar` or `concommand.Add` call hands the console, is
+# not among the prose section 2.7 governs; a `COMMANDS` key's `---` block is, and is linted.
+#
 #   reference_prose.py            every finding, then the counts by pattern; exits 1 on any
 #   reference_prose.py --counts   the counts alone
 import argparse
@@ -38,10 +43,10 @@ from typing import List
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import reference_check as rc  # noqa: E402
-from reference_source import ClassContract, Contract, ReferenceFault  # noqa: E402
+from reference_source import ClassContract, Contract, Kind, ReferenceFault  # noqa: E402
 from reference_tool import Reference  # noqa: E402
 
-__all__ = ["BANNED_WORDS", "Finding", "Pattern", "lint_contract", "lint_page", "lint_prose", "main"]
+__all__ = ["BANNED_WORDS", "Finding", "Pattern", "is_help_string", "lint_contract", "lint_page", "lint_prose", "main"]
 
 BANNED_WORDS = ("leverage", "delve", "circle back", "synergy", "utilize", "seamless", "streamline", "empower",
                 "holistic", "paradigm", "game-changer")
@@ -83,6 +88,12 @@ IMAGE = re.compile(r"!\[")
 URL = re.compile(r"<?https?://[^\s>)]+>?")
 ADMONITION = re.compile(r"^\s*(?:!!!|\?\?\?)\+?\s*[\w-]*")
 CODE_STANDIN = "code"
+# A straight quote opens a quotation only where no word comes before it and closes one only where none comes after it,
+# so an inch mark (`5"`) neither opens nor closes one and an unpaired quote hides none of the prose after it.
+QUOTATION = re.compile(r'(?<!\w)"[^"]*?"(?!\w)|\u201c[^\u201d]*\u201d')
+QUOTE_STANDIN = "quoted"
+# The line a convar's or a command's help string is handed to the console on.
+HELP_CALL = re.compile(r"\b(?:concommand\.Add|CreateConVar|CreateClientConVar)\s*\(")
 # A line that begins a block of its own (a list item, a heading, a table row, a quote) ends the paragraph before it;
 # a heading or a table row is a block of one line.
 BLOCK_START = re.compile(r"^\s*(?:[-*+]\s|\d+[.)]\s|#|\||>)")
@@ -115,8 +126,9 @@ def _strip_code(text):
 
 
 def _matches(text):
-    """Each (Pattern, excerpt, offset) a piece of prose breaks, the offset that of its first visible character."""
-    prose = _strip_code(text)
+    """Each (Pattern, excerpt, offset) a piece of prose breaks, the offset that of its first visible character;
+    quoted text is not the author's."""
+    prose = _blank(QUOTATION, QUOTE_STANDIN, _strip_code(text))
     found = []
     for pattern, regex in PROSE_PATTERNS:
         for match in regex.finditer(prose):
@@ -211,13 +223,25 @@ def _collect_contracts(reference):
     return [found[key] for key in sorted(found)]
 
 
+def is_help_string(contract, source_line) -> bool:
+    """Whether a contract's description is a help string: a convar or a command made by the console
+    call on its own line, `source_line`, which a `COMMANDS` key's line is not."""
+    return contract.kind in (Kind.COMMAND, Kind.CONVAR) and HELP_CALL.search(source_line) is not None
+
+
 def lint_tree(root) -> List[Finding]:
-    """The findings of a repository: its pages' text, then its exports' descriptions."""
+    """The findings of a repository: its pages' text, then its exports' descriptions, help strings left out."""
     reference = Reference(root)
     findings = []
     for page in sorted(reference.pages.rglob("*.md")):
         findings.extend(lint_page(page.relative_to(root).as_posix(), page.read_text(encoding="utf-8")))
+    sources = {}
     for contract in _collect_contracts(reference):
+        if contract.kind in (Kind.COMMAND, Kind.CONVAR):
+            if contract.file not in sources:
+                sources[contract.file] = Path(root, contract.file).read_text(encoding="utf-8").splitlines()
+            if is_help_string(contract, sources[contract.file][contract.line - 1]):
+                continue
         findings.extend(lint_contract(contract))
     return findings
 

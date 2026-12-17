@@ -30,6 +30,11 @@ leaves port and object methods unread; `8c69e71` gave the hook its realms. None 
 | B10 | No packaging moves. |
 | B11 | Batteries on missions are documented and left unbuilt. |
 | B12 | Route replay rounding is out of scope. The orchestrator files an issue on moonexpr/foundation. |
+| B13 | `nextbot2.senses` becomes `nextbot2.vision`, after NextBot's `IVision`: one component for everything a bot perceives, gunfire heard included. Its part `senses.sight` is lifted onto it (`World`, `Factions`, `Vision`), the contract field `Sight` becomes `Vision`, and `senses.md` becomes `vision.md` (the old URL is not redirected). Task R-01. |
+| B14 | `nextbot2.debug.model` names no layer of a library above it. `AIWAR` leaves it, and four custom slots take its place, layers like the others in `LAYERS`: `GAME1`, the gamemode's, and `ADDON1`, `ADDON2` and `ADDON3`, the addons'. Each draws nothing until claimed with a drawer and a label for the command's help; a slot claimed twice is refused, naming its holder. A consumer asks whether a slot is vacant, and which addon slot is the first vacant, before it claims one. NextSoldier claims the first vacant addon slot and draws what is its own: squads, leaders, orders and the legs' mode. The AI war's overlay (lanes, fronts, fire teams) stays Wetsands'. Task R-02. |
+| B15 | The binary's engine names are renamed where a name hides what it does or clashes with GMod's or NextBot's terms: `engine.Adopt (bot, action[, me])` becomes `engine.SetupNextBot2`, `engine.Adopted (bot)` becomes `engine.IsNextBot2` ("Player" stays the bot players'), `engine.AdoptFlight (bot, config)` becomes `engine.SetupFlight`, and `engine.Undrive` becomes `engine.StopDriving` (`engine.Drive` keeps its name). A survey proposes the rest (`.workbench/artifacts/api-plan/engine-names.md`), and its proposals are applied without a decision name by name. Task R-03, with R-01. |
+| B16 | `nextbot2.player.All ()` becomes the global `player.GetNextBots (bIncludeRegularNextBots)`, on GMod's player library beside `player.GetBots`, the server's alone as `nextbot2.player` is. It returns the bot players NextBot2 drives; with `true`, also the players GMod's own `player.CreateNextBot` made that NextBot2 does not drive. It returns a new table, a list, as `player.GetBots` does. Every entry is a Player; no NPC is listed. How a GMod NextBot player is told apart from an engine bot is found on a live server first, not assumed. Task R-03. |
+| B17 | Iterators after GMod's `player.Iterator` and `ents.Iterator`: `for i, value in X.Iterator () do`, `ipairs` over an array kept and rebuilt only when its set changes, so a loop builds no table. `nextbot2.NPCIterator ()` walks the live NextBot2 NPCs (`nextbot2.bots`, the `base_nextbot2` entities); `nextbot2.BotIterator ()` the bot players NextBot2 drives (those `player.GetNextBots ()` lists); `nextbot2.Iterator ()` both, the NPCs first, so a caller that needs one kind asks `IsPlayer`; `nav_notes.Iterator ()` walks the map annotator's notes (none with no annotator). A caller must not change the set inside the loop, as GMod's own iterators say. Task R-03. |
 
 ## 2. The single-source design
 
@@ -203,8 +208,9 @@ pilot is the calibration: what the PROMPTER changes on it is folded into the pro
   234, the comment for the 298 copies, and the code for the 336 with no comment. D5 requires full
   sentences, so nearly every description is rewritten once in any case.
 - **Invented types.** The Lua declares none, so each type is a reading of the code. Three things
-  catch a wrong one: the closed vocabulary; LuaLS in CI over `examples/` against the meta (T-07, a
-  probe first, because GMod's own globals may drown the signal); and a witness in jaycemod's
+  catch a wrong one: the closed vocabulary; LuaLS over `examples/` against the meta (T-07's probe,
+  `.workbench/experiments/luals-examples/`, keeps it out of CI until GMod's globals are declared and
+  the meta's module tables can be classed); and a witness in jaycemod's
   harness that wraps annotated exports while the `nextsoldier` group runs and fails on a value
   whose `type ()` contradicts its tag (T-08). The witness reaches only what the tests reach and
   reports how many functions it saw. An undetermined type is written `any` and counted by
@@ -421,7 +427,7 @@ Count: 5 precondition (2 done), 10 tooling, 3 pilot, 14 build, 12 documentation 
 | C2, `OnSound` and `OnWeaponFired` from the engine | a decision to fan them out ourselves or leave hearing to the host |
 | C3, events without Valve's arguments | each layout held by a check on both engines |
 | C4, unbound platforms | a binding for 32-bit; more than one linux64 build read |
-| C5, live checks owed | a live server; A-01, A-08 and A-13 add to this list and say so on their pages. A-01 (PR #14's parts): a NextBot2 bot end to end under parts, and a ladder or drop pair under parts (`base-nextbot2.md`, `nav-notes.md`) |
+| C5, live checks owed | a live server; A-01, A-08 and A-13 add to this list and say so on their pages. A-01 (PR #14's parts): a NextBot2 bot end to end under parts, and a ladder or drop pair under parts (`base-nextbot2.md`, `nav-notes.md`). A-08: `ShouldAttack` and `ShouldPickUp` seen to fire on win64, as `query_smoke.lua` saw them on linux64 (`engine.md`). A-13: an 8v8 match of WetSands' `ws_bot_soldier` on `nextsoldier_bot`, and a plain `nextsoldier_bot` walking on the kept move under a mode that steers it, looks and tells it its sight each look (`nextsoldier-bot.md`) |
 | C6, performance items | none is specified as API |
 | B4's build | A-12's result |
 | B6's sentries, teleporters and buffs | jaycemod #7 |

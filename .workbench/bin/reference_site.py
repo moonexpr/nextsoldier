@@ -12,7 +12,8 @@
 # `rest` marker with what reference_render.py makes of the section's contracts (nothing generated
 # is written to docs/reference), mark_page writes what is known of each entry (reference_check.py
 # says what an entry is) beside its code span as attributes, and draw_page turns the code spans
-# so marked into signatures, once the page is HTML.
+# so marked into signatures, once the page is HTML. Once the site is built, on_post_build writes
+# lua-language-server's meta of the contracted sections into site/meta/ (reference_tool.py --meta).
 #
 #   <!-- reference: entry nextbot2.world.doors.BlockedTeam -->
 #       under the page's own heading: the export's description, parameters and returns
@@ -56,6 +57,7 @@ PAGE_REALM = re.compile(r"\*\*Realm:\*\* (server|client|shared)\b")
 PAGE_REALM_LINE = re.compile("^" + PAGE_REALM.pattern, re.MULTILINE)
 LONGEST_TYPE = 24
 BINARY_KINDS = ("rust", "rust-fn", "handle")
+BINARY_TABLE_KINDS = ("rust", "rust-fn")  # a table of functions a binary publishes, named as its page shows it
 FILE_KINDS = ("module", "port", "class")
 MEMBER_KINDS = ("rust-fn", "handle", "port", "class")
 
@@ -372,6 +374,97 @@ def fill_page(page, text, sources):
 
 
 
+# The meta: what lua-language-server reads of the contracted sections.
+
+def list_contracted_sections(pages):
+    """Each section of the pages under `pages` that holds a fill marker, as (page, (kind, args)),
+    each section once, pages by name."""
+    found, seen = [], set()
+    for path in sorted(pages.rglob("*.md")):
+        page = path.relative_to(pages).as_posix()
+        sections, fills = read_page_markers(page, path.read_text(encoding="utf-8").splitlines())
+        for number in sorted({fill.section for fill in fills}):
+            kind, args, _ = sections[number]
+            if (kind, args) not in seen:
+                seen.add((kind, args))
+                found.append((page, (kind, args)))
+    return found
+
+
+def _read_class_description(sources, kind, args):
+    """A class's or port's own description, from its `---@class`; "" for a binary's handle."""
+    if kind not in ("class", "port"):
+        return ""
+    declared = read_lua_source(args[-1], (sources.root / args[-1]).read_text(encoding="utf-8")).find_class(args[0])
+    return declared.description if declared else ""
+
+
+def _read_extended_class(sources, kind, args):
+    """The GMod class a `methods` section's table is the metatable of (`local Area = FindMetaTable
+    ("CNavArea")`), or "" for a table of its own."""
+    if kind != "methods":
+        return ""
+    found = re.compile(r"\b%s\s*=\s*FindMetaTable\s*\(\s*\"(\w+)\"\s*\)" % re.escape(args[0].partition("=")[0]))
+    for _, text in sources._read_files(args[-1]):
+        match = found.search(text)
+        if match:
+            return match.group(1)
+    return ""
+
+
+def _qualify_binary_table(library, name, contracts):
+    """A binary's table as the meta declares it: under its page's library, as the binary publishes it
+    (`engine` on nextbot2's page is `nextbot2.engine`), never a global of its own, which would stand
+    over GMod's (`engine`)."""
+    prefix = library + "."
+    return prefix + name, [replace(contract, name=prefix + contract.name) for contract in contracts]
+
+
+def read_meta_sections(sources, pages):
+    """The contracted sections of the pages under `pages` as the meta declares them."""
+    found = []
+    for page, (kind, args) in list_contracted_sections(pages):
+        try:
+            contracts = sources.read_contracts(kind, args)
+        except ReferenceFault as fault:
+            raise ReferenceFault("%s: %s" % (page, fault)) from fault
+        name = _label_section(kind, args)
+        library = page.split("/")[0] if "/" in page else ""
+        if kind in BINARY_TABLE_KINDS and name.split(".")[0] != library:
+            if not library:
+                raise ReferenceFault("%s: %s %s is a binary's table, which the meta writes under its page's "
+                                     "library, and the page is in no library's folder" % (page, kind, name))
+            name, contracts = _qualify_binary_table(library, name, contracts)
+        section = reference_render.MetaSection(
+            kind, name, _read_class_description(sources, kind, args), tuple(contracts),
+            library=library, extends=_read_extended_class(sources, kind, args))
+        if section.is_extension and not section.library:
+            raise ReferenceFault("%s: %s extends GMod's %s, which the meta writes to its library's file, "
+                                 "and the page is in no library's folder" % (page, kind, name))
+        found.append(section)
+    return found
+
+
+def write_meta(sources, pages, folder):
+    """The meta files of the contracted sections written into `folder`, made if absent; the paths."""
+    folder.mkdir(parents=True, exist_ok=True)
+    written = []
+    for name, text in reference_render.render_meta(read_meta_sections(sources, pages)).items():
+        (folder / name).write_text(text, encoding="utf-8")
+        written.append(folder / name)
+    return written
+
+
+def write_witness(sources, pages, path):
+    """The type witness's calls of the contracted sections written to `path` (its folder made if
+    absent); how many functions and methods it holds."""
+    sections = read_meta_sections(sources, pages)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(reference_render.render_witness(sections), encoding="utf-8")
+    return sum(1 for section in sections if section.kind != "console"
+               for contract in section.contracts if contract.kind.value in ("function", "method"))
+
+
 @dataclass(frozen=True)
 class Drawn:
     """An entry as drawn on a page: the heading it is, or stands under, and what links to it."""
@@ -463,3 +556,12 @@ def on_page_content(html, page, config, files):
         elif above and entry.is_function:
             above.children.append(AnchorLink(title, entry.anchor, above.level + 1))
     return html
+
+
+def on_post_build(config):
+    """The meta of the contracted sections, written into the built site's `meta/`."""
+    from mkdocs.exceptions import PluginError
+    try:
+        write_meta(_sources[0], _sources[0].root / "docs/reference", Path(config["site_dir"]) / "meta")
+    except ReferenceFault as fault:
+        raise PluginError(str(fault)) from fault

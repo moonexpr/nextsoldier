@@ -82,8 +82,16 @@ unsafe fn walker_at(l: L, what: &str) -> PathWalker {
         .unwrap_or_else(|why| raise_where(l, format!("{what}: {why}")))
 }
 
-/// nextsoldier.engine.CreateSearchWalker(model) -> the handle of the walker, registered with
-/// foundation's pricers.
+/// nextsoldier.engine.CreateSearchWalker(model)
+///
+/// Registers the walker a model describes with foundation's pricers, so that
+/// `graph.meshsearch` prices each link of a route search natively. Foundation owns the walker
+/// from then and releases it once. `nextsoldier.locomotion.path_walker.NewPricer` calls it.
+///
+/// @param model table The walker's model, as a path strategy's `WalkerModel` gives it, with the
+/// same fields `CreatePathWalker` reads. A model that is no table, or a field given wrongly, is
+/// refused with a Lua error naming the field.
+/// @return userdata handle The walker's handle, which `graph.meshsearch` takes as its pricer.
 unsafe extern "C-unwind" fn create_search_walker(l: L) -> c_int {
     let walker = walker_at(l, "CreateSearchWalker");
     let pricers =
@@ -105,7 +113,18 @@ pub unsafe fn provide_search(l: L, table: c_int) -> Result<(), String> {
     Ok(())
 }
 
-/// nextsoldier.engine.CreatePathWalker(model) -> the handle of the walker, registered.
+/// nextsoldier.engine.CreatePathWalker(model)
+///
+/// Registers the walker a model describes with NextBot2's path pricers, so that a path search
+/// prices each link natively, calling no Lua for any link. NextBot2 owns the walker from then and
+/// frees it once. `nextsoldier.locomotion.path_walker.New` calls it.
+///
+/// @param model table The walker's model, as a path strategy's `WalkerModel` gives it:
+/// `stepHeight`, `jumpHeight` and `deathDropHeight` (required), exactly one of `jumpAdded` and
+/// `jumpScaled`, and the optional `crouches`, `ladders`, `attributeRule`, `rooms` with `team` and
+/// `winners`, `scatter` with `entIndex` and `now`, `lanePenalty` and `penalized`. A model that is
+/// no table, or a field given wrongly, is refused with a Lua error naming the field.
+/// @return userdata handle The walker's handle, which a path spec takes as its `pricer`.
 unsafe extern "C-unwind" fn create_path_walker(l: L) -> c_int {
     let walker = walker_at(l, "CreatePathWalker");
     let pricers = path_pricer::find(l)

@@ -1,0 +1,449 @@
+-- What the engine's PathFollower does with a bot player (nextbot_walker, made by the binary's
+-- CreateBotPlayer) on a path segment that climbs a ladder, hops up a ledge, vaults an obstacle or
+-- crosses a laid sprint jump: experiments/bot-player-scripted-moves. Installed by that
+-- experiment's run.sh through run_srcds_smoke_linux.sh, NextBot2, foundation and NavGen+ linked
+-- beside it. For each case the walker is put at its start, its drive made with audit (so
+-- engine.DriveReport counts every slot of its locomotion), sent to its goal by WalkTo, and
+-- recorded: the path's segments as the engine laid them, its position over time, the tick
+-- engine.PathOutcome first answers, how its walk ends and the drive's report. The obstacles are
+-- props put on a level leg the mesh knows nothing of; one too tall to climb is the state broken on
+-- purpose. Each case is a new life of the bot, put at its start. The sprint jumps are NavGen+'s,
+-- laid on the mesh in memory (navgenplus.mesh.links' Bridge; nothing is saved). Every line starts
+-- "[smoke]", kept in data/ns_smoke.txt.
+
+local function Say (...)
+	local parts = { "[smoke]" }
+	for _, part in ipairs ({ ... }) do parts [#parts + 1] = tostring (part) end
+	local line = table.concat (parts, "\t")
+	print (line)
+	file.Append ("ns_smoke.txt", line .. "\n")
+end
+
+-- The SDK's Path::SegmentType and NavTraverseType (NextBotPath.h, nav.h), as GetAllSegments
+-- gives them: numbers, which GMod names nowhere.
+local SEGMENT_TYPES = { [0] = "ON_GROUND", "DROP_DOWN", "CLIMB_UP", "JUMP_OVER_GAP", "LADDER_UP", "LADDER_DOWN" }
+local TRAVERSE_TYPES =
+{
+	[0] = "GO_NORTH", "GO_EAST", "GO_SOUTH", "GO_WEST", "GO_LADDER_UP", "GO_LADDER_DOWN", "GO_JUMP",
+	"GO_ELEVATOR_UP", "GO_ELEVATOR_DOWN"
+}
+
+-- How long a case may walk, how long a bot stands where it was put before it is sent, how often
+-- its position is kept, how long between cases; how many ledges and sprint jumps are tried; the
+-- seed they are drawn by; how far either side of an obstacle a walk starts and ends; the least
+-- side of the area an obstacle stands in the middle of.
+local WALK_LIMIT, SETTLE, SAMPLE, GAP = 15, 1, 0.1, 0.3
+local LEDGES, SPRINTS, SEED = 3, 3, 20261217
+local OBSTACLE_RUN, OBSTACLE_AREA = 220, 480
+-- The obstacles, smallest first; the last too tall for any jump: the state broken on purpose.
+local OBSTACLES =
+{
+	{ label = "vault_crate", model = "models/props_junk/wood_crate001a.mdl" },
+	{ label = "vault_barrier", model = "models/props_c17/concrete_barrier001a.mdl" },
+	{ label = "broken_container", model = "models/props_wasteland/cargo_container01.mdl" }
+}
+
+local Player = nextbot2.player
+local Engine = nextbot2.engine
+
+local ply, inputController, measures
+local cases, current, swept = {}, 0, false
+-- what appends the ladder cases, after every other
+local AddLadderCasesLast
+
+local function FormatVector (v) return string.format ("%.0f %.0f %.0f", v.x, v.y, v.z) end
+local function MeasureAcross (a, b) return math.sqrt ((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) end
+
+local function SortByIds (list)
+	table.sort (list, function (p, q) return p.a < q.a or p.a == q.a and p.b < q.b end)
+	return list
+end
+
+local function DrawSome (list, count)
+	math.randomseed (SEED)
+	return math.choice.Draw (list, count, math.random)
+end
+
+-------------------------------------------------------------------------------
+-- The cases
+
+-- Every ladder on the mesh, once, by id.
+local function FindLadders ()
+	local seen, ladders = {}, {}
+	for _, area in ipairs (navmesh.GetAllNavAreas ()) do
+		for _, ladder in ipairs (area:GetLadders ()) do
+			if not seen [ladder:GetID ()] then
+				seen [ladder:GetID ()] = true
+				ladders [#ladders + 1] = ladder
+			end
+		end
+	end
+	table.sort (ladders, function (p, q) return p:GetID () < q:GetID () end)
+	return ladders
+end
+
+local function FindLadderTop (ladder)
+	return ladder:GetTopForwardArea () or ladder:GetTopBehindArea () or ladder:GetTopLeftArea ()
+		or ladder:GetTopRightArea ()
+end
+
+-- Links rising more than a step and no more than the bot's jump, from a to b, both areas flat and
+-- dry (a start in the water stands off the mesh, and its search starts from where it last stood on
+-- it).
+local function FindLedges ()
+	local ledges = {}
+	for _, a in ipairs (navmesh.GetAllNavAreas ()) do
+		for _, b in ipairs (a:GetAdjacentAreas ()) do
+			local rise = a:ComputeAdjacentConnectionHeightChange (b)
+			if rise > measures.stepHeight and rise <= measures.maxJumpHeight and a:IsFlat () and b:IsFlat ()
+				and not a:IsUnderwater () and not b:IsUnderwater () then
+				ledges [#ledges + 1] = { a = a:GetID (), b = b:GetID (), rise = rise }
+			end
+		end
+	end
+	return SortByIds (ledges)
+end
+
+-- The level area most room either way, and the axis it is longest along.
+local function FindOpenGround ()
+	local best, room
+	for _, area in ipairs (navmesh.GetAllNavAreas ()) do
+		local long, short = math.max (area:GetSizeX (), area:GetSizeY ()), math.min (area:GetSizeX (), area:GetSizeY ())
+		if long >= OBSTACLE_AREA and area:IsFlat () and (not room or short > room) then best, room = area, short end
+	end
+	if not best then return nil end
+	local axis = best:GetSizeX () >= best:GetSizeY () and Vector (1, 0, 0) or Vector (0, 1, 0)
+	return best, axis
+end
+
+-- An obstacle across the walk at centre, its long side across axis, standing on the floor: the
+-- function that spawns it, which returns what removes it.
+local function PlaceObstacle (obstacle, centre, axis)
+	return function ()
+		local prop = ents.Create ("prop_physics")
+		prop:SetModel (obstacle.model)
+		prop:SetPos (centre)
+		prop:Spawn ()
+		local mins, maxs = prop:OBBMins (), prop:OBBMaxs ()
+		local alongX = maxs.x - mins.x >= maxs.y - mins.y
+		local acrossAxis = (alongX and axis.y ~= 0) or (not alongX and axis.x ~= 0)
+		prop:SetAngles (acrossAxis and Angle (0, 0, 0) or Angle (0, 90, 0))
+		prop:SetPos (centre - Vector (0, 0, mins.z))
+		local physics = prop:GetPhysicsObject ()
+		if IsValid (physics) then physics:EnableMotion (false) end
+		Say ("obstacle", obstacle.label, obstacle.model, "size", FormatVector (maxs - mins),
+			"at", FormatVector (prop:GetPos ()))
+		return function () if IsValid (prop) then prop:Remove () end end
+	end
+end
+
+local function AddCase (case) cases [#cases + 1] = case end
+
+local function AddLadderCases ()
+	local ladders = FindLadders ()
+	Say ("survey", "ladders", #ladders)
+	for _, ladder in ipairs (ladders) do
+		local bottom, top = ladder:GetBottomArea (), FindLadderTop (ladder)
+		Say ("ladder", ladder:GetID (), "bottom", FormatVector (ladder:GetBottom ()), "top", FormatVector (ladder:GetTop ()),
+			"length", string.format ("%.0f", ladder:GetLength ()), "bottomArea", bottom and bottom:GetID () or "-",
+			"topArea", top and top:GetID () or "-")
+	end
+	local ladder = ladders [1]
+	if not ladder then return function () end end
+	local bottom, top = ladder:GetBottomArea (), FindLadderTop (ladder)
+	if not (bottom and top) then return function () end end
+	-- walked last: a bot let go of on a ladder stays on it (MOVETYPE_LADDER) through a new life
+	return function ()
+		AddCase ({ label = "ladder_up", start = bottom:GetCenter (), goal = top:GetCenter () })
+		AddCase ({ label = "ladder_down", start = top:GetCenter (), goal = bottom:GetCenter () })
+	end
+end
+
+local function AddLedgeCases ()
+	local ledges = FindLedges ()
+	Say ("survey", "ledges", #ledges, "rise above", measures.stepHeight, "up to", measures.maxJumpHeight)
+	for i, ledge in ipairs (DrawSome (ledges, LEDGES)) do
+		local a, b = navmesh.GetNavAreaByID (ledge.a), navmesh.GetNavAreaByID (ledge.b)
+		Say ("ledge", i, "from", ledge.a, "to", ledge.b, "rise", string.format ("%.1f", ledge.rise))
+		AddCase ({ label = "ledge" .. i, start = a:GetCenter (), goal = b:GetCenter (), link = ledge })
+	end
+end
+
+local function AddObstacleCases ()
+	local area, axis = FindOpenGround ()
+	if not area then
+		Say ("survey", "open ground", "none")
+		return
+	end
+	local centre = area:GetCenter ()
+	centre.z = area:GetZ (centre)
+	Say ("survey", "open ground", area:GetID (), "size", area:GetSizeX (), area:GetSizeY (), "axis", FormatVector (axis))
+	for _, obstacle in ipairs (OBSTACLES) do
+		if util.IsValidModel (obstacle.model) then
+			AddCase (
+				{
+					label = obstacle.label,
+					start = centre - axis * OBSTACLE_RUN,
+					goal = centre + axis * OBSTACLE_RUN,
+					setup = PlaceObstacle (obstacle, centre, axis)
+				}
+			)
+		else
+			Say ("obstacle", obstacle.label, "no model", obstacle.model)
+		end
+	end
+	AddCase ({ label = "vault_none", start = centre - axis * OBSTACLE_RUN, goal = centre + axis * OBSTACLE_RUN })
+end
+
+local function AddSprintCases ()
+	local jumps = SortByIds (navmesh.GetSprintJumps ())
+	Say ("survey", "sprint jumps", #jumps, "mp_nav_sprint_run", GetConVar ("mp_nav_sprint_run"):GetFloat ())
+	for i, jump in ipairs (DrawSome (jumps, SPRINTS)) do
+		local a, b = navmesh.GetNavAreaByID (jump.a), navmesh.GetNavAreaByID (jump.b)
+		Say ("sprint", i, "from", jump.a, "to", jump.b, "takeoff", FormatVector (jump.from),
+			"landing", FormatVector (jump.to),
+			"flight", string.format ("%.2fs", jump.flight.duration))
+		AddCase ({ label = "sprint" .. i, start = a:GetCenter (), goal = b:GetCenter (), link = jump })
+	end
+end
+
+-------------------------------------------------------------------------------
+-- NavGen+'s sprint jumps, laid in memory
+
+-- What NavGen+ asks of a host, for the sweeps alone: the masks a player moves under and the
+-- walker's body; it runs nothing else.
+local function InstallNavHost ()
+	navgenplus.host.Install (
+		{
+			Allowed = function () return false end,
+			Begin = function () return false, "a probe" end,
+			Finish = function () end,
+			Progress = function () end,
+			MapFile = function () return nil end,
+			Masks = function () return { solid = MASK_PLAYERSOLID, brushes = MASK_PLAYERSOLID_BRUSHONLY } end,
+			Body = function ()
+				local half = measures.hullWidth / 2
+				return
+				{
+					hullMin = { x = -half, y = -half, z = 0 },
+					hullMax = { x = half, y = half, z = measures.standHeight },
+					jump = measures.maxJumpHeight
+				}
+			end,
+			IsFloor = function () return false end
+		}
+	)
+end
+
+local function LoadNavGenPlus ()
+	navgenplus = navgenplus or {}
+	for _, path in ipairs ({ "host", "convars", "gaps", "clearance", "mesh/walker", "mesh/links" }) do
+		include ("navgenplus/" .. path .. ".lua")
+	end
+	InstallNavHost ()
+end
+
+-------------------------------------------------------------------------------
+-- A case's walk
+
+local function ReportSegments (case, path)
+	local segments = path:GetAllSegments () or {}
+	Say ("case", case.label, "segments", #segments, "length", string.format ("%.0f", path:GetLength ()))
+	for i, segment in ipairs (segments) do
+		Say ("segment", case.label, i, SEGMENT_TYPES [segment.type] or segment.type,
+			TRAVERSE_TYPES [segment.how] or segment.how,
+			FormatVector (segment.pos), "area", segment.area and segment.area:GetID () or "-",
+			"ladder", segment.ladder and segment.ladder:GetID () or "-")
+	end
+end
+
+local function StartWalk (case, now)
+	if case.setup then case.teardown = case.setup () end
+	Engine.Body (ply, measures)
+	-- the drive made first, audited, so WalkTo's own Drive only gives it its path
+	Engine.Drive (
+		ply,
+		{
+			now = now,
+			interval = engine.TickInterval (),
+			speed = inputController.LocomotionDefaults.RunSpeed,
+			pan = inputController.DrivePan,
+			audit = true
+		}
+	)
+	local points = inputController:WalkTo (ply, case.goal)
+	case.began, case.samples, case.lastSample = now, {}, -math.huge
+	Say ("case", case.label, "from", FormatVector (ply:GetPos ()), "movetypeLeft", case.movetypeLeft,
+		"to", FormatVector (case.goal))
+	if not points then
+		case.ended = now
+		Say ("case", case.label, "unreachable", "status", tostring (inputController:WalkStatus (ply)))
+		return
+	end
+	-- the walker hands out its path's points alone: its path is read from its state, as nothing else reaches it
+	ReportSegments (case, inputController.state.follow.path)
+end
+
+local function KeepSample (case, now)
+	if now - case.lastSample < SAMPLE then return end
+	case.lastSample = now
+	local pos = ply:GetPos ()
+	case.samples [#case.samples + 1] =
+	{
+		t = now - case.began,
+		pos = pos,
+		ground = ply:IsOnGround (),
+		movetype = ply:GetMoveType (),
+		speed = ply:GetVelocity ():Length2D ()
+	}
+end
+
+local function ReportWalk (case, now, why)
+	local samples, pos = case.samples, ply:GetPos ()
+	local low, high, travelled, last = math.huge, -math.huge, 0, nil
+	local ladderTime, airTime = 0, 0
+	for _, s in ipairs (samples) do
+		low, high = math.min (low, s.pos.z), math.max (high, s.pos.z)
+		if last then travelled = travelled + s.pos:Distance (last) end
+		if s.movetype == MOVETYPE_LADDER then ladderTime = ladderTime + SAMPLE end
+		if not s.ground then airTime = airTime + SAMPLE end
+		last = s.pos
+	end
+	local report = Engine.DriveReport (ply) or {}
+	local counts = {}
+	for name, count in SortedPairs (report.counts or {}) do counts [#counts + 1] = name .. "=" .. count end
+	Say ("result", case.label, "ended", why, "status", tostring (inputController:WalkStatus (ply)),
+		"outcome", tostring (case.outcome), "outcomeAt", case.outcomeAt and string.format ("%.2fs", case.outcomeAt) or "-",
+		"walked", string.format ("%.2fs", now - case.began), "across", string.format ("%.1f", MeasureAcross (pos, case.goal)),
+		"dz", string.format ("%.1f", pos.z - case.goal.z), "zRange", string.format ("%.0f..%.0f", low, high),
+		"travelled", string.format ("%.0f", travelled), "onLadder", string.format ("%.1fs", ladderTime),
+		"inAir", string.format ("%.1fs", airTime), "updates", tostring (report.updates),
+		"following", tostring (report.following))
+	Say ("counts", case.label, table.concat (counts, " "))
+	for i, s in ipairs (samples) do
+		if i % 5 == 1 or i == #samples then
+			Say ("track", case.label, string.format ("%.1f", s.t), FormatVector (s.pos), s.ground and "ground" or "air",
+				"movetype", s.movetype, "speed", string.format ("%.0f", s.speed))
+		end
+	end
+end
+
+local function StepWalk (case, now)
+	KeepSample (case, now)
+	local outcome = Engine.PathOutcome (ply)
+	if outcome and not case.outcome then case.outcome, case.outcomeAt = outcome, now - case.began end
+	local status = inputController:WalkStatus (ply)
+	local why = status ~= inputController.MOVING and "status" or now - case.began > WALK_LIMIT and "timeout" or nil
+	if not why then return end
+	case.ended = now
+	ReportWalk (case, now, why)
+end
+
+local function EndCase (case)
+	if case.teardown then case.teardown () end
+	inputController:StopFollowing (ply)
+end
+
+-------------------------------------------------------------------------------
+-- The run
+
+local StartCases, StartSprintSweep
+
+local function StepCases ()
+	local now = CurTime ()
+	local case = cases [current]
+	if not case then return end
+	if not case.placed then
+		if case.from and now < case.from then return end
+		-- a new life for each case: a case's end (stuck on a ladder) is no later case's start
+		ply:Spawn ()
+		-- a new life keeps a ladder's move type: put back to a walk, and said so
+		case.movetypeLeft = ply:GetMoveType ()
+		ply:SetMoveType (MOVETYPE_WALK)
+		ply:SetPos (case.start + Vector (0, 0, 8))
+		ply:SetVelocity (-ply:GetVelocity ())
+		case.placed = now
+		return
+	end
+	if not case.began then
+		if now - case.placed >= SETTLE then StartWalk (case, now) end
+		return
+	end
+	if not case.ended then
+		StepWalk (case, now)
+		return
+	end
+	EndCase (case)
+	current = current + 1
+	if cases [current] then
+		cases [current].from = now + GAP
+		return
+	end
+	hook.Remove ("Think", "ns_scripted_moves")
+	if swept then
+		Say ("done")
+		return
+	end
+	-- the mesh as the map has it for every case before; NavGen+'s links only for the sprint jumps
+	swept = true
+	StartSprintSweep ()
+end
+
+function StartCases ()
+	hook.Add ("Think", "ns_scripted_moves", function ()
+		local ok, err = pcall (StepCases)
+		if not ok then
+			Say ("FAIL", "step", tostring (err))
+			hook.Remove ("Think", "ns_scripted_moves")
+		end
+	end)
+end
+
+-- The sprint jumps laid, then their cases appended and walked: NavGen+ sweeps a batch a tick,
+-- seams first.
+function StartSprintSweep ()
+	LoadNavGenPlus ()
+	local Links = navgenplus.mesh.links
+	Links.Bridge ()
+	local began = CurTime ()
+	timer.Create ("ns_scripted_moves_sweep", 0.5, 0, function ()
+		if timer.Exists (Links.GAP_TIMER) or timer.Exists (Links.SPRINT_TIMER) then return end
+		timer.Remove ("ns_scripted_moves_sweep")
+		Say ("sweep", "took", string.format ("%.1fs", CurTime () - began))
+		local ok, err = pcall (AddSprintCases)
+		if not ok then Say ("FAIL", "sprints", tostring (err)) end
+		AddLadderCasesLast ()
+		if not cases [current] then
+			Say ("done")
+			return
+		end
+		cases [current].from = CurTime () + GAP
+		StartCases ()
+	end)
+end
+
+local function StartRun ()
+	Say ("refused", tostring (Player.Refused ()), "map", game.GetMap (), "areas", navmesh.GetNavAreaCount ())
+	local why
+	ply, why = player.CreateNextBot2 ("ns_moves")
+	if not IsValid (ply) then
+		Say ("FAIL", "no bot player", tostring (why))
+		return
+	end
+	inputController = Player.InputController (ply)
+	timer.Simple (1, function ()
+		measures = inputController:GetBodyMeasures (ply)
+		Say ("measures", "step", measures.stepHeight, "jump", measures.maxJumpHeight, "drop", measures.deathDropHeight,
+			"hull", measures.hullWidth, measures.standHeight, "run", inputController.LocomotionDefaults.RunSpeed)
+		AddLadderCasesLast = AddLadderCases ()
+		AddLedgeCases ()
+		AddObstacleCases ()
+		current = 1
+		StartCases ()
+	end)
+end
+
+hook.Add ("InitPostEntity", "ns_scripted_moves", function () timer.Simple (3, function ()
+	local ok, err = pcall (StartRun)
+	if not ok then Say ("FAIL", "run", tostring (err)) end
+end) end)

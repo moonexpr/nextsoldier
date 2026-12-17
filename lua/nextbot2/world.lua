@@ -4,6 +4,8 @@
 local abs, ipairs = math.abs, ipairs
 module ("nextbot2.world")
 
+--- The clips a bot stands on: a player's (`MASK_PLAYERSOLID`) on a map made for players, an NPC's
+--- (`MASK_NPCSOLID`) on any other.
 -- Which clip brushes the AI war's soldiers stand on. Maps made for players
 -- (TF2's, CS:S's) close gaps and drops with player clips (CONTENTS_PLAYERCLIP)
 -- that NPC movement (MASK_NPCSOLID) passes through: arena_well's gap round
@@ -21,7 +23,10 @@ local PLAYER_MAP_CLASSES =
 	info_player_counterterrorist = true
 }
 
--- The clips for a map with entities of these classes (a list of names).
+--- The clips a bot stands on, on a map holding entities of these classes. A map with TF2's gamerules,
+--- or with TF2's or CS:S's team spawns, was made for players; any other was made for NPCs.
+---@param classes table The class names of the map's entities, a list.
+---@return string clip `CLIP_PLAYER` or `CLIP_NPC`.
 function ClipFor (classes)
 	for _, class in ipairs (classes) do
 		if PLAYER_MAP_CLASSES [class] then return CLIP_PLAYER end
@@ -33,17 +38,23 @@ local STEP_HEIGHT = 18 -- StepHeight
 local CROUCH_HEIGHT = 30 -- the sweep's top, as in TF2
 local LEVEL_TOLERANCE = 1 -- corners this close in height are level
 
--- Which nav areas a solid func_brush stands in: TF2's
--- TestAndBlockOverlappingAreas (tf_nav_mesh.cpp), which GMod's nav mesh
--- lacks, so routes led into brushes that are solid in places the mesh was
--- generated through (a wall toggled on by map logic, a barrier). For each area
--- overlapping the brush, a thin hull is swept across the area from StepHeight
--- to crouch height, along the area's slope; if it hits the brush, the area is
--- blocked to everyone.
---
--- Corners are { x, y, z }; nw is the area's lowest x and y (its extent's lo),
--- ne has the highest x, sw the highest y, se both. Returns the sweep: from, to
--- (corner points) and the hull's mins, maxs (offsets from the swept point).
+--- The hull sweep that tests whether a solid `func_brush` stands in a nav area, as TF2's
+--- `TestAndBlockOverlappingAreas` sweeps it. The hull is swept across the area from step height to
+--- crouch height along the area's slope, from its high end to its low end; an area the sweep hits the
+--- brush in is blocked to everyone.
+---@param nw table The area's corner of lowest x and y, `{ x, y, z }`.
+---@param ne table Its corner of highest x and lowest y.
+---@param se table Its corner of highest x and y.
+---@param sw table Its corner of lowest x and highest y.
+---@param sizeX number The area's extent along x.
+---@param sizeY number The area's extent along y.
+---@return table from The corner the sweep starts at.
+---@return table to The corner it ends at.
+---@return table mins The hull's lower corner, an offset from the swept point.
+---@return table maxs The hull's upper corner, an offset from the swept point.
+-- TF2's TestAndBlockOverlappingAreas (tf_nav_mesh.cpp), which GMod's nav mesh lacks, so routes
+-- led into brushes solid in places the mesh was generated through (a wall toggled on by map logic,
+-- a barrier).
 function BrushSweep (nw, ne, se, sw, sizeX, sizeY)
 	local from, to, maxs
 	if abs (nw.z - ne.z) < LEVEL_TOLERANCE then

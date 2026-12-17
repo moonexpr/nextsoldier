@@ -583,6 +583,20 @@ class ContractedTest(unittest.TestCase):
             "reference_tool.py --stub fixture.ported.HOST.TeamOf prints its block",
         ])
 
+    def test_a_port_method_naming_its_returns_names_no_type_by_them(self):
+        named = LUA_PORTED.replace(
+            "---@field Movement fun(self, ent: Entity): table The movement measures of a body.\n"
+            "---@field Spare fun(self): nil A method the port does not list.\n",
+            "---@field Movement fun(self, ent: Entity): step: number, jump: number|nil How it steps and jumps.\n"
+            "---@field TeamOf fun(self, ent: Entity): team: number The team it fights for.\n")
+        files = {"lua/fixture/ported.lua": named}
+        page = ("<!-- reference: module fixture.ported lua/fixture/ported.lua -->\n\n### `HOST`\n\n"
+                "<!-- reference: port fixture.ported.HOST lua/fixture/ported.lua -->\n\n"
+                "<!-- reference: rest fixture.ported.HOST -->\n"
+                "<!-- reference: class fixture.ported.Battery lua/fixture/ported.lua -->\n\n"
+                "### `Battery:Level (now)`\n### `Battery:Spend (amount)`\n")
+        self.assertEqual(self.check(CONTRACTED_PAGE + page, files=files), [])
+
     def test_a_class_section_holds_each_method_of_its_table_to_d4_when_contracted(self):
         files = {"lua/fixture/ported.lua": LUA_PORTED}
         page = ("<!-- reference: module fixture.ported lua/fixture/ported.lua -->\n\n### `HOST`\n\n"

@@ -8,7 +8,7 @@
 --   Wire.Listen(name, fn)                 client: fn(fields) on each one
 --   Wire.Allowed(ply)                     who may run the nextsoldier_nb_* commands
 --
--- Events: state, path, cost, behavior, nav, npc_removed, mark.
+-- Events: state, path, cost, behavior, nav, notes, npc_removed, mark.
 
 local MESSAGE = "nextbot2.debug"
 

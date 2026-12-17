@@ -3,7 +3,7 @@
 -- as one: nextbot2.debug.subjects) for "Select NPC for Debug" and "Debug NPC", for
 -- superadmins (wire.lua's Allowed). Every entry runs an nb2_* command naming the bot by its
 -- entity index:
--- - select it (COST, NAV and MARKS draw the selected bot; a check marks it);
+-- - select it (COST, NAV, NOTES and MARKS draw the selected bot; a check marks it);
 -- - in Debug NPC: print its behavior to the console (its action stack in both
 --   notations and its recent changes), and the layers, which the server turns
 --   on and off (their state comes back as NextBot2DebugState, from cl.lua).
@@ -21,12 +21,13 @@ local LAYER_LABELS = {
 	[Debug.LOOK_AT] = "Look at: where each bot's head turns",
 	[Debug.VISION] = "Vision: each bot's field of view, sightings and enemy",
 	[Debug.NAV] = "Nav areas near this bot",
+	[Debug.NOTES] = "Annotations: the nav notes near this bot and what they brief it",
 	[Debug.MARKS] = "Marks: when something stepped in on this bot",
 }
 local EVERY_BOT_LAYERS = { Debug.PATH, Debug.BEHAVIOR, Debug.LOOK_AT, Debug.VISION }
 -- The layers drawn for the selected bot alone: turning one on from a bot's
 -- menu selects that bot.
-local SELECTED_LAYERS = { Debug.COST, Debug.NAV, Debug.MARKS }
+local SELECTED_LAYERS = { Debug.COST, Debug.NAV, Debug.NOTES, Debug.MARKS }
 
 -- What the server last said this player's view shows.
 local layers, selected = {}, Debug.NO_SELECTION

@@ -799,9 +799,9 @@ the server had moved it in the meantime.
 ### 4. A claim is checked, and the server keeps its own test
 
 A client's "I see it" is a claim. Before acting on it the server asks whether its own view
-test could support it: was the doll, anywhere along its track over the time the claim
-covers, inside that player's view cone widened by `CLAIM_MARGIN` degrees, with a clear line
-from the player's eyes to it? If not, the claim is ignored and counted. A player facing the
+test could support it: whether the doll, anywhere along its track over the time the claim
+covers, was inside that player's view cone widened by `CLAIM_MARGIN` degrees, with a clear
+line from the player's eyes to it. If it was not, the claim is ignored and counted. A player facing the
 doll through a wall supports no claim. Reports are also limited, to `REPORTS_A_SECOND` from
 each player: more than an honest client sends, because a network can deliver several at once.
 

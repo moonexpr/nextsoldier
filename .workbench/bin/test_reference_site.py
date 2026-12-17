@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 
 import reference_site as rs
+from test_reference_tool import compile_lua
 
 SH_INIT = '''\
 if not CLIENT then require ("registry") end
@@ -81,6 +82,24 @@ unsafe extern "C-unwind" fn routes_count(l: L) -> c_int {
 }
 '''
 
+BINDING = '''\
+const FUNCTIONS: &[(&CStr, CFunction)] = &[
+    (c"Pace", pace),
+    (c"Probe", probe),
+];
+
+/// engine.Pace(bot): sets the bot's pace.
+/// @param bot Entity The bot.
+unsafe extern "C-unwind" fn pace(l: L) -> c_int {
+    0
+}
+
+/// engine.Probe(bot, "OnSound" | "OnWeaponFired", { faction, ... }): sends one.
+unsafe extern "C-unwind" fn probe(l: L) -> c_int {
+    0
+}
+'''
+
 FILES = {
     "lua/fix/sh_init.lua": SH_INIT,
     "lua/fix/host.lua": 'module ("fix.host")\nLIMIT = 3\nfunction Install (host, name) end\n',
@@ -91,6 +110,7 @@ FILES = {
     "lua/fix/ported.lua": PORTED,
     "native/src/kinds.rs": KINDS,
     "native/src/routes.rs": ROUTES,
+    "native/src/binding.rs": BINDING,
     "lua/includes/modules/registry.lua": 'module ("registry")\n',
     "lua/includes/modules/rules.lua": 'module ("rules")\n',
     "lua/autorun/server/rules.lua": 'require ("rules")\n',
@@ -281,6 +301,72 @@ class Filling(Fixture):
     def test_a_rest_naming_another_section_is_refused(self):
         with self.assertRaisesRegex(rs.ReferenceFault, "page.md:2: "):
             self.fill("<!-- reference: module fix.doors lua/fix/doors.lua -->\n<!-- reference: rest fix.host -->\n")
+
+
+class Building(Fixture):
+    """What MkDocs calls once the site is built: the meta of the contracted sections in site/meta/."""
+
+    def build(self):
+        config = {"config_file_path": str(self.root / "mkdocs.yml"), "site_dir": str(self.root / "site")}
+        rs.on_config(config)
+        rs.on_post_build(config)
+        return self.root / "site/meta"
+
+    def test_the_build_writes_the_meta_of_the_contracted_sections(self):
+        (self.root / "docs/reference").mkdir(parents=True)
+        (self.root / "docs/reference/doors.md").write_text(
+            "# fix.doors\n\n<!-- reference: module fix.doors lua/fix/doors.lua -->\n\n"
+            "<!-- reference: rest fix.doors -->\n", encoding="utf-8")
+        meta = (self.build() / "fix.lua").read_text(encoding="utf-8")
+        self.assertIn("---@param door Entity The door.\n---@return nil\nfunction fix.doors.Open (door) end\n", meta)
+
+    def test_an_extension_is_written_to_its_pages_library_as_gmods_class_or_table(self):
+        (self.root / "lua/fix/nav_area.lua").write_text(
+            'local Area = FindMetaTable ("CNavArea")\n--- Where to land.\n---@param point Vector Near what.\n'
+            "function Area:GetLandingNear (point) end\n", encoding="utf-8")
+        (self.root / "lua/fix/navmesh.lua").write_text(
+            "--- Lays one.\n---@param jump table The jump.\nfunction navmesh.LaySprintJump (jump) end\n", encoding="utf-8")
+        (self.root / "docs/reference/fix").mkdir(parents=True)
+        (self.root / "docs/reference/fix/extensions.md").write_text(
+            "# Extensions\n\n<!-- reference: methods Area=area lua/fix/nav_area.lua -->\n\n<!-- reference: rest area -->\n\n"
+            "<!-- reference: methods navmesh lua/fix/navmesh.lua -->\n\n<!-- reference: rest navmesh -->\n\n"
+            "<!-- reference: console lua -->\n\n<!-- reference: rest console -->\n", encoding="utf-8")
+        folder = self.build()
+        self.assertEqual(sorted(path.name for path in folder.iterdir()), ["fix.lua"])
+        meta = (folder / "fix.lua").read_text(encoding="utf-8")
+        self.assertIn("\t---@class CNavArea\n\tlocal area = {}\n", meta)
+        self.assertIn("function area:GetLandingNear (point) end\n", meta)
+        self.assertIn("function navmesh.LaySprintJump (jump) end\n", meta)
+        self.assertNotIn("navmesh = {}", meta)
+        self.assertNotIn("fix_add", meta)
+
+    def test_a_binarys_table_is_its_pages_library_and_never_a_global_of_its_own(self):
+        (self.root / "docs/reference/fix").mkdir(parents=True)
+        (self.root / "docs/reference/fix/engine.md").write_text(
+            "# fix.engine\n\n<!-- reference: rust engine FUNCTIONS native/src/binding.rs -->\n\n"
+            "<!-- reference: rest engine -->\n", encoding="utf-8")
+        folder = self.build()
+        self.assertEqual(sorted(path.name for path in folder.iterdir()), ["fix.lua"])
+        meta = (folder / "fix.lua").read_text(encoding="utf-8")
+        self.assertIn("fix = {}\nfix.engine = {}\n", meta)
+        self.assertIn("---@param bot Entity The bot.\n---@return any\nfunction fix.engine.Pace (bot) end\n", meta)
+        self.assertIn("function fix.engine.Probe (bot, arg2, arg3) end\n", meta)
+        self.assertNotIn("\nengine = {}", meta)
+        compile_lua(self, folder / "fix.lua")
+
+    def test_a_binarys_table_on_a_page_in_no_library_is_refused(self):
+        (self.root / "docs/reference").mkdir(parents=True)
+        (self.root / "docs/reference/engine.md").write_text(
+            "# engine\n\n<!-- reference: rust engine FUNCTIONS native/src/binding.rs -->\n\n"
+            "<!-- reference: rest engine -->\n", encoding="utf-8")
+        with self.assertRaisesRegex(rs.ReferenceFault, "engine.md: rust engine .*no library's folder"):
+            rs.read_meta_sections(rs.SourceTree(self.root), self.root / "docs/reference")
+
+    def test_a_tree_with_no_contracted_section_writes_an_empty_folder(self):
+        (self.root / "docs/reference").mkdir(parents=True)
+        (self.root / "docs/reference/doors.md").write_text(
+            "<!-- reference: module fix.doors lua/fix/doors.lua -->\n", encoding="utf-8")
+        self.assertEqual(list(self.build().iterdir()), [])
 
 
 class Drawing(unittest.TestCase):

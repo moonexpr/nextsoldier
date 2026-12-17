@@ -85,7 +85,28 @@ impl Pack for Tactical {
     }
 }
 
-/// The tactical monitor.
+/// nextsoldier.engine.TacticalMonitor(config)
+///
+/// Makes the action at the top of a soldier's main tree, as TF2's CTFBotTacticalMonitor does. It
+/// runs the action its config names as `scenario`, and over that action it suspends for a
+/// retreat, for a command, for health and for ammo.
+///
+/// About every 0.4 seconds, and never while its actions answer that they are in a hurry, it looks
+/// to health first and to ammo second. It seeks health only where the config's `health.when(me)`
+/// holds, and ammo only where `ammo.when(me)` holds, so a config with neither `health` nor `ammo`
+/// seeks neither.
+///
+/// A soldier in need goes for health or ammo only where the host's `NearestHealth` or
+/// `NearestAmmo` names a place.
+///
+/// @param config table The action's config: `scenario`, the action it runs (required);
+/// `never_retreats`, true for a soldier that never retreats; `retreat(me)`, which makes the action
+/// it suspends for to retreat; `commands`, functions of the soldier by command name, each making
+/// the action it suspends for on that command; `health` and `ammo`, each `{ when, action }`, where
+/// `when(me)` says whether the soldier is hurt or low on ammo and `action(me, where)` makes the
+/// action that fetches it from `where`.
+/// @return table config The config itself, marked as a TacticalMonitor's, for
+/// `nextbot2.engine.Insert`. A config without a `scenario` table is refused with a Lua error.
 pub struct TacticalMonitor;
 
 impl TacticalMonitor {

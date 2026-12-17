@@ -4,7 +4,8 @@
 **Source:** `lua/nextbot2/debug/`
 
 The debug layer behind the `nb2_*` [console commands](console.md): overlays of a bot's
-path, its path search's costs, its action stack, where it looks and what it sees, plus
+path, its path search's costs, its action stack, where it looks and what it sees, the live nav
+annotations near it and what they brief it, plus
 step tracing and path-search recording. These modules are the layer's pure rules (parsing
 a command's tokens, building the lines an overlay shows, deciding what to record). You are
 unlikely to call them unless you extend the layer; the hooks a bot offers the layer
@@ -34,6 +35,7 @@ the hook `NextBot2DebugBots (found)`, setting `found [ent]` to a subject (see
 | `LOOK_AT` | The layer showing its attention's focus |
 | `VISION` | The layer showing its field of view, what is in sight, and its enemy |
 | `NAV` | The layer showing nav areas near the bot |
+| `NOTES` | The layer showing the live nav annotations near the selected bot, and what they brief it |
 | `AIWAR` | A layer for a hosting gamemode's own soldier overlay |
 | `MARKS` | The layer marking each time the system stepped in on the bot's movement |
 | `LAYERS` | The layers, in order |
@@ -94,6 +96,29 @@ the hook `NextBot2DebugBots (found)`, setting `found [ent]` to a subject (see
 | `IMPASSABLE_COLOR` | Red, for an impassable area |
 | `CostRange (areas)` | The lowest and highest cost of the passable areas |
 | `CostColor (cost, lo, hi)` | `r, g, b` for a cost within `lo..hi` |
+
+### Annotations
+
+What the `NOTES` layer draws of the selected bot: the notes [`nav_notes`](nav-notes.md) holds near
+it, each a sphere of its radius in its kind's colour and dim where it binds another bot, and the
+nav areas its brief closes, prices by a factor or judges into parts, each once, outlined in its
+first brief's colour and labelled with every brief it is under. The
+model decides all of it from the map's annotator, so the view only draws; a map with no
+annotator yields nothing.
+
+| Name | What |
+|---|---|
+| `NOTES_RADIUS` | How far round the selected bot the layer looks, for notes and briefed areas alike |
+| `MAX_NOTES` | The most notes the layer yields, the nearest |
+| `MAX_BRIEFED_AREAS` | The most briefed areas the layer yields, the nearest |
+| `BRIEF_CLOSED` | Why a briefed area is drawn: closed to the bot |
+| `BRIEF_FACTOR` | Why a briefed area is drawn: its cost multiplied by a factor |
+| `BRIEF_PARTS` | Why a briefed area is drawn: judged into the parts the props on it leave |
+| `NOTE_COLORS` | Each annotation kind's colour |
+| `BRIEF_COLORS` | Each brief's colour |
+| `Annotations (annotator, bot, origin, radius, centerOf, now)` | The notes within `radius` of the bot, nearest first, each with whether it binds it, and the areas within `radius` its brief names; `nil` with no annotator |
+| `NoteLabel (note)` | A note's label: its kind, factor, radius and name, whom it binds, whether it binds the bot, and its life left |
+| `BriefLabel (area)` | A briefed area's label: its id and every brief it is under, as `#5 closed, parts` |
 
 ### Wire sizes
 

@@ -8,7 +8,8 @@
 -- (every area the search considered, by cost so far), BEHAVIOR (the action
 -- stack and its recent changes), LOOK_AT (its attention's focus: what its head
 -- turns to, and whether it snaps there), VISION (its field of view, what near it
--- is in sight, its enemy and where it believes the enemy is), NAV (nav areas near the NPC), AIWAR (the
+-- is in sight, its enemy and where it believes the enemy is), NAV (nav areas near the NPC), NOTES (the
+-- live nav annotations near it and what they brief it), AIWAR (the
 -- AI war's soldier overlay: roles, squads, contacts) and MARKS (each time
 -- the system stepped in on the NPC's movement: recovered, hopped, sent
 -- aside..., marked where it happened). An admin's
@@ -29,7 +30,10 @@ module ("nextbot2.debug.model")
 -- Layers (nb_debug)
 
 PATH, COST, BEHAVIOR, LOOK_AT, VISION, NAV, AIWAR, MARKS = "PATH", "COST", "BEHAVIOR", "LOOK_AT", "VISION", "NAV", "AIWAR", "MARKS"
-LAYERS = { PATH, COST, BEHAVIOR, LOOK_AT, VISION, NAV, AIWAR, MARKS }
+--- The layer showing the live nav annotations near the selected bot, and what they brief it.
+NOTES = "NOTES"
+--- The layers, in order. `NOTES` follows `NAV`, so the prefix `N` still names `NAV`.
+LAYERS = { PATH, COST, BEHAVIOR, LOOK_AT, VISION, NAV, NOTES, AIWAR, MARKS }
 local LAYER = Sets.Named ("nb2_debug layer", LAYERS)
 
 -- Tokens beside the layers' names: nb_debug's "*" means all.
@@ -255,6 +259,7 @@ local SELECTED_ONLY =
 {
 	[COST] = true,
 	[NAV] = true,
+	[NOTES] = true,
 	[MARKS] = true
 }
 
@@ -861,6 +866,186 @@ end
 function NavLabel (id, attributes)
 	if #attributes == 0 then return "#" .. id end
 	return "#" .. id .. " " .. concat (attributes, " ")
+end
+
+-------------------------------------------------------------------------------
+-- NOTES: the live nav annotations (nav_notes, held by the map's info_annotator) near the
+-- selected bot, their radius, kind and whom they bind, and the areas they brief it: closed,
+-- priced by a factor, or judged into parts. Decided here; cl.lua only draws it.
+
+--- How far round the selected bot the NOTES layer looks, for notes and briefed areas alike.
+NOTES_RADIUS = 1000
+--- The most notes the NOTES layer yields, the nearest.
+MAX_NOTES = 32
+--- The most briefed areas the NOTES layer yields, the nearest.
+MAX_BRIEFED_AREAS = 64
+
+--- Why a briefed area is drawn: closed to the bot, its cost multiplied by a factor, or judged
+--- into the parts the props on it leave.
+BRIEF_CLOSED, BRIEF_FACTOR, BRIEF_PARTS = "closed", "factor", "parts"
+
+--- Each annotation kind's colour, `{ r, g, b }`.
+NOTE_COLORS =
+{
+	no_pass     = { 255, 40, 40 },
+	avoid_pass  = { 255, 150, 40 },
+	prefer_pass = { 60, 220, 120 },
+	must_pass   = { 80, 160, 255 }
+}
+--- Each brief's colour, `{ r, g, b }`, the closed as `no_pass`'s.
+BRIEF_COLORS =
+{
+	[BRIEF_CLOSED] = NOTE_COLORS.no_pass,
+	[BRIEF_FACTOR] = { 255, 220, 60 },
+	[BRIEF_PARTS]  = { 200, 120, 255 }
+}
+
+local function SquaredDistance (a, b)
+	local dx, dy, dz = a.x - b.x, (a.y or 0) - (b.y or 0), (a.z or 0) - (b.z or 0)
+	return dx * dx + dy * dy + dz * dz
+end
+
+local function SortedNames (set)
+	local names = {}
+	for key in pairs (set) do names [#names + 1] = tostring (key) end
+	sort (names)
+	return concat (names, ", ")
+end
+
+local function Count (set)
+	local count = 0
+	for _ in pairs (set) do count = count + 1 end
+	return count
+end
+
+-- Whom a note's parsed filter binds, as words: nil binds every bot.
+local function Bound (filter)
+	if filter == nil then return "every bot" end
+	local parts = {}
+	if filter.classes then parts [#parts + 1] = "classes " .. SortedNames (filter.classes) end
+	if filter.players then parts [#parts + 1] = "players" end
+	if filter.teams then parts [#parts + 1] = "teams " .. SortedNames (filter.teams) end
+	if filter.entities then
+		local count = Count (filter.entities)
+		parts [#parts + 1] = count .. (count == 1 and " entity" or " entities")
+	end
+	return concat (parts, "; ")
+end
+
+local function Drawn (note, binds, now)
+	return
+	{
+		kind   = note.kind,
+		pos    = note.pos,
+		radius = note.radius,
+		factor = note.factor,
+		name   = note.name,
+		reason = note.reason,
+		binds  = binds,
+		bound  = Bound (note.filter),
+		life   = note.expires and note.expires - now or nil
+	}
+end
+
+-- The briefed areas within radius of origin, nearest first, then by id, at most
+-- MAX_BRIEFED_AREAS, each once with every brief it is under in the order closed, factor, parts
+-- (its brief the first); an area centerOf finds no longer is left out.
+local function Briefed (told, origin, radius, centerOf)
+	local byId, reach = {}, radius * radius
+	local function Add (id, brief, factor)
+		local area = byId [id]
+		if area == nil then
+			local center = centerOf (id)
+			if center == nil then return end
+			local distance = SquaredDistance (center, origin)
+			if distance > reach then return end
+			area = { id = id, briefs = {}, center = center, distance = distance }
+			byId [id] = area
+		end
+		area.briefs [#area.briefs + 1] = brief
+		if factor then area.factor = factor end
+	end
+	for id in pairs (told.closed) do Add (id, BRIEF_CLOSED) end
+	for id, factor in pairs (told.factors) do Add (id, BRIEF_FACTOR, factor) end
+	for id in pairs (told.parts or {}) do Add (id, BRIEF_PARTS) end
+	local areas = {}
+	for _, area in pairs (byId) do areas [#areas + 1] = area end
+	sort (areas, function (a, b)
+		if a.distance ~= b.distance then return a.distance < b.distance end
+		return a.id < b.id
+	end)
+	local kept = {}
+	for i = 1, MAX_BRIEFED_AREAS < #areas and MAX_BRIEFED_AREAS or #areas do
+		local area = areas [i]
+		kept [i] =
+		{
+			id     = area.id,
+			brief  = area.briefs [1],
+			briefs = area.briefs,
+			factor = area.factor,
+			center = area.center
+		}
+	end
+	return kept
+end
+
+--- What the NOTES layer draws of a bot: the notes within `radius` of it, nearest first, each
+--- with whether it binds the bot, and the areas within `radius` its brief closes, prices by a
+--- factor or judges into parts. Nothing where the map has no annotator. A note is yielded as
+--- `{ kind, pos, radius, factor, name, reason, binds, bound, life }` and an area, once however
+--- many briefs it is under, as `{ id, brief, briefs, factor, center }`: `briefs` every one in
+--- the order closed, factor, parts, and `brief` the first of them, which colours it.
+---@param annotator table? The map's annotator (`FindAt`, `BriefBot`), or nil where it has none.
+---@param bot any The bot, as the annotator's `Filter` and `BriefBot` take it.
+---@param origin table Where the bot stands, a `{ x, y, z }` point or a `Vector`.
+---@param radius number How far round it to look.
+---@param centerOf function `centerOf (id)`: a nav area's centre, or nil where the mesh has none.
+---@param now number The time, in seconds, a note's life is measured to.
+---@return table? drawn `{ notes, areas }`, or nil with no annotator.
+function Annotations (annotator, bot, origin, radius, centerOf, now)
+	if annotator == nil then return nil end
+	local found = annotator:FindAt (origin, radius)
+	local binding = {}
+	for note in found:Filter (bot) do binding [note] = true end
+	local notes = {}
+	for note in found do
+		if #notes >= MAX_NOTES then break end
+		notes [#notes + 1] = Drawn (note, binding [note] == true, now)
+	end
+	return
+	{
+		notes = notes,
+		areas = Briefed (annotator:BriefBot (bot), origin, radius, centerOf)
+	}
+end
+
+local function Factor (factor)
+	return format ("x%.3g", factor)
+end
+
+--- A note's label: its kind, factor, radius and name, whom it binds, whether it binds the
+--- selected bot, and its life left.
+---@param note table A note as `Annotations` yields it.
+---@return string label
+function NoteLabel (note)
+	local head = { note.kind }
+	if note.factor then head [#head + 1] = Factor (note.factor) end
+	head [#head + 1] = "r" .. Round (note.radius)
+	if note.name then head [#head + 1] = tostring (note.name) end
+	local label = concat (head, " ") .. ": " .. note.bound .. ", " .. (note.binds and "binds it" or "not it")
+	if note.life then label = label .. format (", %.1f s", note.life) end
+	return label
+end
+
+--- A briefed area's label: its id and every brief it is under, as `#5 closed, parts`.
+---@param area table An area as `Annotations` yields it.
+---@return string label
+function BriefLabel (area)
+	local whys = {}
+	for i, brief in ipairs (area.briefs) do
+		whys [i] = brief == BRIEF_FACTOR and Factor (area.factor) or brief
+	end
+	return "#" .. area.id .. " " .. concat (whys, ", ")
 end
 
 -------------------------------------------------------------------------------
