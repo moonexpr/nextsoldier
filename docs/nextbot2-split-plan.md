@@ -388,6 +388,11 @@ pin hold. GMod refuses `quit` from Lua, and srcds under `script` ignores it on s
    `AwareFor`, a `SIGNIFICANCE` enum (BORING, INTERESTING, COMPELLING, IRRESISTIBLE), in both
    twins. With it, decide in writing which arbiter owns the head: `nb_attention` only feeding
    `nb_body::look`'s priorities, or replacing them; not two rankings of one head.
+   **Built 2026-12-17** on keys and points, as `Track` takes them (`AttendTo (now, key, x, y,
+   z, significance, reason)`), awareness lasting until `Disregard`. Decided: attention feeds
+   look. `nb_body::look` stays the head's one arbiter; attention ranks and hands it
+   `LookRequest (now)`, the focus's point with one of look's own priorities. Nothing calls
+   `LookRequest` on a live bot yet: that wiring is item 3's.
 3. **Attention's event half**, only once (2) settles who decides: attend on `OnSight`,
    `OnInjured`, `OnSound`, `OnContact`, let go on `OnLostSight`, as IAttention declares.
    `IHearing` (also unwired in Valve's NextBot) would make `nb_hearing` the same way, for
