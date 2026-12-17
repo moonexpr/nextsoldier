@@ -283,6 +283,30 @@ class Filling(Fixture):
             self.fill("<!-- reference: module fix.doors lua/fix/doors.lua -->\n<!-- reference: rest fix.host -->\n")
 
 
+class Building(Fixture):
+    """What MkDocs calls once the site is built: the meta of the contracted sections in site/meta/."""
+
+    def build(self):
+        config = {"config_file_path": str(self.root / "mkdocs.yml"), "site_dir": str(self.root / "site")}
+        rs.on_config(config)
+        rs.on_post_build(config)
+        return self.root / "site/meta"
+
+    def test_the_build_writes_the_meta_of_the_contracted_sections(self):
+        (self.root / "docs/reference").mkdir(parents=True)
+        (self.root / "docs/reference/doors.md").write_text(
+            "# fix.doors\n\n<!-- reference: module fix.doors lua/fix/doors.lua -->\n\n"
+            "<!-- reference: rest fix.doors -->\n", encoding="utf-8")
+        meta = (self.build() / "fix.lua").read_text(encoding="utf-8")
+        self.assertIn("---@param door Entity The door.\n---@return nil\nfunction fix.doors.Open (door) end\n", meta)
+
+    def test_a_tree_with_no_contracted_section_writes_an_empty_folder(self):
+        (self.root / "docs/reference").mkdir(parents=True)
+        (self.root / "docs/reference/doors.md").write_text(
+            "<!-- reference: module fix.doors lua/fix/doors.lua -->\n", encoding="utf-8")
+        self.assertEqual(list(self.build().iterdir()), [])
+
+
 class Drawing(unittest.TestCase):
     def test_a_signature_is_drawn_with_its_block_types_and_name(self):
         html, entries = rs.draw_page(

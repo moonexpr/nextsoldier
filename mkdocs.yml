@@ -3,7 +3,8 @@
 #
 #   .workbench/bin/reference_site.py       draws each entry with its realm, read from the source
 #   .workbench/bin/reference_check.py      holds the pages to the names the source exports
-#   mkdocs build --strict                   builds site/ (ignored by git)
+#   mkdocs build --strict                   builds site/ (ignored by git), and site/meta/, the
+#                                           contracted sections as lua-language-server's meta
 site_name: NextBot2 and NextSoldier Lua API
 site_description: Lua API reference for NextBot2, a NextBot base for Garry's Mod, and NextSoldier, the soldier AI on it.
 docs_dir: docs/reference

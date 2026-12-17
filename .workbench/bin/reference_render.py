@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Renders contracts as the reference's Markdown: an entry's description, parameters and returns, and a section's rest."""
+"""Renders contracts as the reference's Markdown (an entry's description, parameters and returns, and a section's rest) and as lua-language-server's meta."""
 # Pure: it is handed contracts (reference_source.py) and gives text. Contracts reach it with their
 # names qualified as a page shows them (`nextbot2.world.doors.BlockedTeam`, `ENT.Hop`).
 #
@@ -8,13 +8,18 @@
 #                  what each is, only where one is described), the returns
 #   render_rest    what a `rest` marker becomes: every function the page placed no entry for, each
 #                  under a heading of its own, then one table headed `Name` of the values
+#   render_meta    the `---@meta` files of the contracted sections, a file a root (`nextbot2.lua`,
+#                  `nextsoldier.lua`; `entities.lua` for ENT and BOT): each module's table and its
+#                  functions and values, each class or port in a `do` block of its own, annotated as
+#                  the source is, so an author's editor completes and checks what `module (...)` hides
 #
 # Order is the source's: by file and line, and a run on one line as the reader gives it.
-from typing import FrozenSet, Iterable, List
+from dataclasses import dataclass
+from typing import Dict, FrozenSet, Iterable, List, Sequence, Tuple
 
 from reference_source import Contract, Kind
 
-__all__ = ["render_entry", "render_heading", "render_rest", "render_type"]
+__all__ = ["MetaSection", "list_tags", "render_entry", "render_heading", "render_meta", "render_rest", "render_type"]
 
 CALLABLE = frozenset({Kind.FUNCTION, Kind.METHOD})
 
@@ -117,3 +122,143 @@ def render_rest(contracts: Iterable[Contract], placed: FrozenSet[str], level: in
     if values:
         blocks.append(_render_values(values, prefix))
     return "\n".join(blocks)
+
+
+# The meta: lua-language-server's `---@meta` files.
+
+CLASS_KINDS = frozenset({"class", "port", "handle"})
+ENTITY_TABLES = frozenset({"ENT", "BOT"})
+META_HEADER = (
+    "---@meta\n"
+    "-- The contracted sections of the reference, as their source annotates them, for lua-language-server.\n"
+    "-- Written by .workbench/bin/reference_tool.py --meta (and the site's build, site/meta/): edit the source.\n"
+)
+
+
+@dataclass(frozen=True)
+class MetaSection:
+    """A contracted section as the meta declares it: `kind` its page marker's, `name` the module's
+    table or the class (`nextbot2.world`, `nextbot2.world.travel.Queries`, `ENT`), `description` a
+    class's own, and its exports, named as the page shows them."""
+    kind: str
+    name: str
+    description: str
+    contracts: Tuple[Contract, ...]
+
+    @property
+    def is_class(self):
+        return self.kind in CLASS_KINDS
+
+    @property
+    def file(self):
+        """The meta file it is written to, by its root."""
+        root = self.name.split(".")[0]
+        return "entities.lua" if self.kind == "methods" or root in ENTITY_TABLES else root + ".lua"
+
+
+def _join_said(*parts):
+    return " ".join(part for part in parts if part)
+
+
+def _flatten(text):
+    return " ".join(text.split())
+
+
+def list_tags(contract: Contract) -> List[Tuple[str, str]]:
+    """A contract's tags as (tag, text): its parameters by the code's names, each the code names and
+    no tag types `any`, then its returns, `any` where none is tagged."""
+    tagged = {parameter.name: parameter for parameter in contract.parameters}
+    arguments = contract.arguments if contract.arguments is not None else tuple(tagged)
+    tags = []
+    for argument in arguments:
+        name = argument.rstrip("?")
+        parameter = tagged.get(name)
+        if parameter is None:
+            tags.append(("param", "%s any" % argument))
+        else:
+            tags.append(("param", _join_said(name + ("?" if parameter.optional else ""), parameter.type,
+                                             _flatten(parameter.description))))
+    for returned in contract.returns or ():
+        tags.append(("return", _join_said(returned.type, returned.name, _flatten(returned.description))))
+    if not contract.returns:
+        tags.append(("return", "any"))
+    return tags
+
+
+def _describe(description, indent):
+    return "".join(("%s--- %s" % (indent, line)).rstrip() + "\n" for line in description.splitlines())
+
+
+def _call_arguments(contract):
+    if contract.arguments is not None:
+        return ", ".join(argument.rstrip("?") for argument in contract.arguments)
+    return ", ".join(parameter.name for parameter in contract.parameters)
+
+
+def _render_function(contract, name, indent=""):
+    tags = "".join("%s---@%s %s\n" % (indent, tag, text) for tag, text in list_tags(contract))
+    return "%s%s%sfunction %s (%s) end\n" % (
+        _describe(contract.description, indent), tags, indent, name, _call_arguments(contract))
+
+
+def _render_value(contract):
+    return "%s---@type %s\n%s = %s\n" % (
+        _describe(contract.description, ""), contract.type or "any", contract.name,
+        contract.value if contract.value is not None else "nil")
+
+
+def _member_of(section, contract):
+    return contract.name[len(section.name) + 1:] if contract.name.startswith(section.name + ".") else contract.name
+
+
+def _render_class(section):
+    local = section.name.split(".")[-1]
+    fields, functions = [], []
+    for contract in section.contracts:
+        member = _member_of(section, contract)
+        if section.kind == "port" or contract.kind not in CALLABLE:
+            fields.append("\t---@field %s %s\n" % (
+                member, _join_said(contract.type or "any", _flatten(contract.summary))))
+        else:
+            functions.append(_render_function(contract, "%s%s%s" % (
+                local, ":" if contract.receiver else ".", member), "\t"))
+    head = "do\n%s\t---@class %s\n%s\tlocal %s = {}\n" % (
+        _describe(section.description, "\t"), section.name, "".join(fields), local)
+    return "\n".join([head] + functions) + "end\n"
+
+
+def _list_tables(sections):
+    """Every table a module's names stand in, each once, a table before those inside it."""
+    names = set()
+    for section in sections:
+        if not section.is_class:
+            parts = section.name.split(".")
+            names.update(".".join(parts[:end]) for end in range(1, len(parts) + 1))
+    return sorted(names, key=lambda name: (name.count("."), name))
+
+
+def _render_file(sections):
+    blocks = [META_HEADER, "".join("%s = {}\n" % table for table in _list_tables(sections))]
+    for section in sections:
+        if section.is_class:
+            blocks.append(_render_class(section))
+            continue
+        for contract in sorted(section.contracts, key=lambda c: (c.file, c.line)):
+            if contract.kind in CALLABLE:
+                name = contract.name
+                if contract.receiver:
+                    owner, _, member = name.rpartition(".")
+                    name = "%s:%s" % (owner, member)
+                blocks.append(_render_function(contract, name))
+            else:
+                blocks.append(_render_value(contract))
+    return "\n".join(block for block in blocks if block)
+
+
+def render_meta(sections: Sequence[MetaSection]) -> Dict[str, str]:
+    """The meta files of the contracted sections, by file name: modules first, then classes, each in
+    the order given."""
+    files: Dict[str, List[MetaSection]] = {}
+    for section in sections:
+        files.setdefault(section.file, []).append(section)
+    return {name: _render_file(sorted(found, key=lambda s: s.is_class)) for name, found in sorted(files.items())}

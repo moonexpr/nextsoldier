@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""The reference's command line: the annotation block to paste, the file-to-page table, a page as the build fills it, the names a Rust file registers."""
+"""The reference's command line: the annotation block to paste, the file-to-page table, a page as the build fills it, the names a Rust file registers, lua-language-server's meta."""
 # It reads the source through reference_source.py and fills pages as the MkDocs hook does
-# (reference_site.py's fill_page), so what it prints is what the build makes. It writes nothing.
+# (reference_site.py's fill_page), so what it prints is what the build makes. It writes nothing
+# but the meta, and that only into the folder it is given.
 #
 #   reference_tool.py --stub NAME      the `---` block (`///` for Rust) of an export, as named on a
 #                                      page (`nextbot2.world.doors.BlockedTeam`, `ENT:Hop`): what is
@@ -14,6 +15,9 @@
 #                                      (read_rust_registered), a row under a `#[cfg(...)]` followed
 #                                      by it as written; what native/'s cargo test compares
 #                                      with the tables the binary registers from
+#   reference_tool.py --meta DIR       the `---@meta` files of every contracted section (one with a
+#                                      fill marker), a file a root, written into DIR (made if
+#                                      absent): what the site's build writes into site/meta/
 import argparse
 import sys
 from dataclasses import dataclass
@@ -21,6 +25,7 @@ from pathlib import Path
 from typing import Dict, List, Tuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import reference_render  # noqa: E402
 import reference_site  # noqa: E402
 from reference_source import Contract, ReferenceFault, read_rust_registered, read_rust_table  # noqa: E402
 
@@ -48,6 +53,14 @@ class Reference:
             sections, _ = reference_site.read_page_markers(name, page.read_text(encoding="utf-8").splitlines())
             found.extend((name, (kind, args)) for kind, args, _ in sections if kind != "none")
         return found
+
+    def list_contracted_sections(self) -> List[Tuple[str, Tuple[str, Tuple[str, ...]]]]:
+        """Each section that holds a fill marker, as (page, (kind, args)), each section once."""
+        return reference_site.list_contracted_sections(self.pages)
+
+    def write_meta(self, folder: Path) -> List[Path]:
+        """The meta files written into `folder`, made if absent; the paths written."""
+        return reference_site.write_meta(self.sources, self.pages, folder)
 
     def read_definitions(self, page, kind, args):
         try:
@@ -85,36 +98,13 @@ class Reference:
         return reference_site.fill_page(name, path.read_text(encoding="utf-8"), self.sources)
 
 
-def _join_said(*parts):
-    return " ".join(part for part in parts if part)
-
-
-def _list_stub_tags(contract):
-    """A contract's tags as (tag, text): its parameters by the code's names, then its returns."""
-    tagged = {parameter.name: parameter for parameter in contract.parameters}
-    arguments = contract.arguments if contract.arguments is not None else tuple(tagged)
-    tags = []
-    for argument in arguments:
-        name = argument.rstrip("?")
-        parameter = tagged.get(name)
-        if parameter is None:
-            tags.append(("param", "%s any" % argument))
-        else:
-            tags.append(("param", _join_said(name + ("?" if parameter.optional else ""), parameter.type,
-                                             parameter.description)))
-    for returned in contract.returns or ():
-        tags.append(("return", _join_said(returned.type, returned.name, returned.description)))
-    if not contract.returns:
-        tags.append(("return", "any"))
-    return tags
-
-
 def render_stub(contract: Contract) -> str:
     """The annotation block of a contract as its source writes it, `///` for Rust."""
-    tags = _list_stub_tags(contract)
+    tags = reference_render.list_tags(contract)
     if contract.file.endswith(".rs"):
         call = contract.signature if contract.arguments is not None else "%s()" % contract.name
-        first = "/// %s" % _join_said(call + (":" if contract.description else ""), contract.description)
+        said = (call + (":" if contract.description else ""), contract.description)
+        first = "/// %s" % " ".join(part for part in said if part)
         return "\n".join([first] + ["/// @%s %s" % tag for tag in tags]) + "\n"
     return "\n".join(["--- %s" % contract.description] + ["---@%s %s" % tag for tag in tags]) + "\n"
 
@@ -138,6 +128,7 @@ def main(argv):
     action.add_argument("--owners", action="store_true")
     action.add_argument("--preview", metavar="PAGE")
     action.add_argument("--names", nargs="+", metavar=("PATH", "TABLE"))
+    action.add_argument("--meta", type=Path, metavar="DIR")
     options = parser.parse_args(argv)
     if options.names and len(options.names) > 2:
         parser.error("--names takes a PATH and at most one TABLE")
@@ -153,6 +144,9 @@ def main(argv):
                 else:
                     print("%s:%d" % (contract.file, contract.line), file=sys.stderr)
                 sys.stdout.write(render_stub(contract))
+        elif options.meta:
+            for path in reference.write_meta(options.meta):
+                print(path)
         elif options.names:
             sys.stdout.write(render_names(options.root, *options.names))
         elif options.owners:
