@@ -32,13 +32,14 @@ each, not a section of their own.
 
 ## Guides (2)
 
-Each is built round a complete example addon in the repository's `examples/` folder, and
-quotes its files; the check fails when a quoted listing no longer matches its file.
+The worked examples are each built round a complete example addon in the repository's
+`examples/` folder, and quote its files; the check fails when a quoted listing no longer matches its file.
 
 | Page | Example | Tested |
 |---|---|---|
 | [Creating a player bot: a simple TTT bot](guides/ttt-bot.md) | `examples/nextbot2_ttt_bot/` | Its listings against its files |
 | [Creating an NPC: a haunted doll](guides/haunted-doll.md) | `examples/nextbot2_haunted_doll/` | Its listings against its files |
+| [Shaping routes: the cost calculator and nav annotations](guides/route-costs.md) | None: short listings | Not tested |
 
 ## Stub pages (22)
 

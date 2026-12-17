@@ -21,6 +21,7 @@ This reference is for addon and gamemode developers who know GLua and GMod's sto
 | Write a bot that is a player | [A first bot player](getting-started/first-bot-player.md) |
 | Follow a complete worked example of a bot player | [Creating a player bot: a simple TTT bot](guides/ttt-bot.md) |
 | Follow a complete worked example of an NPC, with latency handled | [Creating an NPC: a haunted doll](guides/haunted-doll.md) |
+| Change where bots walk: by class, or on the map for a while | [Shaping routes: the cost calculator and nav annotations](guides/route-costs.md) |
 | Write a behaviour | [nextbot2.behavior.action](nextbot2/action.md) and [action_registry](nextbot2/action-registry.md) |
 
 ## How to read a page

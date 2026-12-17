@@ -248,6 +248,9 @@ gap, up a ladder). While one is under way nothing else moves the bot.
 
 ### Path cost
 
+How these compare with annotations dropped on the map, and when to use which:
+[Shaping routes](../guides/route-costs.md).
+
 | Name | |
 |---|---|
 | `ENT:GetLinkCost (from, to, ladder)` | A hook, asked for each link of a path being searched: **return** a cost to add, or a number below 0 to refuse the link. `nil` by default; a class that keeps the default is priced with no call to it |

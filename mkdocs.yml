@@ -65,6 +65,7 @@ nav:
       - A first bot player: getting-started/first-bot-player.md
       - "Creating a player bot: a simple TTT bot": guides/ttt-bot.md
       - "Creating an NPC: a haunted doll": guides/haunted-doll.md
+      - "Shaping routes: the cost calculator and nav annotations": guides/route-costs.md
   - NextBot2 libraries:
       - About NextBot2: nextbot2/index.md
       - action_registry: nextbot2/action-registry.md

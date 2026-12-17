@@ -19,6 +19,9 @@ The map's set is held by the entity [`info_annotator`](info-annotator.md) and re
 through `nav_notes.Annotator ()`, which that entity's file puts on this table: it returns
 the map's annotator, making it if there is none.
 
+How annotations compare with a class's own cost calculator, and when to use which:
+[Shaping routes](../guides/route-costs.md).
+
 ```lua
 -- close the nav areas within 128 units of a point for 30 seconds
 nav_notes.Annotator ():Drop ({ kind = "no_pass", pos = Vector (0, 0, 0), radius = 128, life = 30 })
