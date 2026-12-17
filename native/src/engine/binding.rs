@@ -962,6 +962,17 @@ sret! {
     }
 }
 
+/// QueryResultType from what a Lua query hook returned (`None` for nil or any value that is not
+/// a number): `Action.ANSWER_YES` and `ANSWER_NO` as themselves, anything else no opinion, so the
+/// engine is never handed a value its walk has no meaning for.
+fn query_result(answer: Option<f64>) -> i32 {
+    match answer {
+        Some(n) if n == f64::from(ANSWER_YES) => ANSWER_YES,
+        Some(n) if n == f64::from(ANSWER_NO) => ANSWER_NO,
+        _ => ANSWER_UNDEFINED,
+    }
+}
+
 /// The answer a hook named `name` gives on the action at IContextualQuery's `this`.
 unsafe fn query_answer(this: *mut u8, name: &CStr) -> i32 {
     query_answer_with(this, name, |_| 0)
@@ -975,10 +986,9 @@ unsafe fn query_answer_with(this: *mut u8, name: &CStr, args: impl FnOnce(L) -> 
             let action = this.sub(binding().action.query).cast::<LuaAction>();
             let l = binding().lua;
             let top = (api().gettop)(l);
-            let mut answer = ANSWER_UNDEFINED;
-            if hook(l, action, name, args) && (api().type_of)(l, -1) == foundation::lua::TNUMBER {
-                answer = (api().tonumber)(l, -1) as i32;
-            }
+            let answered =
+                hook(l, action, name, args) && (api().type_of)(l, -1) == foundation::lua::TNUMBER;
+            let answer = query_result(answered.then(|| (api().tonumber)(l, -1)));
             (api().settop)(l, top);
             answer
         },
@@ -988,6 +998,24 @@ unsafe fn query_answer_with(this: *mut u8, name: &CStr, args: impl FnOnce(L) -> 
 
 unsafe extern "C" fn should_retreat(this: *mut u8, _me: *const c_void) -> i32 {
     query_answer(this, c"ShouldRetreat")
+}
+
+/// ShouldPickUp's slot: the Lua hook is given the item as Lua has it (nil for one the entity
+/// list does not hold).
+unsafe extern "C" fn should_pick_up(this: *mut u8, _me: *const c_void, item: usize) -> i32 {
+    query_answer_with(this, c"ShouldPickUp", |l| {
+        push_entity(l, item);
+        1
+    })
+}
+
+/// ShouldAttack's slot: the Lua hook is given the entity the bot knows (nil once it is gone) and
+/// where it was last known, from the CKnownEntity the engine passes (`actor_bind::push_known`),
+/// never the pointer.
+unsafe extern "C" fn should_attack(this: *mut u8, _me: *const c_void, them: usize) -> i32 {
+    query_answer_with(this, c"ShouldAttack", |l| {
+        crate::engine::actor_bind::push_known(l, them)
+    })
 }
 
 /// IsHindrance's slot: the Lua hook is given `true` when the engine asks whether any hindrance
@@ -2273,6 +2301,8 @@ const FUNCTIONS: &[(&CStr, CFunction)] = &[
     #[cfg(feature = "probe")]
     (c"ProbeResponder", probe_responder),
     #[cfg(feature = "probe")]
+    (c"ProbeQuery", crate::engine::actor_bind::probe_query),
+    #[cfg(feature = "probe")]
     (
         c"ProbeComponent",
         crate::engine::components_bind::probe_component,
@@ -2569,8 +2599,10 @@ unsafe fn bind(l: L) -> Result<Binding, String> {
         ],
     );
     install_destructor!(root_primary, destructor, *mut LuaAction);
+    query[SHOULD_PICK_UP] = should_pick_up as *const () as usize;
     query[SHOULD_HURRY] = should_hurry as *const () as usize;
     query[SHOULD_RETREAT] = should_retreat as *const () as usize;
+    query[SHOULD_ATTACK] = should_attack as *const () as usize;
     query[IS_HINDRANCE] = is_hindrance as *const () as usize;
     let mut player_intention = absolute_slots(&base_slots);
     let base_intention_destructor = Destructors::of(&player_intention);
@@ -2840,7 +2872,8 @@ unsafe fn unbind() {
 
 #[cfg(test)]
 mod tests {
-    use super::{BUTTON_FUNCTIONS, FUNCTIONS};
+    use super::{query_result, BUTTON_FUNCTIONS, FUNCTIONS};
+    use crate::memory::layout::{ANSWER_NO, ANSWER_UNDEFINED, ANSWER_YES};
     use crate::nb_player::input::BOUND_BUTTONS;
     use std::error::Error;
     use std::ffi::CStr;
@@ -2926,5 +2959,33 @@ mod tests {
             .collect();
         assert_eq!(read, registered);
         Ok(())
+    }
+
+    #[test]
+    fn test_query_result_yes_and_no_are_answers() {
+        assert_eq!(query_result(Some(ANSWER_YES as f64)), ANSWER_YES);
+        assert_eq!(query_result(Some(ANSWER_NO as f64)), ANSWER_NO);
+    }
+
+    #[test]
+    fn test_query_result_undefined_and_nil_are_no_opinion() {
+        assert_eq!(
+            query_result(Some(ANSWER_UNDEFINED as f64)),
+            ANSWER_UNDEFINED
+        );
+        assert_eq!(query_result(None), ANSWER_UNDEFINED, "nil, or not a number");
+    }
+
+    #[test]
+    fn test_query_result_another_number_is_no_opinion() {
+        // the engine compares with ANSWER_YES and ANSWER_UNDEFINED: 7 would be neither
+        assert_eq!(query_result(Some(7.0)), ANSWER_UNDEFINED);
+        assert_eq!(query_result(Some(-1.0)), ANSWER_UNDEFINED);
+        assert_eq!(
+            query_result(Some(1.5)),
+            ANSWER_UNDEFINED,
+            "not truncated to yes"
+        );
+        assert_eq!(query_result(Some(f64::NAN)), ANSWER_UNDEFINED);
     }
 }

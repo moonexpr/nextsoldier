@@ -148,8 +148,10 @@ function TakeCover:ShouldRetreat (me) return Action.ANSWER_YES end
 ```
 
 Ask one with `nextbot2.engine.Query (bot, name, ...)`, which returns the first answer or
-`nil`. The engine itself asks `ShouldHurry`, `ShouldRetreat` and `IsHindrance (me, blocker)`
-of Lua actions. The names NextBot2 uses are in
+`nil`. The engine itself asks `ShouldPickUp (me, item)`, `ShouldHurry`, `ShouldRetreat`,
+`ShouldAttack (me, them, pos)` and `IsHindrance (me, blocker)` of Lua actions. `ShouldAttack`
+is given the entity the bot knows (`nil` once it is gone) and where it was last known. Only
+`ANSWER_YES` and `ANSWER_NO` count as answers to the engine: any other value is no opinion. The names NextBot2 uses are in
 [`nextbot2.behavior.QUERIES`](behavior.md#nextbot2behavior). Inside an action,
 `self:QueryBelow (me, name, ...)` asks the actions buried under this one.
 

@@ -221,6 +221,63 @@ unsafe fn push_known_entity(l: L, known: usize) -> bool {
     true
 }
 
+/// What a CKnownEntity the engine hands an action is, as two Lua values: the entity it is of
+/// (nil when it is gone, as `push_known_entity`) and where it was last known, a Vector, read from
+/// the field GetLastKnownPosition returns; nil and nil for none. The fields are the ones
+/// `memory::actor_layout::read` holds to the binary as it binds; the pointer never reaches Lua.
+pub(crate) unsafe fn push_known(l: L, known: usize) -> c_int {
+    if known == 0 {
+        l.pushnil();
+        l.pushnil();
+        return 2;
+    }
+    push_known_entity(l, known);
+    // SAFETY: `known` is a live CKnownEntity the engine handed us; its last known position is
+    // a Vector at KNOWN_LAST_POSITION, as `actor_layout::read` held GetLastKnownPosition to.
+    push_vector(l, *((known + KNOWN_LAST_POSITION) as *const Point));
+    2
+}
+
+/// engine.ProbeQuery(bot, name, subject)
+///
+/// Present only in a binary built with its `probe` feature. Asks the bot's own intention the
+/// query `name` about `subject` through its IContextualQuery slot, as the engine's code would,
+/// so the intention walks its Behaviors and each its actions from the innermost out:
+/// `"ShouldPickUp"` with the entity, `"ShouldAttack"` with what the bot's vision knows of it. For
+/// checking live that each query reaches its slot. Never in a shipped build.
+///
+/// @param bot NextBot A CLuaNextBot or a NextSoldier bot player.
+/// @param name string `"ShouldPickUp"` or `"ShouldAttack"`; any other is refused.
+/// @param subject Entity The item, or the entity the bot's vision must already know (`vision:AddKnownEntity`); one it does not know is refused.
+/// @return number answer The intention's answer: 0 no, 1 yes, 2 no opinion.
+#[cfg(feature = "probe")]
+pub(crate) unsafe extern "C-unwind" fn probe_query(l: L) -> c_int {
+    let actor = Actor::at(l, 1);
+    let subject = entity_arg(l, 3);
+    let (slot, argument) = match foundation::lua::string_at(l, 2) {
+        Some(b"ShouldPickUp") => (SHOULD_PICK_UP, subject),
+        Some(b"ShouldAttack") => {
+            let vision = actor.component(l, GET_VISION);
+            let known = call!(vision, VISION_GET_KNOWN, fn(usize) -> usize, subject);
+            if known == 0 {
+                raise_where(l, "the bot's vision does not know argument 3".into());
+            }
+            (SHOULD_ATTACK, known)
+        }
+        _ => raise_where(l, "ProbeQuery asks ShouldPickUp or ShouldAttack".into()),
+    };
+    let nextbot = actor.nextbot(l);
+    let query = actor.component(l, GET_INTENTION) + INTENTION_QUERY;
+    // SAFETY: `query` is the bot's live IIntention's IContextualQuery subobject (INTENTION_QUERY,
+    // held at bind), whose slot `slot` takes `(this, me, pointer)` and answers a QueryResultType
+    // (memory::action_layout_binary holds the slots to the binary); `argument` is an entity or a
+    // known entity the engine holds, and `nextbot` the bot's INextBot.
+    let ask: unsafe extern "C" fn(usize, usize, usize) -> i32 =
+        std::mem::transmute(virtual_at(query, slot));
+    l.pushnumber(f64::from(ask(query, nextbot, argument)));
+    1
+}
+
 /// vision:GetPrimaryKnownThreat([onlyVisible]) -> the entity it most fears, or nil. Its
 /// enemies are the engine's, by team.
 unsafe extern "C-unwind" fn vision_primary_threat(l: L) -> c_int {

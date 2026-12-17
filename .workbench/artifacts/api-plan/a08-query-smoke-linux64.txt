@@ -1,0 +1,18 @@
+[smoke]	autorun
+[smoke]	stack	CLuaBehaviour > QuerySmoke
+[smoke]	known	NextBot [40][ns_query_bot]	904.000000 132.000000 -143.968750
+[smoke]	heard	ShouldAttack	NextBot [39][ns_query_bot]	NextBot [40][ns_query_bot]	904.000000 132.000000 -143.968750
+[smoke]	check	ShouldAttack answered yes	1	1
+[smoke]	check	ShouldAttack told the entity	NextBot [40][ns_query_bot]	NextBot [40][ns_query_bot]
+[smoke]	check	ShouldAttack told where it was last known	true	true
+[smoke]	check	ShouldAttack's position is the vision's	true	true
+[smoke]	heard	ShouldPickUp	NextBot [39][ns_query_bot]	Entity [41][item_healthvial]
+[smoke]	check	ShouldPickUp answered no	0	0
+[smoke]	check	ShouldPickUp told the item	Entity [41][item_healthvial]	Entity [41][item_healthvial]
+[smoke]	heard	ShouldPickUp	NextBot [39][ns_query_bot]	Entity [41][item_healthvial]
+[smoke]	check	an answer no QueryResultType is no opinion	2	2
+[smoke]	heard	ShouldAttack	NextBot [39][ns_query_bot]	NextBot [40][ns_query_bot]	904.000000 132.000000 -143.968750
+[smoke]	check	nil is no opinion	2	2
+[smoke]	unknown refused	true	the bot's vision does not know argument 3
+[smoke]	asked	4
+[smoke]	done	panics	[]	0

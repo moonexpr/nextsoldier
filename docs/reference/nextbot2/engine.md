@@ -105,6 +105,7 @@ In the tables below `engine` is `nextbot2.engine`.
 | Name | What |
 |---|---|
 | `engine.ProbeResponder (bot, event)` | Present only in a binary built with its `probe` feature: sends `"OnSound"` or `"OnWeaponFired"` through the bot's own responder slot. Never in a shipped build |
+| `engine.ProbeQuery (bot, name, subject)` | Present only in a `probe` build: asks the bot's own intention `"ShouldPickUp"` about the item `subject`, or `"ShouldAttack"` about what its vision knows of `subject` (refused when it knows nothing of it), through the query's slot, as the engine's code would. Returns the answer: 0 no, 1 yes, 2 no opinion |
 | `engine.ProbeComponent (ply, kind, null)` | Present only in a `probe` build: installs a test component written in Rust as the bot player's `kind` through `NextBot2Components001`, found in the registry as another binary finds it. It answers only `Update`. With `null` true, a null table goes in its place. Returns the names it took; raises the reason `install` refused it with |
 | `engine.ProbeComponentTally ()` | Present only in a `probe` build: `{ locomotion, body, vision, released }`, each kind's `Update` calls the test components answered and how many of them were released |
 | `engine.ProbeComponentsRelease ()` | Present only in a `probe` build: lets every test component go through `release_components`, as a binary does when it closes |
@@ -146,5 +147,7 @@ publishes the native
   "soldier".
 - The engine delivers `OnInjured`, `OnStuck`, `OnCommandString`, `OnMoveToSuccess`,
   `OnMoveToFailure`, `OnPickUp` and `OnDrop` to Lua actions itself, and asks them
-  `ShouldHurry`, `ShouldRetreat` and `IsHindrance`. Everything else goes through `Event` and
-  `Query`. See [nextbot2.behavior.action](action.md#events).
+  `ShouldPickUp`, `ShouldHurry`, `ShouldRetreat`, `ShouldAttack` and `IsHindrance`. Everything
+  else goes through `Event` and `Query`. See [nextbot2.behavior.action](action.md#events).
+- `ShouldAttack` and `ShouldPickUp` were seen asked by the engine on linux64
+  (`.workbench/bin/srcds_smoke/query_smoke.lua`). The same check on win64 is still owed.

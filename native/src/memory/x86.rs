@@ -21,6 +21,8 @@ const RET: u8 = 0xC3;
 const REX_W: u8 = 0x48;
 /// `8B /r`: `mov r, r/m`.
 const MOV_LOAD: u8 = 0x8B;
+/// `89 /r`: `mov r/m, r`.
+const MOV_STORE: u8 = 0x89;
 /// `8D /r`: `lea r, m`.
 const LEA: u8 = 0x8D;
 /// `F3 0F 10 /r`: `movss xmm, m32`.
@@ -39,6 +41,8 @@ const AND: u8 = 4;
 const CMP: u8 = 7;
 /// `0F 94 /0`: `sete r/m8`.
 const SETE: [u8; 2] = [0x0F, 0x94];
+/// `FF /2`: `call r/m64`.
+const CALL_INDIRECT: (u8, u8) = (0xFF, 2);
 /// `FF /4`: `jmp r/m64`.
 const JMP_INDIRECT: (u8, u8) = (0xFF, 4);
 
@@ -212,16 +216,21 @@ pub fn jump_target(code: &[u8], rva: usize) -> usize {
 /// `sub this, offset; jmp target`: GCC's thunk for a virtual of a base at `offset` in the
 /// object, overridden by the whole class: where it jumps to, the function itself (taking the
 /// whole object), when `code` (at `rva`) is one for that offset. The jump is short (`EB rel8`)
-/// where the function is near, as GCC lays a thunk right after it, else near (`E9 rel32`).
+/// where the function is near, as GCC lays a thunk right after it, else near (`E9 rel32`). The
+/// subtraction is the short `83` form for an offset below `0x80`, else `81`.
 pub fn thunk_target(code: &[u8], rva: usize, offset: usize) -> Option<usize> {
-    const SUB_IMM32: [u8; 2] = [0x81, modrm(DIRECT, 5, 0)];
+    const SUB: u8 = 5;
     const JMP_REL8: u8 = 0xEB;
     const JMP_REL32: u8 = 0xE9;
-    let adjust = with(
-        &[REX_W, SUB_IMM32[0], SUB_IMM32[1] | THIS],
-        (offset as u32).to_le_bytes().to_vec(),
-        &[],
-    );
+    let adjust = if offset < 0x80 {
+        vec![REX_W, ALU_IMM8, modrm(DIRECT, SUB, THIS), offset as u8]
+    } else {
+        with(
+            &[REX_W, ALU_IMM32, modrm(DIRECT, SUB, THIS)],
+            (offset as u32).to_le_bytes().to_vec(),
+            &[],
+        )
+    };
     let jump = code.strip_prefix(adjust.as_slice())?;
     let (relative, length) = match *jump.first()? {
         JMP_REL8 => (i64::from(*jump.get(1)? as i8), 2),
@@ -233,6 +242,48 @@ pub fn thunk_target(code: &[u8], rva: usize, offset: usize) -> Option<usize> {
         _ => return None,
     };
     usize::try_from(rva as i64 + adjust.len() as i64 + length + relative).ok()
+}
+
+/// Whether `code` has a `mov r32, [this+field]` into any of the eight first registers: a dword
+/// field read, whichever register the compiler took. One that a REX prefix widens or moves to
+/// another register is not it.
+pub fn loads_dword(code: &[u8], field: usize) -> bool {
+    (0..8).any(|reg| {
+        let load = with(&[MOV_LOAD], at_field(reg, field), &[]);
+        code.windows(load.len())
+            .enumerate()
+            .any(|(at, w)| w == load.as_slice() && (at == 0 || code[at - 1] & 0xF0 != 0x40))
+    })
+}
+
+/// `call qword ptr [rax+slot*8]`: a virtual call through the vtable just loaded into `rax`.
+pub fn call_through_vtable(slot: usize) -> Vec<u8> {
+    let (call, call_op) = CALL_INDIRECT;
+    let displacement = slot * 8;
+    if displacement < 0x80 {
+        vec![call, modrm(DISP8, call_op, RAX), displacement as u8]
+    } else {
+        let mut bytes = vec![call, modrm(DISP32, call_op, RAX)];
+        bytes.extend((displacement as u32).to_le_bytes());
+        bytes
+    }
+}
+
+/// Whether `code` has a 64-bit `mov` from a register into `register` (0 to 15, r8 and up
+/// through REX), in either of its encodings: `8B` naming it in ModRM's reg field, or `89` in
+/// its rm field. A scan, not a disassembly.
+pub fn sets_register(code: &[u8], register: u8) -> bool {
+    code.windows(3).any(|w| {
+        let (rex, op, operands) = (w[0], w[1], w[2]);
+        if rex & 0xF8 != REX_W || operands >> 6 != DIRECT {
+            return false;
+        }
+        match op {
+            MOV_LOAD => ((((rex >> 2) & 1) << 3) | ((operands >> 3) & 7)) == register,
+            MOV_STORE => (((rex & 1) << 3) | (operands & 7)) == register,
+            _ => false,
+        }
+    })
 }
 
 /// `lea this, [this+field]`: `this` moved on to a member, which the code after addresses its
@@ -444,5 +495,61 @@ mod tests {
             [0x48, 0x8D, 0xBF, 0x08, 0x34, 0x00, 0x00],
             "SetButtonScale's lea rdi, [rdi + 0x3408]"
         );
+    }
+
+    #[cfg(engine = "linux64")]
+    #[test]
+    fn test_thunk_target_follows_the_short_form_for_a_small_offset() {
+        // server.so's thunk to Behavior<CLuaNextBot>'s ShouldPickUp (rva 0xC06B00), from its
+        // IContextualQuery at +8: sub rdi, 0x8; jmp 0xC06A80
+        let thunk = [0x48, 0x83, 0xEF, 0x08, 0xE9, 0x77, 0xFF, 0xFF, 0xFF];
+        assert_eq!(super::thunk_target(&thunk, 0xC0_6B00, 8), Some(0xC0_6A80));
+        assert_eq!(super::thunk_target(&thunk, 0xC0_6B00, 0x10), None);
+        assert_eq!(super::thunk_target(&thunk[..8], 0xC0_6B00, 8), None);
+    }
+
+    #[test]
+    fn test_loads_dword_takes_any_register_but_not_a_qword() {
+        // GetEntity's read of its handle: MSVC's mov edx, [rcx+8]; GCC's mov eax, [rdi+8]
+        #[cfg(not(engine = "linux64"))]
+        let (load, this) = ([0x8B, 0x51, 0x08], 0x01);
+        #[cfg(engine = "linux64")]
+        let (load, this) = ([0x8B, 0x47, 0x08], 0x07);
+        assert!(super::loads_dword(&load, 0x08));
+        assert!(!super::loads_dword(&load, 0x10), "another field");
+        assert!(
+            !super::loads_dword(&[0x48, load[0], load[1], load[2]], 0x08),
+            "a qword"
+        );
+        let other = [0x8B, (load[1] & !0x07) | (this ^ 0x02), 0x08];
+        assert!(!super::loads_dword(&other, 0x08), "not from this");
+        assert!(super::loads_dword(&[0x90, load[0], load[1], load[2]], 0x08));
+    }
+
+    #[test]
+    fn test_call_through_vtable_reads_rax_at_the_slot() {
+        // Behavior<CLuaNextBot>'s ShouldAttack walk: call qword ptr [rax + 0x20]
+        assert_eq!(super::call_through_vtable(4), [0xFF, 0x50, 0x20]);
+        assert_eq!(
+            super::call_through_vtable(16),
+            [0xFF, 0x90, 0x80, 0x00, 0x00, 0x00]
+        );
+    }
+
+    #[test]
+    fn test_sets_register_reads_both_mov_forms() {
+        // MSVC: mov r8, rsi (4C 8B C6); GCC: mov rdx, r13 (4C 89 EA)
+        assert!(super::sets_register(&[0x4C, 0x8B, 0xC6], 8));
+        assert!(super::sets_register(&[0x4C, 0x89, 0xEA], 2));
+        assert!(!super::sets_register(&[0x4C, 0x8B, 0xC6], 0), "r8, not rax");
+        assert!(
+            !super::sets_register(&[0x48, 0x8B, 0xF2], 2),
+            "mov rsi, rdx reads it"
+        );
+        assert!(
+            !super::sets_register(&[0x4C, 0x8B, 0x47, 0x08], 8),
+            "a load"
+        );
+        assert!(super::sets_register(&[0x48, 0x8B, 0xD5], 2), "mov rdx, rbp");
     }
 }

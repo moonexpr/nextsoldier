@@ -82,6 +82,25 @@ fn holds(class: &str, slot: usize, ok: bool, what: &str) -> Result<(), String> {
     }
 }
 
+/// CKnownEntity's layout as its GetEntity (slot KNOWN_ENTITY, whose code is `entity`) reads it:
+/// its handle, a dword at KNOWN_HANDLE, decoded to a 14-bit index and the serial above it. With
+/// GetLastKnownPosition's `lea` of KNOWN_LAST_POSITION, held in `read`, this is what the binding
+/// reads of a known entity without calling the engine: the handle, then the position after it.
+fn known_entity(entity: &[u8]) -> Result<(), String> {
+    holds(
+        KNOWN_CLASS,
+        KNOWN_ENTITY,
+        x86::loads_dword(entity, KNOWN_HANDLE),
+        "reads its handle at KNOWN_HANDLE",
+    )?;
+    holds(
+        KNOWN_CLASS,
+        KNOWN_ENTITY,
+        decodes_handle(entity),
+        "decodes a 14-bit index",
+    )
+}
+
 pub fn read(image: &Image) -> Result<Components, String> {
     let vision = slots_of(image, VISION_CLASS, VISION_SLOTS)?;
     let lua_vision = slots_of(image, LUA_VISION_CLASS, LUA_VISION_SLOTS)?;
@@ -113,13 +132,7 @@ pub fn read(image: &Image) -> Result<Components, String> {
         contains(&v(VISION_CLOSEST_KNOWN), &COMPARES_TEAM_ANY),
         "takes a team",
     )?;
-    let entity = code(image, &known, KNOWN_ENTITY);
-    holds(
-        KNOWN_CLASS,
-        KNOWN_ENTITY,
-        decodes_handle(&entity),
-        "decodes a 14-bit index",
-    )?;
+    known_entity(&code(image, &known, KNOWN_ENTITY))?;
     holds(
         KNOWN_CLASS,
         KNOWN_POSITION,
@@ -203,6 +216,51 @@ mod tests {
         wider[2] = 0x0F;
         assert!(!decodes_handle(&wider), "a 15-bit index");
         assert!(!decodes_handle(&gcc[..3]), "no mask");
+    }
+
+    /// CKnownEntity::GetEntity as each compiler wrote it in GMod's server: its handle read at
+    /// +8, its 14-bit index and its serial decoded.
+    #[cfg(not(engine = "linux64"))]
+    const GET_ENTITY: &[u8] = &[
+        0x8B, 0x51, 0x08, 0x83, 0xFA, 0xFF, 0x74, 0x22, 0x48, 0x8B, 0x05, 0x11, 0x8D, 0xBE, 0x00,
+        0x8B, 0xCA, 0x81, 0xE1, 0xFF, 0x3F, 0x00, 0x00, 0xC1, 0xEA, 0x0E, 0x48, 0xC1, 0xE1, 0x05,
+        0x39, 0x54, 0x01, 0x10, 0x75, 0x06, 0x48, 0x8B, 0x44, 0x01, 0x08, 0xC3,
+    ];
+    #[cfg(engine = "linux64")]
+    const GET_ENTITY: &[u8] = &[
+        0x48, 0x8B, 0x05, 0x31, 0x64, 0xDE, 0x00, 0x55, 0x48, 0x89, 0xE5, 0x48, 0x8B, 0x08, 0x8B,
+        0x47, 0x08, 0x83, 0xF8, 0xFF, 0x74, 0x2A, 0x89, 0xC2, 0xC1, 0xE8, 0x0E, 0x81, 0xE2, 0xFF,
+        0x3F, 0x00, 0x00, 0x48, 0xC1, 0xE2, 0x05, 0x48, 0x01, 0xCA, 0x89, 0xC1, 0x31, 0xC0, 0x39,
+        0x4A, 0x10, 0x75, 0x04, 0x48, 0x8B, 0x42, 0x08, 0x5D, 0xC3,
+    ];
+
+    #[test]
+    fn test_known_entity_holds_getentitys_handle_and_its_decoding() {
+        assert_eq!(known_entity(GET_ENTITY), Ok(()));
+    }
+
+    #[test]
+    fn test_known_entity_refuses_a_handle_moved() {
+        let mut moved = GET_ENTITY.to_vec();
+        let at = moved
+            .windows(2)
+            .position(|w| w == [0x8B, if cfg!(engine = "linux64") { 0x47 } else { 0x51 }])
+            .unwrap();
+        moved[at + 2] = 0x10;
+        let why = known_entity(&moved).unwrap_err();
+        assert!(why.contains("handle"), "{why}");
+    }
+
+    #[test]
+    fn test_known_entity_refuses_another_decoding() {
+        let mut wider = GET_ENTITY.to_vec();
+        let at = wider
+            .windows(3)
+            .position(|w| w[0] == 0xC1 && w[2] == 0x0E)
+            .unwrap();
+        wider[at + 2] = 0x0F;
+        let why = known_entity(&wider).unwrap_err();
+        assert!(why.contains("14-bit"), "{why}");
     }
 
     #[test]
