@@ -1,6 +1,6 @@
 //! `nextbot2.locomotion.path_cost`, native: the cost function `Path:Compute` calls for each
 //! link it expands, priced as base_nextbot2's Lua composition prices it (`ENT:GetPathGenerator`,
-//! its twin and oracle), with no Lua run per link once the hull's clearance is known.
+//! its twin and oracle), with no Lua run per link: a hull's clearance is the binary's own.
 //!
 //!   nextbot2.locomotion.path_cost.New(spec) -> cost(area, fromArea, ladder, elevator, length)
 //!   nextbot2.locomotion.path_cost.Direct     whether it reads the engine's areas directly
@@ -10,9 +10,9 @@
 //!   bound            a route dearer than this is refused (nil: none)
 //!   links            the most links one search prices: past it each is refused, so the
 //!                    engine builds its path to the closest area reached (nil: no limit)
-//!   clearance        the hull's clearance (nav_clearance): its memo tables `areas[id]` and
-//!                    `links[fromId][toId]` read directly; a miss asks its `Area`/`Link`, which
-//!                    fill them (nil: every move fits)
+//!   clearance        the hull's clearance (`engine.HullClearance`'s): its `Area(area)` asked of
+//!                    each area entered and its `Link(from, area)` of each link but a ladder's
+//!                    (nil: every move fits)
 //!   cost             the mode's strategy, called (area, fromArea, ladder, elevator, length,
 //!                    fits) in place of the base rule below (nil: the base rule)
 //!   jumpHeight, deathDropHeight
@@ -60,7 +60,7 @@ use crate::nb_locomotion::path_pricer_bind::{self, handle_at};
 use crate::nb_locomotion::path_pricers::{self, Handle};
 use foundation::lua::{
     api, push_str, raise_where, CFunction, GLOBALSINDEX, L, TBOOLEAN, TFUNCTION, TNIL, TNUMBER,
-    TTABLE,
+    TTABLE, TUSERDATA,
 };
 use foundation::module;
 use nextbot2_api::nb_locomotion::path_pricer::NO_ROOM;
@@ -83,7 +83,7 @@ mod abi {
 /// The engine's areas as the binding read them: GMod's getter, the engine's rise, the fields.
 #[cfg_attr(not(engine_bound), allow(dead_code))]
 pub(crate) struct Direct {
-    get_area: abi::GetArea,
+    pub(crate) get_area: abi::GetArea,
     pub(crate) height_change: abi::HeightChange,
     pub(crate) layout: AreaLayout,
 }
@@ -230,7 +230,9 @@ unsafe extern "C-unwind" fn new(l: L) -> c_int {
         bound: spec_number(l, c"bound", Some(f64::INFINITY)),
         links: spec_number(l, c"links", Some(f64::INFINITY)),
         limits,
-        clearance: spec_given(l, c"clearance", TTABLE, "a clearance"),
+        // the binary's own is a userdata
+        clearance: kind_of(l, 1, c"clearance") == TUSERDATA
+            || spec_given(l, c"clearance", TTABLE, "a clearance"),
         cost,
         sprints: spec_given(l, c"sprints", TTABLE, "a table of tables"),
         sprint_jump: spec_given(l, c"sprintJump", TFUNCTION, "a function"),
@@ -423,45 +425,19 @@ impl Areas {
     }
 }
 
-/// Whether the hull fits the area `to` (the clearance's `areas[to]`, else its `Area`).
-unsafe fn area_fits(l: L, clearance: c_int, to: f64) -> bool {
+/// Whether the hull makes the move into AREA: the clearance's `Area` of it, and, where it is
+/// no ladder's, its `Link` from FROM. The clearance at the top, left there.
+unsafe fn clearance_fits(l: L, ladder: bool) -> bool {
     let api = api();
-    let top = (api.gettop)(l);
-    (api.getfield)(l, clearance, c"areas".as_ptr());
-    if (api.type_of)(l, -1) == TTABLE {
-        memo(l, -1, to);
-        if (api.type_of)(l, -1) == TBOOLEAN {
-            let fits = (api.toboolean)(l, -1) != 0;
-            (api.settop)(l, top);
-            return fits;
-        }
-    }
-    (api.settop)(l, top);
+    let clearance = (api.gettop)(l);
     method(l, clearance, c"Area", || {
         (api.pushvalue)(l, AREA);
         1
     });
-    pop_truth(l)
-}
-
-/// Whether the hull crosses from `from` into `to` (the clearance's `links[from][to]`, else its
-/// `Link`).
-unsafe fn link_fits(l: L, clearance: c_int, (from, to): (f64, f64)) -> bool {
-    let api = api();
-    let top = (api.gettop)(l);
-    (api.getfield)(l, clearance, c"links".as_ptr());
-    if (api.type_of)(l, -1) == TTABLE {
-        memo(l, -1, from);
-        if (api.type_of)(l, -1) == TTABLE {
-            memo(l, -1, to);
-            if (api.type_of)(l, -1) == TBOOLEAN {
-                let fits = (api.toboolean)(l, -1) != 0;
-                (api.settop)(l, top);
-                return fits;
-            }
-        }
+    let fits = pop_truth(l);
+    if !fits || ladder {
+        return fits;
     }
-    (api.settop)(l, top);
     method(l, clearance, c"Link", || {
         (api.pushvalue)(l, FROM);
         (api.pushvalue)(l, AREA);
@@ -561,25 +537,17 @@ unsafe extern "C-unwind" fn price(l: L) -> c_int {
         return answer(l, price_link(pricer.attributes, price, so_far, &mut facts));
     }
     let ladder = valid(l, LADDER);
-    let ids = if spec.clearance
-        || spec.annotations
-        || spec.pass_beside
-        || (spec.sprints && spec.cost.eq(&false))
-    {
+    let ids = if spec.annotations || spec.pass_beside || (spec.sprints && spec.cost.eq(&false)) {
         Some(areas.ids(l))
     } else {
         None
     };
     let mut fits = None;
-    if let (true, Some(ids)) = (spec.clearance, ids) {
+    if spec.clearance {
         (api.getfield)(l, TABLE, c"clearance".as_ptr());
         let clearance = (api.gettop)(l);
-        let mut verdict = area_fits(l, clearance, ids.1);
-        if verdict && !ladder {
-            verdict = link_fits(l, clearance, ids);
-        }
+        fits = Some(clearance_fits(l, ladder));
         (api.settop)(l, clearance - 1);
-        fits = Some(verdict);
     }
     if spec.cost {
         (api.getfield)(l, TABLE, c"cost".as_ptr());
@@ -709,7 +677,7 @@ impl LinkFacts for BindFacts<'_> {
         }
     }
 
-    fn fits(&mut self, from: u32, to: u32, ladder: bool) -> bool {
+    fn fits(&mut self, _from: u32, _to: u32, ladder: bool) -> bool {
         if !self.spec.clearance {
             return true;
         }
@@ -719,10 +687,7 @@ impl LinkFacts for BindFacts<'_> {
             let api = api();
             (api.getfield)(l, TABLE, c"clearance".as_ptr());
             let clearance = (api.gettop)(l);
-            let mut fits = area_fits(l, clearance, f64::from(to));
-            if fits && !ladder {
-                fits = link_fits(l, clearance, (f64::from(from), f64::from(to)));
-            }
+            let fits = clearance_fits(l, ladder);
             (api.settop)(l, clearance - 1);
             fits
         }

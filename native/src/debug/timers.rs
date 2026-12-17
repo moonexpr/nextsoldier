@@ -1,6 +1,6 @@
 //! Where the binary's path work spends a tick, counted for a debug run: the engine's search
-//! (`engine.ComputePath`), what the search asked Lua of a hull's clearance, the fit of a
-//! computed path, and the engine's follower. Off until a run turns it on
+//! (`engine.ComputePath`), the hulls' clearances measured ahead of it, the fit of a computed path,
+//! and the engine's follower. Off until a run turns it on
 //! (`engine.PathTimers(true)`): while off a span costs one load and reads no clock.
 
 use std::ffi::CStr;
@@ -10,9 +10,9 @@ use std::time::Instant;
 /// What is timed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Span {
-    /// The engine's search, whole: what it asked of Lua and the path's fit within it.
+    /// The engine's search, whole: the path's fit within it.
     Search,
-    /// Lua asked whether a hull fits an area or crosses a link, a memo having no verdict.
+    /// The hulls' clearances measured for a tick's budget (`engine.MeasureClearances`).
     Clearance,
     /// A computed path laid where its body fits.
     Fit,

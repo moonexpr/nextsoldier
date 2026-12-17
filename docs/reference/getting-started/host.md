@@ -17,7 +17,7 @@ called as a method (`host:Movement ()`).
 | Method | Returns | Needed by |
 |---|---|---|
 | `Movement ()` | `stepHeight, jumpHeight`: how high a body steps and jumps, in units | every bot |
-| `PathClearance (bot)` | an object with `Area (area)` and `Link (from, to)`, each answering whether the bot's hull fits | every bot |
+| `PathClearance (bot)` | `nextbot2.locomotion.clearance.OfBody (bot, mask)`: where the bot's hull fits, under the mask walkers move by on this map; `nil`: everywhere | every bot |
 | `PathDebug ()` | what records a watched path search; `nextbot2.debug.model` is NextBot2's own | every bot |
 | `Marksmanship ()` | `{ track = { alpha, beta, gamma }, pan = { frequency, damping, pursuit } }`: how a bot's eyes follow a moving target and how a bot player's aim pans onto it | every bot |
 | `SolidMask ()` | the mask a body collides with (`MASK_NPCSOLID`, `MASK_PLAYERSOLID`, ...) | every bot |

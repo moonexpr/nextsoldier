@@ -18,6 +18,16 @@
 //! r12`) and the flags' load (`cvtsi2sd xmm0, [rax + attributes]`), and each method is a
 //! wrapper jumping to the body read here (`x86::jump_target`).
 //!
+//! What a hull's clearance needs over that (`MeshLayout`: an area's corners and what it connects
+//! to) is read apart, so a build that no longer holds it loses the clearance and not the paths:
+//!
+//!   GetSizeX, GetSizeY
+//!                  mov ecx, 1; call get_area; ...; movss xmm0, [rax + se]; subss xmm0, [rax + nw]
+//!   GetCorner      the corners' heights, each a float load: the two the extent lacks stand just
+//!                  under the centre
+//!   GetAdjacentCountAtSide
+//!                  mov r64, [area + side * 8 + connections]; then the count, an int at its start
+//!
 //! `GetID` and `GetCenter` are other classes' names too (a nav ladder's): the area's are the
 //! ones calling the same getter as `GetCostSoFar`, which is the area's alone.
 
@@ -271,9 +281,249 @@ impl AreaLayout {
     }
 }
 
+/// Where a CNavArea holds its corners and its connections, byte offsets into it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MeshLayout {
+    /// `Vector m_nwCorner`: the least x and y, and the height there.
+    pub nw: usize,
+    /// `Vector m_seCorner`: the greatest x and y, and the height there.
+    pub se: usize,
+    /// `float m_neZ`.
+    pub ne_z: usize,
+    /// `float m_swZ`.
+    pub sw_z: usize,
+    /// `NavConnectVector m_connect[4]`: a pointer a side (north, east, south, west) to its count
+    /// (an int) and, from `CONNECTIONS_AT`, its `NavConnect`s.
+    pub connections: usize,
+}
+
+/// Where a side's list of connections has its first, past its count.
+pub const CONNECTIONS_AT: usize = 8;
+/// A `NavConnect`: the area's pointer, then its length.
+pub const CONNECTION_SIZE: usize = 16;
+
+/// How much of a longer method is read for what stands at its end.
+const LONG_METHOD_BYTES: usize = 0x240;
+
+/// `movss xmm0, [rax + a]; subss xmm0, [rax + b]` after the getter's call: a and b, an area's
+/// extent along an axis.
+fn extent_operands(code: &[u8], from: usize) -> Option<(usize, usize)> {
+    const LOAD: [u8; 4] = [0xF3, 0x0F, 0x10, 0x40];
+    const SUBTRACT: [u8; 4] = [0xF3, 0x0F, 0x5C, 0x40];
+    code.get(from..)?.windows(10).find_map(|w| {
+        (w[..4] == LOAD && w[5..9] == SUBTRACT).then_some((w[4] as usize, w[9] as usize))
+    })
+}
+
+/// Whether the code loads a float from `[reg + disp8]` for this displacement, whatever the
+/// register.
+fn loads_float_at(code: &[u8], disp: usize) -> bool {
+    const SIB_FOLLOWS: u8 = 0b100;
+    code.windows(8).any(|w| {
+        // an optional REX between the prefix and the opcode
+        let opcode = if w[1] & 0xF0 == 0x40 { 2 } else { 1 };
+        if w[0] != 0xF3 || w[opcode..opcode + 2] != [0x0F, 0x10] {
+            return false;
+        }
+        let modrm = w[opcode + 2];
+        let at = opcode + 3 + usize::from(modrm & 0b111 == SIB_FOLLOWS);
+        modrm >> 6 == 0b01 && w.get(at).is_some_and(|&byte| usize::from(byte) == disp)
+    })
+}
+
+/// `mov r64, [reg + reg * 8 + disp8]`: the first pointer taken out of an array in the area, its
+/// place.
+fn pointer_array(code: &[u8]) -> Option<usize> {
+    code.windows(5).find_map(|w| {
+        let loads = w[0] & 0xF8 == 0x48 && w[1] == 0x8B;
+        let indexed = w[2] & 0b1100_0111 == 0b0100_0100 && w[3] >> 6 == 3;
+        (loads && indexed).then_some(w[4] as usize)
+    })
+}
+
+/// An area's corners and connections as the binary has them, for the areas `layout` is of; or
+/// what it no longer holds.
+pub fn read_mesh(image: &Image, layout: &AreaLayout) -> Result<MeshLayout, String> {
+    read_mesh_from(image, layout, &|name| image.lua_methods(name))
+}
+
+/// `read_mesh`, with where each Lua method of a name is registered given by `registered`.
+pub fn read_mesh_from(
+    image: &Image,
+    layout: &AreaLayout,
+    registered: &dyn Fn(&str) -> Vec<usize>,
+) -> Result<MeshLayout, String> {
+    let extent = |name: &str| -> Result<(usize, usize), String> {
+        let (rva, code) = area_method(image, registered, name, layout.get_area)?;
+        let (_, after) = getter_call(code, rva, 1).ok_or("it asks no area getter")?;
+        extent_operands(code, after).ok_or_else(|| format!("{name} is no difference of corners"))
+    };
+    let (se, nw) = extent("GetSizeX")?;
+    let along_y = extent("GetSizeY")?;
+    let (corner, _) = area_method(image, registered, "GetCorner", layout.get_area)?;
+    let corners = image
+        .code(corner, LONG_METHOD_BYTES)
+        .ok_or("GetCorner is cut short")?;
+    let (count, _) = area_method(image, registered, "GetAdjacentCountAtSide", layout.get_area)?;
+    let connections = image
+        .code(count, LONG_METHOD_BYTES)
+        .and_then(pointer_array)
+        .ok_or("GetAdjacentCountAtSide takes no list by its side")?;
+    // the heights of the two corners the extent lacks, just under the centre
+    let heights = layout
+        .center
+        .checked_sub(8)
+        .ok_or("the centre has no heights under it")?;
+    let mesh = MeshLayout {
+        nw,
+        se,
+        ne_z: heights,
+        sw_z: heights + 4,
+        connections,
+    };
+    mesh.check(layout, along_y)?;
+    for (name, at) in [("north-east", mesh.ne_z), ("south-west", mesh.sw_z)] {
+        if !loads_float_at(corners, at) {
+            return Err(format!("GetCorner reads no {name} height at {at:#x}"));
+        }
+    }
+    Ok(mesh)
+}
+
+impl MeshLayout {
+    /// Refuses fields that do not fit a CNavArea as the SDK lays it: the two corners beside each
+    /// other, `along_y` (the extent's fields along y) their second floats, the sides' lists
+    /// pointers past the vtable, and none of it over another or over a field of `area`'s.
+    fn check(&self, area: &AreaLayout, along_y: (usize, usize)) -> Result<(), String> {
+        if along_y != (self.se + 4, self.nw + 4) || self.se != self.nw + 12 {
+            return Err(format!(
+                "the area's corners at {:#x} and {:#x} are not two vectors side by side",
+                self.nw, self.se
+            ));
+        }
+        let fields = [
+            ("north-west corner", self.nw, 12),
+            ("south-east corner", self.se, 12),
+            ("corner heights", self.ne_z, 8),
+            ("connections", self.connections, 32),
+            ("id", area.id, 4),
+            ("cost so far", area.cost_so_far, 4),
+            ("centre", area.center, 12),
+            ("attributes", area.attributes, 4),
+        ];
+        if self.nw < 8 || !self.nw.is_multiple_of(4) || !self.connections.is_multiple_of(8) {
+            return Err("the area's corners or connections are no fields".into());
+        }
+        for (i, (a, at_a, len_a)) in fields.iter().enumerate() {
+            for (b, at_b, len_b) in &fields[i + 1..] {
+                if at_a < &(at_b + len_b) && at_b < &(at_a + len_a) {
+                    return Err(format!("the area's {a} and {b} overlap"));
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const AREA: AreaLayout = AreaLayout {
+        get_area: 1,
+        height_change: 2,
+        id: 0xC0,
+        cost_so_far: 0x48,
+        center: 0x30,
+        attributes: 0x64,
+    };
+    const MESH: MeshLayout = MeshLayout {
+        nw: 0x08,
+        se: 0x14,
+        ne_z: 0x28,
+        sw_z: 0x2C,
+        connections: 0x68,
+    };
+
+    #[test]
+    fn test_extent_operands_reads_the_corners_the_extent_is_the_difference_of() {
+        // movss xmm0, [rax + 0x14]; subss xmm0, [rax + 8]
+        let code = [
+            0x90, 0xF3, 0x0F, 0x10, 0x40, 0x14, 0xF3, 0x0F, 0x5C, 0x40, 8,
+        ];
+        assert_eq!(extent_operands(&code, 0), Some((0x14, 8)));
+        assert_eq!(extent_operands(&code[..10], 0), None, "cut short");
+    }
+
+    #[test]
+    fn test_loads_float_at_reads_either_register_form() {
+        // movss xmm0, [rbx + 0x2c] as MSVC has it; movss xmm0, [r12 + 0x2c] as GCC has it
+        let msvc = [0xF3, 0x0F, 0x10, 0x43, 0x2C, 0x90, 0x90, 0x90];
+        let gcc = [0xF3, 0x41, 0x0F, 0x10, 0x44, 0x24, 0x2C, 0x90];
+        for code in [msvc, gcc] {
+            assert!(loads_float_at(&code, 0x2C));
+            assert!(!loads_float_at(&code, 0x28));
+        }
+    }
+
+    #[test]
+    fn test_pointer_array_reads_the_sides_lists_on_both_engines() {
+        // mov r8, [rdi + rdx * 8 + 0x68]; mov rax, [r12 + rax * 8 + 0x68]
+        assert_eq!(pointer_array(&[0x4C, 0x8B, 0x44, 0xD7, 0x68]), Some(0x68));
+        assert_eq!(pointer_array(&[0x49, 0x8B, 0x44, 0xC4, 0x68]), Some(0x68));
+        // mov rcx, [rsp + 0x40]: no array
+        assert_eq!(pointer_array(&[0x48, 0x8B, 0x4C, 0x24, 0x40]), None);
+    }
+
+    #[test]
+    fn test_mesh_check_refuses_corners_and_connections_that_do_not_fit() {
+        let along_y = (0x18, 0x0C);
+        assert_eq!(MESH.check(&AREA, along_y), Ok(()));
+        let why = MESH.check(&AREA, (0x18, 0x10)).unwrap_err();
+        assert!(why.contains("side by side"), "{why}");
+        let over = MeshLayout {
+            connections: 0xB0,
+            ..MESH
+        };
+        let why = over.check(&AREA, along_y).unwrap_err();
+        assert!(why.contains("overlap"), "{why}");
+    }
+
+    #[cfg(not(engine = "linux64"))]
+    #[test]
+    fn test_read_mesh_holds_the_running_binary() {
+        let Some(bytes) = crate::memory::image::server_dll() else {
+            return;
+        };
+        let image = Image::parse(&bytes, None).unwrap();
+        let layout = read(&image).unwrap();
+        assert_eq!(read_mesh(&image, &layout), Ok(MESH));
+    }
+
+    /// The corners' and connections' methods as a running server (build 27328237) registered
+    /// them, by the wrappers whose bodies read what their names say.
+    #[cfg(engine = "linux64")]
+    #[test]
+    fn test_read_mesh_from_holds_the_servers_binary() {
+        let Some(binary) = crate::memory::image::ServerBinary::find() else {
+            return;
+        };
+        let image = binary.image();
+        let registered = |name: &str| match name {
+            "GetSizeX" => vec![0xC5_9040],
+            "GetSizeY" => vec![0xC5_90F0],
+            "GetCorner" => vec![0xC5_A7E0],
+            "GetAdjacentCountAtSide" => vec![0xC5_B160],
+            _ => vec![],
+        };
+        let area = AreaLayout {
+            get_area: 0xC5_7F50,
+            ..AREA
+        };
+        assert_eq!(read_mesh_from(&image, &area, &registered), Ok(MESH));
+        let why = read_mesh_from(&image, &area, &|_| vec![]).unwrap_err();
+        assert!(why.contains("GetSizeX"), "{why}");
+    }
 
     /// GetCostSoFar's bytes from server.dll (2026.04.29), at 0x158dd0.
     #[cfg(not(engine = "linux64"))]

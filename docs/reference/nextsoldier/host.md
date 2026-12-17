@@ -91,7 +91,7 @@ own host installs that over it. It answers all nine methods:
 | `DEFAULT:Movement ()` | A step of 18 units, and the height a crouch jump reaches under the map's `sv_gravity` (GMod's default player: jump power 200, plus the 36 units the feet tuck) |
 | `DEFAULT:PlayerFactions ()` | `{}`: no factions, so nobody is anybody's enemy on sight |
 | `DEFAULT:FactionEnemy ()` | `nil` |
-| `DEFAULT:PathClearance ()` | An object whose `Area` and `Link` always answer `true`: every area and opening fits, so a path is priced by its length alone |
+| `DEFAULT:PathClearance ()` | `nil`: every area and opening fits, so a path is priced by its length alone |
 | `DEFAULT:PathDebug ()` | `nextbot2.debug.model`, NextBot2's own debug layer |
 | `DEFAULT:GazeUpdate (ent, facing, fighting, hint, team, urgent, enemy)` | Turns the head (the `head_yaw` and `head_pitch` pose parameters) toward its enemy in a fight, else to where its attention looks, else ahead, at the gaze's rate, or at once when `urgent`. Client only |
 | `DEFAULT:Marksmanship ()` | `track = { alpha = 0.5, beta = 0.2, gamma = 0.02 }`, `pan = { frequency = 1.8, damping = 0.6, pursuit = 0.7 }` |

@@ -15,6 +15,7 @@ superadmins and the server console.
 | Name | Default | Realm | What |
 |---|---|---|---|
 | `nextbot2_path_budget_ms` | `nextbot2.extensions.pursuit.PATH_BUDGET` × 1000 | server, archived | What NextBot2 bots' path searches may spend together in one tick, in milliseconds; the rest wait a tick. 0 is no limit |
+| `nextbot2_clearance_ms` | `2` | server, archived | What measuring bots' hulls against the nav mesh may take of one tick, in milliseconds ([nextbot2.locomotion.clearance](locomotion.md#nextbot2locomotionclearance)) |
 | `nextbot2_path_links` | `SEARCH_LINKS` of pursuit | server, archived | The most links one NextBot2 path search prices before it gives up. 0 is no limit |
 | `nextbot2_vision_pvs` | `1` | server, archived | Whether bots skip tracing toward what their PVS leaves out. 0 traces for all |
 | `nextbot2_smooth` | `1` | client, archived | Draw NextBot2 bots moving every frame, a little behind, instead of in the engine's steps |

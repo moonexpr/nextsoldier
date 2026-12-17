@@ -128,6 +128,8 @@ pub(crate) struct Binding {
     /// The engine's own trace and PVS for a bot's sight (`engine_world`); or why not, which
     /// refuses engine.NextBotVision.
     pub(crate) world: Result<crate::engine::world::Engine, String>,
+    /// Every hull's clearance, and what measures them; or why none is measured.
+    pub(crate) clearance: Result<crate::nb_locomotion::clearance_bind::State, String>,
     /// vphysics, which a physics flyer's push calls (`flight_bind`); or why not, which
     /// refuses a flight's `Update`.
     pub(crate) physics: Result<crate::engine::physics::Physics, String>,
@@ -2401,6 +2403,9 @@ unsafe fn bind(l: L) -> Result<Binding, String> {
         PLAYER_CLASS,
         BASE_INTENTION_CLASS,
         BEHAVIOR_CLASS,
+        WORLD_CLASS,
+        FUNC_BRUSH_CLASS,
+        FUNC_WALL_CLASS,
     ]);
     let tables = |name: &str| -> Result<&Vec<(usize, usize)>, String> {
         classes
@@ -2541,10 +2546,22 @@ unsafe fn bind(l: L) -> Result<Binding, String> {
     let actors = crate::nb_player::actors_bind::read(&image, base);
     let player_input = crate::nb_player::input::read(&image).map(|rva| base as usize + rva);
     // a path's native cost reads the engine's areas directly where their layout is as read
-    crate::nb_locomotion::path_cost_bind::set_direct(
-        base as usize,
-        crate::memory::area_layout::read(&image),
-    );
+    let area_layout = crate::memory::area_layout::read(&image);
+    let mesh_layout = area_layout
+        .clone()
+        .and_then(|layout| crate::memory::area_layout::read_mesh(&image, &layout));
+    crate::nb_locomotion::path_cost_bind::set_direct(base as usize, area_layout);
+    let still_brush = |name: &str| vtable(name, 0).map(|table| base as usize + table);
+    let still_brushes = || {
+        Ok(crate::engine::world::BrushClasses::new([
+            still_brush(WORLD_CLASS)?,
+            still_brush(FUNC_BRUSH_CLASS)?,
+            still_brush(FUNC_WALL_CLASS)?,
+        ]))
+    };
+    let world = crate::engine::world::open();
+    let clearance =
+        crate::nb_locomotion::clearance_bind::State::new(&world, still_brushes(), mesh_layout);
     let path_compute = crate::nb_locomotion::path_compute::read(&image);
     let path_type = path_compute.as_ref().map(|layout| layout.path_type);
     let path_held = path_type
@@ -2609,7 +2626,8 @@ unsafe fn bind(l: L) -> Result<Binding, String> {
             crate::nb_vision::relations::Factions::default(),
         )),
         cull_by_pvs: Cell::new(true),
-        world: crate::engine::world::open(),
+        world,
+        clearance,
         physics: crate::engine::physics::open(),
         snapshot: RefCell::new(crate::engine::world::Snapshot::empty()),
         sight: RefCell::new(crate::nb_vision::bodies::Roster::new()),
@@ -2668,6 +2686,7 @@ pub unsafe extern "C-unwind" fn gmod13_open(l: L) -> c_int {
             }
             crate::engine::actor_bind::provide(l);
             crate::nb_locomotion::path_compute_bind::provide(l);
+            crate::nb_locomotion::clearance_bind::provide(l);
             crate::debug::timers_bind::provide(l);
             (api.getfield)(l, GLOBALSINDEX, c"player".as_ptr());
             set_function(l, c"CreateNextBot2", create_next_bot2);

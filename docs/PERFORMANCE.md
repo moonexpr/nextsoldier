@@ -67,8 +67,9 @@ For **every area-to-area edge it expands**, it calls the Lua cost
 generator, and that generator:
 
 1. asks the host's clearance whether the body fits `area`, and then the link
-   (`clearance:Area`, `clearance:Link`). Those checks are hull traces in the
-   gamemode, cached across repaths since jaycemod `59af16ac`
+   (`clearance:Area`, `clearance:Link`). Those verdicts are the binary's,
+   measured ahead of any search a budget a tick (`nextbot2_clearance_ms`);
+   until then they were hull traces in the gamemode, cached across repaths since jaycemod `59af16ac`
    ([JM combat-repath-optimization.md L5-L20](https://github.com/moonexpr/jaycemod/blob/e68ff5fd8128463b0f61543972d2b1dd021bb76e/docs/combat-repath-optimization.md#L5-L20))
 2. calls `ComputeAdjacentConnectionHeightChange` and `OnComputePath`, the
    class hook
@@ -289,7 +290,7 @@ less of ours in each, but for an odd one.
 
 1. **The search's links** (`Pursuit.SEARCH_LINKS`, `nextbot2_path_links`): the floods were
    searches for a goal across a wall or a detour of four times the distance, 7 to 11 ms each
-   inside the cost bound (§1.3), and one of 75 ms on a hull clearance not yet traced. Past its
+   inside the cost bound (§1.3), and one of 75 ms on a hull clearance not yet traced (a search traces none now). Past its
    links a search refuses every link, and the engine builds the path to the area nearest the
    goal it reached, as for a goal it cannot reach: a chase made again within a second walks on
    from nearer. About 1 µs a link under Wine, so 3000 is a search of 3 ms at most.
@@ -298,6 +299,12 @@ less of ours in each, but for an odd one.
 3. **What follows a path**: `GetCurrentGoal`/`NextSegment` build a table a segment, and the
    ladder, ledge and sprint checks asked them every tick for every walker; now a path's
    segments are read once, when first followed.
+
+4. **A hull's clearance** (`engine.HullClearance`, `nextbot2_clearance_ms`, 2 ms a tick): where
+   a body fits each area and link, measured in the binary by its own traces and read by the
+   search there. A war soldier's hull over the whole mesh took 45 ms on ctf_2fort (902 areas,
+   4268 links) where the Lua before it took 459, and 87 ms on cp_dustbowl (2086 and 10245)
+   where it took 884, every verdict the same (live, under Wine, 2026-12-16).
 
 ### 3.3 Not done
 
@@ -309,14 +316,12 @@ In the order the reference points to:
    is near can be followed every few ticks.
 2. **The war's strategy cost**: an enlisted soldier still prices its paths in Lua, single
    searches of 8 to 14 ms. The links cap reaches it but has not been measured there.
-3. **A hull's clearance traced ahead**: the first search across areas not yet traced took
-   75 ms; tracing a hull's areas as the map loads would move that out of play.
-4. **Vision by area** (§2.2 #2): each nav area's actors kept, so a scan reads the areas it can
+3. **Vision by area** (§2.2 #2): each nav area's actors kept, so a scan reads the areas it can
    see rather than every combatant; and the senses onto the engine's own `IVision`
    (ARCHITECTURE §5.1).
-5. **Population by area** (L4D2's active area set, §2.1): agents no one can reach deleted back
+4. **Population by area** (L4D2's active area set, §2.1): agents no one can reach deleted back
    into a count, costing nothing.
-6. **Threads** (§2.2 #9), only after all of the above.
+5. **Threads** (§2.2 #9), only after all of the above.
 
 Not yet measured: a respawn wave on `base_nextsoldier` (§1.4); whether the one 16 ms tick in
 the chase with no search in it was the collector; anything on a native Windows server rather

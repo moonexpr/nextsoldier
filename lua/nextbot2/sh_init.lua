@@ -76,6 +76,8 @@ LoadServer ("nextbot2/body/watching.lua")
 
 -- A straight walk across the mesh: where its floor is looked for, and the path that is only one
 LoadServer ("nextbot2/locomotion/straight_walk.lua")
+-- Whether a body's hull fits the mesh, measured by the binary
+LoadServer ("nextbot2/locomotion/clearance.lua")
 -- Where a walker retreats to from a threat over the nav mesh (L4D2's RetreatPathBuilder)
 LoadServer ("nextbot2/locomotion/retreat_search.lua")
 -- Extensions to GMod's libraries: the nav mesh's sprint jumps and ladders, and Path's

@@ -13,6 +13,12 @@ PLAYER_CLASS = { win64 = ".?AV?$NextBotPlayer@VCGMOD_Player@@@@", linux64 = "13N
 BASE_INTENTION_CLASS = { win64 = ".?AVIIntention@@", linux64 = "10IIntention" }
 BEHAVIOR_CLASS = { win64 = ".?AV?$Behavior@VCLuaNextBot@@@@", linux64 = "8BehaviorI11CLuaNextBotE" }
 
+# The world and the brush entities that stay where they are: what a hull's clearance is measured
+# against (engine::world's BrushClasses). A func_wall_toggle is a class of its own, and not one.
+WORLD_CLASS = { win64 = ".?AVCWorld@@", linux64 = "6CWorld" }
+FUNC_BRUSH_CLASS = { win64 = ".?AVCFuncBrush@@", linux64 = "10CFuncBrush" }
+FUNC_WALL_CLASS = { win64 = ".?AVCFuncWall@@", linux64 = "9CFuncWall" }
+
 # IHandleEntity::GetRefEHandle on every entity's primary vtable (`lea rax, [rcx+0x3FC]; ret`
 # in GMod's win64 server.dll, CBaseEntity's and every class's below it): an entity pointer's
 # handle, and so its index.

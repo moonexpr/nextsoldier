@@ -123,6 +123,11 @@ them.
 | `engine.actor_refused` | By component kind, why this binary gives that kind no actor |
 | `engine.DrivePathRefused` | Why `engine.Drive` takes no `path` (a string), when it takes none: GMod's `Path:Update`, or on linux64 a path's layout, was not found in the running server as the binary expects it. `nil` where it follows paths. While it is set no bot player is made ([`nextbot2.player.Refused`](player.md#nextbot2playerrefused)) |
 | `engine.ComputePathRefused` | Why there is no `engine.ComputePath` (a string), when there is none |
+| `engine.HullClearance (mins, maxs, mask[, crouchHeight[, climb]])` | Where a hull fits the nav mesh: a handle a path's `spec.clearance` takes, with `clearance:Area (area)` and `clearance:Link (from, to)`, each `fits, measured`, and `clearance:IsWarm ()`. The same measures give the same clearance. [`nextbot2.locomotion.clearance`](locomotion.md#nextbot2locomotionclearance) makes it for an entity and keeps the four below in step with the map: use that |
+| `engine.ReadNavAreas (areas)` | Takes the mesh as it is now, `navmesh.GetAllNavAreas ()`. The verdicts of what is as it was are kept |
+| `engine.MeasureClearances (seconds)` | Measures for as long as `seconds` last, what searches met unmeasured first. Returns how many areas and links are left, and whether a search met a link the mesh as read lacks |
+| `engine.ForgetClearances ()` | Drops every verdict |
+| `engine.HullClearanceRefused` | Why there are none of these five (a string), when there are none. While it is set no bot player is made |
 
 The binary also publishes `player.CreateNextBot2 (name)`, which makes a bot player whose
 behaviour the engine runs, and the native

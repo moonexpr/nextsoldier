@@ -262,8 +262,9 @@ function Refresh (name)
 end
 
 -- Why no bot player can be made on this server, or nil where one can: the binary is not bound
--- (its engine says why in its `refused`), drives no bot player, or follows no path
--- (`DrivePathRefused`). A bot player's tree, keys and walks are the engine's: none runs without.
+-- (its engine says why in its `refused`), drives no bot player, follows no path
+-- (`DrivePathRefused`), or measures no hull against the mesh (`HullClearanceRefused`). A bot
+-- player's tree, keys and walks are the engine's: none runs without.
 NO_SLOT = "the game made no player (no slot free)"
 
 function Refused ()
@@ -272,6 +273,9 @@ function Refused ()
 	if engine.refused then return "nextbot2.engine is not bound: " .. tostring (engine.refused) end
 	if not (engine.Insert and engine.Drive and engine.ComputePath) then return "nextbot2.engine drives no bot player" end
 	if engine.DrivePathRefused then return "nextbot2.engine follows no path: " .. tostring (engine.DrivePathRefused) end
+	if engine.HullClearanceRefused then
+		return "nextbot2.engine measures no hull's clearance: " .. tostring (engine.HullClearanceRefused)
+	end
 	return nil
 end
 

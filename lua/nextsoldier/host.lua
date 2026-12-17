@@ -82,13 +82,7 @@ function DEFAULT:PlayerFactions () return {} end
 function DEFAULT:FactionEnemy () return nil end
 
 -- A path is priced by its length alone: every area and opening fits.
-local FITS_EVERYWHERE =
-{
-	Area = function () return true end,
-	Link = function () return true end
-}
-
-function DEFAULT:PathClearance () return FITS_EVERYWHERE end
+function DEFAULT:PathClearance () return nil end
 
 -- NextBot2's own debug layer records a watched bot's path searches (nb2_*).
 function DEFAULT:PathDebug () return nextbot2.debug.model end
@@ -106,7 +100,7 @@ function DEFAULT:GazeUpdate (ent, facing, fighting, hint, team, urgent, enemy)
 	local yaw, pitch = Gaze.Goal (view)
 	ent.nb2HeadYaw = Gaze.Turn (ent.nb2HeadYaw or 0, yaw, step, turned)
 	ent.nb2HeadPitch = Gaze.Approach (ent.nb2HeadPitch or 0, pitch, step)
-	ent:SetPoseParameter ("head_yaw", ent.nb2HeadYaw)
+	ent:SetPoseParameter ("head_yaw",   ent.nb2HeadYaw)
 	ent:SetPoseParameter ("head_pitch", ent.nb2HeadPitch)
 	ent:InvalidateBoneCache ()
 end

@@ -22,7 +22,7 @@ methods every host answers. Each is called as a method of the host.
 | Method | Returns | What it is for |
 |---|---|---|
 | `Movement ()` | `stepHeight`, `jumpHeight` (numbers, units) | How a body steps and jumps |
-| `PathClearance (bot)` | an object answering `Area (area)` and `Link (from, to)` with whether the bot's hull fits | What a path is priced by: an area or opening the hull does not fit is not walked |
+| `PathClearance (bot)` | a [hull's clearance](locomotion.md#nextbot2locomotionclearance), or `nil` | What a path is priced by: an area or opening the hull does not fit is not walked. `nil`: every one fits |
 | `PathDebug ()` | an object with `NewCostRecorder ()` and `NewPathReport (report)` | What records a watched path search. `nextbot2.debug.model` is NextBot2's own, for a host that shows the `nb2_*` debug layer |
 | `Marksmanship ()` | `{ track = { alpha, beta, gamma }, pan = { frequency, damping, pursuit } }` | `track`: how a bot's eyes read where an enemy is going. `pan`: how a bot player's hand pans its aim onto it |
 | `SolidMask ()` | a contents mask | What a body collides with on this map, player clips or not |

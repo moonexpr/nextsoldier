@@ -4,8 +4,9 @@
 --
 -- NEXTBOT:
 --   Movement() -> stepHeight, jumpHeight: how a body steps and jumps
---   PathClearance(bot) -> the hull's clearance a path is priced by (the
---     navigation's: whether the body fits each area and opening)
+--   PathClearance(bot) -> the hull's clearance a path is priced by, whether the body fits each
+--     area and opening: nextbot2.locomotion.clearance's OfBody, under the mode's mask; nil: every
+--     one fits. The mode says when what stands on the mesh changes (its ForgetVerdicts)
 --   PathDebug() -> what records a watched path search: NewCostRecorder(),
 --     NewPathReport(report); nextbot2.debug.model, the debug layer's own, for a host
 --     that shows it (nb2_*)

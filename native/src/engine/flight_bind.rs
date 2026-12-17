@@ -91,7 +91,7 @@ fn hit(trace: &crate::engine::trace::Trace) -> bool {
 // Reading Lua -------------------------------------------------------------------------
 
 /// The x, y and z of the value at `index` (absolute): a Vector or a `{ x, y, z }` table.
-unsafe fn point_at(l: L, index: c_int) -> Option<Vector> {
+pub(crate) unsafe fn point_at(l: L, index: c_int) -> Option<Vector> {
     // indexing anything else (nil, a number) raises
     if !matches!(l.type_of(index), TTABLE | TUSERDATA) {
         return None;

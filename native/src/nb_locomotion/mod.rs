@@ -5,8 +5,12 @@
 //! and tick (`flyer`), and its routes over a map's AI nodes (`node_routes`: aerial; naval
 //! refused for now). Where a PathFollower's `Update` is in its vtable (`path_follow`), for the
 //! engine's follower walking a bot player (`nb_player::follow_bind`); a computed path laid where
-//! its body fits (`path_fit`, over `path_segments`).
+//! its body fits (`path_fit`, over `path_segments`). Whether a hull fits the areas and crosses the
+//! links a search prices, measured ahead of it and kept (`clearance`).
 
+pub mod clearance;
+#[cfg(engine_bound)]
+pub(crate) mod clearance_bind;
 pub mod flight;
 pub mod flyer;
 pub mod group;

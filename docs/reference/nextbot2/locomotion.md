@@ -87,6 +87,34 @@ Notes on those calls:
   [`BOT:ComputePath`](base-nextbot-player.md#paths) instead of `engine.ComputePath`.
 - `interval` is the server's tick interval, from GMod's own `engine.TickInterval ()`.
 
+## nextbot2.locomotion.clearance
+
+Where a body's hull fits the nav mesh: whether it stands in each area, and crosses each link
+into the next. The binary module measures it with the engine's own traces, a part of each tick
+(`nextbot2_clearance_ms`), and keeps every verdict; a path search reads them without calling
+Lua. Only the world and the brushes that never move (`func_brush`, `func_wall`) count: a door,
+a prop or a player across the way does not.
+
+A search measures nothing itself. An area or link not measured yet is taken to fit, and is
+measured first in the ticks after, so a path found before its body's clearance is warm may lead
+where the body does not fit. Ask `IsWarm ()` first where that matters.
+
+<!-- reference: module nextbot2.locomotion.clearance lua/nextbot2/locomotion/clearance.lua -->
+
+| Name | What |
+|---|---|
+| `OfBody (entity, mask[, climb])` | The clearance of the entity's hull (a player's standing one, any other entity's collision bounds) under a trace mask: what a path's `spec.clearance` takes. Where the entity has a `CrouchHeight`, it is measured crouched where the mesh says to crouch. `climb`: how high it climbs over what stands across a link. `nil` where the binary measures none, for the reason in `nextbot2.engine.HullClearanceRefused` |
+| `ForgetVerdicts ()` | Drops every verdict at once, to be measured again. Call it whenever what stands on the mesh has changed: a brush switched on or off, moved, made or removed |
+| `RereadMesh ()` | Has the mesh read again at the next tick, as its links changed. What is as it was keeps its verdicts. The mesh is read again without it when its areas are more or fewer, and within a second of a search meeting a link it lacks |
+
+The clearance `OfBody` returns answers:
+
+| Method | Returns |
+|---|---|
+| `clearance:Area (area)` | `fits`, `measured`: whether the body stands in the area, and whether that has been measured yet |
+| `clearance:Link (from, to)` | `fits`, `measured`: whether the body crosses from one area into the other |
+| `clearance:IsWarm ()` | Whether every area and link of the mesh has been measured |
+
 ## nextbot2.locomotion.flight
 
 A physics flyer's locomotion, as HL2's physics flying NPCs move: the binary flies a physics

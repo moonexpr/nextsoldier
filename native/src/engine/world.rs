@@ -189,7 +189,76 @@ unsafe extern "C" fn should_hit_none_of(
     !std::slice::from_raw_parts((*this).pass, (*this).count).contains(&entity)
 }
 
+/// The entities a hull's clearance is measured against, by class: the world and the brushes that
+/// stay where they are, their objects' vtables. (A static prop stops a body too: the engine asks
+/// no filter of one.)
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct BrushClasses {
+    vtables: [usize; 3],
+}
+
+impl BrushClasses {
+    /// Of the objects with these vtables.
+    pub(crate) fn new(vtables: [usize; 3]) -> BrushClasses {
+        BrushClasses { vtables }
+    }
+
+    /// Whether an object with this vtable stops a body.
+    fn stops(&self, vtable: usize) -> bool {
+        self.vtables.contains(&vtable)
+    }
+}
+
+/// `ITraceFilter` hitting the still brushes alone.
+#[repr(C)]
+struct BrushFilter {
+    vtable: *const FilterTable,
+    classes: *const BrushClasses,
+}
+
+/// Its third virtual answers no, unlike `FILTER`'s: yes adds a list to what the engine searches
+/// (`or ebx, 8`), with which its search found no entity at all (ctf_2fort, a func_brush a hull
+/// stood in, seen by this filter with no and by none with yes).
+static BRUSH_FILTER: FilterTable = FilterTable([
+    should_hit_brush as *const (),
+    trace_type as *const (),
+    answers_no as *const (),
+    answers_no as *const (),
+    answers_no as *const (),
+    answers_no as *const (),
+    answers_no as *const (),
+    answers_no as *const (),
+]);
+
+unsafe extern "C" fn should_hit_brush(this: *const BrushFilter, entity: usize, _mask: i32) -> bool {
+    // SAFETY: `this` is the filter `trace_brushes` made on its stack for the one trace that is
+    // asking, its classes the caller's, borrowed for the call. What the engine hands is an
+    // IHandleEntity of a live entity: an object, its first word its vtable.
+    entity != 0 && (*(*this).classes).stops(*(entity as *const usize))
+}
+
 impl Engine {
+    /// Traces `ray` for the contents `mask` names against the still brushes.
+    ///
+    /// # Safety
+    /// As `trace_line`.
+    pub(crate) unsafe fn trace_brushes(
+        &self,
+        ray: Ray,
+        classes: &BrushClasses,
+        mask: u32,
+    ) -> Trace {
+        let mut filter = BrushFilter {
+            vtable: &BRUSH_FILTER,
+            classes,
+        };
+        let mut trace = Trace::default();
+        let trace_ray: unsafe extern "C" fn(usize, *const Ray, u32, *mut BrushFilter, *mut Trace) =
+            slot(self.trace, TRACE_RAY);
+        trace_ray(self.trace, &ray, mask, &mut filter, &mut trace);
+        trace
+    }
+
     /// Traces `ray` for the contents `mask` names, none of `pass` in the way.
     ///
     /// # Safety
@@ -407,6 +476,14 @@ mod tests {
         let fill = image.code(slots[PVS_FOR_CLUSTER], 0x40).unwrap();
         let to_bytes = [0x8D, 0x58, 0x07, 0xC1, 0xFB, 0x03];
         assert!(fill.windows(6).any(|w| w == to_bytes), "GetPVSForCluster");
+    }
+
+    #[test]
+    fn test_stops_is_the_still_brushes_alone() {
+        let (world, brush, wall, door) = (0x1100, 0x1200, 0x1300, 0x1400);
+        let classes = BrushClasses::new([world, brush, wall]);
+        assert!([world, brush, wall].iter().all(|&v| classes.stops(v)));
+        assert!(!classes.stops(door), "an entity of another class");
     }
 
     #[test]

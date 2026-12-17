@@ -57,7 +57,9 @@ None can where:
   `refused`);
 - the engine lacks `Insert`, `Drive` or `ComputePath`;
 - the engine follows no path (the reason is its
-  [`DrivePathRefused`](engine.md#also-on-the-engine-table)).
+  [`DrivePathRefused`](engine.md#also-on-the-engine-table));
+- the engine measures no hull against the mesh (the reason is its
+  [`HullClearanceRefused`](engine.md#also-on-the-engine-table)).
 
 **Errors** when no services are installed.
 

@@ -1,11 +1,12 @@
 //! `engine.ComputePath(path, bot, goal, spec) -> found`: a PathFollower computed by the engine's
 //! own search, priced by an `IPathCost` of ours (`path_compute`'s layout, GMod's `Path:Compute`
 //! read from its code), so no Lua runs a link: the link's areas read as fields
-//! (`area_layout`), the hull's clearance and the sprint links from their Lua memo tables through
-//! the C API, the rise as the engine computes it. Lua is called only where a memo has no verdict
-//! yet (a clearance's `Area`/`Link`, the bot's `sprintJump`), and only protected: an error must
-//! not unwind through the engine's frames, so it refuses the link and is raised once the search
-//! is done.
+//! (`area_layout`), the hull's clearance out of the binary's own memo (`clearance_bind`: a move
+//! not yet measured is taken as the mesh has it), the sprint links from their Lua table through
+//! the C API, the rise as the engine computes it. Lua is called only for a laid sprint jump the
+//! bot was not asked of before (`sprintJump`, of a spec that has one), and only protected: an
+//! error must not unwind through the engine's frames, so it refuses the link and is raised once
+//! the search is done.
 //!
 //! The spec is `nextbot2.locomotion.path_cost`'s, without `cost` or `extra`: what calls Lua a
 //! link is the Lua cost's to price (`Path:Compute` with path_cost or its twin), refused here.
@@ -32,6 +33,8 @@ use crate::debug::timers::{Span, TIMERS};
 use crate::engine::{binding, entity_at};
 use crate::memory::hook::guard;
 use crate::memory::layout::{INEXTBOT_OFFSET, PLAYER_INEXTBOT_OFFSET};
+use crate::nb_locomotion::clearance::HullId;
+use crate::nb_locomotion::clearance_bind;
 use crate::nb_locomotion::path_compute::ComputeLayout;
 use crate::nb_locomotion::path_cost::{
     base_price, link_length, past_bound, price_link, rise_extra, Limits, LinkFacts, IMPASSABLE,
@@ -42,9 +45,7 @@ use crate::nb_locomotion::path_pricer_bind::{self, handle_at};
 use crate::nb_locomotion::path_pricers;
 use crate::nb_player::drive_bind::measures_at;
 use crate::nb_player::measures::Measures;
-use foundation::lua::{
-    api, push_str, raise_where, GLOBALSINDEX, L, TBOOLEAN, TFUNCTION, TNIL, TNUMBER, TTABLE,
-};
+use foundation::lua::{api, push_str, raise_where, L, TBOOLEAN, TFUNCTION, TNIL, TNUMBER, TTABLE};
 use nextbot2_api::nb_locomotion::path_pricer::{PathPricer, NO_ROOM};
 use std::ffi::{c_int, c_void, CStr};
 use std::sync::OnceLock;
@@ -204,7 +205,7 @@ mod gmod {
         /// Whether the engine's cost object `this` is this search's. The first to ask is:
         /// GMod's method runs no Lua between its entry and its search. One asking after
         /// through another object is another search's, begun by Lua this one called (a
-        /// clearance, a sprint jump), and GMod's to price.
+        /// sprint jump), and GMod's to price.
         pub(super) fn claims(&mut self, this: *const u8) -> bool {
             if self.asked_through.is_null() {
                 self.asked_through = this;
@@ -321,13 +322,12 @@ struct NativeCost {
     /// Links still to be priced before each is refused (spec.links; nil: no limit).
     links: f64,
     pricing: Pricing,
+    /// The hull whose clearance the moves are held to (spec.clearance).
+    hull: Option<HullId>,
     /// Absolute stack indices, resolved once a search (0: none): the spec, the sprint jumps
-    /// the bot was asked of, the clearance and its two memos, the laid sprint links.
+    /// the bot was asked of, the laid sprint links.
     spec: c_int,
     told: c_int,
-    clearance: c_int,
-    areas_memo: c_int,
-    links_memo: c_int,
     sprints: c_int,
     /// The annotations binding the bot (spec.annotations): its closed areas and its factors.
     closed: c_int,
@@ -339,9 +339,8 @@ struct NativeCost {
     rooms: c_int,
     uncrossable: c_int,
     sprint_jump: bool,
-    /// This search's own: whether the hull fits an area (by id: 0 unasked, 1 fits, 2 not), and
-    /// whether an area leaves by any laid sprint jump (0 unasked, 1 none, 2 some).
-    area_fits: Vec<u8>,
+    /// This search's own: whether an area leaves by any laid sprint jump (by id: 0 unasked, 1
+    /// none, 2 some).
     sprint_from: Vec<u8>,
     /// The first error Lua gave, or the engine's refusal: raised once the search is done.
     error: Option<String>,
@@ -399,80 +398,11 @@ unsafe fn protected(l: L, cost: &mut NativeCost, args: c_int) -> bool {
     false
 }
 
-/// Pushes the Lua area of id `id` (`navmesh.GetNavAreaByID`), or false.
-unsafe fn push_area(l: L, cost: &mut NativeCost, id: f64) -> bool {
-    let api = api();
-    (api.getfield)(l, GLOBALSINDEX, c"navmesh".as_ptr());
-    (api.getfield)(l, -1, c"GetNavAreaByID".as_ptr());
-    (api.remove)(l, -2);
-    (api.pushnumber)(l, id);
-    protected(l, cost, 1)
-}
-
-/// Asks the clearance's `method` of the areas with ids `areas`, protected: its verdict, which
-/// it also keeps in its memo; None when Lua failed.
-unsafe fn ask_clearance(l: L, cost: &mut NativeCost, method: &CStr, areas: &[f64]) -> Option<bool> {
-    let api = api();
-    let top = (api.gettop)(l);
-    raw_string(l, cost.clearance, method);
-    (api.pushvalue)(l, cost.clearance);
-    for id in areas {
-        if !push_area(l, cost, *id) {
-            (api.settop)(l, top);
-            return None;
-        }
-    }
-    let asked = TIMERS.time(Span::Clearance, || {
-        protected(l, cost, areas.len() as c_int + 1)
-    });
-    let fits = asked && (api.toboolean)(l, -1) != 0;
-    (api.settop)(l, top);
-    asked.then_some(fits)
-}
-
-/// Whether the hull fits the area `id`: this search's, else the clearance's memo, else asked.
-unsafe fn area_fits(l: L, cost: &mut NativeCost, id: u32) -> Option<bool> {
-    let at = id as usize;
-    if let Some(&known @ 1..=2) = cost.area_fits.get(at) {
-        return Some(known == 1);
-    }
-    let api = api();
-    let mut fits = None;
-    if cost.areas_memo != 0 {
-        raw_number(l, cost.areas_memo, f64::from(id));
-        if (api.type_of)(l, -1) == TBOOLEAN {
-            fits = Some((api.toboolean)(l, -1) != 0);
-        }
-        (api.settop)(l, -2);
-    }
-    let fits = match fits {
-        Some(fits) => fits,
-        None => ask_clearance(l, cost, c"Area", &[f64::from(id)])?,
-    };
-    if cost.area_fits.len() <= at {
-        cost.area_fits.resize(at + 1, 0);
-    }
-    cost.area_fits[at] = if fits { 1 } else { 2 };
-    Some(fits)
-}
-
-/// Whether the hull crosses from `from` into `to`: the clearance's memo, else asked.
-unsafe fn link_fits(l: L, cost: &mut NativeCost, from: u32, to: u32) -> Option<bool> {
-    let api = api();
-    if cost.links_memo != 0 {
-        let top = (api.gettop)(l);
-        raw_number(l, cost.links_memo, f64::from(from));
-        if (api.type_of)(l, -1) == TTABLE {
-            raw_number(l, (api.gettop)(l), f64::from(to));
-            if (api.type_of)(l, -1) == TBOOLEAN {
-                let fits = (api.toboolean)(l, -1) != 0;
-                (api.settop)(l, top);
-                return Some(fits);
-            }
-        }
-        (api.settop)(l, top);
-    }
-    ask_clearance(l, cost, c"Link", &[f64::from(from), f64::from(to)])
+/// Whether the bot's hull makes the move from `from` into `to`, as far as its clearance is known
+/// (spec.clearance; none: every move fits). By a ladder, the area it leads to alone.
+unsafe fn hull_admits(cost: &NativeCost, from: u32, to: u32, ladder: bool) -> bool {
+    cost.hull
+        .is_none_or(|hull| clearance_bind::admits(hull, from, to, !ladder))
 }
 
 /// Whether the bot takes the link as far as sprint jumps go; None when Lua failed.
@@ -573,13 +503,8 @@ unsafe fn price(
         }
         Pricing::Base(limits) => *limits,
     };
-    if cost.clearance != 0 {
-        if area_fits(l, cost, to_id) != Some(true) {
-            return IMPASSABLE;
-        }
-        if ladder.is_null() && link_fits(l, cost, from_id, to_id) != Some(true) {
-            return IMPASSABLE;
-        }
+    if !hull_admits(cost, from_id, to_id, !ladder.is_null()) {
+        return IMPASSABLE;
     }
     let rise = if ladder.is_null() {
         let beside = (cost.beside != 0).then(|| detour(l, cost, to_id)).flatten();
@@ -679,16 +604,8 @@ impl LinkFacts for ComputeFacts<'_> {
     }
 
     fn fits(&mut self, from: u32, to: u32, ladder: bool) -> bool {
-        if self.cost.clearance == 0 {
-            return true;
-        }
-        let l = self.cost.l;
-        // SAFETY: the clearance and its memos are on the stack for the search; Lua is asked only
-        // protected.
-        unsafe {
-            area_fits(l, self.cost, to) == Some(true)
-                && (ladder || link_fits(l, self.cost, from, to) == Some(true))
-        }
+        // SAFETY: a search of ours, on the game's thread while the binding is open.
+        unsafe { hull_admits(self.cost, from, to, ladder) }
     }
 
     fn room(&mut self, to: u32) -> i32 {
@@ -881,15 +798,13 @@ unsafe extern "C-unwind" fn compute_path(l: L) -> c_int {
             );
         }
     }
-    let clearance = spec_kind(l, 4, c"clearance");
     let sprints = spec_kind(l, 4, c"sprints");
     let sprint_jump = spec_kind(l, 4, c"sprintJump");
     let annotated = spec_kind(l, 4, c"annotations");
     let beside = spec_kind(l, 4, c"passBeside");
     let rooms = spec_kind(l, 4, c"rooms");
     let uncrossable = spec_kind(l, 4, c"uncrossable");
-    if !matches!(clearance, TNIL | TTABLE)
-        || !matches!(sprints, TNIL | TTABLE)
+    if !matches!(sprints, TNIL | TTABLE)
         || !matches!(annotated, TNIL | TTABLE)
         || !matches!(beside, TNIL | TTABLE)
         || !matches!(rooms, TNIL | TTABLE)
@@ -898,11 +813,14 @@ unsafe extern "C-unwind" fn compute_path(l: L) -> c_int {
     {
         raise_where(
             l,
-            "ComputePath: spec.clearance, spec.sprints, spec.annotations, spec.passBeside, \
+            "ComputePath: spec.sprints, spec.annotations, spec.passBeside, \
              spec.rooms and spec.uncrossable are tables, spec.sprintJump a function"
                 .into(),
         );
     }
+    raw_string(l, 4, c"clearance");
+    let hull = clearance_bind::hull_at(l, 5, "ComputePath: spec.clearance");
+    (api.settop)(l, 4);
     let fit = fit_at(l);
     let bound = spec_number(l, 4, c"bound", Some(f64::INFINITY));
     let links = spec_number(l, 4, c"links", Some(f64::INFINITY));
@@ -936,23 +854,14 @@ unsafe extern "C-unwind" fn compute_path(l: L) -> c_int {
         })
     };
     // resolved once a search: 5 the sprint jumps told (the bot's own, kept across its searches:
-    // spec.sprintTold; else this search's), 6 the clearance, 7 and 8 its memos, 9 the laid
-    // sprint links (nil where absent)
+    // spec.sprintTold; else this search's), 6 the laid sprint links (nil where absent)
     raw_string(l, 4, c"sprintTold");
     if (api.type_of)(l, 5) != TTABLE {
         (api.settop)(l, 4);
         (api.createtable)(l, 0, 0);
     }
-    raw_string(l, 4, c"clearance");
-    for memo in [c"areas", c"links"] {
-        if clearance == TTABLE {
-            raw_string(l, 6, memo);
-        } else {
-            (api.pushnil)(l);
-        }
-    }
     raw_string(l, 4, c"sprints");
-    // 10 and 11: the annotations' closed areas and factors (nil where absent)
+    // 7 and 8: the annotations' closed areas and factors (nil where absent)
     raw_string(l, 4, c"annotations");
     let annotations = (api.gettop)(l);
     if (api.type_of)(l, annotations) == TTABLE {
@@ -963,7 +872,7 @@ unsafe extern "C-unwind" fn compute_path(l: L) -> c_int {
         (api.pushnil)(l);
     }
     (api.remove)(l, annotations);
-    // 12: the tops gone round, 13 the spawn rooms, 14 the refused links (nil where absent)
+    // 9: the tops gone round, 10 the spawn rooms, 11 the refused links (nil where absent)
     raw_string(l, 4, c"passBeside");
     raw_string(l, 4, c"rooms");
     raw_string(l, 4, c"uncrossable");
@@ -982,19 +891,16 @@ unsafe extern "C-unwind" fn compute_path(l: L) -> c_int {
         bound,
         links,
         pricing,
+        hull,
         spec: 4,
         told: 5,
-        clearance: slot(6),
-        areas_memo: slot(7),
-        links_memo: slot(8),
-        sprints: slot(9),
-        closed: slot(10),
-        factors: slot(11),
-        beside: slot(12),
-        rooms: slot(13),
-        uncrossable: slot(14),
+        sprints: slot(6),
+        closed: slot(7),
+        factors: slot(8),
+        beside: slot(9),
+        rooms: slot(10),
+        uncrossable: slot(11),
         sprint_jump: sprint_jump == TFUNCTION,
-        area_fits: Vec::new(),
         sprint_from: Vec::new(),
         error: None,
         fit,
