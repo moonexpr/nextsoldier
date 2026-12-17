@@ -50,7 +50,7 @@ function BOT:Initialize (me)
 end
 
 function BOT:InitialAction (me)
-	return Action ("TttBotWander"):New ()
+	return Action ("TroubleBotWander"):New ()
 end
 
 function BOT:OnSpawn (me)
@@ -224,9 +224,9 @@ end
 -------------------------------------------------------------------------------
 -- Its actions. me is the player; its input controller is asked for through nextbot2.player.
 
-local Wander = Action ("TttBotWander", "Action")
-local FetchGun = Action ("TttBotFetchGun", "Action")
-local Fight = Action ("TttBotFight", "Action")
+local Wander = Action ("TroubleBotWander", "Action")
+local FetchGun = Action ("TroubleBotFetchGun", "Action")
+local Fight = Action ("TroubleBotFight", "Action")
 
 -- Wander: from one random spot of the map to another, looking about as it goes.
 

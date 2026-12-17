@@ -103,7 +103,7 @@ function BOT:Initialize (me)
 end
 
 function BOT:InitialAction (me)
-	return Action ("TttBotWander"):New ()
+	return Action ("TroubleBotWander"):New ()
 end
 ```
 
@@ -465,9 +465,9 @@ end
 <!-- reference: quote examples/nextbot2_ttt_bot/lua/nextbots/nextbot_ttt_player/init.lua -->
 
 ```lua
-local Wander = Action ("TttBotWander", "Action")
-local FetchGun = Action ("TttBotFetchGun", "Action")
-local Fight = Action ("TttBotFight", "Action")
+local Wander = Action ("TroubleBotWander", "Action")
+local FetchGun = Action ("TroubleBotFetchGun", "Action")
+local Fight = Action ("TroubleBotFight", "Action")
 
 -- Wander: from one random spot of the map to another, looking about as it goes.
 
