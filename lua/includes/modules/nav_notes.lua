@@ -80,8 +80,8 @@ end
 local function Same (audience) return audience end
 
 -- New{ areasNear(pos, radius) -> area ids, audienceOf(bot) -> { class, ent, player, team }?,
--- defaults{ avoid, prefer } } -> an empty set, enabled. audienceOf reads what Binding is handed
--- (an entity, where the annotator reads one); with none, Binding is handed an audience.
+-- defaults{ avoid, prefer } } -> an empty set, enabled. audienceOf reads what For is handed
+-- (an entity, where the annotator reads one); with none, For is handed an audience.
 function New (ports)
 	local defaults = ports.defaults or {}
 	return setmetatable (
@@ -208,7 +208,7 @@ end
 -- FindAt(origin[, radius]) -> the notes whose sphere (pos, radius) comes within radius
 -- (FIND_RADIUS) of origin, measured in three dimensions, touching included, nearest centre first
 -- and in drop order at one distance: every note held, bound or not, as found notes to iterate
--- (for note in found do) and filter (Binding, Where). A scan of the notes: a map holds tens.
+-- (for note in found do) and filter (For, Where). A scan of the notes: a map holds tens.
 function Set:FindAt (origin, radius)
 	radius = radius or FIND_RADIUS
 	local found, distances, order = {}, {}, {}
@@ -243,9 +243,9 @@ function Found:Where (keep)
 	return NewFound (self.set, kept)
 end
 
--- Binding(audience) -> those binding audience ({ class, ent, player, team }, or what the set's
+-- For(audience) -> those binding audience ({ class, ent, player, team }, or what the set's
 -- audienceOf reads); none where the set is disabled, which binds no bot.
-function Found:Binding (audience)
+function Found:For (audience)
 	if not self.set.enabled then return NewFound (self.set, {}) end
 	local who = self.set.audienceOf (audience)
 	return self:Where (function (note) return Binds (note.filter, who) end)

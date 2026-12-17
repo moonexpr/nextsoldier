@@ -293,7 +293,7 @@ end)
 
 To ask what is *at a place* rather than what binds a bot everywhere, use
 `nav_notes.FindAt (origin, radius)`: every annotation within `radius` (32 by default) of
-`origin`, nearest first, to iterate (`for note in found do`) and filter: `found:Binding (bot)`
+`origin`, nearest first, to iterate (`for note in found do`) and filter: `found:For (bot)`
 keeps those binding a bot (or an audience table), `found:Where (keep)` those a function keeps.
 It answers from where each annotation was dropped and its radius, not from its nav areas.
 

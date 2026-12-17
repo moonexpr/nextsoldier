@@ -35,7 +35,7 @@ For mappers: keyvalues `avoidfactor`, `preferfactor`, `startdisabled`; inputs `E
 | `ENT:Drop (spec)` | Drops an annotation now. Returns the annotation |
 | `ENT:BriefBot (bot)` | What binds `bot`: `{ version, closed, factors, must }` |
 | `ENT:BriefPathCost (bot)` | What the annotations binding `bot` price its path by (closed areas and factors), or `nil` where none does |
-| `ENT:FindAt (origin, radius)` | The annotations at `origin` (`nav_notes`' `set:FindAt`), every one held, as found notes; their `Binding` takes a bot or an audience. `nav_notes.FindAt` asks the map's annotator this |
+| `ENT:FindAt (origin, radius)` | The annotations at `origin` (`nav_notes`' `set:FindAt`), every one held, as found notes; their `For` takes a bot or an audience. `nav_notes.FindAt` asks the map's annotator this |
 | `ENT:Think ()` | Expires annotations whose life is over |
 | `ENT:InputEnable ()` | The `Enable` input |
 | `ENT:InputDisable ()` | The `Disable` input |

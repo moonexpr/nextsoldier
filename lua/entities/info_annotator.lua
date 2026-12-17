@@ -78,7 +78,7 @@ local function AudienceOf (bot)
 	return { class = bot:GetClass (), ent = bot, player = bot:IsPlayer (), team = team }
 end
 
--- What Binding is handed, as an audience: a bot read as above; an audience as it is.
+-- What For is handed, as an audience: a bot read as above; an audience as it is.
 local function AudienceOfAny (value)
 	if isentity (value) then return AudienceOf (value) end
 	return value
@@ -110,7 +110,7 @@ function ENT:BriefBot (bot)
 	return self.annotations:BriefBot (AudienceOf (bot))
 end
 
--- The notes at origin (nav_notes' FindAt): every note held, which Binding filters by a bot.
+-- The notes at origin (nav_notes' FindAt): every note held, which For filters by a bot.
 function ENT:FindAt (origin, radius)
 	return self.annotations:FindAt (origin, radius)
 end
