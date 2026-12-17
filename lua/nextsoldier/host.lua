@@ -1,24 +1,50 @@
 -- What a soldier on NextSoldier needs of the mode hosting it over what any NextBot does
 -- (nextbot2.host's NEXTBOT): the mode installs one host for both as it loads, before any bot
--- is made, and base_nextsoldier asks for this part.
---
--- SOLDIER:
---   PlayerFactions(ply) -> the factions a player is in, a list
---   FactionEnemy(faction) -> the faction this one is hostile to on sight, or nil
---   GazeUpdate(ent, facing, fighting, hint, team, urgent, enemy): turn a head
---     (client); enemy, where the one it fights is, or nil
+-- is made, and base_nextsoldier asks for this part (SOLDIER, below).
 local Port = core.port
+local Select = list.select
 local NextBotHost = nextbot2.host
 local Gaze = nextbot2.body.gaze
 local nextbot2 = nextbot2
-local error, ipairs, type = error, ipairs, type
+local error, ipairs, type, concat = error, ipairs, type, table.concat
 -- the engine's, read as DEFAULT answers
 local _G, math = _G, math
 module ("nextsoldier.host")
 
-SOLDIER = Port.New ("NextSoldier host", { "PlayerFactions", "FactionEnemy", "GazeUpdate" })
+--- What a soldier's host answers beyond NextBot2's `NEXTBOT`, each called as a method of the host.
+--- A soldier in `NearestHealth` and `NearestAmmo` is what its tree was inserted with
+--- (`engine.Insert`'s `me`: the bot itself unless the mode gave its own); the native
+--- `TacticalMonitor` asks both of a soldier hurt or low on ammo and hands the place to its
+--- config's `health.action (me, where)` or `ammo.action (me, where)`, as the host answered it.
+---@class nextsoldier.host.SOLDIER
+---@field PlayerFactions fun(self, ply: Player): table The factions a player is in, a list.
+---@field FactionEnemy fun(self, faction: string): string? The faction this one is hostile to on sight.
+---@field GazeUpdate fun(self, ent: Entity, facing: number, fighting: boolean, hint: table?, team: number, urgent: boolean, enemy: Vector?): nil Turns a head, on a client.
+---@field NearestHealth fun(self, soldier: table): table? Where the nearest health the soldier may take is, or nil for none.
+---@field NearestAmmo fun(self, soldier: table): table? Where the nearest ammo the soldier may take is, or nil for none.
+SOLDIER = Port.New ("NextSoldier host",
+	{
+		"PlayerFactions",
+		"FactionEnemy",
+		"GazeUpdate",
+		"NearestHealth",
+		"NearestAmmo"
+	}
+)
 
--- Both, as a soldier's mode gives them.
+--- Both ports in one, `NEXTBOT`'s methods and `SOLDIER`'s, as a soldier's mode gives them.
+---@class nextsoldier.host.PORT
+---@field Movement fun(self): number, number A body's step height and jump height.
+---@field PlayerFactions fun(self, ply: Player): table The factions a player is in, a list.
+---@field FactionEnemy fun(self, faction: string): string? The faction this one is hostile to on sight.
+---@field PathClearance fun(self, bot: Entity): table? The clearance a path is priced by, or nil where every area fits.
+---@field PathDebug fun(self): table What records a watched path search.
+---@field GazeUpdate fun(self, ent: Entity, facing: number, fighting: boolean, hint: table?, team: number, urgent: boolean, enemy: Vector?): nil Turns a head, on a client.
+---@field Marksmanship fun(self): table How a bot's eyes and hand follow a target.
+---@field SolidMask fun(self): number What a body collides with on this map.
+---@field TeamOf fun(self, ent: Entity): number The team an entity fights for.
+---@field NearestHealth fun(self, soldier: table): table? Where the nearest health the soldier may take is, or nil for none.
+---@field NearestAmmo fun(self, soldier: table): table? Where the nearest ammo the soldier may take is, or nil for none.
 PORT = Port.New ("NextSoldier host",
 	{
 		"Movement",
@@ -29,31 +55,44 @@ PORT = Port.New ("NextSoldier host",
 		"GazeUpdate",
 		"Marksmanship",
 		"SolidMask",
-		"TeamOf"
+		"TeamOf",
+		"NearestHealth",
+		"NearestAmmo"
 	}
 )
 
--- Whether value answers every method of port.
-local function Answers (port, value)
+-- The methods of port that value does not answer.
+local function Lacking (port, value)
+	local lacking = {}
 	for _, method in ipairs (port:Methods ()) do
-		if type (value [method]) ~= "function" then return false end
+		if type (value [method]) ~= "function" then lacking [#lacking + 1] = method end
 	end
-	return true
+	return lacking
 end
 
--- Installs host as NextBot2's (held to its NEXTBOT), and as a soldier's where it answers
--- SOLDIER too.
+--- Installs a host as NextBot2's and, where it answers `SOLDIER` too, as a soldier's. A host
+--- that answers `NEXTBOT` alone is a plain NextBot's, taken as one; a host that answers part of
+--- `SOLDIER` is a soldier's missing the rest, and is refused naming what it lacks, leaving the
+--- host before it installed.
+---@param host table What answers `nextbot2.host.NEXTBOT`, and `SOLDIER` for a soldier's mode.
+---@return table host The host, installed.
 function Install (host)
+	local lacking = Lacking (SOLDIER, host)
+	if #lacking > 0 and #lacking < #SOLDIER:Methods () then
+		error ("nextsoldier.host.Install: a soldier's host lacks " .. concat (lacking, ", "), 2)
+	end
 	NextBotHost.Install (host)
-	soldier = Answers (SOLDIER, host) and host or nil
+	soldier = #lacking == 0 and host or nil
 	return host
 end
 
--- The host as a soldier needs it, or an error saying what the mode's host lacks.
+--- The installed host as a soldier needs it. A host that answers `NEXTBOT` alone is refused here,
+--- by an error naming what it lacks.
+---@return table host The installed host, which answers `SOLDIER`.
 function Soldier ()
 	if soldier == nil then
-		error ("the mode's host answers NextBot's port alone: a soldier needs " ..
-			"PlayerFactions, FactionEnemy and GazeUpdate", 2)
+		error ("the mode's host does not answer a soldier's port: it lacks " ..
+			concat (Lacking (SOLDIER, NextBotHost.current or {}), ", "), 2)
 	end
 	return soldier
 end
@@ -116,6 +155,34 @@ function DEFAULT:Marksmanship () return MARKSMANSHIP end
 
 -- A body collides as an NPC does: NPC clips stop it, player clips do not.
 function DEFAULT:SolidMask () return _G.MASK_NPCSOLID end
+
+-- HL2's own pickups, which any GMod map may hold: the kits and vials that heal on touch (a wall
+-- charger is used, not taken), and every ammo item.
+local HEALTH_ITEMS = { "item_healthkit", "item_healthvial" }
+local AMMO_ITEMS = { "item_ammo_*", "item_box_buckshot", "item_rpg_round" }
+
+local function PlaceOf (item) return item:GetPos () end
+
+-- Where the nearest entity of classes to from is, or nil for none on the map.
+local function NearestOf (classes, from)
+	local items = {}
+	for _, class in ipairs (classes) do
+		for _, item in ipairs (_G.ents.FindByClass (class)) do items [#items + 1] = item end
+	end
+	local item = Select.Nearest (items, from, PlaceOf)
+	return item and item:GetPos () or nil
+end
+
+--- Where the nearest of HL2's health kits and vials is, in a straight line, whoever it is for:
+--- plain GMod keeps no team's items and no account of what a body can reach.
+---@param soldier Entity The soldier asking, by its position.
+---@return Vector? where The nearest one's position, or nil with none on the map.
+function DEFAULT:NearestHealth (soldier) return NearestOf (HEALTH_ITEMS, soldier:GetPos ()) end
+
+--- Where the nearest of HL2's ammo items is, in a straight line, whoever it is for.
+---@param soldier Entity The soldier asking, by its position.
+---@return Vector? where The nearest one's position, or nil with none on the map.
+function DEFAULT:NearestAmmo (soldier) return NearestOf (AMMO_ITEMS, soldier:GetPos ()) end
 
 -- A player's team; anything else is on none, so a vision hostile by teams sees no enemy in it.
 function DEFAULT:TeamOf (ent)
