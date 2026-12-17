@@ -29,9 +29,9 @@ local function AreasNear (pos, radius)
 	return ids
 end
 
--- The notes at origin on the map's annotator: nav_notes.FindAt (origin[, audience[, radius]]).
-function nav_notes.FindAt (origin, audience, radius)
-	return nav_notes.Annotator ():FindAt (origin, audience, radius)
+-- The notes at origin on the map's annotator, to iterate and filter: nav_notes.FindAt (origin[, radius]).
+function nav_notes.FindAt (origin, radius)
+	return nav_notes.Annotator ():FindAt (origin, radius)
 end
 
 -- The map's annotator, made where it has none.
@@ -70,12 +70,27 @@ function ENT:KeyValue (key, value)
 	end
 end
 
+-- The audience a bot is, as an annotation's filter reads it: its class, itself, whether it is a
+-- player, and its team (the host's word on it where there is a host).
+local function AudienceOf (bot)
+	local host = nextbot2.host and nextbot2.host.current
+	local team = host and host:TeamOf (bot) or bot:Team ()
+	return { class = bot:GetClass (), ent = bot, player = bot:IsPlayer (), team = team }
+end
+
+-- What Binding is handed, as an audience: a bot read as above; an audience as it is.
+local function AudienceOfAny (value)
+	if isentity (value) then return AudienceOf (value) end
+	return value
+end
+
 function ENT:Initialize ()
 	self.kv = self.kv or {}
 	self.annotations = Annotations.New (
 		{
-			areasNear = AreasNear,
-			defaults  = { avoid = self.kv.avoidfactor, prefer = self.kv.preferfactor }
+			areasNear  = AreasNear,
+			audienceOf = AudienceOfAny,
+			defaults   = { avoid = self.kv.avoidfactor, prefer = self.kv.preferfactor }
 		}
 	)
 	self.annotations:SetEnabled (not self.kv.startdisabled)
@@ -90,24 +105,14 @@ function ENT:Drop (spec)
 	return note
 end
 
--- The audience a bot is, as an annotation's filter reads it: its class, itself, whether it is a
--- player, and its team (the host's word on it where there is a host).
-local function AudienceOf (bot)
-	local host = nextbot2.host and nextbot2.host.current
-	local team = host and host:TeamOf (bot) or bot:Team ()
-	return { class = bot:GetClass (), ent = bot, player = bot:IsPlayer (), team = team }
-end
-
 -- What binds bot, as one told { version, closed, factors, must }.
 function ENT:BriefBot (bot)
 	return self.annotations:BriefBot (AudienceOf (bot))
 end
 
--- The notes at origin (nav_notes' FindAt): audience a bot (an entity), an audience as a filter
--- reads one ({ class, ent, player, team }), or nil for every note held.
-function ENT:FindAt (origin, audience, radius)
-	if isentity (audience) then audience = AudienceOf (audience) end
-	return self.annotations:FindAt (origin, audience, radius)
+-- The notes at origin (nav_notes' FindAt): every note held, which Binding filters by a bot.
+function ENT:FindAt (origin, radius)
+	return self.annotations:FindAt (origin, radius)
 end
 
 -- What the annotations binding bot price its path by, as a path spec's annotations (the told's

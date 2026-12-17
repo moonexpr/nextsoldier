@@ -31,6 +31,10 @@ Set.__index = Set
 local Note = {}
 Note.__index = Note
 
+-- The notes FindAt found, iterated with for note in found do.
+local Found = {}
+Found.__index = Found
+
 -- A refusal of a drop that is not one: the caller's mistake, blamed on its line.
 local function Refuse (why) error ("an annotation " .. why, 3) end
 
@@ -73,19 +77,24 @@ local function Binds (filter, who)
 	return BindsAudience (filter, who) or (filter ~= nil and filter.entities ~= nil and filter.entities [who.ent] == true)
 end
 
--- New{ areasNear(pos, radius) -> area ids, defaults{ avoid, prefer } } -> an empty set, enabled.
+local function Same (audience) return audience end
+
+-- New{ areasNear(pos, radius) -> area ids, audienceOf(bot) -> { class, ent, player, team }?,
+-- defaults{ avoid, prefer } } -> an empty set, enabled. audienceOf reads what Binding is handed
+-- (an entity, where the annotator reads one); with none, Binding is handed an audience.
 function New (ports)
 	local defaults = ports.defaults or {}
 	return setmetatable (
 		{
-			areasNear = ports.areasNear,
-			avoid     = defaults.avoid or AVOID_FACTOR,
-			prefer    = defaults.prefer or PREFER_FACTOR,
-			notes     = {},
-			version   = 0,
-			enabled   = true,
-			told      = {},
-			named     = {}
+			areasNear  = ports.areasNear,
+			audienceOf = ports.audienceOf or Same,
+			avoid      = defaults.avoid or AVOID_FACTOR,
+			prefer     = defaults.prefer or PREFER_FACTOR,
+			notes      = {},
+			version    = 0,
+			enabled    = true,
+			told       = {},
+			named      = {}
 		},
 		Set
 	)
@@ -190,30 +199,65 @@ function Set:SetEnabled (enabled)
 	self:Changed ()
 end
 
--- FindAt(origin[, who[, radius]]) -> the notes whose sphere (pos, radius) comes within radius
+local function NewFound (set, notes)
+	local place = {}
+	for i, note in ipairs (notes) do place [note] = i end
+	return setmetatable ({ set = set, notes = notes, place = place }, Found)
+end
+
+-- FindAt(origin[, radius]) -> the notes whose sphere (pos, radius) comes within radius
 -- (FIND_RADIUS) of origin, measured in three dimensions, touching included, nearest centre first
--- and in drop order at one distance; a fresh list. who ({ class, ent, player, team }, as
--- BriefBot takes it) keeps only the notes binding it, none where the set is disabled; with no
--- who, every note held. A scan of the notes: a map holds tens, not thousands.
-function Set:FindAt (origin, who, radius)
+-- and in drop order at one distance: every note held, bound or not, as found notes to iterate
+-- (for note in found do) and filter (Binding, Where). A scan of the notes: a map holds tens.
+function Set:FindAt (origin, radius)
 	radius = radius or FIND_RADIUS
-	if who ~= nil and not self.enabled then return {} end
 	local found, distances, order = {}, {}, {}
 	for _, note in ipairs (self.notes) do
-		if who == nil or Binds (note.filter, who) then
-			local dx, dy, dz = note.pos.x - origin.x, (note.pos.y or 0) - (origin.y or 0), (note.pos.z or 0) - (origin.z or 0)
-			local squared, reach = dx * dx + dy * dy + dz * dz, note.radius + radius
-			if squared <= reach * reach then
-				found [#found + 1] = note
-				distances [note], order [note] = squared, #found
-			end
+		local dx, dy, dz = note.pos.x - origin.x, (note.pos.y or 0) - (origin.y or 0), (note.pos.z or 0) - (origin.z or 0)
+		local squared, reach = dx * dx + dy * dy + dz * dz, note.radius + radius
+		if squared <= reach * reach then
+			found [#found + 1] = note
+			distances [note], order [note] = squared, #found
 		end
 	end
 	table_sort (found, function (a, b)
 		if distances [a] ~= distances [b] then return distances [a] < distances [b] end
 		return order [a] < order [b]
 	end)
-	return found
+	return NewFound (self, found)
+end
+
+-- The next note after previous, the first after nil: the generic for's own control value, so a
+-- loop starts again from the first and a loop inside another over the same notes keeps apart.
+function Found:__call (_, previous)
+	if previous == nil then return self.notes [1] end
+	return self.notes [self.place [previous] + 1]
+end
+
+-- Where(keep) -> those keep(note) keeps, in order.
+function Found:Where (keep)
+	local kept = {}
+	for _, note in ipairs (self.notes) do
+		if keep (note) then kept [#kept + 1] = note end
+	end
+	return NewFound (self.set, kept)
+end
+
+-- Binding(audience) -> those binding audience ({ class, ent, player, team }, or what the set's
+-- audienceOf reads); none where the set is disabled, which binds no bot.
+function Found:Binding (audience)
+	if not self.set.enabled then return NewFound (self.set, {}) end
+	local who = self.set.audienceOf (audience)
+	return self:Where (function (note) return Binds (note.filter, who) end)
+end
+
+function Found:Count () return #self.notes end
+
+-- List() -> the notes found, a fresh list.
+function Found:List ()
+	local list = {}
+	for i, note in ipairs (self.notes) do list [i] = note end
+	return list
 end
 
 function Set:Count () return #self.notes end

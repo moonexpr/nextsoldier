@@ -27,15 +27,17 @@ How annotations compare with a class's own cost calculator, and when to use whic
 nav_notes.Annotator ():Drop ({ kind = "no_pass", pos = Vector (0, 0, 0), radius = 128, life = 30 })
 ```
 
-`nav_notes.FindAt (origin, audience, radius)`, which that entity's file also puts on this
-table, asks the map's set which annotations are at a point. `audience` is a bot (an entity,
-read as the annotator reads one), an audience as a filter reads it
-(`{ class, ent, player, team }`), or `nil` for every annotation held; `radius` defaults to
-`FIND_RADIUS`. It returns the annotations, nearest first.
+`nav_notes.FindAt (origin, radius)`, which that entity's file also puts on this table, asks
+the map's set which annotations are at a point, `radius` defaulting to `FIND_RADIUS`. It
+returns every annotation held there, nearest first, as found notes: iterate them with
+`for note in found do`, and narrow them with `found:Binding (audience)`, `audience` a bot (an
+entity, read as the annotator reads one) or an audience as a filter reads it
+(`{ class, ent, player, team }`), or `found:Where (keep)`. Each filter returns new found notes,
+so they chain, and leaves what it filtered whole.
 
 ```lua
 -- is anything keeping this bot out of where it stands?
-for _, note in ipairs (nav_notes.FindAt (bot:GetPos (), bot)) do
+for note in nav_notes.FindAt (bot:GetPos ()):Binding (bot) do
 	print (note.kind, note.name, note.reason)
 end
 ```
@@ -49,7 +51,7 @@ end
 | `AVOID_FACTOR` | `8`: an `avoid_pass`'s factor when it gives none |
 | `PREFER_FACTOR` | `8`: a `prefer_pass`'s factor when it gives none |
 | `FIND_RADIUS` | `32`: how far round a point `FindAt` looks when it is given no radius |
-| `New (ports)` | Makes an empty, enabled set. `ports` is `{ areasNear (pos, radius) → area ids, defaults = { avoid, prefer } }` |
+| `New (ports)` | Makes an empty, enabled set. `ports` is `{ areasNear (pos, radius) → area ids, audienceOf (bot) → audience?, defaults = { avoid, prefer } }`; `audienceOf` reads what `Binding` is handed, and with none `Binding` is handed an audience |
 
 | Method of the set | What |
 |---|---|
@@ -63,4 +65,12 @@ end
 | `set:Version ()` | A number that changes whenever the set does |
 | `set:Notes ()` | Its annotations, a list |
 | `set:BriefBot (who)` | What binds a bot: `{ version, closed, factors, must }` |
-| `set:FindAt (origin, who, radius)` | The annotations whose sphere (`pos`, `radius`) comes within `radius` (`FIND_RADIUS`) of `origin`, in three dimensions, nearest first; only those binding `who` when it is given (none in a disabled set), every one held when it is not. A fresh list |
+| `set:FindAt (origin, radius)` | The annotations whose sphere (`pos`, `radius`) comes within `radius` (`FIND_RADIUS`) of `origin`, in three dimensions, nearest first: every one held, as found notes |
+
+| Found notes | What |
+|---|---|
+| `for note in found do` | Each in order; a loop starts again from the first, and loops over the same found notes nest |
+| `found:Binding (audience)` | Those binding `audience` (read by the set's `audienceOf`); none in a disabled set, which binds no bot |
+| `found:Where (keep)` | Those `keep (note)` keeps |
+| `found:Count ()` | How many |
+| `found:List ()` | The annotations, a fresh list |
