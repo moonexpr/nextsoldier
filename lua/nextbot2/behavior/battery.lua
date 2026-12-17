@@ -10,33 +10,37 @@
 -- until it has recharged to `recovered`, so what it forces (slowing down, mustering, a brief
 -- retreat) ends once, not on and off at the line.
 --
---   New{ capacity, recharge, empty, recovered }   full; all in its own units (seconds for time)
---   battery:Level(now)          its charge now
---   battery:Fraction(now)       its charge as a share of its capacity, 0 to 1
---   battery:Draw(now, amount)   spends what it can of amount; what it spent
---   battery:Reward(now, amount) recharges by amount, up to its capacity
---   battery:Exhausted(now)      whether it is spent and not yet recovered
---
--- `now` may be nil, for a draw with no clock to hand (a casualty told without its time): it is
--- then the time it was last brought up to.
---
 -- Off by default (Enable): every battery then spends and recharges nothing and is never
 -- exhausted, so nothing it forces happens, at any level, while the work under it is proven
 -- live. Its costs and rewards stay where they are, calls that do nothing.
---
---   Enable(on), Enabled()       batteries on or off, for every battery at once
 local error, max, min, setmetatable, tostring = error, math.max, math.min, setmetatable, tostring
 module ("nextbot2.behavior.battery")
 
 -- Whether batteries do anything (the owner's call: off until what they drive is tested).
 local enabled = false
 
+--- Turns every battery on or off at once. While batteries are off, each spends and recharges
+--- nothing and is never exhausted.
+---@param on boolean True to turn them on; anything else turns them off.
+---@return nil
 function Enable (on) enabled = on == true end
+
+--- Whether batteries are on.
+---@return boolean on True while they are on.
 function Enabled () return enabled end
 
+--- A store of charge spent by effort and recovered by rest. It recharges with time up to its capacity,
+--- and every method brings it up to the time it is given first. Spent down to `empty`, it is
+--- exhausted, and it stays so until it has recharged to `recovered`.
+---@class nextbot2.behavior.battery.Battery
 local Battery = {}
 Battery.__index = Battery
 
+--- Makes a full battery. A spec that breaks `0 <= empty < recovered <= capacity` raises an error.
+---@param spec table The battery's measures, `{ capacity, recharge, empty, recovered }`, each in its own
+--- units: `capacity` (100 where it is left out), `recharge` per second (0), `empty`, the charge it
+--- is exhausted at (0), and `recovered`, the charge it recovers at (its capacity).
+---@return nextbot2.behavior.battery.Battery battery The battery, full.
 function New (spec)
 	local capacity = spec.capacity or 100
 	local empty = spec.empty or 0
@@ -58,7 +62,10 @@ function New (spec)
 		}, Battery)
 end
 
--- Brought up to now: recharged for the time since, and its exhaustion settled.
+--- Brings the battery up to a time: it recharges for the time since it was last brought up, and
+--- whether it is exhausted is settled.
+---@param now number|nil The time, in seconds, or nil for the time it was last brought up to.
+---@return nil
 function Battery:Settle (now)
 	now = now or self.at
 	if now == nil then return end
@@ -73,13 +80,23 @@ function Battery:Settle (now)
 	end
 end
 
+--- The battery's charge at a time.
+---@param now number|nil The time, in seconds, or nil for the time it was last brought up to.
+---@return number charge Its charge.
 function Battery:Level (now)
 	self:Settle (now)
 	return self.charge
 end
 
+--- The battery's charge at a time as a share of its capacity.
+---@param now number|nil The time, in seconds, or nil for the time it was last brought up to.
+---@return number share Its charge over its capacity, from 0 to 1.
 function Battery:Fraction (now) return self:Level (now) / self.capacity end
 
+--- Spends what the battery holds of an amount.
+---@param now number|nil The time, in seconds, or nil for the time it was last brought up to.
+---@param amount number|nil How much to spend; nil spends nothing.
+---@return number spent What it spent, 0 while batteries are off.
 function Battery:Draw (now, amount)
 	if not enabled then return 0 end
 	self:Settle (now)
@@ -89,6 +106,10 @@ function Battery:Draw (now, amount)
 	return spent
 end
 
+--- Recharges the battery by an amount, up to its capacity.
+---@param now number|nil The time, in seconds, or nil for the time it was last brought up to.
+---@param amount number|nil How much to recharge it by; nil recharges nothing.
+---@return nil
 function Battery:Reward (now, amount)
 	if not enabled then return end
 	self:Settle (now)
@@ -96,6 +117,9 @@ function Battery:Reward (now, amount)
 	self:Settle (now)
 end
 
+--- Whether the battery is spent and has not yet recovered.
+---@param now number|nil The time, in seconds, or nil for the time it was last brought up to.
+---@return boolean exhausted True while it is exhausted, and never while batteries are off.
 function Battery:Exhausted (now)
 	if not enabled then return false end
 	self:Settle (now)

@@ -15,42 +15,54 @@
 local band, ipairs, lower, min, pairs, sub = bit.band, ipairs, string.lower, math.min, pairs, string.sub
 module ("nextbot2.world.doors")
 
--- CBaseToggle's m_toggle_state
+--- A door's toggle state, as `CBaseToggle` keeps it in `m_toggle_state`.
 TS_AT_TOP, TS_AT_BOTTOM, TS_GOING_UP, TS_GOING_DOWN = 0, 1, 2, 3
 
+--- The team a door blocks when it blocks everyone.
 ANY = "any"
 
--- a door this thin, and at least this wide both ways, is a floor
+--- A door no thicker than `FLOOR_THICKNESS` and at least `FLOOR_WIDTH` wide both ways is a floor.
 FLOOR_THICKNESS, FLOOR_WIDTH = 16, 48
 
--- size: the door's brush, { x, y, z } extents.
+--- Whether a door's brush is a floor, flat and wide enough to walk on.
+---@param size table The brush's extents, as `{ x, y, z }`.
+---@return boolean floor True for a floor.
 function IsFloor (size)
 	return size.z <= FLOOR_THICKNESS and min (size.x, size.y) >= FLOOR_WIDTH
 end
 
--- func_door's spawnflags: Use Opens, NPCs Can't, Touch Opens
+--- The spawnflags of `func_door` that decide who opens it: "Use Opens", "NPCs Can't" and "Touch Opens".
 SF_USE_OPENS, SF_NO_NPCS, SF_TOUCH_OPENS = 256, 512, 1024
 
--- Whether a soldier opens the door by touching or using it.
+--- Whether a bot opens the door by touching or using it: its spawnflags open it to touch or to use,
+--- and do not bar NPCs.
+---@param spawnflags number The door's spawnflags.
+---@return boolean opens True where a bot opens it.
 function TouchOpens (spawnflags)
 	return band (spawnflags, SF_USE_OPENS + SF_TOUCH_OPENS) ~= 0 and band (spawnflags, SF_NO_NPCS) == 0
 end
 
+--- Whether a toggle state is shut or shutting (`TS_AT_BOTTOM` or `TS_GOING_DOWN`).
+---@param toggleState number The door's toggle state.
+---@return boolean closed True where the door is shut or shutting.
 function IsClosed (toggleState)
 	return toggleState == TS_AT_BOTTOM or toggleState == TS_GOING_DOWN
 end
 
--- Whether a door a soldier found shut (held up by it) is still to be
--- routed round: until it is seen open; a door with no toggle state (nil: a
--- prop door) as it was found.
+--- Whether a door a bot found shut, and was held up by, is still to be routed round. It is until it
+--- is seen open; a door with no toggle state stays as it was found.
+---@param toggleState? number The door's toggle state, or nil for a door with none (a prop door).
+---@return boolean shut True where routes still go round it.
 function StaysShut (toggleState)
 	return toggleState == nil or IsClosed (toggleState)
 end
 
--- door = { floor, closed, locked, touchOpens (TouchOpens), controlled (an
--- enabled trigger overlaps it), owner (the team its trigger's filter admits,
--- or nil) }. Returns the team the door blocks routes for (ANY for
--- everyone), or nil.
+--- The team a door blocks routes for. A floor blocks everyone while it is open; any other door blocks
+--- everyone while it is shut and locked, or shut with no trigger and no touch or use to open it.
+---@param door table The door, as `{ floor, closed, locked, touchOpens, controlled, owner }`: whether
+--- it is a floor, shut, locked and opened by touch or use (`TouchOpens`), whether an enabled trigger
+--- overlaps it, and the team its trigger's filter admits, or nil.
+---@return string|nil team `ANY` where it blocks everyone, or nil where it blocks no one.
 function BlockedTeam (door)
 	if door.floor then return not door.closed and ANY or nil end
 	if door.closed and door.locked then return ANY end
@@ -58,12 +70,18 @@ function BlockedTeam (door)
 	return nil
 end
 
--- Whether the door walls in setup's ground: shut, and no trigger opens it.
+--- Whether the door walls in the ground the attackers wander during setup: it is shut, and no trigger
+--- opens it.
+---@param door table The door, as `BlockedTeam` takes it.
+---@return boolean wall True where it walls the ground in.
 function IsWall (door)
 	return door.closed and not door.controlled
 end
 
--- blockedTeams: the teams an area's doors block (a list, or nil).
+--- Whether the teams an area's doors block include a team.
+---@param blockedTeams table|nil The teams the area's doors block, a list, or nil for none.
+---@param team number|string The team asked about.
+---@return boolean blocked True where the list holds `ANY` or the team.
 function Blocks (blockedTeams, team)
 	if not blockedTeams then return false end
 	for i = 1, #blockedTeams do
@@ -94,8 +112,11 @@ local function SameTeams (a, b)
 	return true
 end
 
--- The areas whose blocking differs between two blocked maps (area id ->
--- its blocked teams): id -> true.
+--- The nav areas whose blocking differs between two maps of blocked areas. Two lists of the same
+--- teams in another order are alike, and so are nil and an empty list.
+---@param before table The teams each area's doors blocked, by area id.
+---@param after table The teams each area's doors block now, by area id.
+---@return table changed The ids of the areas that differ, each mapped to true.
 function Changed (before, after)
 	local changed = {}
 	for id, teams in pairs (before) do
@@ -115,10 +136,7 @@ local OPENING =
 	unlock = true
 }
 
--- Whether a trigger with these outputs ({ name, target, input }, as
--- WS.ParseOutput gives them) opens the door named doorName: one of
--- them sends that door (by name or wildcard) Open, Toggle or Unlock. An
--- unnamed door ("") is one no output names.
+-- Outputs are read as WS.ParseOutput gives them ({ name, target, input }).
 -- Whether an output's target names the door: the same name, or a prefix of
 -- it ending in "*" (Source's wildcard: blue_spawn_door_1* is 1a and 1b).
 local function Names (target, name)
@@ -129,6 +147,11 @@ local function Names (target, name)
 	return target == name
 end
 
+--- Whether a trigger's outputs open the door with this name: one of them sends it `Open`, `Toggle` or
+--- `Unlock`. A target names the door by its name or by a prefix ending in Source's wildcard, `*`.
+---@param outputs table The trigger's outputs, a list of `{ target, input }`.
+---@param doorName string The door's name; an unnamed door, the empty string, is opened by no output.
+---@return boolean opens True where an output opens the door.
 function Opens (outputs, doorName)
 	if doorName == "" then return false end
 	local name = lower (doorName)

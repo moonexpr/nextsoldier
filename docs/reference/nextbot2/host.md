@@ -12,24 +12,19 @@ which calls this module's `Install` and keeps the soldier's part too. With this 
 default host is already installed by the time your code runs; see
 [The host a gamemode installs](../getting-started/host.md) for the walkthrough.
 
+The contract of each export (its description, parameters and returns) is written in the source
+beside the code, and the site fills it in under each section. Read on GitHub, this page holds
+only the overview and the examples.
+
 <!-- reference: module nextbot2.host lua/nextbot2/host.lua -->
 
 ## `nextbot2.host.NEXTBOT`
 
-The port a host is held to: a `core.port` (foundation's interface type) naming the six
-methods every host answers. Each is called as a method of the host.
+<!-- reference: entry nextbot2.host.NEXTBOT -->
 
-| Method | Returns | What it is for |
-|---|---|---|
-| `Movement ()` | `stepHeight`, `jumpHeight` (numbers, units) | How a body steps and jumps |
-| `PathClearance (bot)` | a [hull's clearance](locomotion.md#nextbot2locomotionclearance), or `nil` | What a path is priced by: an area or opening the hull does not fit is not walked. `nil`: every one fits |
-| `PathDebug ()` | an object with `NewCostRecorder ()` and `NewPathReport (report)` | What records a watched path search. `nextbot2.debug.model` is NextBot2's own, for a host that shows the `nb2_*` debug layer |
-| `Marksmanship ()` | `{ track = { alpha, beta, gamma }, pan = { frequency, damping, pursuit } }` | `track`: how a bot's eyes read where an enemy is going. `pan`: how a bot player's hand pans its aim onto it |
-| `SolidMask ()` | a contents mask | What a body collides with on this map, player clips or not |
-| `TeamOf (ent)` | a team number | The team `ent` fights for. A vision that is hostile by teams treats different game teams as enemies |
-
-As a port it also has foundation's own methods; the one you are likely to use is
-`NEXTBOT:Methods ()`, the list of names above.
+Its methods are listed under [The host's methods](#the-hosts-methods). As a port it also has
+foundation's own methods; the one most often wanted is `NEXTBOT:Methods ()`, the list of the
+names a host answers.
 
 ```lua
 for _, method in ipairs (nextbot2.host.NEXTBOT:Methods ()) do print (method) end
@@ -37,15 +32,9 @@ for _, method in ipairs (nextbot2.host.NEXTBOT:Methods ()) do print (method) end
 
 ## `nextbot2.host.Install (host)`
 
-Installs `host` as the current host.
+<!-- reference: entry nextbot2.host.Install -->
 
-| Parameter | Type | |
-|---|---|---|
-| `host` | table | Answers every method of `NEXTBOT` |
-
-**Returns** the host.
-
-**Errors** when `host` lacks a method, naming each one missing.
+A host that changes one answer of the current host reads the rest through it:
 
 ```lua
 local Host = setmetatable ({}, { __index = nextbot2.host.current })
@@ -60,15 +49,24 @@ read once as a bot spawns (its solid mask) keep the value they had then.
 
 ## The installed host: `nextbot2.host.current`
 
-After `Install`, the host is the module's field `current`. It is `nil` until a host is
-installed; with this addon the autorun installs the default before any gamemode file runs.
+<!-- reference: entry nextbot2.host.current -->
+
+With this addon the autorun installs the default before any gamemode file runs.
 
 ```lua
 local stepHeight, jumpHeight = nextbot2.host.current:Movement ()
 local team = nextbot2.host.current:TeamOf (ent)
 ```
 
-## Notes
+## The host's methods
+
+<!-- reference: port nextbot2.host.NEXTBOT lua/nextbot2/host.lua -->
+
+Each is called as a method of the host.
+
+<!-- reference: rest nextbot2.host.NEXTBOT -->
+
+### Notes
 
 - `PathDebug ()`'s object is also read for `MoveOfSegment (segmentType)` and
   `SOURCE_ENGINE` when a bot player's watched path search is reported
