@@ -101,7 +101,8 @@ impl Significance {
 pub struct LookRequest<'a> {
     pub point: Point,
     pub priority: Priority,
-    pub reason: Option<&'a str>,
+    /// Its bytes as they were given: a Lua string, which need not be text.
+    pub reason: Option<&'a [u8]>,
 }
 
 #[derive(Clone, Debug)]
@@ -111,7 +112,7 @@ struct Request {
     priority: i32,
     until: f64,
     since: f64,
-    reason: Option<Box<str>>,
+    reason: Option<Box<[u8]>>,
 }
 
 /// A bot's attention: its live requests and the one it looks at.
@@ -128,7 +129,8 @@ impl Attention {
 
     /// Asks the head to look at `point` (what `key` is) for `lifetime` from
     /// `now`, at `priority`: a key asked again takes its new point, priority
-    /// and lifetime, and keeps how long it has been waiting.
+    /// and lifetime, and keeps how long it has been waiting; one whose lifetime was over
+    /// starts anew.
     pub fn track(&mut self, now: f64, key: u32, point: Point, priority: i32, lifetime: Lifetime) {
         self.ask(now, key, point, priority, now + lifetime.0, None);
     }
@@ -142,7 +144,7 @@ impl Attention {
         key: u32,
         point: Point,
         significance: Significance,
-        reason: Option<&str>,
+        reason: Option<&[u8]>,
     ) {
         self.ask(
             now,
@@ -166,7 +168,7 @@ impl Attention {
     }
 
     /// How long the head has been aware of what `key` is, since it was first attended to
-    /// or tracked; None when unaware.
+    /// or tracked with no lapse since; None when unaware.
     pub fn aware_for(&self, now: f64, key: u32) -> Option<f64> {
         self.requests
             .iter()
@@ -187,6 +189,8 @@ impl Attention {
     }
 
     /// A request made or renewed: a key asked again takes all but how long it has waited.
+    /// One whose lifetime was over is gone, looked at since or not: asked again it starts
+    /// anew, its wait from `now` and the head no longer its own.
     fn ask(
         &mut self,
         now: f64,
@@ -194,8 +198,15 @@ impl Attention {
         point: Point,
         priority: i32,
         until: f64,
-        reason: Option<Box<str>>,
+        reason: Option<Box<[u8]>>,
     ) {
+        if self
+            .requests
+            .iter()
+            .any(|request| request.key == key && now >= request.until)
+        {
+            self.forget(key);
+        }
         match self.requests.iter_mut().find(|request| request.key == key) {
             Some(request) => {
                 request.point = point;
@@ -394,7 +405,13 @@ mod tests {
     fn test_attend_to_is_aware_from_then_until_disregarded() {
         let mut attention = Attention::new();
         assert!(!attention.is_aware_of(0.0, FRIEND));
-        attention.attend_to(2.0, FRIEND, THERE, Significance::Interesting, Some("seen"));
+        attention.attend_to(
+            2.0,
+            FRIEND,
+            THERE,
+            Significance::Interesting,
+            Some(b"seen".as_slice()),
+        );
         assert!(attention.is_aware_of(2.0, FRIEND));
         assert!(!attention.is_aware_of(2.0, STRANGER));
         assert_eq!(attention.aware_for(5.5, FRIEND), Some(3.5));
@@ -435,12 +452,55 @@ mod tests {
             None,
             "its lifetime over, looked at since or not"
         );
-        attention.attend_to(6.0, THREAT, HERE, Significance::Compelling, Some("heard"));
+        attention.attend_to(
+            6.0,
+            THREAT,
+            HERE,
+            Significance::Compelling,
+            Some(b"heard".as_slice()),
+        );
         attention.track(7.0, THREAT, HERE, BORING, seconds(1.0));
         assert!(
             !attention.is_aware_of(8.0, THREAT),
             "tracked again, it takes track's lifetime"
         );
+    }
+
+    #[test]
+    fn test_aware_for_awareness_that_lapsed_starts_again() {
+        for focused_between in [false, true] {
+            let mut attention = Attention::new();
+            attention.track(0.0, FRIEND, HERE, BORING, seconds(1.0));
+            if focused_between {
+                attention.focus(3.0);
+            }
+            attention.attend_to(5.0, FRIEND, HERE, Significance::Boring, None);
+            assert_eq!(attention.aware_for(6.0, FRIEND), Some(1.0));
+        }
+    }
+
+    #[test]
+    fn test_focus_a_lapsed_focus_asked_again_waits_its_turn() {
+        for focused_between in [false, true] {
+            let mut attention = Attention::new();
+            attention.track(0.0, FRIEND, HERE, BORING, seconds(1.0));
+            assert_eq!(key(&mut attention, 0.0), Some(FRIEND));
+            attention.track(0.0, STRANGER, HERE, BORING, seconds(10.0));
+            if focused_between {
+                attention.focus(3.0);
+            }
+            attention.track(5.0, FRIEND, HERE, BORING, seconds(1.0));
+            assert_eq!(key(&mut attention, 5.0), Some(STRANGER));
+        }
+    }
+
+    #[test]
+    fn test_look_request_a_reason_is_kept_byte_for_byte() {
+        let reason: &[u8] = b"a\xffb\0c";
+        let mut attention = Attention::new();
+        attention.attend_to(0.0, FRIEND, HERE, Significance::Boring, Some(reason));
+        let request = attention.look_request(0.0).expect("attended to");
+        assert_eq!(request.reason, Some(reason));
     }
 
     #[test]
@@ -454,13 +514,13 @@ mod tests {
         let mut attention = Attention::new();
         assert_eq!(attention.look_request(0.0), None);
         for (significance, priority) in handed {
-            attention.attend_to(0.0, FRIEND, THERE, significance, Some("why"));
+            attention.attend_to(0.0, FRIEND, THERE, significance, Some(b"why".as_slice()));
             assert_eq!(
                 attention.look_request(0.0),
                 Some(LookRequest {
                     point: THERE,
                     priority,
-                    reason: Some("why"),
+                    reason: Some(b"why".as_slice()),
                 })
             );
         }
@@ -469,16 +529,22 @@ mod tests {
     #[test]
     fn test_look_request_ranks_as_focus_does() {
         let mut attention = Attention::new();
-        attention.attend_to(0.0, FRIEND, HERE, Significance::Interesting, Some("friend"));
+        attention.attend_to(
+            0.0,
+            FRIEND,
+            HERE,
+            Significance::Interesting,
+            Some(b"friend".as_slice()),
+        );
         attention.attend_to(
             0.0,
             THREAT,
             THERE,
             Significance::Irresistible,
-            Some("threat"),
+            Some(b"threat".as_slice()),
         );
         let request = attention.look_request(0.0).expect("two things attended to");
-        assert_eq!(request.reason, Some("threat"));
+        assert_eq!(request.reason, Some(b"threat".as_slice()));
         assert_eq!(key(&mut attention, 0.0), Some(THREAT), "one ranking");
         attention.disregard(THREAT);
         let request = attention

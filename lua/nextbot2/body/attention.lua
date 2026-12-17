@@ -71,9 +71,15 @@ local function CheckPoint (x, y, z)
 	CheckNumber (z, "z", CALLER + 1)
 end
 
--- A request made or renewed: a key asked again takes all but how long it has waited.
+-- A request made or renewed: a key asked again takes all but how long it has waited. One
+-- whose lifetime was over is gone, looked at since or not: asked again it starts anew, its
+-- wait from now and the head no longer its own.
 local function AskRequest (self, now, key, x, y, z, priority, expires, reason)
 	local request = self.requests [key]
+	if request and now >= request.until_ then
+		request = nil
+		if self.focus == key then self.focus = nil end
+	end
 	if not request then
 		request = { key = key, since = now }
 		self.requests [key] = request
@@ -110,7 +116,8 @@ local function PickFocus (self, now)
 end
 
 --- Asks the head to look at a point for a time. A key asked again takes its new point,
---- priority and lifetime, loses its reason, and keeps how long it has waited.
+--- priority and lifetime, loses its reason, and keeps how long it has waited; one whose
+--- lifetime was over starts anew.
 ---@param now number The time, in seconds.
 ---@param key number What is looked at, a whole number from 0 (an entity's index).
 ---@param x number The point's x.
@@ -165,7 +172,7 @@ end
 ---@param y number The point's y.
 ---@param z number The point's z.
 ---@param significance number One of `SIGNIFICANCE`.
----@param reason? string Why, which `LookRequest` hands on.
+---@param reason? string Why, which `LookRequest` hands on byte for byte.
 ---@return nil
 function Attention:AttendTo (now, key, x, y, z, significance, reason)
 	CheckNumber (now, "now")
@@ -200,7 +207,7 @@ end
 --- How long the head has been aware of a thing.
 ---@param now number The time, in seconds.
 ---@param key number What is asked about.
----@return number? seconds Since it was first attended to or tracked, or nil when unaware.
+---@return number? seconds Since it was first attended to or tracked, with no lapse since; nil when unaware.
 function Attention:AwareFor (now, key)
 	CheckNumber (now, "now")
 	local request = FindRequest (self, now, CheckKey (key))

@@ -79,7 +79,8 @@ unsafe extern "C-unwind" fn new(l: L) -> c_int {
 /// attention:Track(now, key, x, y, z, priority, seconds)
 ///
 /// Asks the head to look at a point for a time. A key asked again takes its new point,
-/// priority and lifetime, loses its reason, and keeps how long it has waited.
+/// priority and lifetime, loses its reason, and keeps how long it has waited; one whose
+/// lifetime was over starts anew.
 ///
 /// @param now number The time, in seconds.
 /// @param key number What is looked at, a whole number from 0 (an entity's index).
@@ -161,7 +162,7 @@ unsafe extern "C-unwind" fn focus(l: L) -> c_int {
 /// @param y number The point's y.
 /// @param z number The point's z.
 /// @param significance number One of `SIGNIFICANCE`.
-/// @param reason? string Why, which `LookRequest` hands on.
+/// @param reason? string Why, which `LookRequest` hands on byte for byte.
 /// @return nil
 unsafe extern "C-unwind" fn attend_to(l: L) -> c_int {
     let now = number(l, 2, "now");
@@ -175,17 +176,13 @@ unsafe extern "C-unwind" fn attend_to(l: L) -> c_int {
         );
     };
     let reason = match (api().type_of)(l, 8) {
-        TSTRING => string_at(l, 8).map(|text| String::from_utf8_lossy(text).into_owned()),
+        TSTRING => string_at(l, 8),
         kind if kind <= TNIL => None,
         _ => raise_where(l, "attention: a reason is a string".into()),
     };
-    userdata::check::<AttentionData>(l, 1).model.attend_to(
-        now,
-        key,
-        point,
-        significance,
-        reason.as_deref(),
-    );
+    userdata::check::<AttentionData>(l, 1)
+        .model
+        .attend_to(now, key, point, significance, reason);
     0
 }
 
@@ -225,7 +222,7 @@ unsafe extern "C-unwind" fn is_aware_of(l: L) -> c_int {
 ///
 /// @param now number The time, in seconds.
 /// @param key number What is asked about.
-/// @return number? seconds Since it was first attended to or tracked, or nil when unaware.
+/// @return number? seconds Since it was first attended to or tracked, with no lapse since; nil when unaware.
 unsafe extern "C-unwind" fn aware_for(l: L) -> c_int {
     let now = number(l, 2, "now");
     let key = key_at(l, 3);
@@ -263,7 +260,7 @@ unsafe extern "C-unwind" fn look_request(l: L) -> c_int {
     }
     push_str(l, request.priority.name());
     match request.reason {
-        Some(reason) => push_str(l, reason),
+        Some(reason) => l.pushlstring(reason.as_ptr().cast(), reason.len()),
         None => (api.pushnil)(l),
     }
     5

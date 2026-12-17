@@ -34,13 +34,13 @@ lets it go. Both kinds of request are one awareness, ranked together.
 
 | Method of an attention | What |
 |---|---|
-| `attention:Track (now, key, x, y, z, priority, seconds)` | Asks for a point to be looked at. `key` is a whole number from 0 (an entity's index), `priority` a whole number, `seconds` more than 0. Asking a key again updates its point, priority and lifetime, and drops its reason |
+| `attention:Track (now, key, x, y, z, priority, seconds)` | Asks for a point to be looked at. `key` is a whole number from 0 (an entity's index), `priority` a whole number, `seconds` more than 0. Asking a key again updates its point, priority and lifetime, and drops its reason. A key whose lifetime was over starts anew |
 | `attention:Forget (key)` | Drops a request at once, tracked or attended to |
 | `attention:Focus (now)` | Returns `key, x, y, z` of what the head looks at now, or nothing |
 | `attention:AttendTo (now, key, x, y, z, significance, reason)` | Makes the head aware of a thing until it is disregarded. `significance` is one of `SIGNIFICANCE`; `reason` is an optional string. Attending to a key again moves its point and keeps how long the head has been aware of it |
 | `attention:Disregard (key)` | Lets go of a thing the head attended to, at once |
 | `attention:IsAwareOf (now, key)` | Whether the head is aware of a thing: attended to and not disregarded, or tracked with its lifetime not over |
-| `attention:AwareFor (now, key)` | Seconds since the thing was first attended to or tracked, or `nil` when the head is unaware of it |
+| `attention:AwareFor (now, key)` | Seconds since the thing was first attended to or tracked, with no lapse since, or `nil` when the head is unaware of it |
 | `attention:LookRequest (now)` | Returns `x, y, z, priority, reason` of the focus as the head's arbiter takes it, or nothing. `priority` is one of look's own names: `BORING`, `INTERESTING`, `IMPORTANT` or `CRITICAL`. `reason` is `nil` for a tracked request |
 
 Attention ranks and turns nothing. The head has one arbiter, the binary's `nb_body::look`;
