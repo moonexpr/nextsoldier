@@ -766,6 +766,20 @@ class ExamplesTest(unittest.TestCase):
         verdict = self.verdict("y = = 2\nnextbot2.doors.Shut (1, 2, 3)\n", fence="text")
         self.assertEqual((verdict.problems, verdict.blocks), ((), 0))
 
+    def test_a_fence_whose_first_word_is_lua_in_any_case_or_with_attributes_is_checked(self):
+        for fence in ("Lua", "LUA", 'lua title="x"', 'lua hl_lines="2"', ' lua linenums="1"'):
+            with self.subTest(fence=fence):
+                verdict = self.verdict("nextbot2.doors.Open (door, 9)\n", fence=fence)
+                self.assertEqual(([problem.render() for problem in verdict.problems], verdict.blocks),
+                                 (["docs/reference/guide.md:6: `nextbot2.doors.Open` is called with 2 arguments; "
+                                   "it takes 1"], 1))
+
+    def test_a_fence_whose_first_word_only_begins_with_lua_is_skipped(self):
+        for fence in ("luajit", "lua-console", 'text title="lua"'):
+            with self.subTest(fence=fence):
+                verdict = self.verdict("y = = 2\n", fence=fence)
+                self.assertEqual((verdict.problems, verdict.blocks), ((), 0))
+
     def test_a_method_call_on_an_untyped_receiver_is_counted_not_failed(self):
         verdict = self.verdict("me:Hop (1, 2, 3)\nself.loco:Approach (pos)\n")
         self.assertEqual((verdict.problems, verdict.untyped), ((), 2))

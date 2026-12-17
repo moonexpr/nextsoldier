@@ -91,7 +91,7 @@ KINDS = {"module": 2, "methods": 2, "rust": 3, "rust-fn": 2, "handle": 2, "port"
 FILLS = ("entry", "rest")
 QUOTE = "quote"
 FENCE = re.compile(r"^(\s*)```")
-LUA_FENCE = re.compile(r"^\s*```\s*lua\s*$")
+LUA_FENCE = re.compile(r"^\s*```\s*lua(\s|$)", re.IGNORECASE)  # its first word is lua; attributes may follow
 
 COMMENT_LINE = re.compile(r"^\s*--\s?(.*)$")
 MARKER = re.compile(r"^<!--\s*reference:\s*(.*?)\s*-->\s*$")
