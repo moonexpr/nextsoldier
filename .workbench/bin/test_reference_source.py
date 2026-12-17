@@ -1,0 +1,658 @@
+#!/usr/bin/env python3
+"""Tests of reference_source.py: each kind of the annotation grammar read into a Contract, each malformed tag refused."""
+import tempfile
+import unittest
+from dataclasses import FrozenInstanceError
+from pathlib import Path
+
+import reference_source as rs
+from reference_source import Kind, Parameter, Return, Visibility
+
+LUA_DOORS = '''\
+-- A fixture module.
+local Port = core.port
+Stray = 1
+module ("fixture.doors")
+
+--- Whether a door's brush is a floor. It reads no entity.
+---@param size table The brush's extents, as `{ x, y, z }`.
+---@param slack? number How far off flat it may be,
+--- in units.
+---@return boolean floor True for a brush flat and wide enough to walk on.
+-- CBaseDoor::Blocked reads the same extents.
+function IsFloor (size, slack)
+	return true
+end
+
+--- Opens it.
+---@param door Entity The door.
+---@return nil
+function Open (door) end
+
+-- A note of the implementation, which is no contract.
+function Legacy (a, ...) end
+
+-------------------------------------------------------------------------------
+function Divided () end
+
+--- A door's toggle state, as `CBaseToggle` keeps it.
+TS_AT_TOP, TS_AT_BOTTOM = 0, 1
+TS_GOING_UP = 2
+NAME = "door"
+
+OPEN = true
+
+--- How long a door waits, in seconds.
+---@type number
+WAIT = 2 * TICK
+
+Bare = { 1, 2 }
+_Hidden = 3
+
+--- What a door needs of the mode hosting it.
+---@class fixture.doors.HOST
+---@field Movement fun(self, ent: Entity, fast?: boolean): table The movement measures of a body.
+---@field TeamOf fun(self, ent: Entity): number
+HOST = Port.New ("Door host", { "Movement", "TeamOf", "SolidMask" })
+
+METHODS =
+{
+	"Aim", -- a note
+	"Scope"
+}
+WIDE = Port.New ("Wide port",
+	METHODS)
+
+--- A store of charge spent by effort and recovered by rest.
+---@class fixture.doors.Battery
+---@field capacity number The most it holds.
+local Battery = {}
+
+--- The charge it holds now.
+---@param now number The time, in seconds.
+---@return number level
+function Battery:Level (now)
+	local t = {}
+	function t:Inner () end
+	return 1
+end
+
+Battery.FULL = 1
+
+--- A new battery.
+---@param capacity number The most it holds.
+---@return fixture.doors.Battery battery
+function NewBattery (capacity) end
+
+--- Stands by a door until it opens. Answers `ShouldHurry` and `OnStuck`.
+---@class fixture.doors.WaitForDoor : Action
+WaitForDoor = Action.Extend ("WaitForDoor", "Legs")
+Plain = Action.Extend ("Plain")
+
+function WaitForDoor:Update (me) end
+'''
+
+LUA_ENTITY = '''\
+--- A NextBot on the binary's engine.
+---@class base_fixture : base_nextbot
+
+ENT.Base = "base_nextbot"
+
+--- The action its behaviour begins with.
+ENT.Behavior = "NextBot2"
+
+--- Commands a jump to a point.
+---@param p Vector Where it lands.
+---@return boolean hopped Whether it left the ground.
+function ENT:Hop (p)
+end
+
+function ENT:_Private () end
+'''
+
+LUA_BOT = '''\
+--- Commands a jump to a point.
+---@param me Player The bot player.
+---@param p Vector Where it lands.
+---@return boolean hopped
+function BOT:Hop (me, p) end
+'''
+
+LUA_CONSOLE = '''\
+local PATH_BUDGET = CreateConVar ("nb2_budget_ms", tostring (BUDGET * 1000), FCVAR_ARCHIVE,
+	"What the searches may spend together in one tick, in ms (0: no limit)",
+	0, 1000)
+local LINKS = CreateConVar("nb2_links", "400", { FCVAR_ARCHIVE }, "The most links a search prices", 0)
+local SMOOTH = CreateClientConVar("nb2_smooth", "1", true, false,
+	"Draw bots moving every frame, " .. "a little behind")
+CreateConVar ("nb2_quiet", "0")
+concommand.Add ("nb2_reload", function (ply)
+	if not Admin (ply) then return end
+	Tell (ply, "reloaded (all)")
+end, nil, "Read the rules again")
+concommand.Add ("nb2_print", function (ply) end)
+concommand.Add (name, f)
+local COMMANDS = {}
+
+--- Adds a walker to the game.
+function COMMANDS.nb2_walker_add (ply, args, tell)
+end
+
+COMMANDS.nb2_select = function (self, ply) end
+'''
+
+RUST_BINDING = '''\
+const OTHER: &[(&CStr, CFunction)] = &[
+    (c"Nope", nope),
+];
+
+const FUNCTIONS: &[(&CStr, CFunction)] = &[
+    (c"Look", look_config),
+    (c"Pace", pace),
+    (
+        c"Actor",
+        crate::nb_player::actors_bind::actor,
+    ),
+    #[cfg(feature = "probe")]
+    (c"Bare", bare),
+];
+
+/// engine.Look(bot, config[, now]): where a bot's head turns.
+/// It keeps the config until the next call.
+/// @param bot NextBot The bot.
+/// @param config table The sources and rates,
+/// as the look model reads them.
+/// @param now? number The time, in seconds.
+/// @return boolean ok Whether the bot has a body.
+#[inline]
+pub(crate) unsafe extern "C-unwind" fn look_config(l: L) -> c_int {
+    0
+}
+
+/// engine.Pace(soldier): its main tree runs when engine.Update says.
+pub(crate) unsafe extern "C-unwind" fn pace(l: L) -> c_int {
+    0
+}
+
+/// engine.Query(bot, name, ...) -> any The first answer from the innermost action out.
+unsafe extern "C-unwind" fn query(l: L) -> c_int {
+    0
+}
+
+/// Reads a config off the stack, which is no Lua call.
+fn config_at(l: L) -> Config {
+}
+
+unsafe extern "C-unwind" fn bare(l: L) -> c_int {
+    0
+}
+
+body_value!(
+    body_activity,
+    BODY_ACTIVITY,
+    i32,
+    push_int,
+    "body:GetActivity() -> number"
+);
+'''
+
+RUST_ACTORS = '''\
+/// engine.Actor(ply, kind) -> table
+/// @param ply Player The bot player.
+/// @param kind string Which of its components.
+pub(crate) unsafe extern "C-unwind" fn actor(l: L) -> c_int {
+    0
+}
+'''
+
+
+def read_doors():
+    return rs.read_lua_source("lua/fixture/doors.lua", LUA_DOORS)
+
+
+class ModuleFunctionTest(unittest.TestCase):
+    def test_a_function_is_read_with_its_description_parameters_and_returns(self):
+        source = read_doors()
+        self.assertEqual(source.module, "fixture.doors")
+        floor = source.find_contract("IsFloor")
+        self.assertEqual(floor.kind, Kind.FUNCTION)
+        self.assertEqual(floor.description, "Whether a door's brush is a floor. It reads no entity.")
+        self.assertEqual(floor.summary, "Whether a door's brush is a floor.")
+        self.assertEqual(floor.signature, "IsFloor (size, slack)")
+        self.assertEqual(floor.arguments, ("size", "slack"))
+        self.assertEqual(floor.parameters, (
+            Parameter("size", "table", "The brush's extents, as `{ x, y, z }`.", False),
+            Parameter("slack", "number", "How far off flat it may be, in units.", True),
+        ))
+        self.assertEqual(floor.returns, (Return("boolean", "floor", "True for a brush flat and wide enough to walk on."),))
+        self.assertEqual((floor.file, floor.line), ("lua/fixture/doors.lua", 12))
+        self.assertEqual(floor.visibility, Visibility.PUBLIC)
+
+    def test_a_return_of_nil_is_a_return(self):
+        self.assertEqual(read_doors().find_contract("Open").returns, (Return("nil", "", ""),))
+
+    def test_a_plain_comment_is_no_contract(self):
+        source = read_doors()
+        legacy = source.find_contract("Legacy")
+        self.assertEqual((legacy.description, legacy.parameters, legacy.returns), ("", (), ()))
+        self.assertEqual(legacy.arguments, ("a", "..."))
+        self.assertEqual(source.find_contract("Divided").description, "")
+
+    def test_what_precedes_the_module_line_is_no_export(self):
+        self.assertIsNone(read_doors().find_contract("Stray"))
+
+    def test_a_contract_is_immutable(self):
+        with self.assertRaises(FrozenInstanceError):
+            read_doors().find_contract("IsFloor").name = "Other"
+
+
+class ConstantTest(unittest.TestCase):
+    def test_a_run_shares_one_description_and_each_has_its_own_value(self):
+        source = read_doors()
+        read = [(c.name, c.kind, c.value, c.type, c.description) for c in map(source.find_contract, ("TS_AT_TOP", "TS_AT_BOTTOM", "TS_GOING_UP", "NAME"))]
+        shared = "A door's toggle state, as `CBaseToggle` keeps it."
+        self.assertEqual(read, [
+            ("TS_AT_TOP", Kind.CONSTANT, "0", "number", shared),
+            ("TS_AT_BOTTOM", Kind.CONSTANT, "1", "number", shared),
+            ("TS_GOING_UP", Kind.CONSTANT, "2", "number", shared),
+            ("NAME", Kind.CONSTANT, '"door"', "string", shared),
+        ])
+
+    def test_a_run_ends_at_a_blank_line(self):
+        opened = read_doors().find_contract("OPEN")
+        self.assertEqual((opened.description, opened.value, opened.type), ("", "true", "boolean"))
+
+    def test_an_expression_has_no_value_and_takes_its_type_from_the_tag(self):
+        wait = read_doors().find_contract("WAIT")
+        self.assertEqual((wait.value, wait.type, wait.description), (None, "number", "How long a door waits, in seconds."))
+        bare = read_doors().find_contract("Bare")
+        self.assertEqual((bare.value, bare.type), (None, ""))
+
+    def test_an_underscored_name_is_private(self):
+        self.assertEqual(read_doors().find_contract("_Hidden").visibility, Visibility.PRIVATE)
+
+
+class EntityTest(unittest.TestCase):
+    def test_methods_and_fields_of_ent_with_self_implied(self):
+        source = rs.read_lua_source("lua/entities/base_fixture/shared.lua", LUA_ENTITY)
+        self.assertEqual(source.module, "")
+        hop = source.find_contract("ENT.Hop")
+        self.assertEqual((hop.kind, hop.owner, hop.receiver, hop.signature), (Kind.METHOD, "ENT", True, "ENT:Hop (p)"))
+        self.assertEqual(hop.arguments, ("p",))
+        self.assertEqual(hop.parameters, (Parameter("p", "Vector", "Where it lands.", False),))
+        self.assertEqual(hop.returns, (Return("boolean", "hopped", "Whether it left the ground."),))
+        behavior = source.find_contract("ENT.Behavior")
+        self.assertEqual((behavior.kind, behavior.owner, behavior.value, behavior.type, behavior.description),
+                         (Kind.FIELD, "ENT", '"NextBot2"', "string", "The action its behaviour begins with."))
+        self.assertEqual([c.name for c in source.list_members("ENT")], ["ENT.Base", "ENT.Behavior", "ENT.Hop", "ENT._Private"])
+        self.assertEqual(source.find_contract("ENT._Private").visibility, Visibility.PRIVATE)
+
+    def test_the_class_is_declared_once_standing_alone(self):
+        source = rs.read_lua_source("lua/entities/base_fixture/shared.lua", LUA_ENTITY)
+        declared = source.find_class("base_fixture")
+        self.assertEqual((declared.kind, declared.parent, declared.table, declared.description, declared.line),
+                         (Kind.CLASS, "base_nextbot", "", "A NextBot on the binary's engine.", 2))
+        self.assertEqual(source.find_contract("ENT.Base").description, "")
+
+
+class BotTest(unittest.TestCase):
+    def test_a_bot_method_names_me_first(self):
+        hop = rs.read_lua_source("lua/nextbots/fixture.lua", LUA_BOT).find_contract("BOT.Hop")
+        self.assertEqual((hop.kind, hop.owner, hop.arguments), (Kind.METHOD, "BOT", ("me", "p")))
+        self.assertEqual(hop.parameters[0], Parameter("me", "Player", "The bot player.", False))
+        self.assertEqual([p.name for p in hop.parameters], ["me", "p"])
+
+
+class PortTest(unittest.TestCase):
+    def test_a_port_has_the_names_its_code_lists_and_a_field_for_each_tag(self):
+        source = read_doors()
+        port = source.find_class("fixture.doors.HOST")
+        self.assertEqual((port.kind, port.table, port.line), (Kind.PORT, "HOST", 45))
+        self.assertEqual(port.description, "What a door needs of the mode hosting it.")
+        self.assertEqual(port.listed, ("Movement", "TeamOf", "SolidMask"))
+        self.assertEqual([field.name for field in port.fields], ["Movement", "TeamOf"])
+        movement = port.fields[0]
+        self.assertEqual((movement.kind, movement.owner, movement.receiver, movement.line), (Kind.METHOD, "fixture.doors.HOST", True, 43))
+        self.assertEqual(movement.arguments, ("ent", "fast"))
+        self.assertEqual(movement.parameters, (Parameter("ent", "Entity", "", False), Parameter("fast", "boolean", "", True)))
+        self.assertEqual(movement.returns, (Return("table", "", ""),))
+        self.assertEqual(movement.description, "The movement measures of a body.")
+        self.assertEqual(source.find_contract("HOST").description, "What a door needs of the mode hosting it.")
+
+    def test_a_port_without_a_class_is_still_a_port_and_its_list_may_be_a_table_of_the_file(self):
+        port = read_doors().find_class("WIDE")
+        self.assertEqual((port.kind, port.description, port.fields, port.listed), (Kind.PORT, "", (), ("Aim", "Scope")))
+
+
+class ReturnedObjectTest(unittest.TestCase):
+    def test_a_class_above_a_table_with_its_methods(self):
+        source = read_doors()
+        battery = source.find_class("fixture.doors.Battery")
+        self.assertEqual((battery.kind, battery.table, battery.listed), (Kind.CLASS, "Battery", None))
+        self.assertEqual(battery.description, "A store of charge spent by effort and recovered by rest.")
+        capacity = battery.fields[0]
+        self.assertEqual((capacity.name, capacity.kind, capacity.type, capacity.description), ("capacity", Kind.FIELD, "number", "The most it holds."))
+        self.assertEqual([c.name for c in source.list_members("Battery")], ["Battery.Level", "Battery.FULL"])
+        level = source.find_contract("Battery.Level")
+        self.assertEqual((level.kind, level.description, level.receiver), (Kind.METHOD, "The charge it holds now.", True))
+        self.assertEqual(level.parameters, (Parameter("now", "number", "The time, in seconds.", False),))
+        self.assertEqual(level.returns, (Return("number", "level", ""),))
+
+    def test_the_export_returning_it_names_the_class(self):
+        self.assertEqual(read_doors().find_contract("NewBattery").returns[0].type, "fixture.doors.Battery")
+
+    def test_a_definition_inside_another_body_is_nested(self):
+        inner = read_doors().find_contract("t.Inner")
+        self.assertEqual((inner.visibility, inner.owner), (Visibility.NESTED, "t"))
+
+
+class ActionTest(unittest.TestCase):
+    def test_an_action_is_one_class_at_its_extend_line(self):
+        source = read_doors()
+        action = source.find_class("fixture.doors.WaitForDoor")
+        self.assertEqual((action.kind, action.table, action.registered, action.base, action.parent),
+                         (Kind.ACTION, "WaitForDoor", "WaitForDoor", "Legs", "Action"))
+        self.assertEqual(action.description, "Stands by a door until it opens. Answers `ShouldHurry` and `OnStuck`.")
+        self.assertEqual(action.summary, "Stands by a door until it opens.")
+        self.assertEqual(source.find_contract("WaitForDoor").description, action.description)
+
+    def test_an_action_without_a_class_is_named_as_it_is_registered(self):
+        plain = read_doors().find_class("Plain")
+        self.assertEqual((plain.kind, plain.registered, plain.base, plain.description), (Kind.ACTION, "Plain", "", ""))
+
+
+class RustTest(unittest.TestCase):
+    def test_a_function_whose_first_line_is_the_lua_call(self):
+        look = rs.read_rust_source("native/src/engine/binding.rs", RUST_BINDING).find_function("look_config")
+        self.assertEqual((look.kind, look.name, look.owner, look.receiver), (Kind.FUNCTION, "engine.Look", "engine", False))
+        self.assertEqual(look.signature, "engine.Look(bot, config[, now])")
+        self.assertEqual(look.arguments, ("bot", "config", "now?"))
+        self.assertEqual(look.description, "where a bot's head turns. It keeps the config until the next call.")
+        self.assertEqual(look.parameters, (
+            Parameter("bot", "NextBot", "The bot.", False),
+            Parameter("config", "table", "The sources and rates, as the look model reads them.", False),
+            Parameter("now", "number", "The time, in seconds.", True),
+        ))
+        self.assertEqual(look.returns, (Return("boolean", "ok", "Whether the bot has a body."),))
+        self.assertEqual((look.file, look.line), ("native/src/engine/binding.rs", 24))
+
+    def test_a_first_line_may_give_the_return(self):
+        query = rs.read_rust_source("b.rs", RUST_BINDING).find_function("query")
+        self.assertEqual(query.arguments, ("bot", "name", "..."))
+        self.assertEqual(query.returns, (Return("any", "", "The first answer from the innermost action out."),))
+        self.assertEqual(query.description, "")
+
+    def test_a_first_line_may_give_the_return_and_then_its_prose(self):
+        text = '/// engine.Count(bots[, fn(bot, at)]) -> number: how many it holds.\nfn count(l: L) -> c_int {\n}\n'
+        count = rs.read_rust_source("b.rs", text).find_function("count")
+        self.assertEqual((count.arguments, count.returns, count.description),
+                         (("bots", "fn(bot, at)?"), (Return("number", "", ""),), "how many it holds."))
+
+    def test_a_first_line_gives_each_return_after_a_comma(self):
+        text = "/// engine.GroupPush(bot) -> x, y: which way its group pushes it.\nfn push(l: L) -> c_int {\n}\n"
+        push = rs.read_rust_source("b.rs", text).find_function("push")
+        self.assertEqual((push.returns, push.description),
+                         ((Return("x", "", ""), Return("y", "", "")), "which way its group pushes it."))
+
+    def test_a_first_line_whose_last_return_is_said_without_a_colon(self):
+        text = "/// clearance:Area(area) -> fits, measured as the hull stands\nfn area(l: L) -> c_int {\n}\n"
+        area = rs.read_rust_source("b.rs", text).find_function("area")
+        self.assertEqual(area.returns, (Return("fits", "", ""), Return("measured", "", "as the hull stands")))
+
+    def test_a_first_line_whose_brackets_are_open_goes_on_at_the_next(self):
+        text = ("/// engine.DriveReport(ply) -> { following (whether a path is followed), updates (how often\n"
+                "/// its follower ran) }: what a driven bot did.\n"
+                "/// It answers nil for a bot not driven.\n"
+                "/// @param ply Player The bot player.\n"
+                "fn report(l: L) -> c_int {\n}\n")
+        report = rs.read_rust_source("b.rs", text).find_function("report")
+        self.assertEqual(report.signature, "engine.DriveReport(ply)")
+        self.assertEqual(report.returns, (
+            Return("{ following (whether a path is followed), updates (how often its follower ran) }", "", ""),))
+        self.assertEqual(report.description, "what a driven bot did. It answers nil for a bot not driven.")
+        self.assertEqual(report.parameters, (Parameter("ply", "Player", "The bot player.", False),))
+
+    def test_a_call_whose_arguments_are_open_goes_on_at_the_next(self):
+        text = "/// engine.Trace(from, to [, ignore\n/// [, mask]]) -> number: the fraction.\nfn trace(l: L) -> c_int {\n}\n"
+        trace = rs.read_rust_source("b.rs", text).find_function("trace")
+        self.assertEqual((trace.arguments, trace.returns), (("from", "to", "ignore?", "mask?"), (Return("number", "", ""),)))
+
+    def test_a_field_whose_function_type_takes_a_function(self):
+        text = "---@class fixture.Each\n---@field Each fun(self, visit: fun(item: any): boolean, from?: number): number, boolean Walks it.\n"
+        each = rs.read_lua_source("each.lua", text).find_class("fixture.Each").fields[0]
+        self.assertEqual(each.parameters, (Parameter("visit", "fun(item: any): boolean", "", False), Parameter("from", "number", "", True)))
+        self.assertEqual((each.returns, each.description), ((Return("number", "", ""), Return("boolean", "", "")), "Walks it."))
+
+    def test_a_doc_that_begins_with_no_call_has_no_arguments(self):
+        config = rs.read_rust_source("b.rs", RUST_BINDING).find_function("config_at")
+        self.assertEqual((config.name, config.arguments, config.description), ("config_at", None, "Reads a config off the stack, which is no Lua call."))
+
+    def test_a_function_without_a_doc_is_absent(self):
+        self.assertIsNone(rs.read_rust_source("b.rs", RUST_BINDING).find_function("bare"))
+
+    def test_a_macro_doc_string_is_the_first_line(self):
+        activity = rs.read_rust_source("b.rs", RUST_BINDING).find_function("body_activity")
+        self.assertEqual((activity.kind, activity.name, activity.owner, activity.receiver), (Kind.METHOD, "body.GetActivity", "body", True))
+        self.assertEqual((activity.arguments, activity.returns, activity.line), ((), (Return("number", "", ""),), 46))
+
+    def test_a_table_is_its_registrations_in_order(self):
+        registrations = rs.read_rust_registrations("b.rs", RUST_BINDING, "FUNCTIONS")
+        self.assertEqual([(r.name, r.symbol, r.line) for r in registrations], [
+            ("Look", "look_config", 6), ("Pace", "pace", 7), ("Actor", "crate::nb_player::actors_bind::actor", 9), ("Bare", "bare", 13),
+        ])
+
+    def test_a_missing_table_is_refused(self):
+        with self.assertRaises(rs.ReferenceFault):
+            rs.read_rust_registrations("b.rs", RUST_BINDING, "ABSENT")
+
+    def test_a_table_is_joined_to_its_functions_across_the_crate(self):
+        holder = tempfile.TemporaryDirectory()
+        self.addCleanup(holder.cleanup)
+        root = Path(holder.name)
+        (root / "native/src/engine").mkdir(parents=True)
+        (root / "native/src/nb_player").mkdir(parents=True)
+        (root / "native/src/engine/binding.rs").write_text(RUST_BINDING)
+        (root / "native/src/nb_player/actors_bind.rs").write_text(RUST_ACTORS)
+        contracts = rs.read_rust_table(root, "native/src/engine/binding.rs", "FUNCTIONS")
+        self.assertEqual([c.name for c in contracts], ["Look", "Pace", "Actor", "Bare"])
+        look, pace, actor, bare = contracts
+        self.assertEqual((look.owner, look.arguments, look.line), ("engine", ("bot", "config", "now?"), 24))
+        self.assertEqual(pace.description, "its main tree runs when engine.Update says.")
+        self.assertEqual((actor.file, actor.line, actor.returns), ("native/src/nb_player/actors_bind.rs", 4, (Return("table", "", ""),)))
+        self.assertEqual([p.name for p in actor.parameters], ["ply", "kind"])
+        self.assertEqual((bare.description, bare.arguments, bare.file, bare.line), ("", None, "native/src/engine/binding.rs", 13))
+
+    def make_crate(self, helper):
+        holder = tempfile.TemporaryDirectory()
+        self.addCleanup(holder.cleanup)
+        root = Path(holder.name)
+        (root / "native/src/engine").mkdir(parents=True)
+        (root / "native/src/nb_player").mkdir(parents=True)
+        (root / "native/src/engine/binding.rs").write_text(RUST_BINDING)
+        (root / "native/src/nb_player/actors_bind.rs").write_text(RUST_ACTORS + helper)
+        return root
+
+    def test_a_table_holds_only_the_functions_it_registers_to_the_grammar(self):
+        root = self.make_crate("\n/// Reads the kind.\n/// @see actor\nfn kind_at(l: L) -> Kind {\n}\n")
+        contracts = rs.read_rust_table(root, "native/src/engine/binding.rs", "FUNCTIONS")
+        self.assertEqual([c.name for c in contracts], ["Look", "Pace", "Actor", "Bare"])
+        with self.assertRaises(rs.SourceFault):
+            rs.read_rust_source("a.rs", RUST_ACTORS + "\n/// @see actor\nfn kind_at(l: L) -> Kind {\n}\n")
+
+    def test_a_table_refuses_a_malformed_doc_of_a_function_it_registers(self):
+        root = self.make_crate("")
+        path = root / "native/src/nb_player/actors_bind.rs"
+        path.write_text(RUST_ACTORS.replace("/// @param kind string Which of its components.", "/// @param kind"))
+        with self.assertRaises(rs.SourceFault) as caught:
+            rs.read_rust_table(root, "native/src/engine/binding.rs", "FUNCTIONS")
+        self.assertEqual((caught.exception.file, caught.exception.line), ("native/src/nb_player/actors_bind.rs", 3))
+
+
+class ConsoleTest(unittest.TestCase):
+    def read(self):
+        return {c.name: c for c in rs.read_console_contracts("lua/fixture/console.lua", LUA_CONSOLE)}
+
+    def test_a_convar_has_its_help_default_and_range(self):
+        budget = self.read()["nb2_budget_ms"]
+        self.assertEqual(budget.kind, Kind.CONVAR)
+        self.assertEqual(budget.description, "What the searches may spend together in one tick, in ms (0: no limit)")
+        self.assertEqual((budget.value, budget.bounds, budget.line), ("tostring (BUDGET * 1000)", ("0", "1000"), 1))
+        links = self.read()["nb2_links"]
+        self.assertEqual((links.value, links.bounds, links.description), ("400", ("0",), "The most links a search prices"))
+
+    def test_a_client_convar_has_its_help_two_arguments_later(self):
+        smooth = self.read()["nb2_smooth"]
+        self.assertEqual((smooth.kind, smooth.value, smooth.bounds), (Kind.CONVAR, "1", ()))
+        self.assertEqual(smooth.description, "Draw bots moving every frame, a little behind")
+
+    def test_a_convar_without_a_help_string_has_no_description(self):
+        self.assertEqual(self.read()["nb2_quiet"].description, "")
+
+    def test_a_command_has_the_help_string_given_last(self):
+        read = self.read()
+        self.assertEqual((read["nb2_reload"].kind, read["nb2_reload"].description, read["nb2_reload"].line), (Kind.COMMAND, "Read the rules again", 8))
+        self.assertEqual(read["nb2_print"].description, "")
+
+    def test_a_commands_key_takes_the_block_above_it(self):
+        read = self.read()
+        self.assertEqual((read["nb2_walker_add"].kind, read["nb2_walker_add"].description), (Kind.COMMAND, "Adds a walker to the game."))
+        self.assertEqual(read["nb2_select"].description, "")
+
+    def test_only_literal_names_in_the_order_written(self):
+        self.assertEqual(list(self.read()), ["nb2_budget_ms", "nb2_links", "nb2_smooth", "nb2_quiet", "nb2_reload", "nb2_print",
+                                            "nb2_walker_add", "nb2_select"])
+
+
+class RefusalTest(unittest.TestCase):
+    def refuse_lua(self, block, line=2):
+        text = "module (\"fixture.bad\")\n%s\nfunction Bad (size) end\n" % block
+        with self.assertRaises(rs.SourceFault) as caught:
+            rs.read_lua_source("lua/fixture/bad.lua", text)
+        self.assertTrue(str(caught.exception).startswith("lua/fixture/bad.lua:%d: " % line), str(caught.exception))
+        self.assertEqual((caught.exception.file, caught.exception.line), ("lua/fixture/bad.lua", line))
+        self.assertIsInstance(caught.exception, rs.ReferenceFault)
+        return str(caught.exception)
+
+    def test_an_unknown_tag(self):
+        self.assertIn("@parm", self.refuse_lua("--- Bad.\n---@parm size table The size.", line=3))
+
+    def test_a_param_without_a_type(self):
+        self.refuse_lua("---@param size")
+
+    def test_a_param_without_a_name(self):
+        self.refuse_lua("---@param")
+
+    def test_a_param_whose_name_is_no_identifier(self):
+        self.refuse_lua("---@param 1st table The first.")
+
+    def test_a_return_without_a_type(self):
+        self.refuse_lua("---@return")
+
+    def test_a_return_of_two_values_on_one_line(self):
+        self.assertIn("comma", self.refuse_lua("---@return number, string both"))
+
+    def test_a_param_whose_type_ends_in_a_comma(self):
+        self.assertIn("comma", self.refuse_lua("---@param size number, the size"))
+
+    def test_a_class_without_a_name(self):
+        self.refuse_lua("---@class")
+
+    def test_a_class_whose_parent_is_missing(self):
+        self.refuse_lua("---@class fixture.Bad :")
+
+    def test_a_field_without_a_type(self):
+        self.refuse_lua("---@class fixture.Bad\n---@field Movement", line=3)
+
+    def test_a_type_tag_without_a_type(self):
+        self.refuse_lua("---@type")
+
+    def test_a_type_whose_brackets_do_not_close(self):
+        self.refuse_lua("---@param size fun(self, ent: Entity The size.")
+
+    def test_a_function_type_whose_parameter_is_no_name(self):
+        self.refuse_lua("---@class fixture.Bad\n---@field Movement fun(self, 1st: Entity): table", line=3)
+
+    def test_a_tag_run_into_its_dashes_or_spaced_from_them(self):
+        self.refuse_lua("--- @param size table The size.")
+
+    def test_a_malformed_tag_is_refused_wherever_it_is_written(self):
+        text = "---@param\nlocal function helper (a) end\n"
+        with self.assertRaises(rs.SourceFault):
+            rs.read_lua_source("lua/fixture/bad.lua", text)
+
+    def refuse_rust(self, doc, line):
+        text = "%s\nunsafe extern \"C-unwind\" fn bad(l: L) -> c_int {\n}\n" % doc
+        with self.assertRaises(rs.SourceFault) as caught:
+            rs.read_rust_source("native/src/bad.rs", text)
+        self.assertTrue(str(caught.exception).startswith("native/src/bad.rs:%d: " % line), str(caught.exception))
+
+    def test_a_rust_param_without_a_type(self):
+        self.refuse_rust("/// engine.Bad(bot): bad.\n/// @param bot", 2)
+
+    def test_a_rust_unknown_tag(self):
+        self.refuse_rust("/// engine.Bad(bot): bad.\n/// @returns boolean", 2)
+
+    def test_a_rust_tag_that_no_function_takes(self):
+        self.refuse_rust("/// engine.Bad(bot): bad.\n/// @field bot NextBot", 2)
+
+    def test_a_rust_first_line_whose_return_has_no_type(self):
+        self.refuse_rust("/// engine.Bad(bot) ->", 1)
+
+    def test_a_rust_first_line_with_no_return_after_its_comma(self):
+        self.refuse_rust("/// engine.Bad(bot) -> number,", 1)
+
+    def test_a_rust_first_line_whose_brackets_never_close(self):
+        self.refuse_rust("/// engine.Bad(bot) -> { following (whether\n/// a path is followed.\n/// @param bot NextBot The bot.", 1)
+
+    def test_a_macro_doc_string_whose_return_has_no_type(self):
+        with self.assertRaises(rs.SourceFault) as caught:
+            rs.read_rust_source("native/src/bad.rs", "body_value!(\n    bad,\n    \"body:Bad() ->\"\n);\n")
+        self.assertTrue(str(caught.exception).startswith("native/src/bad.rs:3: "), str(caught.exception))
+
+
+class LegacyViewTest(unittest.TestCase):
+    def test_a_modules_exports_are_its_public_globals_and_its_members_are_allowed(self):
+        exports = rs.read_module_exports("lua/fixture/doors.lua", LUA_DOORS)
+        self.assertEqual(exports.module, "fixture.doors")
+        self.assertIn("IsFloor", exports.required)
+        self.assertNotIn("_Hidden", exports.required | exports.allowed)
+        self.assertEqual(exports.allowed, frozenset({"Battery.Level", "Battery.FULL", "t.Inner", "WaitForDoor.Update"}))
+
+    def test_a_prefixes_exports_are_its_members_at_column_zero(self):
+        sources = [("lua/entities/fixture/shared.lua", LUA_ENTITY), ("lua/fixture/doors.lua", LUA_DOORS)]
+        exports = rs.read_method_exports(sources, "ENT")
+        self.assertEqual(exports.required, frozenset({"ENT.Base", "ENT.Behavior", "ENT.Hop"}))
+
+    def test_a_rust_tables_exports_are_its_names(self):
+        exports = rs.read_rust_exports("native/src/engine/binding.rs", RUST_BINDING, "FUNCTIONS")
+        self.assertEqual(exports.required, frozenset({"Look", "Pace", "Actor", "Bare"}))
+
+    def test_the_console_exports_are_the_literal_names(self):
+        self.assertEqual(len(rs.read_console_exports([("lua/fixture/console.lua", LUA_CONSOLE)]).required), 8)
+
+    def refuse_view(self, read, line):
+        with self.assertRaises(rs.SourceFault) as caught:
+            read()
+        self.assertEqual((caught.exception.file, caught.exception.line), ("lua/fixture/bad.lua", line))
+        self.assertTrue(str(caught.exception).startswith("lua/fixture/bad.lua:%d: " % line), str(caught.exception))
+
+    def test_a_module_view_refuses_a_tag_by_its_file_and_line(self):
+        text = 'module ("fixture.bad")\n--- Bad.\n---@see x\nfunction Bad () end\n'
+        self.refuse_view(lambda: rs.read_module_exports("lua/fixture/bad.lua", text), 3)
+
+    def test_a_method_view_refuses_a_tag_by_the_file_of_its_folder_and_its_line(self):
+        sources = [("lua/fixture/good.lua", LUA_ENTITY), ("lua/fixture/bad.lua", "---@param\nfunction ENT:Bad (a) end\n")]
+        self.refuse_view(lambda: rs.read_method_exports(sources, "ENT"), 1)
+
+    def test_a_console_view_refuses_a_tag_by_its_file_and_line(self):
+        sources = [("lua/fixture/bad.lua", "local COMMANDS = {}\n---@return\nfunction COMMANDS.nb2_bad () end\n")]
+        self.refuse_view(lambda: rs.read_console_exports(sources), 2)
+
+    def test_a_rust_view_names_its_file_when_the_table_is_missing(self):
+        with self.assertRaises(rs.ReferenceFault) as caught:
+            rs.read_rust_exports("native/src/engine/binding.rs", RUST_BINDING, "ABSENT")
+        self.assertIn("native/src/engine/binding.rs", str(caught.exception))
+
+
+if __name__ == "__main__":
+    unittest.main()

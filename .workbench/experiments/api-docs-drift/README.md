@@ -9,6 +9,11 @@ Status: answered on indev at b205916 (2026-12-17). The findings are
 `.workbench/artifacts/api-plan/docs-state.md`. Nothing reads these scripts; delete the folder
 once the plan they fed is settled.
 
+The scripts no longer run on this tree. `drift.py` and `survey.py` read `reference_check.py`'s own
+patterns and readers (`MODULE_LINE`, `MEMBER_FUNCTION`, `read_rust_exports (text, table)`), which
+`dfbf34c` moved into `reference_source.py` (T-01 of `docs/api-authoring-plan.md`) and which take a
+file's name since. To measure again, check out `52f5cd6`, the last commit they run at.
+
 ## How to run
 
 All three read the repository they are in (`--root` for another) and write nothing but

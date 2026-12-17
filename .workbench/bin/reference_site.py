@@ -100,11 +100,11 @@ class Realms:
             return _Whole(self.of_file(args[-1]))
         found = {}
         for file in rc._list_lua_files(self.root / args[-1]):
-            text = file.read_text(encoding="utf-8")
-            exports = rc.read_console_exports([text]) if kind == "console" else rc.read_method_exports([text], args[0].split("=")[0])
+            source = (file.relative_to(self.root).as_posix(), file.read_text(encoding="utf-8"))
+            exports = rc.read_console_exports([source]) if kind == "console" else rc.read_method_exports([source], args[0].split("=")[0])
             if not exports.required:
                 continue
-            realm = self.of_file(file.relative_to(self.root).as_posix())
+            realm = self.of_file(source[0])
             for name in exports.required:
                 found.setdefault(name, set()).add(realm)
         return {name: _join_realms(realms) for name, realms in found.items()}
