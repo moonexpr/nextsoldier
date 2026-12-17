@@ -12,9 +12,7 @@ This module makes action classes, and holds the results and answers their hooks 
 ## Writing an action
 
 ```lua
-local Action = nextbot2.behavior.action
-
-local Patrol = Action.Extend ("GuardPatrol")
+local Patrol = Action ("GuardPatrol", "Action")
 
 -- fields given to New are the instance's own
 function Patrol:OnStart (me, priorAction)
@@ -163,6 +161,34 @@ of Lua actions. The names NextBot2 uses are in
 These, the results and the Try results come from foundation's `generator.state_chart`,
 which every action class derives from.
 
+## `Action (name, derived)`
+
+Finds a class of action by its name, or makes one. `Action` is a global, and this module
+itself: `Action.ANSWER_YES` is `nextbot2.behavior.action.ANSWER_YES`.
+
+| Parameter | Type | |
+|---|---|---|
+| `name` | string | The class's name |
+| `derived` | string or `nil` | The name of the class a new one derives from: `"Action"`, the root, or any registered action's. Without it nothing is made: the class called `name` is looked up |
+
+**Returns** the class.
+
+**Errors** when `name` is looked up and no action has it; and, making a class, where
+[`Extend`](#nextbot2behavioractionextend-name-base) does.
+
+```lua
+local Patrol = Action ("GuardPatrol", "Action")        -- a new action
+local Night  = Action ("GuardNightPatrol", "GuardPatrol") -- one deriving from it
+
+function ENT:InitialAction ()
+	return Action ("GuardPatrol"):New ()               -- the one registered by that name
+end
+```
+
+A class found is kept by its name, so a lookup after the first is one table read: call it
+where you need the class. A file loaded again refills the same class, so what was kept is
+never out of date.
+
 <!-- reference: module nextbot2.behavior.action lua/nextbot2/behavior/action.lua -->
 
 ## Making classes
@@ -170,6 +196,7 @@ which every action class derives from.
 ### `nextbot2.behavior.action.Extend (name, base)`
 
 Makes a class of action and registers it in [`action_registry`](action-registry.md).
+[`Action (name, derived)`](#action-name-derived) is the short way to call it.
 
 | Parameter | Type | |
 |---|---|---|

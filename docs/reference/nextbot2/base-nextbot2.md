@@ -108,7 +108,7 @@ A hook. **Returns** the bot's first action, which the engine starts under its ro
 `nil` for none (the default).
 
 ```lua
-function ENT:InitialAction () return action_registry.New ("GuardPatrol") end
+function ENT:InitialAction () return Action ("GuardPatrol"):New () end
 ```
 
 ### `ENT:RootAction ()`

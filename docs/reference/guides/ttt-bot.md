@@ -50,7 +50,6 @@ do not call `Register` yourself.
 ```lua
 local Player = nextbot2.player
 local Usercmd = nextbot2.player.usercmd
-local Action = nextbot2.behavior.action
 local Targets = include ("ttt_bot/targets.lua")
 local ROLE = Targets.ROLE
 
@@ -106,7 +105,7 @@ function BOT:Initialize (me)
 end
 
 function BOT:InitialAction (me)
-	return action_registry.New ("TttBotWander")
+	return Action ("TttBotWander"):New ()
 end
 ```
 
@@ -473,9 +472,9 @@ and resumes Wander when it is done:
 <!-- reference: quote examples/nextbot2_ttt_bot/lua/nextbots/nextbot_ttt_player.lua -->
 
 ```lua
-local Wander = Action.Extend ("TttBotWander")
-local FetchGun = Action.Extend ("TttBotFetchGun")
-local Fight = Action.Extend ("TttBotFight")
+local Wander = Action ("TttBotWander", "Action")
+local FetchGun = Action ("TttBotFetchGun", "Action")
+local Fight = Action ("TttBotFight", "Action")
 
 -- Wander: from one random spot of the map to another, looking about as it goes.
 

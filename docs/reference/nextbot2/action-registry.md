@@ -159,12 +159,10 @@ responder is *abstract*: instances of it cannot be made, and `Check ()` and `Una
 leave it out.
 
 ```lua
-local Action = nextbot2.behavior.action
-
-local Drone = Action.Extend ("DroneBase")
+local Drone = Action ("DroneBase", "Action")
 action_registry.Responders ("DroneBase", { "ShouldFollow" })
 
-local Idle = Action.Extend ("DroneIdle", "DroneBase")
+local Idle = Action ("DroneIdle", "DroneBase")
 
 -- without this hook, making a DroneIdle is an error naming ShouldFollow
 function Idle:ShouldFollow (me) return Action.ANSWER_NO end

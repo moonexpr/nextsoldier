@@ -8,7 +8,6 @@
 -- bot's input controller, an instance of the class, and me the player.
 local Player = nextbot2.player
 local Usercmd = nextbot2.player.usercmd
-local Action = nextbot2.behavior.action
 local Targets = include ("ttt_bot/targets.lua")
 local ROLE = Targets.ROLE
 
@@ -51,7 +50,7 @@ function BOT:Initialize (me)
 end
 
 function BOT:InitialAction (me)
-	return action_registry.New ("TttBotWander")
+	return Action ("TttBotWander"):New ()
 end
 
 function BOT:OnSpawn (me)
@@ -287,9 +286,9 @@ end
 -------------------------------------------------------------------------------
 -- Its actions. me is the player; its input controller is asked for through nextbot2.player.
 
-local Wander = Action.Extend ("TttBotWander")
-local FetchGun = Action.Extend ("TttBotFetchGun")
-local Fight = Action.Extend ("TttBotFight")
+local Wander = Action ("TttBotWander", "Action")
+local FetchGun = Action ("TttBotFetchGun", "Action")
+local Fight = Action ("TttBotFight", "Action")
 
 -- Wander: from one random spot of the map to another, looking about as it goes.
 

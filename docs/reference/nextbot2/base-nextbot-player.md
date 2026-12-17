@@ -95,7 +95,7 @@ A hook. **Returns** the first action the bot runs, contained under its root, or 
 none (the default).
 
 ```lua
-function BOT:InitialAction (me) return action_registry.New ("GuardPatrol") end
+function BOT:InitialAction (me) return Action ("GuardPatrol"):New () end
 ```
 
 ### `BOT:RootAction (me)`

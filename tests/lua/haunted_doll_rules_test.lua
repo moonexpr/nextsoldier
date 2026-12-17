@@ -1,9 +1,8 @@
 -- The haunted doll's rules (examples/nextbot2_haunted_doll) under plain LuaJIT: whether it is
--- looked at, its phases' transitions, its distance bands and cooldowns, and what the server
+-- looked at, its distance bands and cooldowns, and what the server
 -- works out of a player's report that it sees the doll. Run from the repository root:
 --   luajit tests/lua/haunted_doll_rules_test.lua
 local Rules = dofile ("examples/nextbot2_haunted_doll/lua/haunted_doll/rules.lua")
-local PHASE = Rules.PHASE
 
 local failures, ran = 0, 0
 
@@ -83,55 +82,12 @@ Test ("test_attack_takes_half_the_health_it_finds", function ()
 end)
 
 -------------------------------------------------------------------------------
--- Phases
+-- What its actions ask
 
-Test ("test_stalking_goes_on_while_noticed", function ()
-	assert (Rules.Next (PHASE.STALKING, { unnoticed = false }) == nil)
-end)
-
-Test ("test_stalking_unnoticed_approaches", function ()
-	assert (Rules.Next (PHASE.STALKING, { unnoticed = true }) == PHASE.APPROACHING)
-end)
-
-Test ("test_approaching_far_keeps_approaching_watched_or_not", function ()
-	local far = Rules.CRITICAL_RANGE + 1
-	assert (Rules.Next (PHASE.APPROACHING, { watched = true, distance = far }) == nil)
-	assert (Rules.Next (PHASE.APPROACHING, { watched = false, distance = far }) == nil)
-end)
-
-Test ("test_approaching_watched_in_the_gap_retreats", function ()
-	assert (Rules.Next (PHASE.APPROACHING, { watched = true, distance = Rules.CRITICAL_RANGE }) == PHASE.RETREATING)
-	assert (Rules.Next (PHASE.APPROACHING, { watched = true, distance = Rules.ATTACK_RANGE - 1 }) == PHASE.RETREATING)
-end)
-
-Test ("test_approaching_unwatched_in_the_gap_keeps_coming", function ()
-	local inGap = (Rules.CRITICAL_RANGE + Rules.ATTACK_RANGE) / 2
-	assert (Rules.Next (PHASE.APPROACHING, { watched = false, distance = inGap }) == nil)
-end)
-
-Test ("test_approaching_unwatched_through_the_gap_attacks", function ()
-	assert (Rules.Next (PHASE.APPROACHING, { watched = false, distance = Rules.ATTACK_RANGE }) == PHASE.ATTACKING)
-end)
-
-Test ("test_attacking_struck_retreats", function ()
-	assert (Rules.Next (PHASE.ATTACKING, { struck = false }) == nil)
-	assert (Rules.Next (PHASE.ATTACKING, { struck = true }) == PHASE.RETREATING)
-end)
-
-Test ("test_retreating_rested_stalks_again", function ()
-	assert (Rules.Next (PHASE.RETREATING, { rested = false }) == nil)
-	assert (Rules.Next (PHASE.RETREATING, { rested = true }) == PHASE.STALKING)
-end)
-
-Test ("test_an_unknown_phase_is_refused", function ()
-	assert (not pcall (Rules.Next, "dancing", {}))
-end)
-
-Test ("test_it_moves_only_approaching_and_unwatched", function ()
-	assert (Rules.MayMove (PHASE.APPROACHING, false))
-	assert (not Rules.MayMove (PHASE.APPROACHING, true))
-	assert (not Rules.MayMove (PHASE.STALKING, false))
-	assert (not Rules.MayMove (PHASE.RETREATING, false))
+Test ("test_the_critical_step_holds_its_edge_and_ends_at_reach", function ()
+	assert (Rules.InCriticalStep (Rules.CRITICAL_RANGE) and not Rules.InCriticalStep (Rules.CRITICAL_RANGE + 1))
+	assert (Rules.InReach (Rules.ATTACK_RANGE) and not Rules.InReach (Rules.ATTACK_RANGE + 1))
+	assert (Rules.ATTACK_RANGE < Rules.CRITICAL_RANGE, "there is a step to cross unnoticed")
 end)
 
 Test ("test_it_teleports_unwatched_or_once_its_watched_cooldown_is_out", function ()

@@ -10,6 +10,7 @@ local error, ipairs, pairs, pcall, setmetatable, tostring, type = error, ipairs,
 local StateChart = generator.state_chart
 local concat, sort = table.concat, table.sort
 local getinfo = debug.getinfo
+local globals = _G
 local Registry = action_registry
 -- read when asked: the binary publishes it after this file loads
 local function Engine () return nextbot2.engine end
@@ -35,8 +36,10 @@ do
 	end
 end
 
--- Classes by name where the registry is not loaded, so Extend's base is found all the same.
-local Local = {}
+-- Classes by name: each one Action has looked up, and where the registry is not loaded every one
+-- Extend made. The registry refills a class in place and never lets one go, so a class kept here
+-- is always the one its name has.
+local Classes = {}
 
 -- A class of action named for the engine's debug output and stack: registered by that name
 -- (action_registry, deriving from base's name, else Action), so a name is one class wherever it
@@ -44,11 +47,31 @@ local Local = {}
 function Extend (name, base)
 	-- the name is its caller's file's, not this one's (action_registry refuses a name two files claim)
 	if Registry then return Registry.Register (name, {}, base, getinfo (2, "S").short_src) end
-	local class = setmetatable ({ name = name }, base and Local [base] or Base)
+	local class = setmetatable ({ name = name }, base and Classes [base] or Base)
 	class.__index = class
-	Local [name] = class
+	Classes [name] = class
 	return class
 end
+
+-- The global Action is this module, and calling it finds or makes a class by name:
+--   Action ("GuardPatrol")               the class registered by that name; none is the caller's error
+--   Action ("GuardPatrol", "NextBot2")   a new class of that name deriving from NextBot2's: Extend,
+--                                        with its base always named ("Action" is the root)
+-- A name once found costs one table read, so it may be called wherever a class is wanted.
+local function FindOrExtend (_, name, derived)
+	if derived ~= nil then
+		if Registry then return Registry.Register (name, {}, derived, getinfo (2, "S").short_src) end
+		return Extend (name, derived)
+	end
+	local class = Classes [name]
+	if class then return class end
+	if not (Registry and Registry.Exists (name)) then error ("Action: no action " .. tostring (name), 2) end
+	class = Registry.Get (name)
+	Classes [name] = class
+	return class
+end
+setmetatable (_M, { __call = FindOrExtend })
+globals.Action = _M
 
 -- Class:New(fields) makes an instance with fields its own (the chart's New calls Init with
 -- what it is given); a class with an Init of its own is made as a chart's state is. A registered

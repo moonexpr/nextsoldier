@@ -10,14 +10,14 @@ and a map with a nav mesh.
 
 ## What it does
 
-The doll has four phases. Each is one [action](../nextbot2/action.md).
+The doll does four things. Each is one [action](../nextbot2/action.md).
 
-| Phase | What the doll does | Leaves it when |
+| Action | What the doll does | Ends when |
 |---|---|---|
-| **Stalking** (first) | Teleports to a hiding place 1000 to 2500 units from its prey and makes a sound. While it is watched it holds still and its sound fades; it vanishes to another hiding place once a random cooldown is out, or at once when the watcher looks away | A hiding place goes unnoticed for 8 seconds: **Approaching** |
+| **Stalking** (first) | Teleports to a hiding place 1000 to 2500 units from its prey and makes a sound. While it is watched it holds still and its sound fades; it vanishes to another hiding place once a random cooldown is out, or at once when the watcher looks away | A hiding place goes unnoticed for 8 seconds: **Approaching**, on top of it |
 | **Approaching** | Runs at its prey along the nav mesh, fast, with a roach's footsteps every few seconds, and stops dead the instant anyone looks at it | Within 100 units and looked at: **Retreating**. Within 50 units and never noticed: **Attacking** |
 | **Attacking** | Takes half the health its prey has, with a crack and a squeal | A second later: **Retreating** |
-| **Retreating** | Holds still while watched, teleports away when it is not (or after the watched cooldown), then rests | Its rest is over: **Stalking** |
+| **Retreating** | Holds still while watched, teleports away when it is not (or after the watched cooldown), then rests | Its rest is over: the doll is **Stalking** again |
 
 The last 100 units are the *critical step*: from there in, being noticed sends the doll
 away, and only getting from 100 to 50 unnoticed lets it strike.
@@ -37,15 +37,16 @@ examples/nextbot2_haunted_doll/
     addon.json
     lua/haunted_doll/rules.lua               the rules: plain Lua, no GMod in it
     lua/entities/npc_haunted_doll/shared.lua what it is
-    lua/entities/npc_haunted_doll/init.lua   the server: its phases and what they ask of it
+    lua/entities/npc_haunted_doll/init.lua   the server: what its actions ask of it, and who looks at it
+    lua/entities/npc_haunted_doll/behavior.lua the server: its four actions
     lua/entities/npc_haunted_doll/cl_init.lua the client: seeing it, and drawing it frozen
 tests/lua/haunted_doll_rules_test.lua        the rules' tests
 ```
 
-The split matters. Everything that is arithmetic or a decision lives in `rules.lua`, which
-touches no GMod function, so it can be tested without the game and is the same code on the
-server and on clients. The entity files only gather the game's values, hand them to the
-rules, and carry out the answer.
+The split matters. Arithmetic lives in `rules.lua`, which touches no GMod function, so it can be
+tested without the game and is the same code on the server and on clients. What the doll
+does, and what follows what, lives in its actions (`behavior.lua`), which the engine runs.
+`init.lua` is what those actions can ask of the doll.
 
 ## Step 1: the entity
 
@@ -208,47 +209,16 @@ function ENT:SeenBy (ply, margin)
 end
 ```
 
-## Step 4: the phases as rules
+## Step 4: what its actions ask of the rules
 
-What follows each phase is one pure function. It is given the phase and a small table
-describing the situation, and answers the next phase or `nil` to stay:
+The questions the doll's actions put to distances and clocks are pure functions:
 
 <!-- reference: quote examples/nextbot2_haunted_doll/lua/haunted_doll/rules.lua -->
 
 ```lua
-local NEXT =
-{
-	-- a hiding place nobody noticed in time: it comes
-	[PHASE.STALKING] = function (situation)
-		if situation.unnoticed then return PHASE.APPROACHING end
-	end,
-	-- noticed inside the gap, it flees; through the gap unnoticed, it strikes
-	[PHASE.APPROACHING] = function (situation)
-		if situation.watched then
-			if situation.distance <= Rules.CRITICAL_RANGE then return PHASE.RETREATING end
-		elseif situation.distance <= Rules.ATTACK_RANGE then
-			return PHASE.ATTACKING
-		end
-	end,
-	[PHASE.ATTACKING] = function (situation)
-		if situation.struck then return PHASE.RETREATING end
-	end,
-	[PHASE.RETREATING] = function (situation)
-		if situation.rested then return PHASE.STALKING end
-	end
-}
-
--- The phase that follows `phase` in this situation, or nil to stay in it.
-function Rules.Next (phase, situation)
-	local rule = NEXT [phase]
-	if not rule then error ("the doll has no phase " .. tostring (phase), 2) end
-	return rule (situation)
-end
-
--- It moves only to approach, and only unwatched.
-function Rules.MayMove (phase, watched)
-	return phase == PHASE.APPROACHING and not watched
-end
+-- In the critical step it must not be noticed; within reach it strikes.
+function Rules.InCriticalStep (distance) return distance <= Rules.CRITICAL_RANGE end
+function Rules.InReach (distance) return distance <= Rules.ATTACK_RANGE end
 
 -- It teleports unwatched, or once it has been watched for its cooldown (now at vanishAt).
 function Rules.MayTeleport (watched, now, vanishAt)
@@ -256,56 +226,57 @@ function Rules.MayTeleport (watched, now, vanishAt)
 end
 ```
 
-Because these are plain functions, the transitions the specification asks for are each a
-test, written before the code:
+Because they touch nothing of the game, each is a test, written before the code:
 
 <!-- reference: quote tests/lua/haunted_doll_rules_test.lua -->
 
 ```lua
-Test ("test_approaching_watched_in_the_gap_retreats", function ()
-	assert (Rules.Next (PHASE.APPROACHING, { watched = true, distance = Rules.CRITICAL_RANGE }) == PHASE.RETREATING)
-	assert (Rules.Next (PHASE.APPROACHING, { watched = true, distance = Rules.ATTACK_RANGE - 1 }) == PHASE.RETREATING)
-end)
-
-Test ("test_approaching_unwatched_in_the_gap_keeps_coming", function ()
-	local inGap = (Rules.CRITICAL_RANGE + Rules.ATTACK_RANGE) / 2
-	assert (Rules.Next (PHASE.APPROACHING, { watched = false, distance = inGap }) == nil)
-end)
-
-Test ("test_approaching_unwatched_through_the_gap_attacks", function ()
-	assert (Rules.Next (PHASE.APPROACHING, { watched = false, distance = Rules.ATTACK_RANGE }) == PHASE.ATTACKING)
+Test ("test_the_critical_step_holds_its_edge_and_ends_at_reach", function ()
+	assert (Rules.InCriticalStep (Rules.CRITICAL_RANGE) and not Rules.InCriticalStep (Rules.CRITICAL_RANGE + 1))
+	assert (Rules.InReach (Rules.ATTACK_RANGE) and not Rules.InReach (Rules.ATTACK_RANGE + 1))
+	assert (Rules.ATTACK_RANGE < Rules.CRITICAL_RANGE, "there is a step to cross unnoticed")
 end)
 ```
 
-## Step 5: the phases as actions
+What the rules do **not** hold is which behaviour follows which. That is the actions' own.
 
-In `init.lua` each phase is an action class. `Action.Extend` registers it under a name;
-`Enter` changes from one to another with a reason the debug layer will show:
+## Step 5: the behaviour, as actions
 
-<!-- reference: quote examples/nextbot2_haunted_doll/lua/entities/npc_haunted_doll/init.lua -->
+`behavior.lua` has one action for each thing the doll does. [`Action (name, derived)`](../nextbot2/action.md#action-name-derived)
+makes each a class deriving from the root, `"Action"`, registered by its name:
+
+<!-- reference: quote examples/nextbot2_haunted_doll/lua/entities/npc_haunted_doll/behavior.lua -->
 
 ```lua
-local Stalking = Action.Extend ("HauntedDollStalking")
-local Approaching = Action.Extend ("HauntedDollApproaching")
-local Retreating = Action.Extend ("HauntedDollRetreating")
-local Attacking = Action.Extend ("HauntedDollAttacking")
-
-local ACTIONS =
-{
-	[PHASE.STALKING] = Stalking,
-	[PHASE.APPROACHING] = Approaching,
-	[PHASE.RETREATING] = Retreating,
-	[PHASE.ATTACKING] = Attacking
-}
-
-local function Enter (action, phase, reason)
-	return action:ChangeTo (ACTIONS [phase]:New (), reason)
-end
-
-local function WatchedCooldown ()
-	return Rules.Cooldown (Rules.WATCHED_COOLDOWN_MIN, Rules.WATCHED_COOLDOWN_MAX, math.random ())
-end
+local Stalking = Action ("HauntedDollStalking", "Action")
+local Approaching = Action ("HauntedDollApproaching", "Action")
+local Attacking = Action ("HauntedDollAttacking", "Action")
+local Retreating = Action ("HauntedDollRetreating", "Action")
 ```
+
+The engine keeps a bot's actions on a **stack**, and runs the one on top. The doll uses it:
+stalking is always at the bottom, and everything else happens on top of it.
+
+```
+Stalking ── SuspendFor ──> Approaching ── ChangeTo ──> Attacking
+   ^                            │                          │
+   │                         ChangeTo                   ChangeTo
+   │                            v                          v
+   └────────── Done ─────── Retreating <───────────────────┘
+```
+
+- **`SuspendFor`** puts an action on top of this one, which waits under it.
+- **`ChangeTo`** ends this action and puts another in its place.
+- **`Done`** ends this action, and the one under it resumes: its `OnResume` runs.
+
+Each action returns its own transition, from the line that finds the reason for it, with
+words the debug layer will show.
+
+!!! tip "Do not run a state machine of your own"
+    It is tempting to keep the doll's phase in a variable, with a table of what follows what
+    and one function that enters the next. The engine already has the actions, their order
+    and the change from one to another; a second copy has to be kept agreeing with it, and
+    it can only ever be flat. It knows nothing of being suspended, resumed or interrupted.
 
 The entity names its first action. The base puts it under the bot's root action and the
 engine starts it:
@@ -314,17 +285,16 @@ engine starts it:
 
 ```lua
 function ENT:InitialAction ()
-	return action_registry.New ("HauntedDollStalking")
+	return Action ("HauntedDollStalking"):New ()
 end
 ```
 
 ### Approaching
 
-The shortest phase to read, and the heart of the doll. Each update it asks who its prey is
-and whether it is watched, asks the rules what follows, and otherwise either halts or
-keeps chasing:
+The shortest to read, and the heart of the doll. Each update it asks who its prey is and
+whether it is watched. Watched, it flees or stops dead; unwatched, it strikes or comes on:
 
-<!-- reference: quote examples/nextbot2_haunted_doll/lua/entities/npc_haunted_doll/init.lua -->
+<!-- reference: quote examples/nextbot2_haunted_doll/lua/entities/npc_haunted_doll/behavior.lua -->
 
 ```lua
 function Approaching:OnStart (me)
@@ -335,17 +305,17 @@ end
 
 function Approaching:Update (me, interval)
 	local prey, now = me:Prey (), CurTime ()
-	if not prey then return Enter (self, PHASE.RETREATING, "Nobody to haunt") end
-	local watched = me:IsWatched ()
-	local nextPhase = Rules.Next (PHASE.APPROACHING, { watched = watched, distance = me:GetRangeTo (prey) })
-	if nextPhase then
-		return Enter (self, nextPhase, watched and "Noticed in the last step" or "Reached them unnoticed")
-	end
-	if not Rules.MayMove (PHASE.APPROACHING, watched) then
+	if not prey then return self:ChangeTo (Retreating:New (), "Nobody to haunt") end
+	local distance = me:GetRangeTo (prey)
+	if me:IsWatched () then
+		if Rules.InCriticalStep (distance) then
+			return self:ChangeTo (Retreating:New (), "Noticed in the last step")
+		end
 		me:Halt ()
 		return self:Continue ()
 	end
-	if me:ChasePath (prey) == "unreachable" then return Enter (self, PHASE.RETREATING, "No way to them") end
+	if Rules.InReach (distance) then return self:ChangeTo (Attacking:New (), "Reached them unnoticed") end
+	if me:ChasePath (prey) == "unreachable" then return self:ChangeTo (Retreating:New (), "No way to them") end
 	if now >= self.nextStep then
 		me:StepSound ()
 		self.nextStep = now + Rules.Cooldown (Rules.WALK_SOUND_MIN, Rules.WALK_SOUND_MAX, math.random ())
@@ -372,15 +342,16 @@ end
 
 Stalking is the longest. It starts unsettled; `Settle` teleports to a hiding place and
 starts a sound; then each update is one of three cases: watched, just looked away from, or
-still unnoticed.
+still unnoticed. Unnoticed for long enough, it suspends itself for an approach. When the
+doll comes back, whatever happened up there, `OnResume` has it look for a new hiding place:
 
-<!-- reference: quote examples/nextbot2_haunted_doll/lua/entities/npc_haunted_doll/init.lua -->
+<!-- reference: quote examples/nextbot2_haunted_doll/lua/entities/npc_haunted_doll/behavior.lua -->
 
 ```lua
-function Stalking:OnStart (me)
+-- It has no hiding place yet, and looks for one.
+function Stalking:Unsettle ()
 	self.settled = false
 	self.vanishAt = CurTime () + WatchedCooldown ()
-	return self:Continue ()
 end
 
 -- To a new hiding place, where it has NOTICE_WINDOW to be noticed.
@@ -389,6 +360,17 @@ function Stalking:Settle (me, prey, now, watched)
 	me:StartStalkSound ()
 	self.settled, self.noticed, self.vanishAt = true, false, nil
 	self.noticeBy = now + Rules.NOTICE_WINDOW
+end
+
+function Stalking:OnStart (me)
+	self:Unsettle ()
+	return self:Continue ()
+end
+
+-- Back from an approach, however it ended: it starts over.
+function Stalking:OnResume (me, interruptingAction)
+	self:Unsettle ()
+	return self:Continue ()
 end
 
 function Stalking:Update (me, interval)
@@ -412,8 +394,9 @@ function Stalking:Update (me, interval)
 		self:Settle (me, prey, now, false)
 		return self:Continue ()
 	end
-	local nextPhase = Rules.Next (PHASE.STALKING, { unnoticed = now >= self.noticeBy })
-	if nextPhase then return Enter (self, nextPhase, "Nobody noticed where it went") end
+	if now >= self.noticeBy then
+		return self:SuspendFor (Approaching:New (), "Nobody noticed where it went")
+	end
 	return self:Continue ()
 end
 ```
@@ -422,35 +405,14 @@ The stalk sound is a random file from `ambient/chatter/`, listed from the game's
 the file loads, played as a `CSoundPatch` so that it can fade (`FadeOut`) when the doll is
 looked at.
 
-### Retreating and attacking
+### Attacking and retreating
 
-<!-- reference: quote examples/nextbot2_haunted_doll/lua/entities/npc_haunted_doll/init.lua -->
+An attack strikes as it starts, and becomes a retreat. A retreat hides, rests and is `Done`;
+it does not say what comes next, because what comes next is whatever was waiting under it:
+
+<!-- reference: quote examples/nextbot2_haunted_doll/lua/entities/npc_haunted_doll/behavior.lua -->
 
 ```lua
-function Retreating:OnStart (me)
-	me:Halt ()
-	self.vanishAt = CurTime () + WatchedCooldown ()
-	self.restUntil = nil
-	return self:Continue ()
-end
-
-function Retreating:Update (me, interval)
-	local now = CurTime ()
-	if not self.restUntil then
-		me:Halt ()
-		local prey, watched = me:Prey (), me:IsWatched ()
-		if prey and Rules.MayTeleport (watched, now, self.vanishAt) and me:Hide (prey, watched) then
-			self.restUntil = now + Rules.Cooldown (Rules.RETREAT_COOLDOWN_MIN, Rules.RETREAT_COOLDOWN_MAX, math.random ())
-		end
-		return self:Continue ()
-	end
-	local nextPhase = Rules.Next (PHASE.RETREATING, { rested = now >= self.restUntil })
-	if nextPhase then return Enter (self, nextPhase, "Rested") end
-	return self:Continue ()
-end
-
--- Attacking: one blow, a moment over its prey, and away.
-
 function Attacking:OnStart (me)
 	local prey = me:Prey ()
 	if prey then me:Strike (prey) end
@@ -460,8 +422,31 @@ end
 
 function Attacking:Update (me, interval)
 	me:Halt ()
-	local nextPhase = Rules.Next (PHASE.ATTACKING, { struck = CurTime () >= self.doneAt })
-	if nextPhase then return Enter (self, nextPhase, "Struck") end
+	if CurTime () >= self.doneAt then return self:ChangeTo (Retreating:New (), "Struck") end
+	return self:Continue ()
+end
+```
+
+<!-- reference: quote examples/nextbot2_haunted_doll/lua/entities/npc_haunted_doll/behavior.lua -->
+
+```lua
+function Retreating:OnStart (me)
+	me:Halt ()
+	self.vanishAt = CurTime () + WatchedCooldown ()
+	return self:Continue ()
+end
+
+function Retreating:Update (me, interval)
+	local now = CurTime ()
+	if self.restUntil then
+		if now >= self.restUntil then return self:Done ("Rested") end
+		return self:Continue ()
+	end
+	me:Halt ()
+	local prey, watched = me:Prey (), me:IsWatched ()
+	if prey and Rules.MayTeleport (watched, now, self.vanishAt) and me:Hide (prey, watched) then
+		self.restUntil = now + Rules.Cooldown (Rules.RETREAT_COOLDOWN_MIN, Rules.RETREAT_COOLDOWN_MAX, math.random ())
+	end
 	return self:Continue ()
 end
 ```
@@ -685,7 +670,7 @@ function ENT:Rewind ()
 end
 ```
 
-The phase rules run after that, on the position the doll was put back to. So "noticed inside
+The doll's actions update after that, on the position the doll was put back to. So "noticed inside
 the last 100 units" is judged by where the doll was on that player's screen, not by where
 the server had moved it in the meantime.
 

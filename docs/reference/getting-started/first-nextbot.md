@@ -50,13 +50,11 @@ AddCSLuaFile ("shared.lua")
 AddCSLuaFile ("cl_init.lua")
 include ("shared.lua")
 
-local Action = nextbot2.behavior.action
-
 -- How far away the next point is picked, in units.
 local WANDER_RADIUS = 512
 
 -- One behaviour: a class of hooks, registered under a name of its own.
-local Wander = Action.Extend ("WandererWander")
+local Wander = Action ("WandererWander", "Action")
 
 function Wander:OnStart (me)
 	self.goal = nil
@@ -85,7 +83,7 @@ The map needs a nav mesh.
 
 ## What happened
 
-**The action.** `Action.Extend (name)` registers a class of action under `name` and returns
+**The action.** [`Action (name, "Action")`](../nextbot2/action.md#action-name-derived) registers a class of action under `name` and returns
 it. The engine calls its hooks with the action as `self` and the bot as `me`. `OnStart` and
 `Update` must return a result: `self:Continue ()` to keep running, or one of the others
 (`ChangeTo`, `SuspendFor`, `Done`) to hand over. Action names are global to the server, so
@@ -115,7 +113,7 @@ An action hears events by defining a hook of the event's name. The engine tells 
 `OnInjured` and `OnStuck` itself. This makes the wanderer flee for three seconds when hurt:
 
 ```lua
-local Flee = Action.Extend ("WandererFlee")
+local Flee = Action ("WandererFlee", "Action")
 
 function Flee:OnStart (me)
 	self.calmAt = CurTime () + 3

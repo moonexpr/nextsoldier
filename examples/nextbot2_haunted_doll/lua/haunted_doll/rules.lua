@@ -1,4 +1,4 @@
--- The haunted doll's rules: whether it is looked at, what each phase does next, and what the
+-- The haunted doll's rules: whether it is looked at, how near its prey it is, and what the
 -- server makes of a player's report that it sees the doll. Plain Lua with no GMod in it, so it
 -- runs under LuaJIT alone (tests/lua/haunted_doll_rules_test.lua) and on both realms. A
 -- position is anything with x, y and z: a Vector, or a plain table.
@@ -50,15 +50,6 @@ Rules.REPORT_SPACING = 0.05
 Rules.REPORT_REPEAT = 0.25
 Rules.REPORTS_A_SECOND = 40
 
-Rules.PHASE =
-{
-	STALKING = "stalking",
-	APPROACHING = "approaching",
-	RETREATING = "retreating",
-	ATTACKING = "attacking"
-}
-local PHASE = Rules.PHASE
-
 -------------------------------------------------------------------------------
 -- Looked at
 
@@ -107,41 +98,11 @@ function Rules.AttackDamage (health)
 end
 
 -------------------------------------------------------------------------------
--- Phases
+-- What its actions ask
 
-local NEXT =
-{
-	-- a hiding place nobody noticed in time: it comes
-	[PHASE.STALKING] = function (situation)
-		if situation.unnoticed then return PHASE.APPROACHING end
-	end,
-	-- noticed inside the gap, it flees; through the gap unnoticed, it strikes
-	[PHASE.APPROACHING] = function (situation)
-		if situation.watched then
-			if situation.distance <= Rules.CRITICAL_RANGE then return PHASE.RETREATING end
-		elseif situation.distance <= Rules.ATTACK_RANGE then
-			return PHASE.ATTACKING
-		end
-	end,
-	[PHASE.ATTACKING] = function (situation)
-		if situation.struck then return PHASE.RETREATING end
-	end,
-	[PHASE.RETREATING] = function (situation)
-		if situation.rested then return PHASE.STALKING end
-	end
-}
-
--- The phase that follows `phase` in this situation, or nil to stay in it.
-function Rules.Next (phase, situation)
-	local rule = NEXT [phase]
-	if not rule then error ("the doll has no phase " .. tostring (phase), 2) end
-	return rule (situation)
-end
-
--- It moves only to approach, and only unwatched.
-function Rules.MayMove (phase, watched)
-	return phase == PHASE.APPROACHING and not watched
-end
+-- In the critical step it must not be noticed; within reach it strikes.
+function Rules.InCriticalStep (distance) return distance <= Rules.CRITICAL_RANGE end
+function Rules.InReach (distance) return distance <= Rules.ATTACK_RANGE end
 
 -- It teleports unwatched, or once it has been watched for its cooldown (now at vanishAt).
 function Rules.MayTeleport (watched, now, vanishAt)

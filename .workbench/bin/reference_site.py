@@ -179,7 +179,7 @@ def mark_page(page, text, realms):
             entry = (listing or made_objects) and rc.ROW_ENTRY.match(line) if row else rc.HEADING_ENTRY.match(line)
         elif own:
             entry = functions and rc.ROW_ENTRY.match(line) if row else rc.HEADING_ENTRY.match(line)
-            if entry and entry.group(1).startswith(own):
+            if entry and (entry.group(1).startswith(own) or not row and "(" in entry.group(1)):
                 anchor = ' id="%s"' % SIGNATURE.match(entry.group(1)).expand(r"\1\2") if row else ""
                 line = CODE_SPAN.sub(lambda m: '%s{ .sig realm="%s"%s }' % (m.group(0), stated.group(1), anchor), line, count=1)
             entry = None

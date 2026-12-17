@@ -38,7 +38,7 @@ quotes its files; the check fails when a quoted listing no longer matches its fi
 | Page | Example | Tested |
 |---|---|---|
 | [Creating a player bot: a simple TTT bot](guides/ttt-bot.md) | `examples/nextbot2_ttt_bot/` | Its choice of whom to fight, under LuaJIT (11 tests) |
-| [Creating an NPC: a haunted doll](guides/haunted-doll.md) | `examples/nextbot2_haunted_doll/` | Its rules, under LuaJIT (37 tests) |
+| [Creating an NPC: a haunted doll](guides/haunted-doll.md) | `examples/nextbot2_haunted_doll/` | Its rules, under LuaJIT (28 tests) |
 
 ## Stub pages (22)
 

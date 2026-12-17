@@ -45,8 +45,6 @@ This bot jumps every two seconds and answers a console command:
 ```lua
 -- lua/nextbots/nextbot_jumper.lua
 local Player = nextbot2.player
-local Action = nextbot2.behavior.action
-
 -- Every class names its base. The root of them all is "base_nextbot_player".
 BOT.Base = Player.ROOT_CLASS
 
@@ -56,7 +54,7 @@ BOT.LocomotionDefaults = { RunSpeed = 320 }
 -- How often it jumps, in seconds.
 local JUMP_EVERY = 2
 
-local Jumping = Action.Extend ("JumperJumping")
+local Jumping = Action ("JumperJumping", "Action")
 
 function Jumping:OnStart (me)
 	self.nextJump = 0

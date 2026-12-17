@@ -1,13 +1,12 @@
--- npc_haunted_doll on the server: what its actions ask of it, the players' reports that they
--- see it, and its four phases, each an action the engine runs.
+-- npc_haunted_doll on the server: what its actions (behavior.lua) ask of it, and the players'
+-- reports that they see it.
 AddCSLuaFile ("shared.lua")
 AddCSLuaFile ("cl_init.lua")
 AddCSLuaFile ("haunted_doll/rules.lua")
 include ("shared.lua")
+include ("behavior.lua")
 
 local Rules = ENT.Rules
-local PHASE = Rules.PHASE
-local Action = nextbot2.behavior.action
 local Base = baseclass.Get ("base_nextbot2")
 
 local CLASS = "npc_haunted_doll"
@@ -58,7 +57,7 @@ function ENT:Initialize ()
 end
 
 function ENT:InitialAction ()
-	return action_registry.New ("HauntedDollStalking")
+	return Action ("HauntedDollStalking"):New ()
 end
 
 -- Each tick: where it is goes into its history.
@@ -258,138 +257,4 @@ function ENT:Strike (prey)
 	prey:TakeDamageInfo (damage)
 	self:EmitSound (DEATH_SOUND)
 	prey:EmitSound (ATTACK_SOUNDS [math.random (#ATTACK_SOUNDS)])
-end
-
--------------------------------------------------------------------------------
--- Its phases: an action each. What follows a phase is the rules' (Rules.Next).
-
-local Stalking = Action.Extend ("HauntedDollStalking")
-local Approaching = Action.Extend ("HauntedDollApproaching")
-local Retreating = Action.Extend ("HauntedDollRetreating")
-local Attacking = Action.Extend ("HauntedDollAttacking")
-
-local ACTIONS =
-{
-	[PHASE.STALKING] = Stalking,
-	[PHASE.APPROACHING] = Approaching,
-	[PHASE.RETREATING] = Retreating,
-	[PHASE.ATTACKING] = Attacking
-}
-
-local function Enter (action, phase, reason)
-	return action:ChangeTo (ACTIONS [phase]:New (), reason)
-end
-
-local function WatchedCooldown ()
-	return Rules.Cooldown (Rules.WATCHED_COOLDOWN_MIN, Rules.WATCHED_COOLDOWN_MAX, math.random ())
-end
-
--- Stalking: from hiding place to hiding place, making sounds, until one goes unnoticed.
-
-function Stalking:OnStart (me)
-	self.settled = false
-	self.vanishAt = CurTime () + WatchedCooldown ()
-	return self:Continue ()
-end
-
--- To a new hiding place, where it has NOTICE_WINDOW to be noticed.
-function Stalking:Settle (me, prey, now, watched)
-	if not me:Hide (prey, watched) then return end
-	me:StartStalkSound ()
-	self.settled, self.noticed, self.vanishAt = true, false, nil
-	self.noticeBy = now + Rules.NOTICE_WINDOW
-end
-
-function Stalking:Update (me, interval)
-	local prey, now = me:Prey (), CurTime ()
-	if not prey then return self:Continue () end
-	local watched = me:IsWatched ()
-	if not self.settled then
-		if Rules.MayTeleport (watched, now, self.vanishAt) then self:Settle (me, prey, now, watched) end
-		return self:Continue ()
-	end
-	if watched then
-		-- noticed: its sound fades, it holds, and it vanishes only once its cooldown is out
-		me:FadeStalkSound ()
-		self.noticed = true
-		self.vanishAt = self.vanishAt or now + WatchedCooldown ()
-		if Rules.MayTeleport (true, now, self.vanishAt) then self:Settle (me, prey, now, true) end
-		return self:Continue ()
-	end
-	if self.noticed then
-		-- noticed, and now looked away from: off to another hiding place, unseen
-		self:Settle (me, prey, now, false)
-		return self:Continue ()
-	end
-	local nextPhase = Rules.Next (PHASE.STALKING, { unnoticed = now >= self.noticeBy })
-	if nextPhase then return Enter (self, nextPhase, "Nobody noticed where it went") end
-	return self:Continue ()
-end
-
--- Approaching: fast, in bursts, and only while nobody looks.
-
-function Approaching:OnStart (me)
-	me:FadeStalkSound ()
-	self.nextStep = 0
-	return self:Continue ()
-end
-
-function Approaching:Update (me, interval)
-	local prey, now = me:Prey (), CurTime ()
-	if not prey then return Enter (self, PHASE.RETREATING, "Nobody to haunt") end
-	local watched = me:IsWatched ()
-	local nextPhase = Rules.Next (PHASE.APPROACHING, { watched = watched, distance = me:GetRangeTo (prey) })
-	if nextPhase then
-		return Enter (self, nextPhase, watched and "Noticed in the last step" or "Reached them unnoticed")
-	end
-	if not Rules.MayMove (PHASE.APPROACHING, watched) then
-		me:Halt ()
-		return self:Continue ()
-	end
-	if me:ChasePath (prey) == "unreachable" then return Enter (self, PHASE.RETREATING, "No way to them") end
-	if now >= self.nextStep then
-		me:StepSound ()
-		self.nextStep = now + Rules.Cooldown (Rules.WALK_SOUND_MIN, Rules.WALK_SOUND_MAX, math.random ())
-	end
-	return self:Continue ()
-end
-
--- Retreating: away to a hiding place, then a rest before it stalks again.
-
-function Retreating:OnStart (me)
-	me:Halt ()
-	self.vanishAt = CurTime () + WatchedCooldown ()
-	self.restUntil = nil
-	return self:Continue ()
-end
-
-function Retreating:Update (me, interval)
-	local now = CurTime ()
-	if not self.restUntil then
-		me:Halt ()
-		local prey, watched = me:Prey (), me:IsWatched ()
-		if prey and Rules.MayTeleport (watched, now, self.vanishAt) and me:Hide (prey, watched) then
-			self.restUntil = now + Rules.Cooldown (Rules.RETREAT_COOLDOWN_MIN, Rules.RETREAT_COOLDOWN_MAX, math.random ())
-		end
-		return self:Continue ()
-	end
-	local nextPhase = Rules.Next (PHASE.RETREATING, { rested = now >= self.restUntil })
-	if nextPhase then return Enter (self, nextPhase, "Rested") end
-	return self:Continue ()
-end
-
--- Attacking: one blow, a moment over its prey, and away.
-
-function Attacking:OnStart (me)
-	local prey = me:Prey ()
-	if prey then me:Strike (prey) end
-	self.doneAt = CurTime () + Rules.ATTACK_PAUSE
-	return self:Continue ()
-end
-
-function Attacking:Update (me, interval)
-	me:Halt ()
-	local nextPhase = Rules.Next (PHASE.ATTACKING, { struck = CurTime () >= self.doneAt })
-	if nextPhase then return Enter (self, nextPhase, "Struck") end
-	return self:Continue ()
 end

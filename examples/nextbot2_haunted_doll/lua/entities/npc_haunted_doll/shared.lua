@@ -1,7 +1,8 @@
 -- npc_haunted_doll: a doll that comes for a player only while nobody looks at it. An example
 -- NPC on base_nextbot2 (NextBot2), which needs its binary module on the server.
 --   shared.lua    what it is, on both realms
---   init.lua      the server's: its four phases, each an action, and what its actions ask of it
+--   init.lua      the server's: what its actions ask of it, and who looks at it
+--   behavior.lua  the server's: its four actions
 --   cl_init.lua   the client's: whether this player sees it, and drawing it frozen while it does
 -- Its rules are haunted_doll/rules.lua: plain Lua, tested without the game.
 ENT.Base = "base_nextbot2"
