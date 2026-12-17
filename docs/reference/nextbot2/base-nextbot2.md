@@ -30,6 +30,24 @@ ENT.BodyDefaults = { Model = "models/player/barney.mdl" }
 
 <!-- reference: methods ENT lua/entities/base_nextbot2 -->
 
+## How its methods are named
+
+A method's prefix says what it is, so a class knows whether it is being told, asked or
+commanded:
+
+- **`On*`** tells the class that something happened (`OnInjured`, `OnFallImpact`). It returns
+  nothing.
+- **`Should*`** asks the class a question of judgement. The answer is yes or no, or one of a
+  range of graded values (`ShouldWorry` answers three, each from 0 to 1).
+- **`Can*`**, **`Is*`** and **`Has*`** ask about the bot's own state and answer yes or no
+  (`CanSeeEntity`, `IsExhausted`, `HasEnemy`).
+- **`Get*`** and **`Predict*`** ask for a value (`GetShock`, `GetEyePoint`,
+  `PredictEntityMotion`).
+- **`Perform*`** commands the bot to act now. It returns `true` when the bot took the action,
+  else `false` and why (`PerformVault`, `PerformSprintJump`).
+
+Methods that predate this are being renamed to it as they are reviewed.
+
 ## Class fields
 
 | Name | Value | |
@@ -324,7 +342,7 @@ Empty by default unless noted.
 | `ENT:OnEnemyChange (old, new)` | Its enemy changed |
 | `ENT:OnLastEnemy (enemy)` | It lost its last enemy |
 | `ENT:OnSound (ent, sound)` | It heard a noise: `sound` is `{ Entity, Pos, SoundLevel, Volume }`. The default makes a hostile source known where it was heard, and turns a bot with no enemy toward it |
-| `ENT:OnShock (now)` | **Return** how violent the gamemode reckons the fight about it, 0 to 1. `0` by default |
+| `ENT:GetShock (now)` | **Return** how violent the gamemode reckons the fight about it, 0 to 1. `0` by default |
 | `ENT:ShouldWorry (now)` | **Returns** `hurry`, `violence`, `adherence`, each 0 to 1: what sets how often it looks |
 
 ### Attention: where its head looks

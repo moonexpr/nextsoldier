@@ -369,16 +369,16 @@ function ENT:GetFactions() return self.vision:Factions() end
 function ENT:Disposition(other) return self.vision:Disposition(other) end
 
 -- What its looks' interval is of, each from 0 to 1: hurry, its behaviour's ShouldHurry
--- answer; violence, its mode's (OnShock; its own fighting its vision adds); adherence,
+-- answer; violence, its mode's (GetShock; its own fighting its vision adds); adherence,
 -- full here (a class in a squad has its director's: base_nextsoldier).
 function ENT:ShouldWorry(now)
 	local engine, hurry = nextbot2.engine, 0
 	if self.state.debug and engine and engine.ShouldHurry(self) == ANSWER_YES then hurry = 1 end
-	return hurry, self:OnShock(now), 1
+	return hurry, self:GetShock(now), 1
 end
 
 -- How violent its mode reckons the fight about it, from 0 to 1: none here.
-function ENT:OnShock(now) return 0 end
+function ENT:GetShock(now) return 0 end
 
 function ENT:IsDeaf() return false end
 function ENT:GetHearingCoefficient() return self:IsDeaf() and 0 or 1 end

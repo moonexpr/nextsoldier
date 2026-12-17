@@ -451,7 +451,7 @@ fakes, the binding compiles for win64 and the Lua parses.
 `OnDeath`, `OnNewEnemy`, `OnEnemyChange`, `OnLastEnemy`,
 `OnSpotted`, `OnLost`, `OnUpdateAnimation`, `OnComputePath`, `OnStartClimbing`,
 `CustomClimbing`, `OnSound`; with defaults of use: `CalcDesiredSpeed`,
-`AttentionStrategy`, `Disposition`, `OnShock`, `HoldType`,
+`AttentionStrategy`, `Disposition`, `GetShock`, `HoldType`,
 `BodyAim`, `PlaysJump`, `NetworkedFields`, `InitialAction`,
 `RootAction`, `GetPathGenerator`, `PathCostSpec`.
 
