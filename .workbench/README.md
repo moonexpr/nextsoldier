@@ -21,12 +21,13 @@
 | `bin/srcds_smoke/cscanner_smoke.lua` | A live smoke run of nextbot_cscanner on a bare server (no Wetsands): installed as an addon's |
 | `bin/srcds_smoke/ns_smoke.lua` | A live smoke run of gmsv_nextbot2_win64.dll's and gmsv_nextsoldier_win64.dll's native acts on a bare server: installed by |
 
-## Experiments (3)
+## Experiments (4)
 
 Each folder holds its scripts, a README and its results (`results/`, ignored by git).
 
 | Experiment | Question | Status |
 |---|---|---|
 | `experiments/api-docs-drift/` | How much of `docs/reference` repeats text the source already holds, what can drift between the pages, the source and the other descriptions of the API (README, CLAUDE.md, ARCHITECTURE.md, jaycemod's CLAUDE.md index) without `reference_check.py` noticing, and how much is left to write? | answered on indev at b205916 (2026-12-17) |
+| `experiments/api-tables/` | Which tables in `lua/` that carry methods and are no export are public (a public function returns them, a port names them, a page of `docs/reference` reaches them) and which are private, and how many methods does each side hold (T-09 of `docs/api-authoring-plan.md`)? | answered at e333ef6 (2026-12-17) |
 | `experiments/linux64-compute-live/` | On a live linux64 server, is GMod's path cost slot put back when the module closes, does `engine.ComputePath` price every kind of spec as `Path:Compute` with the native cost does, and is it faster? | answered (2026-12-13, build 27328237, gm_construct, 2271 areas) |
 | `experiments/linux64-layout/` | Where does GMod's linux64 `server.so` put what the engine binding reads (vtable slots, entity fields, the Lua methods' functions), and how does GCC's code for them differ from MSVC's? | ? |
