@@ -118,8 +118,10 @@ struct Filter {
 
 /// Its vtable: `ShouldHitEntity` and `GetTraceType`, in the SDK's order, and slots after them
 /// that answer no: GMod's `TraceRay` asks a third virtual of its filter (a bool, at +0x10, read
-/// from its code in `engine.dll`), which the SDK's header does not have. What more it asks is
-/// not known, so the table is padded.
+/// from its code in `engine.dll`), which the SDK's header does not have, and a yes adds a list to
+/// what the engine searches (`or ebx, 8`), with which its search finds no entity at all: every
+/// `func_brush`, shut door and prop of ctf_2fort was traced through with it, and none without.
+/// Static props stop a trace either way. What more it asks is not known, so the table is padded.
 #[repr(C)]
 struct FilterTable([*const (); FILTER_SLOTS]);
 
@@ -130,19 +132,13 @@ unsafe impl Sync for FilterTable {}
 static FILTER: FilterTable = FilterTable([
     should_hit as *const (),
     trace_type as *const (),
-    answers_yes as *const (),
+    answers_no as *const (),
     answers_no as *const (),
     answers_no as *const (),
     answers_no as *const (),
     answers_no as *const (),
     answers_no as *const (),
 ]);
-
-/// The filter's third virtual, which `TraceRay` turns into a flag (`or ebx, 8`) for what the
-/// engine traces against: yes, for what a bullet is stopped by includes the static props.
-unsafe extern "C" fn answers_yes(_this: *const Filter) -> usize {
-    1
-}
 
 /// What a virtual of the filter that the SDK does not name is answered: no, and nothing done.
 unsafe extern "C" fn answers_no(_this: *const Filter) -> usize {
@@ -170,7 +166,7 @@ struct PassFilter {
 static PASS_FILTER: FilterTable = FilterTable([
     should_hit_none_of as *const (),
     trace_type as *const (),
-    answers_yes as *const (),
+    answers_no as *const (),
     answers_no as *const (),
     answers_no as *const (),
     answers_no as *const (),
@@ -216,9 +212,6 @@ struct BrushFilter {
     classes: *const BrushClasses,
 }
 
-/// Its third virtual answers no, unlike `FILTER`'s: yes adds a list to what the engine searches
-/// (`or ebx, 8`), with which its search found no entity at all (ctf_2fort, a func_brush a hull
-/// stood in, seen by this filter with no and by none with yes).
 static BRUSH_FILTER: FilterTable = FilterTable([
     should_hit_brush as *const (),
     trace_type as *const (),
@@ -241,7 +234,7 @@ impl Engine {
     /// Traces `ray` for the contents `mask` names against the still brushes.
     ///
     /// # Safety
-    /// As `trace_line`.
+    /// As `trace_line_masked`.
     pub(crate) unsafe fn trace_brushes(
         &self,
         ray: Ray,
@@ -262,7 +255,7 @@ impl Engine {
     /// Traces `ray` for the contents `mask` names, none of `pass` in the way.
     ///
     /// # Safety
-    /// As `trace_line`.
+    /// As `trace_line_masked`.
     pub(crate) unsafe fn trace_ray_passing(&self, ray: Ray, pass: &[usize], mask: u32) -> Trace {
         let mut filter = PassFilter {
             vtable: &PASS_FILTER,
@@ -276,18 +269,11 @@ impl Engine {
         trace
     }
 
-    /// The line from `from` to `to`, traced for what stops a bullet, with `pass` not in the way.
+    /// The line from `from` to `to`, traced for the contents `mask` names, with `pass` not in the
+    /// way.
     ///
     /// # Safety
     /// Lua's one thread, while the engine's interfaces are live.
-    pub(crate) unsafe fn trace_line(&self, from: [f32; 3], to: [f32; 3], pass: usize) -> Trace {
-        self.trace_line_masked(from, to, pass, MASK_SHOT)
-    }
-
-    /// As `trace_line`, for the contents `mask` names.
-    ///
-    /// # Safety
-    /// As `trace_line`.
     pub(crate) unsafe fn trace_line_masked(
         &self,
         from: [f32; 3],
@@ -301,7 +287,7 @@ impl Engine {
     /// Traces `ray` for the contents `mask` names, `pass` not in the way.
     ///
     /// # Safety
-    /// As `trace_line`.
+    /// As `trace_line_masked`.
     pub(crate) unsafe fn trace_ray(&self, ray: Ray, pass: usize, mask: u32) -> Trace {
         let mut filter = Filter {
             vtable: &FILTER,
@@ -317,7 +303,7 @@ impl Engine {
     /// The cluster of the map `at` stands in; negative outside it.
     ///
     /// # Safety
-    /// As `trace_line`.
+    /// As `trace_line_masked`.
     pub(crate) unsafe fn cluster_of(&self, at: [f32; 3]) -> i32 {
         let cluster: unsafe extern "C" fn(usize, *const [f32; 3]) -> i32 =
             slot(self.server, CLUSTER_FOR_ORIGIN);
@@ -328,7 +314,7 @@ impl Engine {
     /// engine has not loaded.
     ///
     /// # Safety
-    /// As `trace_line`.
+    /// As `trace_line_masked`.
     pub(crate) unsafe fn pvs_of(&self, cluster: i32) -> Option<Pvs> {
         let count: unsafe extern "C" fn(usize) -> i32 = slot(self.server, CLUSTER_COUNT);
         let clusters = usize::try_from(count(self.server)).ok()?;
@@ -410,8 +396,12 @@ impl World for EngineWorld {
             let Ok(engine) = &binding().world else {
                 return false;
             };
+            // no body hides another, as in NextBot's own sight (NextBotVisionTraceFilter passes
+            // every combat character): what stands still and what shuts does
+            let mut pass: Vec<usize> = self.bodies().iter().map(|body| body.who.raw()).collect();
+            pass.push(viewer.raw());
             engine
-                .trace_line(from.0, to.0, viewer.raw())
+                .trace_ray_passing(Ray::line(from.0, to.0), &pass, MASK_SHOT)
                 .reached(target.map_or(0, Entity::raw))
         }
     }
@@ -443,6 +433,21 @@ impl World for EngineWorld {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// With any but the first two answered yes, `TraceRay` looks for no entity: a shut door, a
+    /// brush and a prop are all traced through.
+    #[test]
+    fn test_the_filters_answer_no_to_what_the_sdk_does_not_name() {
+        for (name, table) in [
+            ("the one-entity filter", &FILTER),
+            ("the list's", &PASS_FILTER),
+            ("the brushes'", &BRUSH_FILTER),
+        ] {
+            for (slot, answer) in table.0.iter().enumerate().skip(2) {
+                assert_eq!(*answer, answers_no as *const (), "{name}, slot {slot}");
+            }
+        }
+    }
 
     #[test]
     fn test_class_table_refuses_a_class_the_image_lacks_by_name() {
