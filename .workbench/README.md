@@ -25,7 +25,7 @@
 | `bin/srcds_smoke/precise_stand_smoke.lua` | How near the engine's follower stands a bot player to its goal (base_nextbot_player's kept move: |
 | `bin/srcds_smoke/query_smoke.lua` | ShouldAttack and ShouldPickUp asked of a Lua action by the engine, through their slots in |
 
-## Experiments (6)
+## Experiments (7)
 
 Each folder holds its scripts, a README and its results (`results/`, ignored by git).
 
@@ -36,4 +36,5 @@ Each folder holds its scripts, a README and its results (`results/`, ignored by 
 | `experiments/api-tables/` | Which tables in `lua/` that carry methods and are no export are public (a public function returns them, a port names them, a page of `docs/reference` reaches them) and which are private, and how many methods does each side hold (T-09 of `docs/api-authoring-plan.md`)? | answered at e333ef6 (2026-12-17) |
 | `experiments/linux64-compute-live/` | On a live linux64 server, is GMod's path cost slot put back when the module closes, does `engine.ComputePath` price every kind of spec as `Path:Compute` with the native cost does, and is it faster? | answered (2026-12-13, build 27328237, gm_construct, 2271 areas) |
 | `experiments/linux64-layout/` | Where does GMod's linux64 `server.so` put what the engine binding reads (vtable slots, entity fields, the Lua methods' functions), and how does GCC's code for them differ from MSVC's? | ? |
+| `experiments/luals-examples/` | Does lua-language-server, given the meta the reference tool writes, check the pages' examples well enough to join CI, and at what cost? | answered (2026-12-17, at the commit that adds this folder): not yet |
 | `experiments/unbound-engine-table/` | Does the unbound build of `gmsv_nextbot2`, opened under jaycemod's harness with no `server.so` to bind, publish the whole `nextbot2.engine` table, so that a native-pass Lua test could compare its names with the reference reader's (T-10 of `docs/api-authoring-plan.md`)? | answered (2026-12-17): no |
