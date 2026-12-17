@@ -1,0 +1,131 @@
+# bot-player-scripted-moves
+
+**Question:** What does the engine's PathFollower do with a bot player (nextbot_walker, the binary's
+CreateBotPlayer) on a path segment that climbs a ladder, hops up a ledge, vaults an obstacle, or
+crosses a laid sprint jump?
+
+Decision B4 of `docs/api-authoring-plan.md` (task A-12): scripted moves on a bot player are probed
+live first, and their build is sized from the answer.
+
+## Run
+
+    .workbench/experiments/bot-player-scripted-moves/run.sh SERVER [SECONDS]
+
+`SERVER` is GMod's linux64 dedicated server (`/home/user/.gmod/linux`). `run.sh` links NavGen+
+(jaycemod's `addons/navgenplus`) into the server's addons and runs
+`.workbench/bin/srcds_smoke/scripted_moves_smoke.lua` through `run_srcds_smoke_linux.sh` (both
+modules built with `probe`, this addon and foundation linked) on gm_construct for SECONDS (default
+200; a run takes about 150). What the smoke said goes to `results/<time>.txt`.
+
+The smoke makes one `nextbot_walker` with `player.CreateNextBot2` and walks it through each case.
+For each case it gives the bot a new life (`Spawn`), puts it at the start, waits a second, makes
+its drive with `audit` (so `engine.DriveReport` counts every slot of its locomotion) and sends it
+with the walker's own `WalkTo`. It records the segments the engine laid, the bot's position every
+0.1 s, the first `engine.PathOutcome`, how `WalkStatus` ends (or 15 s), and the drive's report.
+
+- **Ladder:** gm_construct's only nav ladder (id 1, 79 units), from its bottom area to its top
+  area and back.
+- **Ledge:** three links drawn (seed 20261217) from the 25 that rise more than the step (18) and
+  no more than the jump (58), both areas flat and dry. The walk goes from the lower area's centre to
+  the upper one's.
+- **Vault:** a frozen prop across the middle of a 440-unit walk on the largest flat area (area 1,
+  1250 square). The mesh knows nothing of it, so the path is the engine's trivial two-point path.
+  The props are a crate (41 x 40 x 40), a concrete barrier (21 x 113 x 49), no prop (the baseline),
+  and a cargo container (133 x 388 x 130), too tall for any jump: the state broken on purpose.
+- **Sprint jump:** NavGen+'s own `navgenplus.mesh.links.Bridge`, run on the mesh in memory with a
+  host that gives it only the player masks and the walker's body. It linked 1087 of 1195 seams
+  and laid 268 of 794 sprint jumps. Nothing is saved. Three were drawn (seed 20261217); the walk
+  goes from the take-off area's centre to the landing area's. The walker's path spec has no
+  `sprints`, so its search takes the jump as a plain link.
+
+The ladder cases run last. A bot that is let go of on the ladder stays in `MOVETYPE_LADDER`, even
+after `Spawn` (see the findings), so each case sets `MOVETYPE_WALK` after the new life and records
+the move type it found.
+
+## Status: answered (2026-12-17, engine build 27328237, linux64, gm_construct, 2271 areas)
+
+The addon was at `790d999` when the native modules were built. No native file or Lua file that the
+walk reads changed up to `1616f47`. The three runs (`results/20261217-224406.txt`, `-224726`,
+`-225046`) are byte for byte the same, timings included. The console showed no Lua error.
+
+| Case | Segment the engine laid | What the follower did | Got there | Time | What stopped it |
+|---|---|---|---|---|---|
+| ledge1, 2125 to 2086, rise 32 | `CLIMB_UP` | `ClimbUpToLedge` x2; z 2465 to 2532 and onto the ledge at 2496 | yes, 12.5 across, dz 0 | 1.65 s | `arrived` |
+| ledge2, 2191 to 2074, rise 32 | `CLIMB_UP` | `ClimbUpToLedge` x1 | yes, 14.0, dz 0 | 1.21 s | `arrived` |
+| ledge3, 2114 to 2076, rise 32 | `CLIMB_UP` | `ClimbUpToLedge` x1 | yes, 14.3, dz 0 | 1.36 s | `arrived` |
+| vault_none (baseline) | `ON_GROUND` x2 | walked straight | yes, 14.9 | 2.19 s | `arrived` |
+| vault_crate, 40 high | `ON_GROUND` x2 | `IsEntityTraversable` x23, `ClimbUpToLedge` x1; z up 69 and over | yes, 16.9 | 2.64 s | `arrived` |
+| vault_barrier, 49 high | `ON_GROUND` x2 | `IsEntityTraversable` x26, `ClimbUpToLedge` x1; z up 68 and over | yes, 16.3 | 2.47 s | `arrived` |
+| broken_container, 130 high | `ON_GROUND` x2 | `IsEntityTraversable` x4640, no climb asked. The drive's own crouch jump when stuck lifts it 55 to 68 units every 1.6 s against the container | no, 302 short | 15 s, no end | nothing: the path is never let go; `PathOutcome` stays nil and `WalkStatus` stays `moving` |
+| sprint1, 1070 to 1477, flight 0.77 s | `JUMP_OVER_GAP` | `JumpAcrossGap` x1; z 240 to 307 and landed | yes, 15.1, dz 0 | 1.74 s | `arrived` |
+| sprint2, 1407 to 1070, flight 0.87 s | `JUMP_OVER_GAP` | `JumpAcrossGap` x1; z 240 to 307 | yes, 15.8, dz 0 | 1.95 s | `arrived` |
+| sprint3, 737 to 366, over gm_construct's pool | `JUMP_OVER_GAP` | no `JumpAcrossGap` asked. The bot walked into the water and swam across at 160 units a second, off the ground for 4.8 s | yes, 2.5, dz -14.6 | 5.13 s | `arrived` |
+| ladder_up, 2229 to 2269 | `LADDER_UP` (`GO_LADDER_UP`, ladder 1) | walked to the ladder's foot. GMod's movement put the player in `MOVETYPE_LADDER` for 2.1 s, but z stayed at -96. `IsUsingLadder` x257, `ClimbLadder` never asked | no, 34 across, 80 below | 3.12 s | `failed`; yet `WalkStatus` said `reached` |
+| ladder_down, 2269 to 2229 | none | nothing to follow | no | 0 | `engine.ComputePath` found no path, so `WalkTo` answered nil (`unreachable`) |
+
+The case "would a climb that is too tall be climbed" is the container. Its failure is the one
+the probe was built to see, and it shows the probe can report a walk that does not get there.
+
+### What the follower does, by case
+
+- **Hop up a ledge: works.** The engine lays `CLIMB_UP` at the ledge's foot. The follower asks
+  `PlayerLocomotion::ClimbUpToLedge` (once, or twice when the first jump falls short), the drive
+  jumps, and the bot stands on the ledge with the path `arrived`, in 1.2 to 1.7 s.
+- **Vault an obstacle: works up to the jump.** No segment marks the obstacle: the path is the
+  trivial one, and the follower finds the prop itself (`IsEntityTraversable`, its climbing check)
+  and asks `ClimbUpToLedge`. The crate and the barrier cost 0.3 to 0.45 s over the bare walk.
+  Against a prop it cannot climb, the follower asks no climb and **never lets the path go**. The
+  drive's own stuck crouch jump (`nb_player::drive`, `STUCK_TIME`) bounces the bot against it
+  for as long as the walk lasts.
+- **Sprint jump: works on dry ground.** A NavGen+ link across a gap is laid `JUMP_OVER_GAP` even
+  though the spec does not price it as a sprint. The follower asks `JumpAcrossGap` once, the
+  locomotion's leap carries the bot over, and it arrives in 1.7 to 2.0 s. Over the pool no jump
+  was asked: the bot walked off the take-off into the water and swam to the landing.
+- **Climb a ladder: does not work.** The engine lays `LADDER_UP` with its ladder, and the follower
+  takes the bot to the ladder's foot. Nothing climbs: the locomotion is never asked `ClimbLadder`
+  (the audit counts every slot, and the slot was never called), and `IsUsingLadder` is the plain
+  `ILocomotion`'s. GMod's player movement puts the player on the ladder, but the drive's keys move
+  it neither up nor down. About 2 s later the follower lets the path go as `failed`. Going down,
+  the search finds no path at all.
+
+### Bugs found, for later tasks
+
+1. **A bot player let go of on a ladder stays on it for good.** In the first run
+   (`results/20261217-221752-no-respawn.txt`, the cases walked one after another with no new
+   life) and in the second (`-222142`, a `Spawn` before each case), every case after `ladder_up`
+   started in `MOVETYPE_LADDER`. Each travelled 0 units in 15 s with `PathOutcome` nil.
+   `Spawn` does not give it back a walk. Nothing in NextBot2 takes the player off the ladder when
+   its path or drive ends.
+2. **`nextbot_walker`'s `WalkStatus` says `reached` at a ladder's foot.** `FollowStatus` judges by
+   where the bot stands, within `FOLLOW_ARRIVE_RANGE` (64) across and `FOLLOW_ARRIVE_HEIGHT` (80)
+   in height. The ladder's top is 79 above its foot, so a path the follower let go of as
+   `failed`, 80 units below its goal, is reported as reached. `engine.PathOutcome` was right.
+3. **A path against an obstacle it cannot climb is never let go.** The engine's follower gives a
+   bot player's path no failure for being stuck: 15 s against the container brought 744 `IsStuck`
+   calls, and the path and the walk stayed under way. A kept move that should give up (A2's
+   `FAIL_STUCK`, `base_nextbot_player`'s `OnMoveToFailure`) has to decide that itself.
+4. **A search started in the water begins where the bot last stood on the mesh.** In the runs
+   before the "dry" filter (`-222516`, `-222933`, `-223302`, `-223622`), the third ledge started
+   in gm_construct's pool (area 432). The path's first point was in the area of the spawn point
+   the bot had just left (area 24 in those four runs, 190 in `-222142`), more than 2000 units away, and the follower swam the bot toward it until the 15 s limit.
+   `engine.ComputePath` starts from the bot's last known area, which standing in the water does
+   not update.
+5. **`nextbot_walker`'s path is out of reach.** `GetPaths` (the core contract's) lists
+   `state.moving.path`. The walker's engine-followed path is `state.follow.path`, so the probe
+   reads that private field to record the segments.
+
+### What B4's build is sized by
+
+A bot player on the engine's follower already hops ledges, vaults what it can jump, and makes
+NavGen+'s sprint jumps, with no Lua in the tick. The build owes:
+
+- ladders: answer `ClimbLadder`, `DescendLadder` and `IsUsingLadder` in `PlayerLocomotion` and
+  turn them into the keys that climb (look along the ladder, forward), and take the player off
+  the ladder when its walk ends (bug 1);
+- the ladder down search (no path from a ladder's top area);
+- a stuck limit on a followed path (bug 3);
+- `nextbot_walker`'s arrival judged by `engine.PathOutcome` (bug 2), and its path on `GetPaths`
+  (bug 5).
+
+**Not answered:** one map and one ladder; win64 not run; a sprint jump the bot's run cannot
+carry (`sprintJump` refusing it) not tried; ladder down never reached the follower.
