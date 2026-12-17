@@ -8,6 +8,8 @@ How a bot gets from one place to another.
   `ENT:ChasePath` and `ENT:PrecisePath`, documented under
   [base_nextbot2](base-nextbot2.md#movement). They are built on GMod's `PathFollower`,
   calibrated by [pursuit mode](extensions.md#nextbot2extensionspursuit).
+  Its locomotion can also keep the move for its behaviours: `me.loco:FollowPath (goal)` asks
+  once and the behaviours hear how it ends (`nextbot2.locomotion.move`, below).
 - A **bot player** is walked by the engine's own path follower. See below.
 - A **flyer** (a physics body, as HL2's scanner) uses `nextbot2.locomotion.flight`.
 
@@ -132,6 +134,55 @@ It plans no nav path and climbs nothing. The entity
 Its orders, `Cmd_FlyTo (p)` and `Cmd_Hover ()`, and its ways to move (`Pursue`, `Follow`,
 `Precise`, `Chase`) are methods of the locomotion `New` returns; they are not listed here
 yet.
+
+## nextbot2.locomotion.move
+
+The move a behaviour asks its locomotion for, and how it settles. A behaviour gives an intent
+once (`me.loco:FollowPath (goal)`) and hears how it ended; its locomotion holds the path, steps
+it each tick and tells the behaviours:
+
+| Event | |
+|---|---|
+| `OnMoveToSuccess (me, move)` | It arrived |
+| `OnMoveToFailure (me, move, reason)` | It cannot get there; `reason` one of the `FAIL_*` below |
+
+`move` is the value the intent returned, so an action tells its own move from one asked before
+it. A move replaced by another, or stopped, ends quietly. Where `move` is `nil`, the event came
+from a path the action follows itself (GMod's `PathFollower` raising Valve's events), not from
+its locomotion. Nothing obliges a behaviour to use this: an action may still keep its own
+`PathFollower`, or call `ENT:FollowPath` each update for its status.
+
+<!-- reference: module nextbot2.locomotion.move lua/nextbot2/locomotion/move.lua -->
+
+| Name | What |
+|---|---|
+| `CHASE` | A move toward a moving target: led and planned again often |
+| `FOLLOW` | A move toward a goal that stands |
+| `PRECISE` | A move to a spot to stand on exactly |
+| `DEFAULT_ROUTE` | The route a move takes when it names none: its body's own pricing |
+| `SUCCESS` | `"OnMoveToSuccess"` |
+| `FAILURE` | `"OnMoveToFailure"` |
+| `FAIL_NO_PATH_EXISTS` | `0`: there is no way there |
+| `FAIL_STUCK` | `1`: it got stuck on the way |
+| `FAIL_FELL_OFF` | `2`: it fell off the way |
+| `Mover (tell[, routes])` | A bot's mover. `tell (event, move, reason)` raises the event; `routes` is the set of route names it takes (`{ default = true }` where not given). Its methods: `Start (kind, goal[, how])` → the move (`how`: `tolerance`, `route`; an unknown kind or route refused; the same kind, route and goal again answers the move under way), `Current ()`, `Stop ()` (ends it quietly), `Settle (status[, reason])` (a status of `ENT:FollowPath`'s: `"reached"` tells success, `"unreachable"` or `"failed"` failure, `FAIL_NO_PATH_EXISTS` where no reason is given; the move is cleared before it tells) |
+
+## Moves a locomotion keeps
+
+A `base_nextbot2` entity's locomotion (`me.loco`) keeps a move for its behaviours, on
+[nextbot2.locomotion.move](#nextbot2locomotionmove). Calling `ENT:FollowPath`, `ENT:ChasePath`
+or `ENT:PrecisePath` takes the wheel back: the kept move ends quietly. On a NextBot not on
+`base_nextbot2`, each verb raises an error saying so.
+
+<!-- reference: methods LocoMeta=loco lua/entities/base_nextbot2/locomotion/sv_locomotion.lua -->
+
+| Name | |
+|---|---|
+| `loco:FollowPath (goal[, how])` | Keeps a move to `goal` (a Vector or an entity). `how`: `tolerance`, `route` (a name in `ENT.Routes`). **Returns** the move; asked again with the same goal and route, the move under way |
+| `loco:ChasePath (target[, how])` | Keeps a chase of `target` |
+| `loco:PrecisePath (goal[, how])` | Keeps a move to stand on `goal` exactly |
+| `loco:StopMoving ()` | Ends the kept move quietly |
+| `loco:GetMove ()` | **Returns** the kept move, or `nil` |
 
 ## nextbot2.locomotion.retreat_search
 

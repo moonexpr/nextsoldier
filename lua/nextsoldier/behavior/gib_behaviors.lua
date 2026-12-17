@@ -54,6 +54,7 @@
 -- fighting an enemy now, and LegsSay(line) what it calls out. An order kind of the squad's
 -- (nextsoldier.squad) runs the action it registered (nextsoldier.squad.orders).
 local Action = nextbot2.behavior.action
+local Move = nextbot2.locomotion.move
 local GroupIdentity = nextsoldier.behavior.group_identity
 local SquadOrders = nextsoldier.squad.orders
 local Enum = core.enum
@@ -110,8 +111,8 @@ TIMER_SPREAD = 0.5
 -- again from where it stands (L4D2's SurvivorLegsRetreat, whose search is bounded by the range
 -- from the walker, so each plan carries it a range further).
 RETREAT_CLEAR, RETREAT_UNSEEN, RETREAT_MOVED, RETREAT_REACH = 1.5, 1, 50, 32
--- Why a move failed (NextBot's MoveToFailureType), told to OnMoveToFailure.
-FAIL_NO_PATH_EXISTS, FAIL_STUCK, FAIL_FELL_OFF = 0, 1, 2
+-- Why a move failed (NextBot's MoveToFailureType), told to OnMoveToFailure: NextBot2's own.
+FAIL_NO_PATH_EXISTS, FAIL_STUCK, FAIL_FELL_OFF = Move.FAIL_NO_PATH_EXISTS, Move.FAIL_STUCK, Move.FAIL_FELL_OFF
 
 -- seconds drawn about itself by TIMER_SPREAD.
 local function DrawnTimer (me, seconds)

@@ -1,0 +1,96 @@
+-- The move a behaviour asks its locomotion for, and how it is settled: both bodies' one contract
+-- (base_nextbot2's locomotion and a bot player's). A behaviour gives an intent (FollowPath,
+-- ChasePath, PrecisePath) and hears how it ended; it holds no path. Its locomotion keeps the
+-- move, steps it, and tells its behaviours once it settles:
+--   OnMoveToSuccess (me, move)          it arrived
+--   OnMoveToFailure (me, move, reason)  it cannot get there (FAIL_*: Valve's MoveToFailureType)
+-- Each carries the move it settles, the value the intent returned, so an action can tell its own
+-- move from one asked before it. A move replaced by another, or stopped, ends quietly.
+--
+--   Mover(tell[, routes]) -> a bot's mover: Start(kind, goal[, how]) -> the move (the one under way where it
+--     asks the same), Current(), Stop(), Settle(status[, reason]); tell(event, move, reason)
+local error, pairs, setmetatable, tostring, type = error, pairs, setmetatable, tostring, type
+module ("nextbot2.locomotion.move")
+
+-- The kinds of move, each a pursuit mode of its locomotion: to a moving target (led, repathed
+-- often), to a goal that stands, and to a spot to stand on exactly.
+CHASE, FOLLOW, PRECISE = "chase", "follow", "precise"
+local KINDS = { [CHASE] = true, [FOLLOW] = true, [PRECISE] = true }
+
+-- The route a move takes when it names none: its body's own pricing (GetLinkCost, annotations).
+DEFAULT_ROUTE = "default"
+
+-- The events that settle a move.
+SUCCESS, FAILURE = "OnMoveToSuccess", "OnMoveToFailure"
+
+-- Why a move failed (Valve's MoveToFailureType): no way there, stuck on it, fallen off it.
+FAIL_NO_PATH_EXISTS, FAIL_STUCK, FAIL_FELL_OFF = 0, 1, 2
+
+-- What a locomotion's step answers, and what it settles: an arrival, a failure (its reason), or
+-- nothing (under way, or a hop or a vault taken on the way).
+local SETTLES =
+{
+	reached     = SUCCESS,
+	unreachable = FAILURE,
+	failed      = FAILURE,
+	moving      = false,
+	obstacle    = false,
+	hopped      = false,
+	vaulted     = false
+}
+
+local MoverClass = {}
+MoverClass.__index = MoverClass
+
+-- Whether two goals are one: the same entity or point (a Vector compares by value), or tables
+-- equal by value.
+local function SameGoal (a, b)
+	if a == b then return true end
+	if type (a) ~= "table" or type (b) ~= "table" then return false end
+	return a.x == b.x and a.y == b.y and a.z == b.z
+end
+
+local ONLY_DEFAULT = { [DEFAULT_ROUTE] = true }
+
+-- Mover(tell[, routes]) -> a bot's mover, none under way: tell(event, move, reason) is how its
+-- behaviours hear a move settle; routes (name -> true) the routes its body takes, the default
+-- alone where it names none.
+function Mover (tell, routes)
+	return setmetatable ({ tell = tell, routes = routes or ONLY_DEFAULT, current = nil }, MoverClass)
+end
+
+-- Start(kind, goal[, how]) -> the move under way: how { tolerance?, route? }. Asked for the same
+-- (kind, goal and route) as the one under way, that one; else a new one, the one before ended
+-- quietly.
+function MoverClass:Start (kind, goal, how)
+	if not KINDS [kind] then error ("no kind of move is " .. tostring (kind), 2) end
+	local route = how and how.route or DEFAULT_ROUTE
+	if not self.routes [route] then error ("no route its body takes is " .. tostring (route), 2) end
+	local current = self.current
+	if current and current.kind == kind and current.route == route and SameGoal (current.goal, goal) then
+		return current
+	end
+	local move = { kind = kind, goal = goal, tolerance = how and how.tolerance, route = route }
+	self.current = move
+	return move
+end
+
+function MoverClass:Current () return self.current end
+
+-- Its move ended quietly: none under way.
+function MoverClass:Stop () self.current = nil end
+
+-- Settle(status[, reason]): what its locomotion's step answered of the move under way. An arrival
+-- or a failure settles it and is told, the move first let go so a listener may start the next.
+function MoverClass:Settle (status, reason)
+	local event = SETTLES [status]
+	if event == nil then error ("no locomotion answers " .. tostring (status), 2) end
+	local move = self.current
+	if not (event and move) then return end
+	self.current = nil
+	if event == FAILURE then
+		self.tell (event, move, reason or FAIL_NO_PATH_EXISTS)
+	else
+		self.tell (event, move)
+	end
+end

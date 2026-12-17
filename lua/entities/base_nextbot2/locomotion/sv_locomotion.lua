@@ -10,6 +10,12 @@
 --   FollowPath(goal)     a goal that stands, or nearly
 --   PrecisePath(goal)    a spot to stand on exactly: through a doorway, a
 --                        small gap, a window, over complex geometry
+-- Two ways to use them. On its locomotion (me.loco:FollowPath (goal[, how]), the encouraged way):
+-- a move it keeps and steps each tick itself, its intention told once it settles (OnMoveToSuccess,
+-- OnMoveToFailure: nextbot2.locomotion.move), how { tolerance?, route? } naming one of ENT.Routes.
+-- On the bot (me:FollowPath (goal[, tolerance]), as before): one step each call, its status
+-- answered, for an action that walks its own way each update; it takes the wheel, ending a move
+-- its locomotion kept, quietly.
 
 local Jumps = include("sv_jumps.lua")
 local Ladder = include("sv_ladder.lua")
@@ -20,8 +26,11 @@ local Host = nextbot2.host
 local RouteRecord = nextbot2.debug.route_record
 local Cooldowns = timer.cooldowns
 local Components = nextbot2.components
+local MoveModel = nextbot2.locomotion.move
 
 local CHASE, FOLLOW, PRECISE = Path.Mode("chase"), Path.Mode("follow"), Path.Mode("precise")
+-- A move's kind as its pursuit mode.
+local MODES = { [MoveModel.FOLLOW] = FOLLOW, [MoveModel.PRECISE] = PRECISE }
 -- A path's segment types (Path:GetAllSegments) climbed or jumped (sv_jumps).
 local CLIMB_UP, JUMP_OVER_GAP = 2, 3
 -- A chased target's lead point is kept only on the nav mesh this near it;
@@ -62,6 +71,44 @@ function Loco.Configure(bot)
 	loco:SetMaxYawRate(MAX_YAW_RATE)
 end
 
+-------------------------------------------------------------------------------
+-- Its locomotion's own verbs (GMod's CLuaLocomotion, bot.loco): a move it keeps, stepped each
+-- tick and settled by events (nextbot2.locomotion.move), for a behaviour that asks where to go
+-- and holds no path. Each bot.loco answers for the bot that owns it (Own), weakly; a NextBot not
+-- on base_nextbot2 keeps no move, and is refused.
+
+local owners = setmetatable({}, { __mode = "k" })
+
+-- bot.loco answers for bot from now on (each life's state made: Loco.New).
+function Loco.Own(bot) owners[bot.loco] = bot end
+
+local function Kept(loco)
+	local bot = owners[loco]
+	if not (bot and bot.state and bot.state.loco and bot.state.loco.mover) then
+		error("this NextBot's locomotion keeps no move: it is not on base_nextbot2", 3)
+	end
+	return bot.state.loco
+end
+
+local LocoMeta = FindMetaTable("CLuaLocomotion")
+
+-- loco:FollowPath(goal[, how]) -> the move: to a goal that stands, or nearly (a point, or an
+-- entity where it stands); how { tolerance?, route? }. Asked again for the same goal and route, the
+-- move under way.
+function LocoMeta:FollowPath(goal, how) return Kept(self).mover:Start(MoveModel.FOLLOW, goal, how) end
+
+-- loco:ChasePath(target[, how]) -> the move: a moving target (an entity), led and repathed often.
+function LocoMeta:ChasePath(target, how) return Kept(self).mover:Start(MoveModel.CHASE, target, how) end
+
+-- loco:PrecisePath(goal[, how]) -> the move: a spot to stand on exactly.
+function LocoMeta:PrecisePath(goal, how) return Kept(self).mover:Start(MoveModel.PRECISE, goal, how) end
+
+-- loco:StopMoving(): the move it keeps ends, quietly.
+function LocoMeta:StopMoving() Kept(self).mover:Stop() end
+
+-- loco:GetMove() -> the move under way, or nil.
+function LocoMeta:GetMove() return Kept(self).mover:Current() end
+
 -- A life's locomotion state (Reset begins it again).
 function Loco.New(bot)
 	local loco = setmetatable({
@@ -92,6 +139,14 @@ function Loco.New(bot)
 	}, Loco)
 	-- the engine its motion moves it through (sv_motion_engine), checked against its port
 	loco.engine = Motion.ENGINE:Check(MotionEngine.New(bot, loco))
+	-- the move its locomotion keeps (me.loco:FollowPath), its intention told as it settles
+	loco.mover = MoveModel.Mover(function(event, move, reason)
+		local engine = nextbot2.engine
+		if engine and engine.Event then engine.Event(bot, event, move, reason) end
+	end, bot.Routes)
+	-- the route its path was planned for: another plans afresh
+	loco.route = MoveModel.DEFAULT_ROUTE
+	Loco.Own(bot)
 	return loco
 end
 
@@ -106,8 +161,22 @@ function Loco:Update(now)
 	local impact
 	self.fall, impact = Model.Fall(self.fall, self.bot:IsOnGround(), -self.bot.loco:GetVelocity().z)
 	if impact and Model.LandsHard(impact) then self:Land(now, impact) end
+	self:Step(now)
 	self.motion.path = self.path
 	Motion.Tick(self.motion, self.engine, now)
+end
+
+-- The move it keeps (me.loco:FollowPath), a step taken along it, settled as the step answers.
+function Loco:Step(now)
+	local move = self.mover:Current()
+	if not move then return end
+	local status
+	if move.kind == MoveModel.CHASE then
+		status = self:Chase(move.goal, now, move.route)
+	else
+		status = self:Move(MODES[move.kind], move.goal, move.tolerance, now, move.route)
+	end
+	self.mover:Settle(status)
 end
 
 -- The native locomotion, as nextbot2.components.Parts takes it: a life's state for its bot
@@ -131,8 +200,14 @@ function Loco:Path() return self.path end
 
 -- Its intention's three ways to move, and a path planned only (Move and Plan in a pursuit
 -- mode, for the interface's verbs).
-function Loco:Follow(goal, tolerance, now) return self:Move(FOLLOW, goal, tolerance, now) end
-function Loco:Precise(goal, now) return self:Move(PRECISE, goal, nil, now) end
+function Loco:Follow(goal, tolerance, now)
+	self.mover:Stop()
+	return self:Move(FOLLOW, goal, tolerance, now)
+end
+function Loco:Precise(goal, now)
+	self.mover:Stop()
+	return self:Move(PRECISE, goal, nil, now)
+end
 function Loco:PlanFollow(goal, tolerance, now) return self:Plan(FOLLOW, goal, tolerance, now) end
 
 -- Its pace: its engine locomotion's speed, a gait this fast held down while it recovers from
@@ -254,7 +329,7 @@ end
 
 -- The path computed, and when a debugger watches (DebugPathWatch), its
 -- report raised as OnPathComputed: the route, its cost, and how long it took.
-local function ComputePath(bot, path, goal)
+local function ComputePath(bot, path, goal, route)
 	-- its cost bounded (Path.SearchBound): a route already dearer than the bound is no
 	-- route, so a search for a goal it cannot reach stops there rather than draining the mesh
 	local bound = Path.SearchBound(bot:GetPos():Distance(goal))
@@ -267,8 +342,8 @@ local function ComputePath(bot, path, goal)
 	-- needs none and no debugger records each link's cost, nor nb2_routes the search
 	local engine = nextbot2.engine
 	local recorded = bot.RouteRecorder ~= nil
-	local spec = engine.ComputePath and not (watch and watch.costs) and not recorded and bot:GetNativePathSpec(bound, links)
-	local generator = not spec and bot:GetPathGenerator(nil, bound, links) or nil
+	local spec = engine.ComputePath and not (watch and watch.costs) and not recorded and bot:GetNativePathSpec(bound, links, route)
+	local generator = not spec and bot:GetPathGenerator(nil, bound, links, route) or nil
 	local recording = recorded and generator and RouteRecording(bot, goal) or nil
 	if recording then generator = recording.Wrap(generator) end
 	local function Compute()
@@ -334,9 +409,11 @@ local waiting
 -- that finds no way holds its goal a while (Path.FailWait): the path
 -- given back stays invalid until then. A search the tick's budget refuses waits a tick: the path
 -- it has is given back (or one never valid), and the fourth result says it waits.
-function Loco:Plan(mode, goal, tolerance, now)
+function Loco:Plan(mode, goal, tolerance, now, route)
+	route = route or MoveModel.DEFAULT_ROUTE
 	local path, bot = self.path, self.bot
-	local valid = path and path:IsValid() or false
+	-- a path planned for another route is no path for this one
+	local valid = path and path:IsValid() and self.route == route or false
 	local distance = bot:GetPos():Distance(goal)
 	local moved = self.goal and self.goal:Distance(goal) or math.huge
 	local decision = Path.Decide(mode, {
@@ -368,7 +445,7 @@ function Loco:Plan(mode, goal, tolerance, now)
 	path = Path(mode.name, tolerance)
 	-- a goal off the mesh is not searched: it fails at once, and waits as any failure
 	local began = SysTime()
-	local found = IsValid(navmesh.GetNearestNavArea(goal, false, Path.GOAL_SNAP)) and ComputePath(bot, path, goal)
+	local found = IsValid(navmesh.GetNearestNavArea(goal, false, Path.GOAL_SNAP)) and ComputePath(bot, path, goal, route)
 	local spent = SysTime() - began
 	budget:Spend(tick, spent)
 	if bot.DebugTraced then
@@ -376,7 +453,7 @@ function Loco:Plan(mode, goal, tolerance, now)
 			mode.name, found and #(path:GetAllSegments() or {}) or 0, spent * 1000))
 	end
 	bot:SpendBattery("RepathCost")
-	self.path, self.goal, self.mode = path, goal, mode
+	self.path, self.goal, self.mode, self.route = path, goal, mode, route
 	if found then
 		self.cooldowns:Clear(FAIL)
 	else
@@ -390,7 +467,7 @@ end
 -- against something on its way) or "moving". A path made afresh, in a mode
 -- that looks ahead, has it look along its new way a while (its attention's
 -- "path" request).
-function Loco:Move(mode, goal, tolerance, now)
+function Loco:Move(mode, goal, tolerance, now, route)
 	local bot = self.bot
 	local motion = self.motion
 	-- what asks may be the engine's action, updated whatever the body is doing
@@ -406,7 +483,7 @@ function Loco:Move(mode, goal, tolerance, now)
 	-- already there: no path is planned to where it stands (a search to its own area may find
 	-- none, and a failed one is held), so it would answer "moving" for good
 	if self:Arrived(goal, tolerance or mode.tolerance) then return "reached" end
-	local path, afresh, planned, waits = self:Plan(mode, goal, tolerance, now)
+	local path, afresh, planned, waits = self:Plan(mode, goal, tolerance, now, route)
 	-- none found, now or by one held while its goal waits out its failure; none yet while its
 	-- search waits its turn, so it holds a tick
 	if not (path and path:IsValid()) then return waits and "moving" or "unreachable" end
@@ -477,7 +554,7 @@ end
 -- nothing between them, straight at it; else along a path to where it is
 -- going (Path.Lead, kept only on the nav mesh), made again often. What
 -- Move answers, or "reached" once within the chase's tolerance.
-function Loco:Chase(target, now)
+function Loco:Chase(target, now, route)
 	local bot, motion = self.bot, self.motion
 	if motion.climb then return "moving" end
 	local hop = Jumps.TakeHop(bot)
@@ -494,7 +571,7 @@ function Loco:Chase(target, now)
 	local lead = Path.Lead(at, target:GetVelocity(), distance, bot.loco:GetDesiredSpeed())
 	local goal = Vector(lead.x, lead.y, lead.z)
 	if not IsValid(navmesh.GetNearestNavArea(goal, false, LEAD_ON_MESH, false, true)) then goal = at end
-	return self:Move(CHASE, goal, nil, now)
+	return self:Move(CHASE, goal, nil, now, route)
 end
 
 -------------------------------------------------------------------------------
@@ -506,7 +583,10 @@ function ENT:PlanPath(goal, tolerance) return self.state.loco:PlanFollow(goal, t
 
 -- To a moving target (an entity): led, repathed often, approached straight
 -- on once close.
-function ENT:ChasePath(target) return self.state.loco:Chase(target, CurTime()) end
+function ENT:ChasePath(target)
+	self.state.loco.mover:Stop()
+	return self.state.loco:Chase(target, CurTime())
+end
 
 -- To a goal that stands, or nearly (a point, or an entity where it stands).
 function ENT:FollowPath(goal, tolerance) return self.state.loco:Follow(goal, tolerance, CurTime()) end
@@ -633,7 +713,11 @@ function ENT:IsOnGround() return self.loco:IsOnGround() end
 -- What a class adds to each link of its path, or below 0 to refuse it (DrGBase's contract;
 -- ladder, a third argument, when it climbs one): nothing by default, and a class that keeps
 -- the default is priced with no call to it.
-function ENT:GetLinkCost(from, to, ladder) return nil end
+function ENT:GetLinkCost(from, to, ladder, route) return nil end
+
+-- The routes its moves may name (loco:FollowPath's how.route), each priced as GetPathCostSpec and
+-- GetLinkCost say for it (their route argument): the default alone, unless a class names more.
+ENT.Routes = { [MoveModel.DEFAULT_ROUTE] = true }
 local DEFAULT_LINK_COST = ENT.GetLinkCost
 
 -- Its path's cost, as data: the spec nextbot2.locomotion.path_cost.New takes, and the
@@ -642,8 +726,9 @@ local DEFAULT_LINK_COST = ENT.GetLinkCost
 -- link or the ladder it climbs, plus GetLinkCost, a link rising past its jump or falling
 -- past its death drop refused (the mesh links a slope up to a deck no body climbs), and a
 -- sprint jump the mesh lays refused to a bot that cannot make it; and the search's bound, on
--- its cost and on the links it prices (nil: none).
-function ENT:GetPathCostSpec(cost, bound, links)
+-- its cost and on the links it prices (nil: none); route, the one its move names (the default
+-- where it names none), for a class that prices its routes apart.
+function ENT:GetPathCostSpec(cost, bound, links, route)
 	local sprintJumps = self.LocomotionDefaults.SprintJumps
 	return {
 		bound = bound,
@@ -658,7 +743,7 @@ function ENT:GetPathCostSpec(cost, bound, links)
 		-- the small tops it goes round, not over (PassBeside)
 		passBeside = self:GetBesideTops(),
 		extra = self.GetLinkCost ~= DEFAULT_LINK_COST
-			and function(from, to, ladder) return self:GetLinkCost(from, to, ladder) end or nil,
+			and function(from, to, ladder) return self:GetLinkCost(from, to, ladder, route) end or nil,
 		-- the base rule's alone: a mode's strategy prices its own steps
 		annotations = not cost and self:GetPricedAnnotations() or nil,
 	}
@@ -684,8 +769,8 @@ end
 -- Its path's cost as a spec the engine's own search prices with no Lua a link
 -- (engine.ComputePath), or nil where pricing it calls Lua a link: a class that adds to a link
 -- (GetLinkCost), or a mode's strategy (the AI war's, WS.WarSoldier's own GetNativePathSpec).
-function ENT:GetNativePathSpec(bound, links)
-	local spec = self:GetPathCostSpec(nil, bound, links)
+function ENT:GetNativePathSpec(bound, links, route)
+	local spec = self:GetPathCostSpec(nil, bound, links, route)
 	if spec.extra then return nil end
 	return spec
 end
@@ -699,8 +784,8 @@ end
 -- twin stays the default until the native beats it.
 ENT.NativePathCost = false
 
-function ENT:GetPathGenerator(cost, bound, links)
-	local spec = self:GetPathCostSpec(cost, bound, links)
+function ENT:GetPathGenerator(cost, bound, links, route)
+	local spec = self:GetPathCostSpec(cost, bound, links, route)
 	local native = nextbot2.locomotion.path_cost
 	if self.NativePathCost and native and native.Direct then return native.New(spec) end
 	return Model.PricedInLua(spec)

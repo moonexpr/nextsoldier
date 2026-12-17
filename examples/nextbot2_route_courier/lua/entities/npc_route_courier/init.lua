@@ -1,15 +1,7 @@
--- npc_route_courier on the server: what its action (behavior.lua) asks of it.
+-- npc_route_courier on the server: its cost calculator and its errands.
 AddCSLuaFile ("shared.lua")
 include ("shared.lua")
 include ("behavior.lua")
-
-local Base = baseclass.Get ("base_nextbot2")
-
-function ENT:Initialize ()
-	Base.Initialize (self)
-	-- the place it was last sent to, or nil while it has no errand
-	self.errand = nil
-end
 
 function ENT:GetInitialAction ()
 	return Action ("RouteCourier"):New ()
@@ -27,8 +19,8 @@ end
 -------------------------------------------------------------------------------
 -- Errands
 
--- Sends it to pos, planning its path again at once.
+-- Sends it to pos: its locomotion's move there, its path planned again at once.
 function ENT:SendTo (pos)
-	self.errand = pos
+	self.loco:FollowPath (pos, { tolerance = self.ARRIVE_TOLERANCE })
 	self:Repath ()
 end

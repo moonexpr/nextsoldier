@@ -1,13 +1,17 @@
--- What npc_route_courier does: it walks to its errand, and waits for the next.
+-- What npc_route_courier does: its locomotion walks it to each errand (ENT:SendTo starts the
+-- move), and it hears how each one ended. It holds no path and steps no move itself.
 
 local Courier = Action ("RouteCourier", "Action")
 
-function Courier:Update (me, interval)
-	if not me.errand then return self:Continue () end
-	local result = me:FollowPath (me.errand, me.ARRIVE_TOLERANCE)
-	if result == "reached" or result == "unreachable" then
-		print ("npc_route_courier: " .. result)
-		me.errand = nil
-	end
-	return self:Continue ()
+-- An errand reached. A move of nil is the engine's own path follower telling of a path no move
+-- of its locomotion's walks: not an errand.
+function Courier:OnMoveToSuccess (me, move)
+	if move then print ("npc_route_courier: reached") end
+	return self:TryContinue ()
+end
+
+-- An errand it cannot get to (reason: nextbot2.locomotion.move's FAIL_*).
+function Courier:OnMoveToFailure (me, move, reason)
+	if move then print ("npc_route_courier: unreachable") end
+	return self:TryContinue ()
 end

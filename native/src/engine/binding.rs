@@ -867,11 +867,18 @@ macro_rules! event_hook {
 // twice. OnWeaponFired and OnSound would be NextBotManager's fan-out to every bot, but GMod's
 // server never calls the manager's (its only virtual calls through TheNextBots() are Update,
 // OnMapLoaded and OnKilled), so no engine event of either reaches an action: hearing is the
-// mode's own (PERFORMANCE §2.2 #4). A Path is not told: its layout is held by no check.
-event_hook!(on_move_to_success, "OnMoveToSuccess", (path: usize), |l| 0);
-event_hook!(on_move_to_failure, "OnMoveToFailure", (path: usize, reason: i32), |l| {
-    (api().pushnumber)(l, reason as f64);
+// mode's own (PERFORMANCE §2.2 #4). A Path is not told: its layout is held by no check, so the
+// path is nil where Valve's hook takes one. The arguments keep its places, (path, reason), which a
+// locomotion's own move events fill (nextbot2.locomotion.move: its move in the path's place), so
+// an action tells the engine's follower's from its own move's by the nil.
+event_hook!(on_move_to_success, "OnMoveToSuccess", (path: usize), |l| {
+    (api().pushnil)(l);
     1
+});
+event_hook!(on_move_to_failure, "OnMoveToFailure", (path: usize, reason: i32), |l| {
+    (api().pushnil)(l);
+    (api().pushnumber)(l, reason as f64);
+    2
 });
 event_hook!(on_pick_up, "OnPickUp", (item: usize, giver: usize), |l| {
     push_entity_pointer(l, item) + push_entity_pointer(l, giver)

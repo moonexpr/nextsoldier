@@ -60,6 +60,7 @@ Its behaviour, locomotion, vision and body methods are named this way. What is l
 | `ENT.CrouchHeight` | `36` | Its hull's height crouching |
 | `ENT.CullByPVS` | `true` | Whether its looks skip tracing toward what its PVS leaves out. The convar `nextbot2_vision_pvs` turns it off for every bot |
 | `ENT.Sight` | `nil` | A class's own sight, each key replacing the vision's default where set: `reaction` and `memory` (seconds), `range` and `noticeNear` (units), `fieldOfView` (degrees). An unknown key or a value out of range refuses the bot at its spawn, naming it |
+| `ENT.Routes` | `{ default = true }` | The route names its locomotion's moves take (`me.loco:FollowPath (goal, { route = "retreat" })`). Each is passed to `GetLinkCost` and the path cost methods as `route`, so the class prices it as it likes; a move naming another is refused |
 | `ENT.NativePathCost` | `false` | Whether its path search uses the binary's cost function instead of the Lua one. The Lua one is the default |
 
 ## The profile
@@ -211,6 +212,29 @@ end
 Moves to a spot to stand on exactly (a Vector): through a doorway, a small gap or a window,
 within a few units, cutting no corners.
 
+### Moves its locomotion keeps
+
+Instead of calling a tool each update, a behaviour can ask its locomotion once. The
+locomotion steps the move every tick and tells the behaviours how it ended, by
+`OnMoveToSuccess (me, move)` and `OnMoveToFailure (me, move, reason)`
+([nextbot2.locomotion.move](locomotion.md#nextbot2locomotionmove)). Calling one of the three
+tools above takes the wheel back: the kept move ends quietly.
+
+Its verbs, `me.loco:FollowPath (goal[, how])`, `ChasePath`, `PrecisePath`, `StopMoving` and
+`GetMove`, are listed under [Moves a locomotion keeps](locomotion.md#moves-a-locomotion-keeps).
+
+```lua
+function Errand:OnStart (me)
+	self.move = me.loco:FollowPath (self.goal, { route = "retreat" })
+	return self:Continue ()
+end
+
+function Errand:OnMoveToSuccess (me, move)
+	if move == self.move then return self:TryDone ("Got there") end
+	return self:TryContinue ()
+end
+```
+
 ### Other movement methods
 
 | Name | |
@@ -253,10 +277,10 @@ How these compare with annotations dropped on the map, and when to use which:
 
 | Name | |
 |---|---|
-| `ENT:GetLinkCost (from, to, ladder)` | A hook, asked for each link of a path being searched: **return** a cost to add, or a number below 0 to refuse the link. `nil` by default; a class that keeps the default is priced with no call to it |
-| `ENT:GetPathGenerator (cost, bound, links)` | **Returns** the cost function its path search takes (`Path:Compute`'s generator) |
-| `ENT:GetPathCostSpec (cost, bound, links)` | **Returns** its path's cost as data: the spec `nextbot2.locomotion.path_cost.New` takes |
-| `ENT:GetNativePathSpec (bound, links)` | **Returns** its path's cost as a spec the engine's own search prices without calling Lua, or `nil` where pricing needs Lua (a class that defines `GetLinkCost`) |
+| `ENT:GetLinkCost (from, to, ladder, route)` | A hook, asked for each link of a path being searched, `route` the name of the move's route (`"default"` where it names none): **return** a cost to add, or a number below 0 to refuse the link. `nil` by default; a class that keeps the default is priced with no call to it |
+| `ENT:GetPathGenerator (cost, bound, links, route)` | **Returns** the cost function its path search takes (`Path:Compute`'s generator) |
+| `ENT:GetPathCostSpec (cost, bound, links, route)` | **Returns** its path's cost as data: the spec `nextbot2.locomotion.path_cost.New` takes |
+| `ENT:GetNativePathSpec (bound, links, route)` | **Returns** its path's cost as a spec the engine's own search prices without calling Lua, or `nil` where pricing needs Lua (a class that defines `GetLinkCost`) |
 | `ENT:GetAnnotations ()` | **Returns** what the map's `info_annotator` annotations binding this bot say, or `nil` |
 | `ENT:GetPricedAnnotations ()` | **Returns** those annotations as a path's cost reads them, or `nil` |
 

@@ -36,8 +36,8 @@ on this page is quoted from those files. It needs the NextBot2 binary module
 | File | What it holds |
 |---|---|
 | `lua/entities/npc_route_courier/shared.lua` | What it is and its tunables |
-| `lua/entities/npc_route_courier/init.lua` | Its cost calculator, and the errand it is on |
-| `lua/entities/npc_route_courier/behavior.lua` | Its one action: walk to the errand, then wait |
+| `lua/entities/npc_route_courier/init.lua` | Its cost calculator, and its errands: each a move its locomotion keeps |
+| `lua/entities/npc_route_courier/behavior.lua` | Its one action: it hears how each errand ended |
 | `lua/autorun/server/route_courier.lua` | The annotations: console commands, and grenades |
 
 The commands, for superadmins:
@@ -189,9 +189,9 @@ the same:
 <!-- reference: quote examples/nextbot2_route_courier/lua/entities/npc_route_courier/init.lua -->
 
 ```lua
--- Sends it to pos, planning its path again at once.
+-- Sends it to pos: its locomotion's move there, its path planned again at once.
 function ENT:SendTo (pos)
-	self.errand = pos
+	self.loco:FollowPath (pos, { tolerance = self.ARRIVE_TOLERANCE })
 	self:Repath ()
 end
 ```

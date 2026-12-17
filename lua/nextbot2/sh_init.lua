@@ -90,6 +90,8 @@ LoadServer ("nextbot2/locomotion/straight_walk.lua")
 LoadServer ("nextbot2/locomotion/clearance.lua")
 -- Where a walker retreats to from a threat over the nav mesh (L4D2's RetreatPathBuilder)
 LoadServer ("nextbot2/locomotion/retreat_search.lua")
+-- The move a behaviour asks its locomotion for, and the events that settle it
+LoadServer ("nextbot2/locomotion/move.lua")
 -- Extensions to GMod's libraries: the nav mesh's sprint jumps and ladders, and Path's
 -- followers calibrated by pursuit mode (each installs itself on the server).
 LoadServer ("nextbot2/extensions/nav_ladder.lua")
