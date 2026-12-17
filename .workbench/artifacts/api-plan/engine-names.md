@@ -25,7 +25,7 @@ the same thing. Rename a name that (a) hides what it does, (b) clashes with a GM
 term meaning something else, (c) breaks a pattern its siblings follow (pairs decided together),
 or (d) says "Player" for what is not a bot player, or the reverse. Never for taste; a new name
 collides with no name on the table and none in the four repositories (checked by script: none
-of the proposed names occurs anywhere but `NextBotFlight`, the Rust struct of the same handle).
+of the proposed names occurs anywhere but `StopDriving`, `team_train_watcher`'s own entity method `ENT:StopDriving`, and `SetupFlight`/`StopDriving` in B15 itself).
 
 ## Every name
 
@@ -62,7 +62,7 @@ Counts: ns = nextsoldier, sc = sandcastle, wt = wartactics, jm = jaycemod.
 | `nextbot2.engine` | `Unactor` | native/src/nb_player/actors_bind.rs:1069 | Takes the Lua table away from a bot player's component: it answers for itself again | 6 | 0 | 0 | 0 | 6 | RENAME | `RestoreComponent`: (c) a non-word breaking the pair; decided with Actor (actors_bind.rs:1069) |
 | `nextbot2.engine` | `NextBotVision` | native/src/engine/nextbot_bind.rs:410 | Makes a CLuaNextBot's IVision CLuaNextBotVision (or gives a NextSoldier bot player the same sight) and returns its handle | 17 | 0 | 0 | 7 | 24 | KEEP | mirrors the engine class CLuaNextBotVision (nextbot_bind.rs:1022) and already agrees with B13's "vision" |
 | `nextbot2.engine` | `NextBotBody` | native/src/engine/nextbot_bind.rs:506 | Makes a CLuaNextBot's IBody CLuaNextBotBody and returns its handle | 12 | 0 | 0 | 0 | 12 | KEEP | mirrors CLuaNextBotBody (nextbot_bind.rs:1111) |
-| `nextbot2.engine` | `AdoptFlight` | native/src/engine/nextbot_bind.rs:548 | Makes a bot's ILocomotion CLuaNextBotFlight, a physics flyer's, and returns its handle | 15 | 0 | 0 | 4 | 19 | RENAME | `NextBotFlight`: (c) must agree with SetupNextBot2 now that "Adopt" leaves the table; it installs a component exactly as its siblings NextBotVision and NextBotBody do, and the class it installs is CLuaNextBotFlight (flight_bind.rs:373), the Rust struct already `NextBotFlight` (flight_bind.rs:159) |
+| `nextbot2.engine` | `AdoptFlight` | native/src/engine/nextbot_bind.rs:548 | Makes a bot's ILocomotion CLuaNextBotFlight, a physics flyer's, and returns its handle | 15 | 0 | 0 | 4 | 19 | RENAME | `SetupFlight`: (c) it must agree with `SetupNextBot2`, the name its sibling `Adopt` takes, so the pair stays a pair (Setup*); B15 (docs/api-authoring-plan.md:35) now names it so. An earlier draft proposed `NextBotFlight` after NextBotVision/NextBotBody, which breaks the pairing with Adopt the criterion asks for; `NextBotFlight` also already names the Rust struct of the handle (flight_bind.rs:159), so a second meaning of it on the Lua table is avoided |
 | `nextbot2.engine` | `NodeRoutes` | native/src/engine/flight_bind.rs:455 | A body's routes over a decoded HL2 node graph through a medium, by its hull | 6 | 0 | 0 | 2 | 8 | KEEP | says what it returns; HL2's node graph term |
 | `nextbot2.engine` | `SetFactions` | native/src/engine/nextbot_bind.rs:997 | Sets the factions an entity is in, as every vision reads them | 8 | 0 | 0 | 3 | 11 | KEEP | Set + noun, clear |
 | `nextbot2.engine` | `SetCullByPVS` | native/src/engine/nextbot_bind.rs:395 | Whether every bot's looks may skip tracing what the PVS leaves out | 9 | 0 | 0 | 1 | 10 | KEEP | Set + noun; PVS is Source's term |
@@ -72,12 +72,13 @@ Counts: ns = nextsoldier, sc = sandcastle, wt = wartactics, jm = jaycemod.
 | `nextbot2.engine` | `InPVS` | native/src/engine/nextbot_bind.rs:616 | Whether a point is in the PVS of another | 7 | 0 | 0 | 0 | 7 | KEEP | Source term |
 | `nextbot2.engine` | `Actors` | native/src/nb_player/actors_bind.rs:1080 | What each component with a Lua table answers from Lua, by kind | 7 | 0 | 0 | 0 | 7 | RENAME | `OverriddenComponents`: (c) decided with Actor/Unactor |
 | `nextbot2.engine` | `Drive` | native/src/nb_player/drive_bind.rs:234 | Has a bot player drive itself every tick by orders (target, speed, look, path...) until the next | 17 | 7 | 0 | 31 | 55 | KEEP | see "could not judge": GMod's `drive` library |
-| `nextbot2.engine` | `Undrive` | native/src/nb_player/drive_bind.rs:347 | Stops driving a bot player: its keys its own, its locomotion plain; whether it was driven | 7 | 0 | 0 | 3 | 10 | RENAME | `EndDrive`: (c) a non-word; the table ends things with End (End, EndGroup) |
+| `nextbot2.engine` | `Undrive` | native/src/nb_player/drive_bind.rs:347 | Stops driving a bot player: its keys its own, its locomotion plain; whether it was driven | 7 | 0 | 0 | 3 | 10 | RENAME | `StopDriving`: (c) a non-word; criterion 1 prefers an existing GMod term to an invented one, and GMod's word for ending a drive is StopDriving (`drive.PlayerStopDriving`, the library cited under `Drive` below); B15 (docs/api-authoring-plan.md:35) names it so. An earlier draft proposed `EndDrive`, an invention. Collision check: `StopDriving` is on neither engine table; elsewhere only `ENT:StopDriving (ply)` of `team_train_watcher` (sandcastle team_train_watcher/init.lua:560, called in jaycemod tests/features_payload_hand_test.lua:248,304), an entity method, not a table function |
 | `nextbot2.engine` | `Body` | native/src/nb_player/drive_bind.rs:332 | Sets the legs and hull measures a bot player's locomotion and body answer the engine with | 9 | 4 | 0 | 8 | 21 | RENAME | `SetBodyMeasures`: (a) one word naming nothing, and (c) beside NextBotBody, which installs a different thing (an IBody on a CLuaNextBot); it sets what Lua's `BOT:GetBodyMeasures(me)` returns (base_nextbot_player.lua:802, drive_bind.rs:332) |
 | `nextbot2.engine` | `DriveReport` | native/src/nb_player/drive_bind.rs:365 | A driven bot player's follower report: following, updates, counts | 5 | 0 | 0 | 7 | 12 | KEEP | Drive family |
 | `nextbot2.engine` | `PathOutcome` | native/src/nb_player/drive_bind.rs:399 | How the path a bot player's orders name ended: arrived, failed, or nil | 8 | 2 | 0 | 4 | 14 | KEEP | says what it returns |
 | `nextbot2.engine` | `SetButtonScale` | native/src/engine/binding.rs:1882 | How far a bot player's move buttons push it, for the next 0.01 s | 4 | 0 | 0 | 0 | 4 | KEEP | SDK: INextBotPlayerInput::SetButtonScale |
 | `nextbot2.engine` | `ProbeResponder` | native/src/engine/binding.rs:1660 | (probe feature) Sends an event through the bot's responder slot | 5 | 0 | 0 | 0 | 5 | KEEP | Probe family, debug build only |
+| `nextbot2.engine` | `ProbeQuery` | native/src/engine/binding.rs:2304 | (probe feature) Asks the bot's intention a query by name (`ShouldPickUp`, `ShouldAttack`...) about a subject, through its responder's slot, and returns the answer (actor_bind.rs:241-254, `probe_query`) | 9 | 0 | 0 | 0 | 9 | KEEP | Probe family, debug build only; NextBot's "Query" (IContextualQuery) for the same thing. 9 callers: 8 in .workbench/bin/srcds_smoke/query_smoke.lua, 1 in actor_bind.rs:241's doc |
 | `nextbot2.engine` | `ProbeComponent` | native/src/engine/components_bind.rs:134 | (probe feature) Installs a probe component on a bot player | 10 | 0 | 0 | 0 | 10 | KEEP | Probe family |
 | `nextbot2.engine` | `ProbeComponentTally` | native/src/engine/components_bind.rs:161 | (probe feature) The probes' update and release counts | 6 | 0 | 0 | 0 | 6 | KEEP | Probe family |
 | `nextbot2.engine` | `ProbeComponentsRelease` | native/src/engine/components_bind.rs:178 | (probe feature) Releases every probe installed | 5 | 0 | 0 | 0 | 5 | KEEP | Probe family |
@@ -118,7 +119,7 @@ Counts: ns = nextsoldier, sc = sandcastle, wt = wartactics, jm = jaycemod.
 | `nextbot2.engine` | `ReadNavAreas` | native/src/nb_locomotion/clearance_bind.rs:189 | Reads the mesh's areas into the clearances' state | 4 | 0 | 0 | 2 | 6 | KEEP | says what it does |
 | `nextbot2.engine` | `MeasureClearances` | native/src/nb_locomotion/clearance_bind.rs:334 | Measures clearances for a time budget; how many left and whether outdated | 5 | 0 | 0 | 2 | 7 | KEEP |  |
 | `nextbot2.engine` | `ForgetClearances` | native/src/nb_locomotion/clearance_bind.rs:354 | Drops every clearance verdict | 4 | 0 | 0 | 2 | 6 | KEEP |  |
-| `nextbot2.engine` | `PathTimers` | native/src/debug/timers_bind.rs:39 | The path timers' readings, begun afresh; a boolean turns counting on or off | 3 | 0 | 0 | 12 | 15 | KEEP | debug |
+| `nextbot2.engine` | `PathTimers` | native/src/debug/timers_bind.rs:39 | The path timers' readings, taken and so emptied (`TIMERS.take()`, timers_bind.rs:24; its `//!` doc: "begun afresh"); a boolean turns counting on or off | 3 | 0 | 0 | 12 | 15 | RENAME | `TakePathTimers`: (a) the name hides that reading drains it, the same evidence that renames `Panics` to `TakePanics` (binding.rs:1612 `take_panics`); a second reader steals the first's readings. No name `TakePathTimers` exists in the four repositories |
 | `nextbot2.engine` | `EventProbe` | native/src/debug/probe.rs:32 | (probe feature) A native action kind that answers each hook as the engine's own | 3 | 0 | 0 | 0 | 3 | KEEP | a kind's constructor named by its NAME (probe.rs:32), like TacticalMonitor |
 | `nextbot2.engine` | `actor_refused` | native/src/nb_player/actors_bind.rs:1127 | Field: by kind, why this binary has no Lua override for a component | 6 | 0 | 0 | 0 | 6 | RENAME | `OverrideComponentRefused`: (c) snake_case where every sibling refusal is `<Function>Refused` (DrivePathRefused, ComputePathRefused, TravelRefused, HullClearanceRefused), and it follows Actor's rename |
 | `nextsoldier.engine` | `refused` | native/nextsoldier/src/engine/open.rs:45 | Field: why the table did not bind (both nextbot2.engine and nextsoldier.engine) | 26 | 2 | 0 | 12 | 40 | KEEP | the tables' shared convention; count is both tables together |
@@ -129,7 +130,7 @@ Counts: ns = nextsoldier, sc = sandcastle, wt = wartactics, jm = jaycemod.
 | `nextsoldier.engine` | `NextLegs` | native/nextsoldier/src/nb_intention/main_nextlegs.rs:22 | Constructor of the native NextLegs kind | 5 | 0 | 0 | 3 | 8 | KEEP | kind's NAME (main_nextlegs.rs:22) |
 | `nextsoldier.engine` | `ScenarioMonitor` | native/nextsoldier/src/nb_intention/monitor_nextsoldier_scenario.rs:135 | Constructor of the native scenario monitor kind | 2 | 0 | 0 | 1 | 3 | KEEP | kind's NAME |
 | `nextsoldier.engine` | `TacticalMonitor` | native/nextsoldier/src/nb_intention/monitor_nextsoldier_tactical.rs:106 | Constructor of the native tactical monitor kind | 3 | 1 | 0 | 2 | 6 | KEEP | kind's NAME |
-| `player` | `CreateNextBot2` | native/src/engine/binding.rs:2728 | Global player.CreateNextBot2: makes a bot player (CLuaNextBotPlayer) | 27 | 0 | 0 | 11 | 38 | KEEP | mirrors GMod's player.CreateNextBot (a bot player); see "could not judge" |
+| `player` | `CreateNextBot2` | native/src/engine/binding.rs:2728 | Global player.CreateNextBot2: makes a bot player (CLuaNextBotPlayer) | 27 | 0 | 0 | 11 | 38 | KEEP | criterion 1: it mirrors GMod's `player.CreateNextBot` (which makes a bot player) on the same library, the name a GMod reader looks for, and it sits on `player`, so it does say "player" for a bot player: (d) is met. Cost, stated: after B15 "NextBot2" also names the CLuaNextBot (`SetupNextBot2`, `IsNextBot2`), so `engine.IsNextBot2 (ply)` is false for what `player.CreateNextBot2` made; `engine.CreateBotPlayer` (its alias) is the unambiguous spelling to use in docs |
 | `nextbot2.engine` | `CreateBotPlayer` | lua/nextbot2/sh_init.lua:28 | Lua alias of player.CreateNextBot2 set by lua/nextbot2/sh_init.lua:28, not by the binary | 22 | 3 | 0 | 7 | 32 | KEEP | out of the binary's scope; "Player" correct (d) |
 
 ## The renames alone
@@ -151,15 +152,16 @@ qualified pattern.
 | `nextbot2.engine.Observe` | `SetActionObserver` | (a) | 27 | 59 |
 | `nextbot2.engine.Actor` | `OverrideComponent` | (b) | 34 | 689 |
 | `nextbot2.engine.Unactor` | `RestoreComponent` | (c) | 6 | 12 |
-| `nextbot2.engine.AdoptFlight` | `NextBotFlight` | (c) | 19 | 23 |
+| `nextbot2.engine.AdoptFlight` | `SetupFlight` | (c), B15 | 19 | 23 |
 | `nextbot2.engine.SightKeep` | `SetVisibleBody` | (c) | 14 | 16 |
 | `nextbot2.engine.SightLeave` | `RemoveVisibleBody` | (c) | 5 | 7 |
 | `nextbot2.engine.Actors` | `OverriddenComponents` | (c) | 7 | 36 |
-| `nextbot2.engine.Undrive` | `EndDrive` | (c) | 10 | 28 |
+| `nextbot2.engine.Undrive` | `StopDriving` | (c), 1, B15 | 10 | 28 |
+| `nextbot2.engine.PathTimers` | `TakePathTimers` | (a) | 15 | 18 |
 | `nextbot2.engine.Body` | `SetBodyMeasures` | (a) | 21 | 383 |
 | `nextbot2.engine.componentsRefused` | `ComponentsRefused` | (c) | 5 | 7 |
 | `nextbot2.engine.actor_refused` | `OverrideComponentRefused` | (c) | 6 | 11 |
-| | | **Total** | **248** | |
+| | | **Total** | **263** | |
 
 Follow-ups the renames imply outside this table (for the architect, not decided here):
 
@@ -173,19 +175,8 @@ Follow-ups the renames imply outside this table (for the architect, not decided 
 
 ## Could not judge
 
-- **`engine.Drive`** (drive_bind.rs:234; 55 callers, 31 in jaycemod). GMod has a `drive` library
-  (`drive.PlayerStartDriving`, `drive.PlayerStopDriving`, `Player:IsDrivingEntity`) in which a
-  player drives another entity from its own user command. Here a bot player is driven by orders
-  that make its user command: related (both are movement control), inverse in direction.
-  Whether that is criterion (b)'s "meaning something else" is a judgement, not evidence; the
-  name is kept, as are `DriveReport` and `DrivePathRefused`. `Undrive` is renamed `EndDrive`
-  either way (criterion c). If `Drive` is later renamed, its family follows.
-- **`player.CreateNextBot2`** (binding.rs:2728; 38 callers). It mirrors GMod's
-  `player.CreateNextBot`, which makes a bot player, so criterion 1 keeps it. But B15 gives
-  "NextBot2" to the CLuaNextBot (`SetupNextBot2`, `IsNextBot2`) and reserves "Player" for bot
-  players, so after the renames `IsNextBot2 (ply)` is false for what `CreateNextBot2` made.
-  The two sources disagree; the PROMPTER decides. `engine.CreateBotPlayer` (a Lua alias of it,
-  sh_init.lua:28) already says "BotPlayer".
+- **`engine.Drive`** is no longer open: B15 (docs/api-authoring-plan.md:35) keeps it, with `DriveReport` and `DrivePathRefused`, and renames `Undrive` to `StopDriving`, GMod's own word (`drive.PlayerStopDriving`). The cost noted earlier stands: GMod's `drive` library has a player drive another entity, here orders drive a bot player.
+- **`player.CreateNextBot2`** now has a verdict (KEEP, criterion 1, cost stated in its row); it is no longer left to the PROMPTER.
 - **`engine.TraceLine`** is kept (same meaning as `util.TraceLine`, which the smoke run holds it
   to), but its arguments are positional where GMod's take a table; a reader may call it GMod's way.
   Recorded as a cost, not a rename.
