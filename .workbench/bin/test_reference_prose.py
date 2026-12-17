@@ -89,6 +89,37 @@ class Code(unittest.TestCase):
                 "<!--\nwhy? because!\n-->\n")
         self.assertEqual(rp.lint_page("page.md", page), [])
 
+class Wrapped(unittest.TestCase):
+    def _found(self, page):
+        return [(f.line, f.pattern) for f in rp.lint_page("page.md", page)]
+
+    def test_not_x_but_y_wrapped_across_lines_is_found_at_its_first_line(self):
+        self.assertEqual(self._found("Intro.\n\nIt is not a door\nbut a wall.\n"), [(3, rp.Pattern.NOT_BUT)])
+
+    def test_a_spaced_dash_at_a_line_break_is_found(self):
+        self.assertEqual(self._found("The path\u2014\nonce laid is kept.\n"), [(1, rp.Pattern.SPACED_DASH)])
+        self.assertEqual(self._found("The path\n\u2014once laid is kept.\n"), [(2, rp.Pattern.SPACED_DASH)])
+
+    def test_inline_code_wrapped_across_lines_is_not_prose(self):
+        self.assertEqual(self._found("Call `ok ?\na : b` now.\n"), [])
+
+    def test_a_finding_on_a_continuation_line_names_that_line(self):
+        self.assertEqual(self._found("The bot walks\nand it isn't slow.\n"), [(2, rp.Pattern.CONTRACTION)])
+
+    def test_paragraphs_list_items_headings_and_rows_are_not_joined(self):
+        page = ("It is not a door.\n\nbut a wall.\n"
+                "- not a door\n- but a wall\n"
+                "# not a door\nbut a wall.\n"
+                "| not a door |\n| but a wall |\n")
+        self.assertEqual(self._found(page), [])
+
+    def test_a_list_items_continuation_is_joined(self):
+        self.assertEqual(self._found("- It is not a door\n  but a wall.\n"), [(1, rp.Pattern.NOT_BUT)])
+
+    def test_a_fence_or_comment_ends_a_paragraph(self):
+        self.assertEqual(self._found("It is not a door\n```\nx\n```\nbut a wall.\n"), [])
+        self.assertEqual(self._found("It is not a door\n<!-- reference: rest x -->\nbut a wall.\n"), [])
+
     def test_a_finding_names_its_line(self):
         findings = rp.lint_page("page.md", "Fine.\n\n```\nwhy?\n```\nIt isn't.\n")
         self.assertEqual([(f.file, f.line, f.pattern) for f in findings], [("page.md", 6, rp.Pattern.CONTRACTION)])

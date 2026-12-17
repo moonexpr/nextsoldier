@@ -16,9 +16,11 @@
 # one move, whether a word is the PROMPTER's. Those are a reader's to judge (the pilot, D-01, is
 # the calibration), and a page this lint passes may still be out of voice.
 #
-# Prose is read from two places. In docs/reference, every page's lines, less fenced blocks, inline
-# code, HTML comments (the reference markers among them), link targets, bare URLs and an
-# admonition's `!!! kind` marker. In the source, the description, parameter and return text of
+# Prose is read from two places. In docs/reference, every page's paragraphs, less fenced blocks,
+# inline code, HTML comments (the reference markers among them), link targets, bare URLs and an
+# admonition's `!!! kind` marker. The pages are wrapped by hand, so a paragraph's lines are read as
+# one text, and a "not ... but" or a dash split across a line break is found at the line its text
+# begins on; a blank line, a fence, a comment, a list item, a heading or a table row ends one. In the source, the description, parameter and return text of
 # every export a page's section reads (reference_tool.Reference), each place once; a contract with
 # no description is the check's to report, not this lint's. A finding names its file and line: a
 # page's line, or the line of the export in the source.
@@ -74,13 +76,17 @@ PROSE_PATTERNS = (
     (Pattern.EXCLAMATION_MARK, re.compile(r"!")),
 )
 
-INLINE_CODE = re.compile(r"(`+)(?:(?!\1).)+?\1")
+INLINE_CODE = re.compile(r"(`+)(?:(?!\1).)+?\1", re.DOTALL)  # a span may wrap
 HTML_COMMENT = re.compile(r"<!--.*?-->")
 LINK_TARGET = re.compile(r"\]\([^)]*\)")
 IMAGE = re.compile(r"!\[")
 URL = re.compile(r"<?https?://[^\s>)]+>?")
 ADMONITION = re.compile(r"^\s*(?:!!!|\?\?\?)\+?\s*[\w-]*")
 CODE_STANDIN = "code"
+# A line that begins a block of its own (a list item, a heading, a table row, a quote) ends the paragraph before it;
+# a heading or a table row is a block of one line.
+BLOCK_START = re.compile(r"^\s*(?:[-*+]\s|\d+[.)]\s|#|\||>)")
+SINGLE_LINE_BLOCK = re.compile(r"^\s*(?:#|\|)")
 
 
 @dataclass(frozen=True)
@@ -95,29 +101,58 @@ class Finding:
         return "%s:%d: %s: %s" % (self.file, self.line, self.pattern.value, self.excerpt)
 
 
+def _blank(regex, standin, text):
+    """Text with each match of regex made standin, the match's line breaks kept so lines still count."""
+    return regex.sub(lambda match: standin + "\n" * match.group(0).count("\n"), text)
+
+
 def _strip_code(text):
-    """Prose as a reader meets it: inline code a neutral word, links and URLs gone."""
-    text = INLINE_CODE.sub(CODE_STANDIN, text)
-    text = LINK_TARGET.sub("]", text)
-    text = IMAGE.sub("[", text)
-    return URL.sub("", text)
+    """Prose as a reader meets it: inline code a neutral word, links and URLs gone, line breaks kept."""
+    text = _blank(INLINE_CODE, CODE_STANDIN, text)
+    text = _blank(LINK_TARGET, "]", text)
+    text = _blank(IMAGE, "[", text)
+    return _blank(URL, "", text)
+
+
+def _matches(text):
+    """Each (Pattern, excerpt, offset) a piece of prose breaks, the offset that of its first visible character."""
+    prose = _strip_code(text)
+    found = []
+    for pattern, regex in PROSE_PATTERNS:
+        for match in regex.finditer(prose):
+            matched = match.group(0)
+            offset = match.start() + len(matched) - len(matched.lstrip())
+            found.append((pattern, " ".join(matched.split()), prose.count("\n", 0, offset)))
+    return found
 
 
 def lint_prose(text) -> List[tuple]:
     """Each (Pattern, excerpt) a piece of prose breaks, inline code and links left out."""
-    prose = _strip_code(text)
-    found = []
-    for pattern, regex in PROSE_PATTERNS:
-        found.extend((pattern, match.group(0).strip()) for match in regex.finditer(prose))
-    return found
+    return [(pattern, excerpt) for pattern, excerpt, _ in _matches(text)]
+
+
+def _lint_paragraph(file, paragraph) -> List[Finding]:
+    """The findings of a paragraph's lines read as one text, each at the line its text begins on."""
+    if not paragraph:
+        return []
+    text = "\n".join(line for _, line in paragraph)
+    return [Finding(file, paragraph[breaks][0], pattern, excerpt) for pattern, excerpt, breaks in _matches(text)]
 
 
 def lint_page(file, text) -> List[Finding]:
-    """The findings of a page's own text: fenced blocks, comments and admonition markers left out."""
+    """The findings of a page's own text, a paragraph's wrapped lines read together: fenced blocks,
+    comments and admonition markers left out, each ending a paragraph."""
     findings = []
+    paragraph = []
     fenced = commented = False
+
+    def flush():
+        findings.extend(_lint_paragraph(file, paragraph))
+        paragraph.clear()
+
     for number, line in enumerate(text.splitlines(), start=1):
         if rc.FENCE.match(line):
+            flush()
             fenced = not fenced
             continue
         if fenced:
@@ -129,8 +164,18 @@ def lint_page(file, text) -> List[Finding]:
         line = HTML_COMMENT.sub("", line)
         if "<!--" in line:
             line, commented = line.split("<!--", 1)[0], True
-        line = ADMONITION.sub("", line)
-        findings.extend(Finding(file, number, pattern, excerpt) for pattern, excerpt in lint_prose(line))
+        if ADMONITION.match(line):
+            flush()
+            line = ADMONITION.sub("", line)
+        if not line.strip():
+            flush()
+            continue
+        if BLOCK_START.match(line):
+            flush()
+        paragraph.append((number, line))
+        if SINGLE_LINE_BLOCK.match(line) or commented:
+            flush()
+    flush()
     return findings
 
 
