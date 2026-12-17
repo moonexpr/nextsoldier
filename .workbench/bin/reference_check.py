@@ -28,12 +28,19 @@
 #   reference_check.py                         check, list every problem, exit 1 on any
 #   reference_check.py --skeleton FILE         print a module section to start a page from
 #   reference_check.py --skeleton-methods PREFIX PATH   the same for an entity or class
+# The source is read by reference_source.py alone: its readers and the names they give are handed on
+# here, so what stood on this module's own readers still finds them.
 import argparse
 import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable, List, Optional, Sequence, Tuple
+from typing import Tuple
+
+from reference_source import (
+    Definition, Exports, ReferenceFault, read_console_exports, read_method_exports, read_module_exports,
+    read_rust_exports,
+)
 
 __all__ = [
     "Definition", "Entry", "Exports", "Layout", "Problem", "Quote", "ReferenceFault", "Section",
@@ -46,50 +53,12 @@ KINDS = {"module": 2, "methods": 2, "rust": 3, "console": 1, "none": 0}
 QUOTE = "quote"
 FENCE = re.compile(r"^(\s*)```")
 
-MODULE_LINE = re.compile(r'^module\s*\(\s*"([^"]+)"')
-GLOBAL_FUNCTION = re.compile(r"^function\s+([A-Za-z_]\w*)\s*(\(.*?\))")
-MEMBER_FUNCTION = re.compile(r"^(\s*)function\s+([A-Za-z_]\w*)([.:])([A-Za-z_]\w*)\s*(\(.*?\))")
-GLOBAL_ASSIGNMENT = re.compile(r"^([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*)\s*=(?!=)")
-MEMBER = r"[A-Za-z_]\w*\.[A-Za-z_]\w*"
-MEMBER_ASSIGNMENT = re.compile(r"^(%s(?:\s*,\s*%s)*)\s*=(?!=)" % (MEMBER, MEMBER))
 COMMENT_LINE = re.compile(r"^\s*--\s?(.*)$")
-RUST_NAME = re.compile(r'c"([A-Za-z_]\w*)"')
-CONSOLE_NAME = re.compile(
-    r'\b(?:concommand\.Add|CreateConVar|CreateClientConVar)\s*\(\s*"([^"]+)"'
-    r"|^(?:function\s+)?COMMANDS\.([a-z]\w*)", re.MULTILINE)
 MARKER = re.compile(r"^<!--\s*reference:\s*(.*?)\s*-->\s*$")
 HEADING_ENTRY = re.compile(r"^#{1,6}\s+`([^`]+)`")
 ROW_ENTRY = re.compile(r"^\|\s*`([^`]+)`")
 TABLE_OF_NAMES = re.compile(r"^\|\s*Name\s*\|")
 ENTRY_NAME = re.compile(r"^([A-Za-z_]\w*)(?:[.:]([A-Za-z_]\w*))?")
-
-
-class ReferenceFault(Exception):
-    """A page or a source the check cannot read as it is written."""
-
-
-@dataclass(frozen=True)
-class Definition:
-    """One name a source file defines, as a page would list it."""
-    name: str
-    signature: str
-    comment: str
-    required: bool
-
-
-@dataclass(frozen=True)
-class Exports:
-    """What a source exports: the names a page must list, and the others it may."""
-    module: str
-    definitions: Tuple[Definition, ...]
-
-    @property
-    def required(self):
-        return frozenset(d.name for d in self.definitions if d.required)
-
-    @property
-    def allowed(self):
-        return frozenset(d.name for d in self.definitions if not d.required)
 
 
 @dataclass(frozen=True)
@@ -133,10 +102,6 @@ class Problem:
         return "%s: %s" % (self.where, self.what)
 
 
-def _is_public(name):
-    return not name.split(".")[-1].startswith("_")
-
-
 def _read_comment_above(lines, index):
     """The comment block above a line: directly above it, else the nearest one above within its
     paragraph (definitions written as a run share the comment that opens the run)."""
@@ -153,76 +118,6 @@ def _read_comment_above(lines, index):
         found.append(match.group(1).strip())
         index -= 1
     return " ".join(reversed(found)).strip()
-
-
-def _read_lua_definitions(text, prefix=None):
-    """Every definition of a Lua file. With a prefix, its members at column 0 are the required
-    ones; without, the globals after the module line are."""
-    lines = text.splitlines()
-    definitions = []
-    module = ""
-    for index, line in enumerate(lines):
-        declared = MODULE_LINE.match(line)
-        if declared:
-            module = declared.group(1)
-            continue
-        comment = _read_comment_above(lines, index)
-        member = MEMBER_FUNCTION.match(line)
-        if member:
-            indent, owner, sep, name, params = member.groups()
-            required = prefix is not None and owner == prefix and not indent
-            definitions.append(Definition("%s.%s" % (owner, name), "%s%s%s %s" % (owner, sep, name, params), comment, required))
-            continue
-        field = MEMBER_ASSIGNMENT.match(line)
-        if field:
-            for member in re.split(r"\s*,\s*", field.group(1)):
-                definitions.append(Definition(member, member, comment, member.split(".")[0] == prefix))
-            continue
-        if prefix is not None or not module:
-            continue
-        function = GLOBAL_FUNCTION.match(line)
-        if function:
-            definitions.append(Definition(function.group(1), "%s %s" % function.groups(), comment, True))
-            continue
-        assigned = GLOBAL_ASSIGNMENT.match(line)
-        if assigned:
-            for name in re.split(r"\s*,\s*", assigned.group(1)):
-                definitions.append(Definition(name, name, comment, True))
-    public = tuple(d for d in definitions if _is_public(d.name))
-    return module, public
-
-
-def read_module_exports(text):
-    """The exports of a file declaring `module ("name")`, or None for a file that declares none."""
-    module, definitions = _read_lua_definitions(text)
-    if not module:
-        return None
-    return Exports(module, definitions)
-
-
-def read_method_exports(texts, prefix):
-    """The members of `prefix` (ENT, BOT, a metatable) the files define at column 0."""
-    definitions = []
-    for text in texts:
-        definitions.extend(_read_lua_definitions(text, prefix)[1])
-    return Exports(prefix, tuple(definitions))
-
-
-def read_rust_exports(text, table):
-    """The names of one `const TABLE: &[(&CStr, CFunction)]` of a Rust file."""
-    opening = re.search(r"const\s+%s\s*:[^=]*=\s*&\[" % re.escape(table), text)
-    if not opening:
-        raise ReferenceFault("no table %s" % table)
-    body = text[opening.end():text.index("];", opening.end())]
-    return Exports(table, tuple(Definition(name, name, "", True) for name in RUST_NAME.findall(body)))
-
-
-def read_console_exports(texts):
-    """The console commands and convars made with a literal name."""
-    names = []
-    for text in texts:
-        names.extend(literal or keyed for literal, keyed in CONSOLE_NAME.findall(text))
-    return Exports("console", tuple(Definition(name, name, "", True) for name in dict.fromkeys(names)))
 
 
 def parse_entry_name(code, prefix):
@@ -421,11 +316,12 @@ def check_reference(layout):
     return problems
 
 
-def _render_rows(definitions):
+def _render_rows(texts, definitions):
     rows = ["| Name | What |", "|---|---|"]
-    for definition in definitions:
+    for text, definition in zip(texts, definitions):
         if definition.required:
-            rows.append("| `%s` | %s |" % (definition.signature, definition.comment.replace("|", "\\|")))
+            comment = _read_comment_above(text.splitlines(), definition.line - 1)
+            rows.append("| `%s` | %s |" % (definition.signature, comment.replace("|", "\\|")))
     return rows
 
 
@@ -435,14 +331,17 @@ def render_module_skeleton(text, path):
     if exports is None:
         raise ReferenceFault("%s declares no module" % path)
     marker = "<!-- reference: module %s %s -->" % (exports.module, path)
-    return "\n".join([marker, ""] + _render_rows(exports.definitions)) + "\n"
+    return "\n".join([marker, ""] + _render_rows([text] * len(exports.definitions), exports.definitions)) + "\n"
 
 
 def render_method_skeleton(texts, prefix, path):
     """The same for the members of a prefix across a file or folder."""
-    exports = read_method_exports(texts, prefix)
+    rows = []
+    for text in texts:
+        definitions = read_method_exports([text], prefix).definitions
+        rows.extend(_render_rows([text] * len(definitions), definitions)[2 if rows else 0:])
     marker = "<!-- reference: methods %s %s -->" % (prefix, path)
-    return "\n".join([marker, ""] + _render_rows(exports.definitions)) + "\n"
+    return "\n".join([marker, ""] + (rows or _render_rows([], []))) + "\n"
 
 
 def main(argv):

@@ -1,0 +1,900 @@
+#!/usr/bin/env python3
+"""Reads the source, Lua and Rust, into immutable contracts: the one reader the reference's tools stand on."""
+# A `---` comment is a contract and a `--` comment an implementation note, which is never read
+# (docs/api-authoring-plan.md, section 2.2). What is read, by kind:
+#
+#   module function    `---` block above `function Name (...)`: a description, then
+#                      `---@param name[?] type [text]` and `---@return type [name] [text]`
+#   constant or field  `---` above the assignment; the assignments that follow it without a blank
+#                      line share its description; the value is the literal, `---@type` otherwise
+#   ENT or BOT member  as a function, its owner the table it is defined on
+#   port               `---@class name` and a `---@field Name fun(...)` each, above `X = Port.New (...)`
+#   returned object    `---@class name` above `local X = {}`, a `---` block above each method
+#   action             `---@class name` above `X = Action.Extend ("X"[, "Base"])`
+#   Rust function      `///` whose first line is the Lua call (`engine.Look(bot, config)`), optionally
+#                      `-> type`, then `: ` and prose, then `/// @param` and `/// @return`; a macro
+#                      invoked at column 0 whose last argument is a string is read as a first line
+#   console            the help string of `concommand.Add`, `CreateConVar` and `CreateClientConVar`,
+#                      a convar's default and range; a `COMMANDS` key takes the `---` above it
+#
+# A tag that cannot be read is refused with its file and line (SourceFault). What a contract lacks
+# (a description, a tag for a parameter) is the check's to report, not this reader's to refuse.
+# This module reads text it is handed; only read_rust_table opens files, to follow a table across
+# its crate.
+import re
+from dataclasses import dataclass, replace
+from enum import Enum
+from pathlib import Path
+from typing import Dict, List, Optional, Tuple
+
+__all__ = [
+    "ClassContract", "Contract", "Definition", "Exports", "Kind", "LuaSource", "Parameter", "ReferenceFault",
+    "Registration", "Return", "RustSource", "SourceFault", "Visibility", "read_console_contracts",
+    "read_console_exports", "read_lua_source", "read_method_exports", "read_module_exports",
+    "read_rust_exports", "read_rust_registrations", "read_rust_source", "read_rust_table",
+]
+
+MODULE_LINE = re.compile(r'^module\s*\(\s*"([^"]+)"')
+GLOBAL_FUNCTION = re.compile(r"^function\s+([A-Za-z_]\w*)\s*(\(.*?\))")
+MEMBER_FUNCTION = re.compile(r"^(\s*)function\s+([A-Za-z_]\w*)([.:])([A-Za-z_]\w*)\s*(\(.*?\))")
+GLOBAL_ASSIGNMENT = re.compile(r"^([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*)\s*=(?!=)")
+MEMBER = r"[A-Za-z_]\w*\.[A-Za-z_]\w*"
+MEMBER_ASSIGNMENT = re.compile(r"^(%s(?:\s*,\s*%s)*)\s*=(?!=)" % (MEMBER, MEMBER))
+TABLE_LINE = re.compile(r"^(?:local\s+)?([A-Za-z_]\w*)\s*=(?!=)")
+PORT_CALL = re.compile(r"\bPort\.New\s*\(")
+ACTION_CALL = re.compile(r'\bExtend\s*\(\s*"([^"]+)"(?:\s*,\s*"([^"]+)")?')
+DOC_LINE = re.compile(r"^\s*---(?!-)(.*)$")
+PLAIN_COMMENT = re.compile(r"^\s*--")
+TAG = re.compile(r"^@(\w*)\s*(.*)$")
+IDENTIFIER = re.compile(r"^[A-Za-z_]\w*$")
+CLASS_TAG = re.compile(r"^([A-Za-z_][\w.]*)\s*(:\s*(\S.*)?)?$")
+TYPED_NAME = re.compile(r"^(\.\.\.|[A-Za-z_]\w*)(\?)?\s*(?::\s*(\S.*))?$")
+NUMBER = re.compile(r"^-?(?:0[xX][0-9a-fA-F]+|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)$")
+STRING = r'"(?:[^"\\\n]|\\.)*"|\'(?:[^\'\\\n]|\\.)*\''
+STRING_ONLY = re.compile(r"^(?:%s)$" % STRING)
+STRINGS_JOINED = re.compile(r"^(?:%s)(?:\s*\.\.\s*(?:%s))*$" % (STRING, STRING))
+CONSOLE_CALL = re.compile(r'\b(concommand\.Add|CreateConVar|CreateClientConVar)\s*\(\s*(?=")')
+COMMANDS_KEY = re.compile(r"^(?:function\s+)?COMMANDS\.([a-z]\w*)", re.MULTILINE)
+HELP_ARGUMENT = {"concommand.Add": 3, "CreateConVar": 3, "CreateClientConVar": 4}
+RUST_TABLE_ENTRY = re.compile(r'c"([A-Za-z_]\w*)"\s*,\s*([A-Za-z_][\w:]*)')
+RUST_DOC = re.compile(r"^\s*///(.*)$")
+RUST_ATTRIBUTE = re.compile(r"^\s*#\[")
+RUST_FUNCTION = re.compile(r'^\s*(?:pub(?:\([^)]*\))?\s+)?(?:unsafe\s+)?(?:extern\s+"[^"]*"\s+)?fn\s+([A-Za-z_]\w*)')
+RUST_MACRO = re.compile(r"^[A-Za-z_]\w*!\s*\(", re.MULTILINE)
+LUA_CALL = re.compile(r"^([A-Za-z_][\w.]*)([.:])([A-Za-z_]\w*)\s*\(")
+FIRST_SENTENCE = re.compile(r"(.+?[.])(?=\s|$)", re.DOTALL)
+
+LUA_TAGS = frozenset({"param", "return", "class", "field", "type"})
+RUST_TAGS = frozenset({"param", "return"})
+
+
+class ReferenceFault(Exception):
+    """A page or a source the reference's tools cannot read as it is written."""
+
+
+class SourceFault(ReferenceFault):
+    """An annotation the reader refuses, with the file and line it is written at."""
+
+    def __init__(self, file, line, what):
+        super().__init__("%s:%d: %s" % (file, line, what))
+        self.file = file
+        self.line = line
+        self.what = what
+
+
+class _Malformed(Exception):
+    """What is wrong with a tag, before the place it was read at is known."""
+
+
+class Kind(Enum):
+    FUNCTION = "function"
+    CONSTANT = "constant"
+    METHOD = "method"
+    FIELD = "field"
+    CLASS = "class"
+    PORT = "port"
+    ACTION = "action"
+    COMMAND = "command"
+    CONVAR = "convar"
+
+
+class Visibility(Enum):
+    """PUBLIC: a page may owe it an entry. NESTED: defined inside another body. PRIVATE: underscored."""
+    PUBLIC = "public"
+    NESTED = "nested"
+    PRIVATE = "private"
+
+
+def _summarize_description(description):
+    found = FIRST_SENTENCE.match(description)
+    return found.group(1) if found else description
+
+
+@dataclass(frozen=True)
+class Parameter:
+    name: str
+    type: str
+    description: str
+    optional: bool
+
+
+@dataclass(frozen=True)
+class Return:
+    type: str
+    name: str
+    description: str
+
+
+@dataclass(frozen=True)
+class Contract:
+    """One function, method, value, command or convar of the source, with what its annotation says.
+
+    `arguments` are the names the code itself gives (None where it gives none that can be read: a
+    Rust function whose doc begins with no call), `parameters` and `returns` what the tags say; the
+    check compares them. `value` is the literal as it is written, None for an expression. `bounds`
+    are a convar's minimum and maximum, as many as its call gives."""
+    name: str
+    kind: Kind
+    file: str
+    line: int
+    description: str = ""
+    owner: str = ""
+    signature: str = ""
+    arguments: Optional[Tuple[str, ...]] = None
+    receiver: bool = False
+    parameters: Tuple[Parameter, ...] = ()
+    returns: Tuple[Return, ...] = ()
+    type: str = ""
+    value: Optional[str] = None
+    bounds: Tuple[str, ...] = ()
+    visibility: Visibility = Visibility.PUBLIC
+
+    @property
+    def summary(self):
+        return _summarize_description(self.description)
+
+
+@dataclass(frozen=True)
+class ClassContract:
+    """A `---@class`, or a port or an action the code makes whether or not it is annotated.
+
+    `table` is the variable the class is bound to ("" for one declared standing alone, as an
+    entity's is), whose members LuaSource.list_members gives. `listed` are the method names a
+    port's code lists (None where they cannot be read), `fields` its `---@field` tags.
+    `registered` and `base` are an action's two names at its Extend line."""
+    name: str
+    kind: Kind
+    file: str
+    line: int
+    description: str = ""
+    table: str = ""
+    parent: str = ""
+    registered: str = ""
+    base: str = ""
+    listed: Optional[Tuple[str, ...]] = None
+    fields: Tuple[Contract, ...] = ()
+
+    @property
+    def summary(self):
+        return _summarize_description(self.description)
+
+
+@dataclass(frozen=True)
+class LuaSource:
+    """A Lua file as read: the module it declares ("" for none), its contracts in line order, its classes."""
+    file: str
+    module: str
+    contracts: Tuple[Contract, ...]
+    classes: Tuple[ClassContract, ...]
+
+    def find_contract(self, name):
+        return next((contract for contract in self.contracts if contract.name == name), None)
+
+    def find_class(self, name):
+        return next((declared for declared in self.classes if declared.name == name), None)
+
+    def list_members(self, owner):
+        return tuple(contract for contract in self.contracts if contract.owner == owner)
+
+
+@dataclass(frozen=True)
+class RustSource:
+    """A Rust file as read: each documented function by the symbol it is defined as."""
+    file: str
+    functions: Tuple[Tuple[str, Contract], ...]
+
+    def find_function(self, symbol):
+        return next((contract for name, contract in self.functions if name == symbol), None)
+
+
+@dataclass(frozen=True)
+class Registration:
+    """One row of a Rust table of Lua functions: the name Lua calls, and the path of the function."""
+    name: str
+    symbol: str
+    line: int
+
+
+@dataclass(frozen=True)
+class Definition:
+    """One name a source file defines, as a page would list it."""
+    name: str
+    signature: str
+    comment: str
+    required: bool
+    line: int = 0
+
+
+@dataclass(frozen=True)
+class Exports:
+    """What a source exports: the names a page must list, and the others it may."""
+    module: str
+    definitions: Tuple[Definition, ...]
+
+    @property
+    def required(self):
+        return frozenset(d.name for d in self.definitions if d.required)
+
+    @property
+    def allowed(self):
+        return frozenset(d.name for d in self.definitions if not d.required)
+
+
+# Text: arguments, strings, types.
+
+def _skip_string(text, index):
+    """The index past the string that opens at `index`; past its quote alone when it never closes."""
+    quote = text[index]
+    at = index + 1
+    while at < len(text) and text[at] != "\n":
+        if text[at] == "\\":
+            at += 2
+            continue
+        if text[at] == quote:
+            return at + 1
+        at += 1
+    return index + 1
+
+
+def _scan_call(text, start, comment, quotes):
+    """The arguments of a call whose `(` ends just before `start`, each with the index it begins
+    at, comments left out, and the index of the `)` that closes it; None when it never closes."""
+    arguments, parts, depth = [], [], 0
+    begin, index = None, start
+
+    def close_argument():
+        arguments.append(("".join(parts).strip(), start if begin is None else begin))
+
+    while index < len(text):
+        char = text[index]
+        if text.startswith(comment, index):
+            end = text.find("\n", index)
+            index = len(text) if end < 0 else end
+            continue
+        if begin is None and not char.isspace():
+            begin = index
+        if char in quotes:
+            end = _skip_string(text, index)
+            parts.append(text[index:end])
+            index = end
+            continue
+        if char in ")]}" and depth == 0:
+            if char != ")":
+                return None
+            close_argument()
+            if len(arguments) == 1 and not arguments[0][0]:
+                return [], index
+            return arguments, index
+        if char == "," and depth == 0:
+            close_argument()
+            parts, begin = [], None
+        else:
+            depth += (char in "([{") - (char in ")]}")
+            parts.append(char)
+        index += 1
+    return None
+
+
+def _scan_arguments(text, start, comment, quotes):
+    """A call's arguments alone, or None when it never closes."""
+    found = _scan_call(text, start, comment, quotes)
+    return None if found is None else found[0]
+
+
+def _split_list(text):
+    """A comma-separated list, split where no bracket or string is open."""
+    found = _scan_arguments(text + ")", 0, "\0", "\"'")
+    return [] if found is None else [part for part, _ in found]
+
+
+def _read_string(text):
+    """What string literals, joined by `..` or alone, say; None for anything else."""
+    if not STRINGS_JOINED.match(text):
+        return None
+    return "".join(re.sub(r"\\(.)", r"\1", literal[1:-1]) for literal in re.findall(STRING, text))
+
+
+def _take_type(text):
+    """A type from the front of a tag's text, and what follows it."""
+    text = text.strip()
+    depth, index = 0, 0
+    while index < len(text):
+        char = text[index]
+        if char in "([{<":
+            depth += 1
+        elif char in ")]}>":
+            depth -= 1
+            if depth < 0:
+                raise _Malformed("a type closes a bracket it never opened: %s" % text)
+        elif char.isspace() and depth == 0:
+            after = len(text) - len(text[index:].lstrip())
+            returning = text[index - 2:index] == "):" or (text[index - 1] == "," and "):" in text[:index])
+            if returning or text[index - 1] == "|" or text[after] == "|":
+                index = after + (text[after] == "|")
+                continue
+            break
+        index += 1
+    if depth:
+        raise _Malformed("a type's brackets do not close: %s" % text)
+    if not text[:index]:
+        raise _Malformed("names no type")
+    return text[:index], text[index:].strip()
+
+
+def _parse_typed_name(text):
+    found = TYPED_NAME.match(text.strip())
+    if not found:
+        raise _Malformed("a function type's parameter is no name: %s" % text.strip())
+    return found.group(1), found.group(3) or "", found.group(2) is not None
+
+
+def _parse_function_type(text):
+    """A `fun(...)` type as (receiver, parameters, returns); None for any other type."""
+    if not text.startswith("fun("):
+        return None
+    found = _scan_call(text, 4, "\0", "\"'")
+    if found is None:
+        raise _Malformed("a function type does not close: %s" % text)
+    inside, end = found
+    typed = [_parse_typed_name(part) for part, _ in inside]
+    receiver = bool(typed) and typed[0][0] == "self"
+    parameters = tuple(Parameter(name, type_, "", optional) for name, type_, optional in typed[receiver:])
+    returned = text[end + 1:].strip()
+    returns = ()
+    if returned.startswith(":"):
+        returns = tuple(Return(part, "", "") for part in _split_list(returned[1:]))
+    return receiver, parameters, returns
+
+
+# Annotation blocks.
+
+@dataclass(frozen=True)
+class _Declared:
+    name: str
+    parent: str
+    line: int
+
+
+@dataclass(frozen=True)
+class _Field:
+    name: str
+    type: str
+    line: int
+
+
+@dataclass(frozen=True)
+class _Doc:
+    """An annotation block as read. Descriptions are kept by part, joined when a contract is made."""
+    description: Tuple[str, ...] = ()
+    parameters: Tuple[Tuple[Parameter, Tuple[str, ...]], ...] = ()
+    returns: Tuple[Tuple[Return, Tuple[str, ...]], ...] = ()
+    fields: Tuple[Tuple[_Field, Tuple[str, ...]], ...] = ()
+    declared: Optional[_Declared] = None
+    type: str = ""
+
+
+def _join_text(parts):
+    return " ".join(part for part in parts if part)
+
+
+def _parse_tag(tag, rest, line):
+    """One tag as (slot of the block it joins, value, the description it opens)."""
+    if tag == "param":
+        words = rest.split(None, 1)
+        if not words:
+            raise _Malformed("@param names no parameter")
+        name, optional = (words[0][:-1], True) if words[0].endswith("?") else (words[0], False)
+        if name != "..." and not IDENTIFIER.match(name):
+            raise _Malformed("@param's name is no identifier: %s" % words[0])
+        if len(words) < 2:
+            raise _Malformed("@param %s names no type" % name)
+        type_, text = _take_type(words[1])
+        return "parameters", Parameter(name, type_, "", optional), text
+    if tag == "return":
+        if not rest:
+            raise _Malformed("@return names no type")
+        type_, text = _take_type(rest)
+        words = text.split(None, 1)
+        name = ""
+        if words and IDENTIFIER.match(words[0]):
+            name, text = words[0], (words[1] if len(words) > 1 else "")
+        return "returns", Return(type_, name, ""), text.lstrip("# ")
+    if tag == "field":
+        words = rest.split(None, 1)
+        if not words or not IDENTIFIER.match(words[0].rstrip("?")):
+            raise _Malformed("@field names no field")
+        if len(words) < 2:
+            raise _Malformed("@field %s names no type" % words[0])
+        type_, text = _take_type(words[1])
+        return "fields", _Field(words[0], type_, line), text
+    if tag == "class":
+        found = CLASS_TAG.match(rest)
+        if not found or (found.group(2) and not found.group(3)):
+            raise _Malformed("@class names no class" if not found else "@class %s names no parent after its colon" % found.group(1))
+        return "declared", _Declared(found.group(1), (found.group(3) or "").strip(), line), ""
+    if not rest:
+        raise _Malformed("@type names no type")
+    type_, text = _take_type(rest)
+    return "type", type_, text
+
+
+def _parse_doc(file, entries, allowed):
+    """An annotation block from its lines, each (line number, text after the comment's marker).
+    A line that is no tag continues the tag above it, or the description where there is none."""
+    description, slots = [], {"parameters": [], "returns": [], "fields": []}
+    single = {"declared": None, "type": ""}
+    open_text = description
+    for line, text in entries:
+        tagged = TAG.match(text)
+        if not tagged:
+            open_text.append(text.strip())
+            continue
+        tag, rest = tagged.group(1), tagged.group(2).strip()
+        if tag not in allowed:
+            raise SourceFault(file, line, "unknown tag @%s (one of %s)" % (tag, ", ".join("@" + name for name in sorted(allowed))))
+        try:
+            slot, value, opening = _parse_tag(tag, rest, line)
+            if slot == "fields":
+                _parse_function_type(value.type)
+        except _Malformed as malformed:
+            raise SourceFault(file, line, str(malformed)) from malformed
+        if slot in single:
+            single[slot] = value
+            open_text = description
+            open_text.append(opening)
+        else:
+            open_text = [opening]
+            slots[slot].append((value, open_text))
+    return _Doc(
+        description=tuple(description),
+        parameters=tuple((value, tuple(text)) for value, text in slots["parameters"]),
+        returns=tuple((value, tuple(text)) for value, text in slots["returns"]),
+        fields=tuple((value, tuple(text)) for value, text in slots["fields"]),
+        declared=single["declared"],
+        type=single["type"],
+    )
+
+
+def _read_lua_docs(file, lines):
+    """Each annotation block of a Lua file, by the index of the line that follows its comments."""
+    docs, entries = {}, []
+    for index, line in enumerate(lines + [""]):
+        doc = DOC_LINE.match(line)
+        if doc:
+            text = doc.group(1)
+            if text.strip().startswith("@") and not text.startswith("@"):
+                raise SourceFault(file, index + 1, "a tag follows its dashes directly: ---@%s" % text.strip()[1:])
+            entries.append((index + 1, text.strip() if not text.startswith("@") else text))
+        elif not PLAIN_COMMENT.match(line):
+            if entries:
+                docs[index] = _parse_doc(file, entries, LUA_TAGS)
+            entries = []
+    return docs
+
+
+def _describe_callable(doc):
+    """A block's description, parameters and returns as a contract's fields."""
+    if doc is None:
+        return {}
+    return {
+        "description": _join_text(doc.description),
+        "parameters": tuple(replace(value, description=_join_text(text)) for value, text in doc.parameters),
+        "returns": tuple(replace(value, description=_join_text(text)) for value, text in doc.returns),
+    }
+
+
+# Lua.
+
+def _visibility_of(name, nested=False):
+    if name.split(".")[-1].startswith("_"):
+        return Visibility.PRIVATE
+    return Visibility.NESTED if nested else Visibility.PUBLIC
+
+
+def _strip_comment(text):
+    index = 0
+    while index < len(text):
+        if text[index] in "\"'":
+            index = _skip_string(text, index)
+        elif text.startswith("--", index):
+            return text[:index]
+        else:
+            index += 1
+    return text
+
+
+def _read_literal(text):
+    """A literal as (value as written, its type), or (None, "") for an expression."""
+    if NUMBER.match(text):
+        return text, "number"
+    if STRING_ONLY.match(text):
+        return text, "string"
+    if text in ("true", "false"):
+        return text, "boolean"
+    if text == "nil":
+        return text, "nil"
+    return None, ""
+
+
+def _read_values(line, count):
+    """The literal of each name an assignment line sets, where it gives one a name."""
+    written = _split_list(_strip_comment(line.split("=", 1)[1]).strip())
+    if len(written) != count:
+        return [(None, "")] * count
+    return [_read_literal(value) for value in written]
+
+
+def _read_arguments(params):
+    return tuple(part for part in (name.strip() for name in params.strip()[1:-1].split(",")) if part)
+
+
+def _read_listed(text, lines, start):
+    """The method names a Port.New call lists: its table's strings, or those of the table of this
+    file it names; None where neither can be read."""
+    arguments = _scan_arguments(text, start, "--", "\"'")
+    if not arguments or len(arguments) < 2:
+        return None
+    listing = arguments[1][0]
+    if IDENTIFIER.match(listing):
+        opening = re.compile(r"^(?:local\s+)?%s\s*=\s*(?:\{|$)" % re.escape(listing))
+        index = next((index for index, line in enumerate(lines) if opening.match(line)), None)
+        if index is None:
+            return None
+        table = "\n".join(lines[index:])
+        if "{" not in table:
+            return None
+        inside = _scan_arguments(table.replace("{", "(", 1).replace("}", ")"), table.index("{") + 1, "--", "\"'")
+        listing = "{%s}" % ",".join(part for part, _ in inside or [])
+    if not listing.startswith("{"):
+        return None
+    names = [_read_string(part) for part in _split_list(listing[1:-1])]
+    return None if None in names else tuple(names)
+
+
+def _make_field(file, owner, field, text):
+    description = _join_text(text)
+    name = field.name.rstrip("?")
+    function = _parse_function_type(field.type)
+    if function is None:
+        return Contract(name, Kind.FIELD, file, field.line, description=description, owner=owner, type=field.type)
+    receiver, parameters, returns = function
+    return Contract(
+        name, Kind.METHOD, file, field.line, description=description, owner=owner, receiver=receiver, type=field.type,
+        signature="%s%s%s (%s)" % (owner, ":" if receiver else ".", name, ", ".join(p.name for p in parameters)),
+        arguments=tuple(p.name for p in parameters), parameters=parameters, returns=returns,
+    )
+
+
+def _make_class(file, doc, line, kind, table="", fallback="", **more):
+    declared = doc.declared if doc else None
+    name = declared.name if declared else fallback
+    return ClassContract(
+        name, kind, file, line, table=table,
+        description=_join_text(doc.description) if doc else "",
+        parent=declared.parent if declared else "",
+        fields=tuple(_make_field(file, name, field, text) for field, text in doc.fields) if doc else (),
+        **more,
+    )
+
+
+def read_lua_source(file, text):
+    """A Lua file's contracts and classes. Members are read wherever they are defined; globals
+    only after a `module ("name")` line, as they are the module's exports."""
+    lines = text.splitlines()
+    docs = _read_lua_docs(file, lines)
+    offsets = [0]
+    for line in lines:
+        offsets.append(offsets[-1] + len(line) + 1)
+    joined = "\n".join(lines)
+    module, contracts, classes = "", [], []
+    run_at, run_description = -2, ""
+
+    def describe_assignment(index, doc):
+        nonlocal run_at, run_description
+        if doc is not None:
+            run_description = _join_text(doc.description)
+        elif run_at != index - 1:
+            run_description = ""
+        run_at = index
+        return run_description
+
+    def add_assignment(index, names, kind, doc):
+        description = describe_assignment(index, doc)
+        for name, (value, literal_type) in zip(names, _read_values(lines[index], len(names))):
+            contracts.append(Contract(
+                name, kind, file, index + 1, description=description, owner=name.rpartition(".")[0], signature=name,
+                type=(doc.type if doc else "") or literal_type, value=value, visibility=_visibility_of(name),
+            ))
+
+    for index, line in enumerate(lines):
+        doc = docs.get(index)
+        declared = MODULE_LINE.match(line)
+        if declared:
+            module = declared.group(1)
+            continue
+        bound = TABLE_LINE.match(line)
+        port = bound and PORT_CALL.search(line, bound.end())
+        action = bound and ACTION_CALL.search(line, bound.end())
+        if port:
+            listed = _read_listed(joined, lines, offsets[index] + port.end())
+            classes.append(_make_class(file, doc, index + 1, Kind.PORT, bound.group(1), bound.group(1), listed=listed))
+        elif action:
+            classes.append(_make_class(file, doc, index + 1, Kind.ACTION, bound.group(1), action.group(1),
+                                       registered=action.group(1), base=action.group(2) or ""))
+        elif doc is not None and doc.declared:
+            if bound:
+                classes.append(_make_class(file, doc, index + 1, Kind.CLASS, bound.group(1)))
+            else:
+                classes.append(_make_class(file, doc, doc.declared.line, Kind.CLASS))
+        member = MEMBER_FUNCTION.match(line)
+        if member:
+            indent, owner, separator, name, params = member.groups()
+            contracts.append(Contract(
+                "%s.%s" % (owner, name), Kind.METHOD, file, index + 1, owner=owner, receiver=separator == ":",
+                signature="%s%s%s %s" % (owner, separator, name, params), arguments=_read_arguments(params),
+                visibility=_visibility_of(name, bool(indent)), **_describe_callable(doc),
+            ))
+            continue
+        field = MEMBER_ASSIGNMENT.match(line)
+        if field:
+            add_assignment(index, re.split(r"\s*,\s*", field.group(1)), Kind.FIELD, doc)
+            continue
+        if not module:
+            continue
+        function = GLOBAL_FUNCTION.match(line)
+        if function:
+            name, params = function.groups()
+            contracts.append(Contract(
+                name, Kind.FUNCTION, file, index + 1, signature="%s %s" % (name, params),
+                arguments=_read_arguments(params), visibility=_visibility_of(name), **_describe_callable(doc),
+            ))
+            continue
+        assigned = GLOBAL_ASSIGNMENT.match(line)
+        if assigned:
+            add_assignment(index, re.split(r"\s*,\s*", assigned.group(1)), Kind.CONSTANT, doc)
+    closing = docs.get(len(lines))
+    if closing is not None and closing.declared:
+        classes.append(_make_class(file, closing, closing.declared.line, Kind.CLASS))
+    return LuaSource(file, module, tuple(contracts), tuple(classes))
+
+
+# The console.
+
+def _count_line(text, index):
+    return text.count("\n", 0, index) + 1
+
+
+def _read_console_call(file, text, found):
+    call = found.group(1)
+    arguments = [part for part, _ in _scan_arguments(text, found.end(), "--", "\"'") or []]
+    name = _read_string(arguments[0]) if arguments else None
+    if name is None:
+        name, arguments = re.match(r'"([^"]+)"', text[found.end():]).group(1), []
+    line = _count_line(text, found.start())
+    at = HELP_ARGUMENT[call]
+    description = (_read_string(arguments[at]) if len(arguments) > at else None) or ""
+    if call == "concommand.Add":
+        return Contract(name, Kind.COMMAND, file, line, description=description, signature=name)
+    default = arguments[1] if len(arguments) > 1 else None
+    if default is not None:
+        default = _read_string(default) if _read_string(default) is not None else " ".join(default.split())
+    return Contract(name, Kind.CONVAR, file, line, description=description, signature=name, value=default,
+                    bounds=tuple(arguments[at + 1:at + 3]))
+
+
+def read_console_contracts(file, text):
+    """The console commands and convars a Lua file makes with a literal name, in the order
+    written, each once: its help string, a convar's default and range, and for a key of a COMMANDS
+    table (registered in a loop) the `---` block above it."""
+    found = [(match.start(), _read_console_call(file, text, match)) for match in CONSOLE_CALL.finditer(text)]
+    docs = None
+    for match in COMMANDS_KEY.finditer(text):
+        if docs is None:
+            docs = _read_lua_docs(file, text.splitlines())
+        line = _count_line(text, match.start())
+        doc = docs.get(line - 1)
+        found.append((match.start(), Contract(match.group(1), Kind.COMMAND, file, line, signature=match.group(1),
+                                              description=_join_text(doc.description) if doc else "")))
+    contracts: Dict[str, Contract] = {}
+    for _, contract in sorted(found, key=lambda pair: pair[0]):
+        contracts.setdefault(contract.name, contract)
+    return tuple(contracts.values())
+
+
+# Rust.
+
+def _read_call_arguments(text):
+    """A doc's call arguments as names: those after a `[` are optional and end in `?`."""
+    names, optional = [], False
+    for part in _split_list(text.replace("[", "\1").replace("]", "")):
+        before, marker, after = part.partition("\1")
+        optional = optional or (bool(marker) and not before.strip())
+        name = (before + after).replace("\1", "").strip()
+        if name:
+            names.append(name + "?" if optional and not name.endswith("?") else name)
+        optional = optional or bool(marker)
+    return tuple(names)
+
+
+def _parse_first_line(text):
+    """A doc's first line as (fields of the contract, its prose), or None where it begins with no
+    Lua call (`table.Name(...)` or `object:Name(...)`)."""
+    call = LUA_CALL.match(text)
+    found = call and _scan_call(text, call.end(), "\0", "\"")
+    if not found:
+        return None
+    owner, separator, name = call.groups()
+    end = found[1]
+    rest = text[end + 1:].strip()
+    returns = ()
+    if rest.startswith("->"):
+        type_, said = _take_type(rest[2:])
+        if type_.endswith(":") and len(type_) > 1:
+            type_, said = type_[:-1], ":" + said
+        rest = said[1:].strip() if said.startswith(":") else ""
+        returns = (Return(type_, "", "" if said.startswith(":") else said),)
+    elif rest.startswith(":"):
+        rest = rest[1:].strip()
+    fields = {
+        "name": "%s.%s" % (owner, name), "owner": owner, "receiver": separator == ":",
+        "kind": Kind.METHOD if separator == ":" else Kind.FUNCTION, "signature": text[:end + 1],
+        "arguments": _read_call_arguments(text[call.end():end]), "returns": returns,
+    }
+    return fields, rest
+
+
+def _make_rust_contract(file, symbol, line, entries):
+    """A function's contract from its doc lines: the first the call, then prose, then tags."""
+    first_line, first = entries[0]
+    try:
+        parsed = _parse_first_line(first.strip())
+    except _Malformed as malformed:
+        raise SourceFault(file, first_line, "the call's return %s" % malformed) from malformed
+    doc = _parse_doc(file, entries[1:] if parsed else entries, RUST_TAGS)
+    described = _describe_callable(doc)
+    if parsed is None:
+        return Contract(symbol, Kind.FUNCTION, file, line, signature=symbol, **described)
+    fields, prose = parsed
+    described["description"] = _join_text((prose, described["description"]))
+    described["returns"] = fields.pop("returns") + described["returns"]
+    return Contract(file=file, line=line, **fields, **described)
+
+
+def read_rust_source(file, text):
+    """A Rust file's documented functions: each `fn` under a `///` block, and each macro invoked
+    at column 0 whose first argument is the function's name and whose last is its doc string."""
+    lines = text.splitlines()
+    functions: List[Tuple[int, str, Contract]] = []
+    for index, line in enumerate(lines):
+        defined = RUST_FUNCTION.match(line)
+        if not defined:
+            continue
+        entries, above = [], index - 1
+        while above >= 0 and (RUST_DOC.match(lines[above]) or RUST_ATTRIBUTE.match(lines[above])):
+            doc = RUST_DOC.match(lines[above])
+            if doc:
+                entries.append((above + 1, doc.group(1).strip()))
+            above -= 1
+        if entries:
+            functions.append((index, defined.group(1), _make_rust_contract(file, defined.group(1), index + 1, entries[::-1])))
+    for invoked in RUST_MACRO.finditer(text):
+        arguments = _scan_arguments(text, invoked.end(), "//", "\"")
+        if not arguments or len(arguments) < 2 or not IDENTIFIER.match(arguments[0][0]):
+            continue
+        doc = _read_string(arguments[-1][0])
+        if doc is None:
+            continue
+        line = _count_line(text, invoked.start())
+        contract = _make_rust_contract(file, arguments[0][0], line, [(_count_line(text, arguments[-1][1]), doc)])
+        functions.append((line - 1, arguments[0][0], contract))
+    return RustSource(file, tuple((symbol, contract) for _, symbol, contract in sorted(functions, key=lambda found: found[0])))
+
+
+def read_rust_registrations(file, text, table):
+    """The rows of one `const TABLE: &[(&CStr, CFunction)]` of a Rust file, in order."""
+    opening = re.search(r"const\s+%s\s*:[^=]*=\s*&\[" % re.escape(table), text)
+    if not opening:
+        raise ReferenceFault("%s: no table %s" % (file, table) if file else "no table %s" % table)
+    end = text.index("];", opening.end())
+    return tuple(
+        Registration(row.group(1), row.group(2), _count_line(text, row.start()))
+        for row in RUST_TABLE_ENTRY.finditer(text, opening.end(), end)
+    )
+
+
+def _find_crate_file(root, path, registration):
+    """The file a `crate::a::b::name` path of a table is defined in, from the repository's root."""
+    parts = registration.symbol.split("::")
+    crate = Path(path)
+    while crate.name != "src" and crate != crate.parent:
+        crate = crate.parent
+    if parts[0] != "crate" or crate.name != "src":
+        raise SourceFault(path, registration.line, "cannot follow %s to its file: not a path from its crate" % registration.symbol)
+    module = crate.joinpath(*parts[1:-1])
+    for candidate in (module.with_suffix(".rs"), module / "mod.rs"):
+        if (root / candidate).is_file():
+            return candidate.as_posix()
+    raise SourceFault(path, registration.line, "cannot follow %s to its file: no %s.rs" % (registration.symbol, module.as_posix()))
+
+
+def read_rust_table(root, path, table):
+    """A Rust table's contracts under the names Lua calls, each joined to its function's doc,
+    which may be in another file of the crate. A function with no doc is a contract with none,
+    at its row."""
+    sources: Dict[str, RustSource] = {}
+
+    def read_source(file):
+        if file not in sources:
+            sources[file] = read_rust_source(file, (root / file).read_text(encoding="utf-8"))
+        return sources[file]
+
+    contracts = []
+    for registration in read_rust_registrations(path, (root / path).read_text(encoding="utf-8"), table):
+        file = path if "::" not in registration.symbol else _find_crate_file(root, path, registration)
+        found = read_source(file).find_function(registration.symbol.split("::")[-1])
+        if found is None:
+            found = Contract(registration.name, Kind.FUNCTION, path, registration.line, signature=registration.name)
+        contracts.append(replace(found, name=registration.name))
+    return tuple(contracts)
+
+
+# The names alone, as the check compares them with a page's entries.
+
+def _list_definitions(contracts, is_required):
+    return tuple(
+        Definition(contract.name, contract.signature, contract.description, is_required(contract), contract.line)
+        for contract in contracts if contract.visibility is not Visibility.PRIVATE
+    )
+
+
+def read_module_exports(text):
+    """The exports of a file declaring `module ("name")`, or None for a file that declares none:
+    its globals are required of a page, the members of its tables allowed."""
+    source = read_lua_source("", text)
+    if not source.module:
+        return None
+    return Exports(source.module, _list_definitions(source.contracts, lambda contract: not contract.owner))
+
+
+def read_method_exports(texts, prefix):
+    """The members of `prefix` (ENT, BOT, a metatable) the files define at column 0."""
+    definitions = []
+    for text in texts:
+        members = [contract for contract in read_lua_source("", text).contracts if contract.owner]
+        definitions.extend(_list_definitions(
+            members, lambda contract: contract.owner == prefix and contract.visibility is Visibility.PUBLIC))
+    return Exports(prefix, tuple(definitions))
+
+
+def read_rust_exports(text, table):
+    """The names of one `const TABLE: &[(&CStr, CFunction)]` of a Rust file."""
+    rows = read_rust_registrations("", text, table)
+    return Exports(table, tuple(Definition(row.name, row.name, "", True, row.line) for row in rows))
+
+
+def read_console_exports(texts):
+    """The console commands and convars made with a literal name."""
+    names = []
+    for text in texts:
+        names.extend(contract.name for contract in read_console_contracts("", text))
+    return Exports("console", tuple(Definition(name, name, "", True) for name in dict.fromkeys(names)))
