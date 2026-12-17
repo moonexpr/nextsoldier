@@ -57,7 +57,7 @@ Each superadmin has their own subscription: what they draw is sent to them alone
 |---|---|
 | `responserules_reload` | Reads the response rules (`scripts/responserules/`) again |
 | `responserules_print` | Prints the response rules as loaded. Its exact output was not determined |
-| `ns_pathfollower_send fromX fromY fromZ toX toY toZ [seconds]` | Sends an [`npc_pathfollower`](other-entities.md#npc_pathfollower) from one point to another; it reports its route when it arrives or its time is out |
+| `ns_pathfollower_send fromX fromY fromZ toX toY toZ [seconds]` | Sends an [`npc_pathfollower`](npc-pathfollower.md) from one point to another; it reports its route when it arrives or its time is out |
 
 ## The engine's own
 

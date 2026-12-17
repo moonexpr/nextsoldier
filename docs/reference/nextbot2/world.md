@@ -26,7 +26,7 @@ the gamemode's.
 | `BrushSweep (nw, ne, se, sw, sizeX, sizeY)` | The hull sweep that tests whether a solid `func_brush` stands in a nav area (TF2's `TestAndBlockOverlappingAreas`). Corners are `{ x, y, z }`. Returns the sweep: `from`, `to` and the hull's `mins`, `maxs` |
 
 `nextbot2.world.Annotator ()` is also on this table, put there by the entity
-[`info_annotator`](other-entities.md#info_annotator): it returns the map's annotator,
+[`info_annotator`](info-annotator.md): it returns the map's annotator,
 making it if there is none.
 
 ## nextbot2.world.doors
@@ -90,7 +90,7 @@ lasts for its life or until removed. The kinds: `no_pass` (its areas are closed)
 `avoid_pass` (a step into them costs `factor` times as much), `prefer_pass` (divided by
 `factor`), `must_pass` (a route goes through it).
 
-The map's set is held by the entity [`info_annotator`](other-entities.md#info_annotator)
+The map's set is held by the entity [`info_annotator`](info-annotator.md)
 and reached through `nextbot2.world.Annotator ()`.
 
 <!-- reference: module nextbot2.world.annotations lua/nextbot2/world/annotations.lua -->

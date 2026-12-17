@@ -10,6 +10,7 @@ on:
     paths:
       - ".github/workflows/static.yml"
       - ".workbench/bin/reference_check.py"
+      - ".workbench/bin/reference_site.py"
       - "docs/reference/**"
       - "mkdocs.yml"
       - "lua/**"
@@ -32,8 +33,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: The check's own tests
-        run: python .workbench/bin/test_reference_check.py
+      - name: The check's own tests and the drawing's
+        run: |
+          python .workbench/bin/test_reference_check.py
+          python .workbench/bin/test_reference_site.py
       - name: The examples' rules
         run: |
           sudo apt-get install -y luajit

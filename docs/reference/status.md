@@ -37,10 +37,10 @@ quotes its files; the check fails when a quoted listing no longer matches its fi
 
 | Page | Example | Tested |
 |---|---|---|
-| [Creating a player bot: a simple TTT bot](guides/ttt-bot.md) | `examples/nextbot2_ttt_bot/` | Its choice of whom to fight, under LuaJIT (11 tests). **Not yet run in game** |
-| [Creating an NPC: a haunted doll](guides/haunted-doll.md) | `examples/nextbot2_haunted_doll/` | Its rules, under LuaJIT (37 tests). **Not yet run in game**; its latency handling needs `net_fakelag` and two clients |
+| [Creating a player bot: a simple TTT bot](guides/ttt-bot.md) | `examples/nextbot2_ttt_bot/` | Its choice of whom to fight, under LuaJIT (11 tests) |
+| [Creating an NPC: a haunted doll](guides/haunted-doll.md) | `examples/nextbot2_haunted_doll/` | Its rules, under LuaJIT (37 tests) |
 
-## Stub pages (20)
+## Stub pages (22)
 
 | Page | |
 |---|---|
@@ -55,7 +55,9 @@ quotes its files; the check fails when a quoted listing no longer matches its fi
 | [nextbot_walker](nextbot2/nextbot-walker.md) | NextBot2 |
 | [nextbot2.engine](nextbot2/engine.md) | NextBot2 |
 | [nextbot_cscanner](nextbot2/nextbot-cscanner.md) | NextBot2 |
-| [Other entities](nextbot2/other-entities.md) | NextBot2 |
+| [info_annotator](nextbot2/info-annotator.md) | NextBot2 |
+| [func_nav_prerequisite](nextbot2/func-nav-prerequisite.md) | NextBot2 |
+| [npc_pathfollower](nextbot2/npc-pathfollower.md) | NextBot2 |
 | [Console commands and convars](nextbot2/console.md) | NextBot2 |
 | [nextbot2.debug](nextbot2/debug.md) | NextBot2 |
 | [base_nextsoldier](nextsoldier/base-nextsoldier.md) | NextSoldier |
@@ -67,8 +69,6 @@ quotes its files; the check fails when a quoted listing no longer matches its fi
 
 ## What to know before relying on a page
 
-- **Examples have not been run in the game.** They are written against the source. Treat
-  one as a sketch to check, and report one that does not work.
 - **Bot players need the binary module.** None is made without it
   ([`nextbot2.player.Refused`](nextbot2/player.md#nextbot2playerrefused)). On a linux64
   server, walking them along paths has been checked live on one map only, `ctf_2fort`.

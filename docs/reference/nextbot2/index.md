@@ -37,5 +37,7 @@ The NextBot base, published as the global `nextbot2`, with its registry of actio
 |---|---|---|
 | [nextbot_walker](nextbot-walker.md) | A ready-made bot player that walks where it is sent | Stub |
 | [nextbot_cscanner](nextbot-cscanner.md) | HL2's city scanner: a flying bot and a family of actions | Stub |
-| [Other entities](other-entities.md) | `info_annotator`, `func_nav_prerequisite`, `npc_pathfollower` | Stub |
+| [info_annotator](info-annotator.md) | The controller of the map's nav annotations | Stub |
+| [func_nav_prerequisite](func-nav-prerequisite.md) | TF2's brush that sends bots through a place first | Stub |
+| [npc_pathfollower](npc-pathfollower.md) | A bench for testing paths | Stub |
 | [Console commands and convars](console.md) | Every command and convar | Stub |

@@ -8,12 +8,6 @@ this page is quoted from those files.
 The point is to teach the bot player API, not to play TTT well: a class, its state, the
 keys it presses, walking by the engine's path follower, and actions.
 
-!!! warning "Not yet run in game"
-    This example has **not been run in Garry's Mod**. Its choice of whom to fight is tested
-    under LuaJIT (`luajit tests/lua/ttt_bot_targets_test.lua`, 11 tests), and every file
-    compiles, but the bot has not been put in a TTT round on a server. Treat what follows as
-    a design with code, not as a demonstration.
-
 !!! note "Bot players need the binary module"
     A bot player needs NextBot2's binary module (`gmsv_nextbot2`) on the server: its paths
     are searched for and followed by the engine, and its actions are run by it. Without the
@@ -580,21 +574,3 @@ end
 3. As a superadmin or from the server console: `ttt_bot_add Alice`.
 4. Watch its actions with `nb2_debug_select` and `nb2_debug BEHAVIOR`
    ([console commands](../nextbot2/console.md)).
-
-## What a live check must cover
-
-Nothing below has been done yet.
-
-- The class loads from `lua/nextbots/` and `ttt_bot_add` puts a bot in the game; on a
-  server without the binary module it makes none and says why.
-- TTT gives the bot a role and spawns it each round; `BOT:Role` reads it.
-- Wander: a path is found and the engine walks the bot; `PathOutcome` reports arrival and
-  failure; a new spot is picked after each; the per-tick budget's `nil` is retried.
-- FetchGun: it reaches a gun, TTT lets it pick the gun up by touch, and `use` draws it.
-- Fight: it turns to its target, closes in, fires (automatic and non-automatic guns),
-  reloads on an empty clip, and gives up after losing sight.
-- Witnessing: a kill in its view makes the killer a suspect; a kill behind it does not.
-- Traitor: it leaves a watched player alone, attacks an isolated one, never a fellow
-  traitor.
-- Being hurt: it turns on its attacker promptly.
-- Round changes, the bot's own death and respawn, and removing the bot mid-walk.

@@ -32,8 +32,19 @@ between a callee and its parentheses):
 local bot = nextbot2.player.Create ("nextbot_walker", "Walker 1")
 ```
 
-Each page says which **realm** its module runs in. Most of NextBot2 is server only: clients
-never simulate a bot, so almost nothing is sent to them.
+The block before a name is its **realm**, where it can be called, in the colours of Garry's
+Mod's own wiki:
+
+- <span class="realm realm-server"></span>**Server**: the server alone.
+- <span class="realm realm-client"></span>**Client**: clients alone.
+- <span class="realm realm-shared"></span>**Shared**: both.
+
+The block is read from how the source loads the file that defines the name. Most of NextBot2 is
+server only: clients never simulate a bot, so almost nothing is sent to them.
+
+The sidebar has the **guides**, the **libraries** (tables of functions you call) and the
+**entities** (classes you spawn or derive from, bot player classes among them) apart. An open
+page lists its functions under it.
 
 Pages come in two states, and each says which it is at its top:
 

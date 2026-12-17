@@ -1,0 +1,155 @@
+#!/usr/bin/env python3
+"""Tests of reference_site.py: the realm read for a source file, and how an entry is marked and drawn."""
+import tempfile
+import unittest
+from pathlib import Path
+
+import reference_site as rs
+
+SH_INIT = '''\
+if not CLIENT then require ("registry") end
+local function Load (path)
+	include (path)
+end
+Load ("fix/host.lua")
+if not fix.native then LoadServer ("fix/world.lua") end
+LoadClient ("fix/draw.lua")
+'''
+
+FILES = {
+    "lua/fix/sh_init.lua": SH_INIT,
+    "lua/fix/host.lua": 'module ("fix.host")\nLIMIT = 3\nfunction Install (host, name) end\n',
+    "lua/fix/world.lua": 'module ("fix.world")\nfunction New () end\nconcommand.Add ("fix_add", New)\n',
+    "lua/fix/draw.lua": 'CreateClientConVar ("fix_draw", "1")\n',
+    "lua/fix/lost.lua": 'module ("fix.lost")\n',
+    "lua/includes/modules/registry.lua": 'module ("registry")\n',
+    "lua/includes/modules/rules.lua": 'module ("rules")\n',
+    "lua/autorun/server/rules.lua": 'require ("rules")\n',
+    "lua/entities/fix_bot/shared.lua": "function ENT:Both () end\n",
+    "lua/entities/fix_bot/init.lua": "function ENT:Think () end\n",
+    "lua/entities/fix_bot/cl_init.lua": "function ENT:Draw () end\nfunction ENT:Think () end\n",
+    "lua/entities/fix_bot/body/sv_body.lua": "function ENT:Walk () end\n",
+    "lua/entities/fix_point.lua": 'ENT.Type = "point"\nfunction ENT:Drop () end\n',
+    "lua/entities/fix_anim.lua": 'ENT.Type = "anim"\nfunction ENT:Spin () end\n',
+    "lua/nextbots/fix_walker/init.lua": "function BOT:Go () end\n",
+}
+
+
+class Fixture(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        root = Path(folder.name)
+        for path, text in FILES.items():
+            (root / path).parent.mkdir(parents=True, exist_ok=True)
+            (root / path).write_text(text, encoding="utf-8")
+        self.realms = rs.Realms.read(root)
+
+
+class FileRealms(Fixture):
+    def test_a_module_has_the_realm_its_index_loads_it_in(self):
+        self.assertEqual(self.realms.of_file("lua/fix/host.lua"), "shared")
+        self.assertEqual(self.realms.of_file("lua/fix/world.lua"), "server")
+        self.assertEqual(self.realms.of_file("lua/fix/draw.lua"), "client")
+
+    def test_a_required_module_has_the_realm_of_what_requires_it(self):
+        self.assertEqual(self.realms.of_file("lua/includes/modules/registry.lua"), "server")
+        self.assertEqual(self.realms.of_file("lua/includes/modules/rules.lua"), "server")
+
+    def test_a_file_entity_on_the_server_alone_is_a_point_or_a_brush(self):
+        self.assertEqual(self.realms.of_file("lua/entities/fix_point.lua"), "server")
+        self.assertEqual(self.realms.of_file("lua/entities/fix_anim.lua"), "shared")
+
+    def test_a_file_nothing_loads_is_refused(self):
+        with self.assertRaises(rs.ReferenceFault):
+            self.realms.of_file("lua/fix/lost.lua")
+
+
+class EntryRealms(Fixture):
+    def test_a_method_has_the_realm_of_the_files_that_define_it(self):
+        found = self.realms.of_section("methods", ("ENT", "lua/entities/fix_bot"))
+        self.assertEqual(found["ENT.Both"], "shared")
+        self.assertEqual(found["ENT.Walk"], "server")
+        self.assertEqual(found["ENT.Draw"], "client")
+        self.assertEqual(found["ENT.Think"], "shared")
+
+    def test_a_bot_class_is_the_servers(self):
+        self.assertEqual(self.realms.of_section("methods", ("BOT", "lua/nextbots/fix_walker"))["BOT.Go"], "server")
+
+    def test_a_command_has_the_realm_of_the_file_that_makes_it(self):
+        found = self.realms.of_section("console", ("lua",))
+        self.assertEqual((found["fix_add"], found["fix_draw"]), ("server", "client"))
+
+
+class Marking(Fixture):
+    def mark(self, text):
+        return rs.mark_page("page.md", text, self.realms)
+
+    def test_a_heading_carries_its_realm_and_its_parameters_types(self):
+        text = self.mark(
+            "<!-- reference: module fix.host lua/fix/host.lua -->\n"
+            "### `fix.host.Install (host, name)`\n\n"
+            "| Parameter | Type | |\n|---|---|---|\n| `host` | table | x |\n| `name` | string or `nil` | y |\n")
+        self.assertIn('### `fix.host.Install (host, name)`{ .sig realm="shared" types="host=table;name=string or nil" }', text)
+
+    def test_another_headings_parameters_are_not_its_own(self):
+        text = self.mark(
+            "<!-- reference: module fix.host lua/fix/host.lua -->\n"
+            "### `fix.host.LIMIT`\n### `fix.host.Install (host)`\n"
+            "| Parameter | Type |\n|---|---|\n| `host` | table |\n")
+        self.assertIn('`fix.host.LIMIT`{ .sig realm="shared" }', text)
+
+    def test_a_row_is_named_in_full_and_can_be_linked_to(self):
+        text = self.mark(
+            "<!-- reference: module fix.world lua/fix/world.lua -->\n| Name | What |\n|---|---|\n| `New ()` | Makes `one` |\n")
+        self.assertIn('| `New ()`{ .sig realm="server" owner="fix.world." id="fix.world.New" } | Makes `one` |', text)
+
+    def test_a_made_objects_methods_have_their_modules_realm(self):
+        text = self.mark(
+            "<!-- reference: module fix.world lua/fix/world.lua -->\n"
+            "| Method of a world | What |\n|---|---|\n| `world:Close ()` | x |\n")
+        self.assertIn('`world:Close ()`{ .sig realm="server" id="fix.world.world.Close" }', text)
+
+    def test_a_table_of_parameters_and_a_quoted_heading_are_left_alone(self):
+        text = ("<!-- reference: module fix.host lua/fix/host.lua -->\n"
+                "| Parameter | Type |\n|---|---|\n| `host` | table |\n```lua\n### `x`\n```\n")
+        self.assertEqual(self.mark(text), text)
+
+    def test_a_name_held_to_no_source_takes_its_pages_realm(self):
+        text = self.mark("# fix.engine\n\n**Realm:** server\n\n## `fix.engine.LIMIT`\n\n| Function | What |\n|---|---|\n"
+                         "| `fix.engine.New (me)` | x |\n| `other.New ()` | y |\n")
+        self.assertIn('## `fix.engine.LIMIT`{ .sig realm="server" }', text)
+        self.assertIn('| `fix.engine.New (me)`{ .sig realm="server" id="fix.engine.New" }', text)
+        self.assertIn("| `other.New ()` | y |", text)
+
+    def test_the_pages_realm_line_gets_its_block(self):
+        self.assertIn('**Realm:** <span class="realm realm-server"', self.mark("**Realm:** server · **Source:** x\n"))
+
+
+class Drawing(unittest.TestCase):
+    def test_a_signature_is_drawn_with_its_block_types_and_name(self):
+        html, entries = rs.draw_page(
+            '<h3 id="a"><code class="sig" realm="client" types="host=table">fix.host.Install (host)</code></h3>')
+        self.assertIn('<span class="realm realm-client" title="Client" role="img" aria-label="Client"></span>', html)
+        self.assertIn('<span class="sig-owner">fix.host.</span><span class="sig-name">Install</span>', html)
+        self.assertIn('<span class="sig-type">table</span> host', html)
+        self.assertNotIn("types=", html)
+        self.assertEqual([(e.heading, e.name, e.realm, e.is_function) for e in entries], [("a", "Install", "client", True)])
+
+    def test_a_row_belongs_to_the_heading_above_it(self):
+        html, entries = rs.draw_page(
+            '<h2 id="top">Top</h2><table><tbody><tr><td><code class="sig" id="fix.New" owner="fix." realm="server">New ()</code>'
+            "</td><td>x</td></tr></tbody></table>")
+        self.assertEqual((entries[0].heading, entries[0].anchor, entries[0].name), ("top", "fix.New", "New"))
+        self.assertIn('<table class="methods">', html)
+        self.assertIn('id="fix.New"', html)
+        self.assertIn('<span class="sig-owner">fix.</span>', html)
+
+    def test_a_table_with_more_columns_stays_a_table(self):
+        html, _ = rs.draw_page(
+            '<table><tbody><tr><td><code class="sig" id="a" realm="server">A</code></td><td>1</td><td>x</td></tr></tbody></table>')
+        self.assertNotIn('class="methods"', html)
+
+
+if __name__ == "__main__":
+    unittest.main()

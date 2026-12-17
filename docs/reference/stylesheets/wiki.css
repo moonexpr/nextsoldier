@@ -1,0 +1,141 @@
+/* The look of GMod's wiki on Material for MkDocs: a dark page with the text on a panel, blue
+   headings, and each entry after a block coloured by its realm (drawn by
+   .workbench/bin/reference_site.py). */
+
+:root {
+	--realm-server: #03a9f4;
+	--realm-client: #dea909;
+	--wiki-blue: #3784f8;
+	--wiki-ground: #2b2b2b;
+	--wiki-bar: #363636;
+}
+
+[data-md-color-scheme="default"] {
+	--md-primary-fg-color: var(--wiki-bar);
+	--md-primary-bg-color: #fff;
+	--md-accent-fg-color: #0b5fd0;
+	--md-typeset-a-color: #1a66d6;
+	--wiki-heading: #2a72e0;
+	--wiki-panel: #fff;
+	--sig-name: #0a1fd6;
+	--sig-type: #1f6fd0;
+	--sig-text: #1c1c1c;
+	--wiki-muted: #5c5c5c;
+}
+
+[data-md-color-scheme="slate"] {
+	--md-primary-fg-color: var(--wiki-bar);
+	--md-primary-bg-color: #fff;
+	--md-accent-fg-color: #8ab8ff;
+	--md-typeset-a-color: #7fb0ff;
+	--wiki-heading: #6ea8ff;
+	--wiki-panel: #1f1f1f;
+	--sig-name: #8ab8ff;
+	--sig-type: #5fb3e8;
+	--sig-text: #e6e6e6;
+	--wiki-muted: #b0b0b0;
+}
+
+/* The page: dark around the panel the text is on. */
+body { background-color: var(--wiki-ground); }
+.md-header { box-shadow: none; }
+.md-content {
+	background-color: var(--wiki-panel);
+	margin: 1.2rem 0 2rem;
+	min-width: 0;
+}
+.md-content__inner { padding: .4rem .8rem 1.5rem; }
+.md-path { margin: .6rem 0 0; padding: 0 1.6rem; }
+@media screen and (min-width: 76.25em) { .md-path { padding: 0 2rem; } }
+
+/* The sidebar, over the dark in either scheme. */
+@media screen and (min-width: 76.25em) {
+	.md-sidebar--primary { width: 14.5rem; }
+	.md-sidebar--primary .md-sidebar__inner { padding-right: .6rem; }
+	.md-nav--primary {
+		--md-default-fg-color: #d8d8d8;
+		--md-default-fg-color--light: #b8b8b8;
+		--md-typeset-a-color: #fff;
+		--md-accent-fg-color: #fff;
+		--md-default-bg-color: var(--wiki-ground);
+		color: #d8d8d8;
+	}
+	.md-nav--primary .md-nav__link {
+		margin-top: 0;
+		padding: .3rem .4rem;
+		overflow-wrap: anywhere;
+	}
+	.md-nav--primary a.md-nav__link:hover { background-color: #3f3f3f; }
+	.md-nav--primary .md-nav__item > .md-nav__link--active { background-color: var(--wiki-blue); color: #fff; }
+	.md-nav--secondary .md-nav__item > .md-nav__link--active { background-color: #3f5f8f; }
+	.md-nav--primary .md-nav__item--section > .md-nav__link {
+		background: none;
+		border-bottom: 1px solid #555;
+		color: #fff;
+		font-size: .75rem;
+	}
+	.md-nav--secondary .md-nav__link { font-size: .64rem; }
+	.md-nav--secondary > .md-nav__title { display: none; }
+}
+
+/* Headings. */
+.md-typeset h1 { color: var(--wiki-heading); font-weight: 700; }
+.md-typeset h2 {
+	border-bottom: 2px solid var(--wiki-heading);
+	color: var(--wiki-heading);
+	font-weight: 700;
+	padding-bottom: .15rem;
+}
+.md-typeset h3 { color: var(--wiki-heading); font-weight: 700; }
+
+/* A realm's block: the server's blue, the client's orange, half of each for both. */
+.realm {
+	background-color: var(--realm-server);
+	border-radius: 2px;
+	display: inline-block;
+	flex: none;
+	height: .62rem;
+	margin-right: .4rem;
+	vertical-align: -.03rem;
+	width: .62rem;
+}
+.realm-client { background-color: var(--realm-client); }
+.realm-shared { background: linear-gradient(90deg, var(--realm-client) 50%, var(--realm-server) 50%); }
+
+/* A signature: bare monospace, its name the one strong thing in it. */
+.md-typeset code.sig {
+	background: none;
+	color: var(--sig-text);
+	font-size: .72rem;
+	padding: 0;
+	word-break: normal;
+	overflow-wrap: anywhere;
+}
+.md-typeset h2 > code.sig, .md-typeset h3 > code.sig { font-size: .8rem; font-weight: 400; }
+.sig-name { color: var(--sig-name); font-weight: 700; }
+.sig-type { color: var(--sig-type); }
+
+/* A table of names and what each is, as the wiki lists a library's methods. */
+.md-typeset table.methods {
+	border: 0;
+	display: block;
+	font-size: inherit;
+	overflow: visible;
+}
+.md-typeset table.methods thead {
+	clip-path: inset(50%);
+	height: 1px;
+	overflow: hidden;
+	position: absolute;
+	width: 1px;
+}
+.md-typeset table.methods tbody, .md-typeset table.methods tr, .md-typeset table.methods td { display: block; }
+.md-typeset table.methods tr, .md-typeset table.methods tbody tr:hover {
+	background: none;
+	box-shadow: none;
+	margin-bottom: .7rem;
+}
+.md-typeset table.methods td { border: 0; padding: 0; }
+.md-typeset table.methods td + td { color: var(--wiki-muted); padding: .15rem 0 0 1.05rem; }
+.md-typeset table.methods code.sig { scroll-margin-top: 3.6rem; }
+.md-typeset table.methods code.sig:target { background-color: rgb(55 132 248 / 18%); }
