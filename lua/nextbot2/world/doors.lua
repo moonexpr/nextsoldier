@@ -18,7 +18,7 @@ module ("nextbot2.world.doors")
 --- A door's toggle state, as `CBaseToggle` keeps it in `m_toggle_state`.
 TS_AT_TOP, TS_AT_BOTTOM, TS_GOING_UP, TS_GOING_DOWN = 0, 1, 2, 3
 
---- The team a door blocks when it blocks everyone.
+--- The value `BlockedTeam` returns for a door that blocks every team.
 ANY = "any"
 
 --- A door no thicker than `FLOOR_THICKNESS` and at least `FLOOR_WIDTH` wide both ways is a floor.
@@ -49,7 +49,7 @@ function IsClosed (toggleState)
 	return toggleState == TS_AT_BOTTOM or toggleState == TS_GOING_DOWN
 end
 
---- Whether a door a bot found shut, and was held up by, is still to be routed round. It is until it
+--- Whether routes still go round a door that held a bot up while it was shut. They do until the door
 --- is seen open; a door with no toggle state stays as it was found.
 ---@param toggleState? number The door's toggle state, or nil for a door with none (a prop door).
 ---@return boolean shut True where routes still go round it.

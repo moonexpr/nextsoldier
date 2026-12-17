@@ -23,8 +23,8 @@ local PLAYER_MAP_CLASSES =
 	info_player_counterterrorist = true
 }
 
---- The clips a bot stands on, on a map holding entities of these classes. A map with TF2's or
---- CS:S's gamerules or team spawns was made for players; any other was made for NPCs.
+--- The clips a bot stands on, on a map holding entities of these classes. A map with TF2's gamerules,
+--- or with TF2's or CS:S's team spawns, was made for players; any other was made for NPCs.
 ---@param classes table The class names of the map's entities, a list.
 ---@return string clip `CLIP_PLAYER` or `CLIP_NPC`.
 function ClipFor (classes)

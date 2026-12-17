@@ -8,21 +8,21 @@ module ("nextbot2.host")
 --- host answers.
 ---@class nextbot2.host.NEXTBOT
 ---@type nextbot2.host.NEXTBOT
----@field Movement fun(self): number, number How a body steps and jumps: its step height and its
---- jump height, in units.
----@field PathClearance fun(self, bot: Entity): userdata|nil The hull's clearance a path is priced
---- by, whether the body fits each area and opening, as `nextbot2.locomotion.clearance.OfBody` makes
---- it under the mode's mask; nil where every one fits. The mode says when what stands on the mesh
---- changes, through `ForgetVerdicts`.
----@field PathDebug fun(self): table What records a watched path search: an object answering
---- `NewCostRecorder ()` and `NewPathReport (report)`. `nextbot2.debug.model` is NextBot2's own, for
---- a host that shows the `nb2_*` debug layer.
----@field Marksmanship fun(self): table How a bot's eyes read where an enemy is going, and how a bot
---- player's hand pans its aim onto it: `{ track = { alpha, beta, gamma }, pan = { frequency,
---- damping, pursuit } }`.
----@field SolidMask fun(self): number What a body collides with on this map, a contents mask with
---- the player's clips or without them.
----@field TeamOf fun(self, ent: Entity): number The team an entity fights for, as
+---@field Movement fun(self): stepHeight: number, jumpHeight: number How a body steps and jumps: the
+--- height it steps up and the height it jumps, in units.
+---@field PathClearance fun(self, bot: Entity): clearance: userdata|nil The clearance of `bot`'s hull that
+--- a path is priced by, whether the body fits each area and opening, as
+--- `nextbot2.locomotion.clearance.OfBody` makes it under the mode's mask; nil where every one fits. The
+--- mode says when what stands on the mesh changes, through `ForgetVerdicts`.
+---@field PathDebug fun(self): recorder: table What records a watched path search: an object answering
+--- `NewCostRecorder ()` and `NewPathReport (report)`. `nextbot2.debug.model` is NextBot2's own, for a
+--- host that shows the `nb2_*` debug layer.
+---@field Marksmanship fun(self): marksmanship: table How a bot's eyes read where an enemy is going,
+--- and how a bot player's hand pans its aim onto it: `{ track = { alpha, beta, gamma }, pan = {
+--- frequency, damping, pursuit } }`.
+---@field SolidMask fun(self): mask: number What a body collides with on this map, a contents mask
+--- with the player's clips or without them.
+---@field TeamOf fun(self, ent: Entity): team: number The team `ent` fights for, as
 --- `CBaseEntity::GetTeamNumber` gives it. A vision hostile by teams treats bodies of different game
 --- teams as enemies.
 NEXTBOT = Port.New ("NextBot host", { "Movement", "PathClearance", "PathDebug", "Marksmanship", "SolidMask", "TeamOf" })

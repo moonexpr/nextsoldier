@@ -68,6 +68,9 @@ Each is called as a method of the host.
 
 ### Notes
 
+- `PathClearance (bot)`'s clearance is a handle of
+  [`nextbot2.locomotion.clearance`](locomotion.md#nextbot2locomotionclearance), which says what it
+  measures and when it is warm.
 - `PathDebug ()`'s object is also read for `MoveOfSegment (segmentType)` and
   `SOURCE_ENGINE` when a bot player's watched path search is reported
   (`BOT:ComputePath`). `nextbot2.debug.model` has both; a host returning its own recorder
