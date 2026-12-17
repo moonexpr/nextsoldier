@@ -236,7 +236,7 @@ end
 local function HeadView(bot)
 	local net = bot.state.net
 	if net.looking and net.lookAt then
-		local view = net.lookAt - bot:SightEyes()
+		local view = net.lookAt - bot:GetEyePoint()
 		if view:LengthSqr() > 0 then return view:GetNormalized() end
 	end
 	return bot:GetForward()
@@ -256,7 +256,7 @@ function Attending:ReadExposure(now)
 		return IsValid(other) and area:IsPotentiallyVisible(other)
 	end)
 	if exposure:Size() == 0 or bot:HasEnemy() then return end
-	local spot = exposure:LookAround(now, bot:SightEyes(), HeadView(bot), now - self.focusChangedAt)
+	local spot = exposure:LookAround(now, bot:GetEyePoint(), HeadView(bot), now - self.focusChangedAt)
 	if spot then bot:AttendTo(Vector(spot.x, spot.y, spot.z), EXPOSED_PRIORITY, 2 * EXPOSURE_INTERVAL) end
 end
 

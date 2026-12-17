@@ -187,7 +187,7 @@ end
 -- Where its eyes are for others' looks (nextbot2.senses.sight's snapshot, every tick for
 -- every bot): its eyes attachment's offset from its origin, found once (EyeOffset), turned
 -- with it, lowered as it crouches; no bone setup, as GetEyePosition's attachment costs.
-function ENT:SightEyes()
+function ENT:GetEyePoint()
 	local cache = self.state.cache
 	local offset = cache.eyeOffset
 	if offset == nil then

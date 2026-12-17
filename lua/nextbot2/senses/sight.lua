@@ -37,9 +37,9 @@ local function IsCombatant(ent)
 	return ent:IsNPC() or ent:IsNextBot() or ent.Combatant
 end
 
--- Another's eyes: a NextBot2's from its origin (SightEyes: no bone setup), else its EyePos.
+-- Another's eyes: a NextBot2's from its origin (GetEyePoint: no bone setup), else its EyePos.
 local function EyesOf(other)
-	if other.SightEyes then return other:SightEyes() end
+	if other.GetEyePoint then return other:GetEyePoint() end
 	return other:EyePos()
 end
 

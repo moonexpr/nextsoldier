@@ -308,7 +308,7 @@ end
 | `ENT:Violence (now)` | **Returns** how violent things are about it now, from 0 to 1 |
 | `ENT:DistanceTo (target)` | **Returns** its distance to a Vector or an entity |
 | `ENT:GetEyePosition ()` | **Returns** where it looks from: its model's eyes, else a player's eye height |
-| `ENT:SightEyes ()` | **Returns** where its eyes are for other bots' looks, computed cheaply |
+| `ENT:GetEyePoint ()` | **Returns** where its eyes are for other bots' looks, computed cheaply |
 | `ENT:IsDeaf ()` | A hook: `false` by default |
 | `ENT:GetHearingCoefficient ()` | **Returns** `0` when deaf, else `1` |
 
