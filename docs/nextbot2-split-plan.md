@@ -177,6 +177,18 @@ pricer and frees it once: as Lua collects its handle, as its binary closes (`rel
 by its destructor) or as NextBot2 does; a handle left prices nothing. NextSoldier registers its
 strategies' walker through it (`nextsoldier.engine.CreatePathWalker`), so NextBot2 names none.
 
+**Components (2026-12-17).** A third table, versioned the same way (`nextbot2_api`'s
+`engine::components`, `NextBot2Components001` in the registry), and published only where the
+engine binds: a binary installs a `Component` (its state, whether it answers a slot by the
+slot's Lua name, its answer to a `SlotCall`, its destructor) as a bot player's `"locomotion"`,
+`"body"` or `"vision"`. The slots are the ones `engine.Actor` takes for a Lua table
+(`nb_player::actors::SLOTS`), and the engine calls the component at each, native to native,
+by the slot's index. `install` pushes the names taken, or the reason it was refused: an unknown
+kind or a null table is refused naming it before any player is read. NextBot2 owns the component
+from the call and frees it once: as the actor is let go (the player removed, `engine.Unactor`,
+another actor given), as its binary closes (`release_components`, by its destructor), as NextBot2
+does, or at once on a refusal. `NextBot2Interface001` is unchanged.
+
 Alternatives weighed:
 
 - **One DLL, NextSoldier's monitors behind a Cargo feature.** Simplest, and a

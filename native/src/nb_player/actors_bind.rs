@@ -48,6 +48,9 @@ struct Entry {
     names: Vec<&'static str>,
     /// What answers them.
     actor: Actor,
+    /// The destructor of the component in another binary answering them, by address
+    /// (`engine::components_bind`); none for Lua's and this binary's own.
+    owner: Option<usize>,
 }
 
 /// The binding's actors: by kind, its class's own slots as the running binary has them (or why
@@ -829,7 +832,7 @@ unsafe fn component_at(l: L) -> (usize, usize, Kind) {
     (entity, component, kind)
 }
 
-unsafe fn push_names(l: L, names: &[&str]) {
+pub(crate) unsafe fn push_names(l: L, names: &[&str]) {
     (api().createtable)(l, names.len() as c_int, 0);
     for (place, name) in names.iter().enumerate() {
         push_str(l, name);
@@ -892,6 +895,7 @@ pub(crate) unsafe extern "C-unwind" fn actor(l: L) -> c_int {
             restore,
             names: names.clone(),
             actor: lua_actor(kind, id, names.clone()),
+            owner: None,
         },
     );
     push_names(l, &names);
@@ -962,6 +966,7 @@ pub(crate) unsafe fn adopt(
             restore,
             names: names.clone(),
             actor,
+            owner: None,
         },
     );
     Ok(names)
@@ -995,6 +1000,22 @@ pub(crate) unsafe fn adopt_player(
     kind: Kind,
     component: usize,
     actor: Actor,
+) -> Result<Vec<&'static str>, String> {
+    adopt_player_owned(b, entity, kind, component, actor, None)
+}
+
+/// As `adopt_player`, the actor a component another binary installed (`owner`, its destructor's
+/// address, which `release_owned` lets it go by).
+///
+/// # Safety
+/// As `adopt_player`.
+pub(crate) unsafe fn adopt_player_owned(
+    b: &Binding,
+    entity: usize,
+    kind: Kind,
+    component: usize,
+    actor: Actor,
+    owner: Option<usize>,
 ) -> Result<Vec<&'static str>, String> {
     if actor.kind() != kind {
         return Err(format!(
@@ -1041,9 +1062,30 @@ pub(crate) unsafe fn adopt_player(
             restore,
             names: names.clone(),
             actor,
+            owner,
         },
     );
     Ok(names)
+}
+
+/// Every component whose actor `owner` (a destructor's address) installed answers for itself
+/// again, its actor let go: what another binary's closing asks. How many.
+///
+/// # Safety
+/// On Lua's thread, while `owner`'s binary is loaded.
+pub(crate) unsafe fn release_owned(b: &Binding, owner: usize) -> usize {
+    let taken: Vec<usize> = b
+        .actors
+        .borrow()
+        .entries
+        .iter()
+        .filter(|(_, e)| e.owner == Some(owner))
+        .map(|(&at, _)| at)
+        .collect();
+    for &at in &taken {
+        release(b, at);
+    }
+    taken.len()
 }
 
 /// The component at `component` answers for itself again: its actor let go, if it has one.

@@ -13,6 +13,9 @@ pub(crate) use binding::*;
 #[cfg(engine_bound)]
 pub(crate) mod actor_bind;
 pub mod component_world;
+pub mod components;
+#[cfg(engine_bound)]
+pub(crate) mod components_bind;
 #[cfg(engine_bound)]
 pub(crate) mod flight_bind;
 #[cfg(engine_bound)]
