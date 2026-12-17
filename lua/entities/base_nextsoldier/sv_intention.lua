@@ -37,7 +37,7 @@ end
 -- attack if it is in sight and in range (the class's hook, else the body's).
 function Intention:Update(now)
 	local bot = self.bot
-	bot:VisionLook()
+	bot:PerformLook()
 	local enemy = bot:GetEnemy()
 	if not enemy then
 		self.stage = nil

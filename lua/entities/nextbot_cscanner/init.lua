@@ -166,14 +166,18 @@ ENT.Sight =
 function ENT:ShouldWorry (now) return 1, 0, 1 end
 
 -- Its vision (CLuaNextBotVision) never calls into Lua: whom it hates is its relations', so HL2's
--- classes are set on it, each player's and NPC's, every RELATE_INTERVAL as it paces its looks.
+-- classes are set on it, each player's and NPC's, every RELATE_INTERVAL as it thinks.
 -- Its GetDisposition is its base's, the vision's answer.
-function ENT:VisionPace (now)
-	BaseClass.VisionPace (self, now)
-	if self.relatedAt and now < self.relatedAt + RELATE_INTERVAL then return end
-	self.relatedAt = now
-	for _, ply in player.Iterator () do self.vision:SetRelation (ply, Regard (ply), 0) end
-	for _, npc in ipairs (ents.FindByClass ("npc_*")) do self.vision:SetRelation (npc, Regard (npc), 0) end
+local function Relate (bot, now)
+	if bot.relatedAt and now < bot.relatedAt + RELATE_INTERVAL then return end
+	bot.relatedAt = now
+	for _, ply in player.Iterator () do bot.vision:SetRelation (ply, Regard (ply), 0) end
+	for _, npc in ipairs (ents.FindByClass ("npc_*")) do bot.vision:SetRelation (npc, Regard (npc), 0) end
+end
+
+function ENT:Think ()
+	if self.vision then Relate (self, CurTime ()) end
+	return BaseClass.Think (self)
 end
 
 function ENT:OnInjured (dmg)

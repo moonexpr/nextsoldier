@@ -187,8 +187,9 @@ end
 function ENT:UpdateTask ()
 	local task = self.state.follower.task
 	if not task or task.done then return end
-	local hop = self:TakeHop ()
+	-- a hop it asked for is taken as it next moves, its move answering "hopped" or "vaulted"
 	local result = self:FollowPath (task.goal)
+	local hop = (result == "hopped" or result == "vaulted") and result or nil
 	local path = self:GetPath ()
 	local valid = path and path:IsValid ()
 	local waypoint = valid and path:GetCurrentGoal ()

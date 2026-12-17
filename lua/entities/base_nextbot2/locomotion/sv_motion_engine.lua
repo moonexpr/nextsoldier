@@ -25,9 +25,9 @@ function Engine:Approach (target) self.bot.loco:Approach (target:GetPos (), 1) e
 function Engine:Follow (path) path:Update (self.bot) end
 
 -- A ladder on its path climbed now: only a path whose segments have one, and
--- only if the bot is where it mounts it (ClimbPathLadder begins the climb).
+-- only if the bot is where it mounts it (its locomotion's ClimbPathLadder begins the climb).
 function Engine:ClimbsLadder (path)
-	return self.loco:Traits (path).ladder and self.bot:ClimbPathLadder (path)
+	return self.loco:Traits (path).ladder and self.loco:ClimbPathLadder (path)
 end
 
 function Engine:Valid (thing) return IsValid (thing) end

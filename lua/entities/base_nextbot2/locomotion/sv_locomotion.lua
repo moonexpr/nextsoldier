@@ -395,6 +395,9 @@ function Loco:Move(mode, goal, tolerance, now)
 	local motion = self.motion
 	-- what asks may be the engine's action, updated whatever the body is doing
 	if motion.climb then return "moving" end
+	-- a hop asked of it (Hop) is taken first: "hopped" or "vaulted"
+	local hop = Jumps.TakeHop(bot)
+	if hop then return hop end
 	motion.approach = nil
 	if isentity(goal) then goal = goal:GetPos() end
 	-- by way of its must_pass annotations first: their legs reached are no arrival
@@ -411,14 +414,14 @@ function Loco:Move(mode, goal, tolerance, now)
 		bot:AttendAs("path", path:GetPositionOnPath(mode.lookahead) + LOOK_HEIGHT)
 	end
 	local traits = self:Traits(path)
-	if traits.beside and bot:PassBesidePathGoal(path) then return "moving" end
-	if traits.sprint and Jumps.SprintPathGoal(bot, path) or traits.climb and bot:ClimbPathGoal(path) then
+	if traits.beside and Jumps.PassBesidePathGoal(bot, path) then return "moving" end
+	if traits.sprint and Jumps.SprintPathGoal(bot, path) or traits.climb and Jumps.ClimbPathGoal(bot, path) then
 		return "moving"
 	end
 	-- a taunt is played standing still (HoldStill)
 	if self.cooldowns:Active(STILL) then return "moving" end
 	motion.followedAt = now
-	if traits.ladder and bot:ClimbPathLadder(path) then return "moving" end
+	if traits.ladder and self:ClimbPathLadder(path) then return "moving" end
 	-- stuck a moment ago against what its mesh does not know: a way over it, looked for ahead
 	if Model.LooksAhead(bot.LocomotionDefaults.ClimbLedges, self.stuckAt, now) and Jumps.VaultPath(bot) then
 		self.stuckAt = nil
@@ -477,6 +480,8 @@ end
 function Loco:Chase(target, now)
 	local bot, motion = self.bot, self.motion
 	if motion.climb then return "moving" end
+	local hop = Jumps.TakeHop(bot)
+	if hop then return hop end
 	local from, at = bot:GetPos(), target:GetPos()
 	local distance = from:Distance(at)
 	if distance <= CHASE.tolerance then return "reached" end
@@ -585,26 +590,27 @@ end
 -- geometry: the navmesh extension's GetClimbPoints, GetLandingNear), onto
 -- the area the move enters, crouched if that area asks it; its path planned
 -- again from there: whether it began one. Facing the ladder all the way.
-function ENT:ClimbPathLadder(path)
+function Loco:ClimbPathLadder(path)
+	local bot = self.bot
 	local move = NextLadderMove(path)
 	if not move then return false end
-	local mins, maxs = self:GetCollisionBounds()
-	if not Ladder.CanMount(self:GetPos(), move.pos, maxs.z - mins.z) then return false end
+	local mins, maxs = bot:GetCollisionBounds()
+	if not Ladder.CanMount(bot:GetPos(), move.pos, maxs.z - mins.z) then return false end
 	local ladder, area = move.ladder, move.area
 	local down, halfWidth = move.type == Ladder.DOWN, math.max(maxs.x, maxs.y)
 	local landing = area:GetLandingNear(down and ladder:GetBottom() or ladder:GetTop(), halfWidth)
-	local climb, duration = Ladder.Climb(ladder:GetClimbPoints(self:GetPos(), halfWidth, landing, down, Ladder.LIP))
-	local act, rate = self.state.body:LadderAnimation(down)
-	self:DebugStep("locomotion", "ladder", down and "down" or "up")
-	self:SetAngles(Angle(0, (-ladder:GetNormal()):Angle().y, 0))
-	self:PerformClimb({
+	local climb, duration = Ladder.Climb(ladder:GetClimbPoints(bot:GetPos(), halfWidth, landing, down, Ladder.LIP))
+	local act, rate = bot.state.body:LadderAnimation(down)
+	bot:DebugStep("locomotion", "ladder", down and "down" or "up")
+	bot:SetAngles(Angle(0, (-ladder:GetNormal()):Angle().y, 0))
+	bot:PerformClimb({
 		duration = duration,
 		curve = climb,
 		act = act,
 		rate = rate,
 		done = function()
-			self:SetCrouching(area:HasAttributes(NAV_MESH_CROUCH))
-			self:Repath()
+			bot:SetCrouching(area:HasAttributes(NAV_MESH_CROUCH))
+			bot:Repath()
 		end,
 	})
 	return true

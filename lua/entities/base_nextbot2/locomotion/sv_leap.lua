@@ -1,6 +1,6 @@
 -- The walker's leaps (sv_jumps holds them), made of foundation's curves
 -- (math.curve, math.trajectory) with its own reach: a jump onto a ledge as an
--- arc it is moved along (the AI war's CustomClimbing), not left to physics, as a
+-- arc it is moved along (sv_jumps' ClimbLedge), not left to physics, as a
 -- jump pushed at a wall hits its face and falls back where an arc set each tick
 -- lands; a vault over what it cannot stand on; a sprint jump across a gap.
 local sqrt = math.sqrt

@@ -14,7 +14,7 @@ local Cooldowns = timer.cooldowns
 local CLIMB_UP, JUMP_OVER_GAP = 2, 3
 -- A climb begins this near the ledge's foot.
 local CLIMB_REACH = 48
--- A ledge jump (CustomClimbing): how far in from its hull a soldier checks
+-- A ledge jump (ClimbLedge): how far in from its hull a soldier checks
 -- the way up and the landing, so the wall it stands against is not in the
 -- way; how long after a jump it found no way for it does not try another.
 local LEAP_INSET, LEAP_RETRY = 2, 1
@@ -50,7 +50,7 @@ function Jumps.New()
 		-- its sprint verdicts (Jumps.SprintTold), and what they were told for
 		sprintToldKey = nil,
 		sprintTold = nil,
-		-- the tops it found no way round (PassBesidePathGoal), its paths' passBeside without them
+		-- the tops it found no way round (Jumps.PassBesidePathGoal), its paths' passBeside without them
 		besideRefused = {},
 		besideTold = nil,
 		besideToldKey = nil,
@@ -189,23 +189,23 @@ local function Move(bot, duration, at, toward)
 end
 
 -- A jump its path's next goal asks for, when the class jumps ledges (ClimbLedges),
--- asks to (ShouldClimb) and begins one (CustomClimbing): up a ledge, or over a
+-- asks to (ShouldClimb) and begins one (ClimbLedge): up a ledge, or over a
 -- gap to the goal after, as the engine's follower jumps it (JumpOverGaps). Whether
 -- it did.
-function ENT:ClimbPathGoal(path)
-	local locomotion = self.LocomotionDefaults
+function Jumps.ClimbPathGoal(bot, path)
+	local locomotion = bot.LocomotionDefaults
 	if not locomotion.ClimbLedges then return false end
 	local goal = path:GetCurrentGoal()
 	if not goal or (goal.type ~= CLIMB_UP and goal.type ~= JUMP_OVER_GAP) then return false end
-	local pos = self:GetPos()
+	local pos = bot:GetPos()
 	if (pos - goal.pos):Length2D() > CLIMB_REACH then return false end
 	local after = path:NextSegment(goal)
 	if not after then return false end
 	local onto = Leap.Landing(after, pos, goal.type == CLIMB_UP)
 	local height = onto.z - pos.z
-	if height > locomotion.ClimbLedgesMaxHeight or not self:ShouldClimb(onto, height, false) then return false end
-	self:CustomClimbing(onto)
-	return self:IsClimbing()
+	if height > locomotion.ClimbLedgesMaxHeight or not bot:ShouldClimb(onto, height, false) then return false end
+	Jumps.ClimbLedge(bot, onto)
+	return bot:IsClimbing()
 end
 
 -- The mesh's small tops, id -> the way round (sv_model's BesideTops), made again when the mesh
@@ -297,21 +297,21 @@ end
 -- stands, beside the top on the side its hull clears, to the floor beyond, walked as a
 -- motion; its path planned again from there. Neither side clear, the top is refused it, and
 -- its path planned again without it. Whether it began.
-function ENT:PassBesidePathGoal(path)
+function Jumps.PassBesidePathGoal(bot, path)
 	-- a climb's segment names the area climbed from; the top is the next segment's, and the
 	-- floor beyond the first area after it that is not the top
 	local goal = path:GetCurrentGoal()
 	if not goal or goal.type ~= CLIMB_UP then return false end
-	local pos = self:GetPos()
+	local pos = bot:GetPos()
 	if (pos - goal.pos):Length2D() > CLIMB_REACH then return false end
 	local top, beyond = TopBeyond(path:GetAllSegments() or {}, goal)
-	if not (top and self:IsBesideTop(top) and beyond) then return false end
+	if not (top and bot:IsBesideTop(top) and beyond) then return false end
 	local center = top:GetCenter()
 	local land = beyond:GetClosestPointOnArea(center)
-	local hull, swept = InsetHull(self), self.DebugTraced and {} or nil
+	local hull, swept = InsetHull(bot), bot.DebugTraced and {} or nil
 	local function Clear(a, b)
 		hull.start = V(a) + Vector(0, 0, 1)
-		local tr = self:_TraceHull(V(b) - V(a), hull)
+		local tr = bot:_TraceHull(V(b) - V(a), hull)
 		if swept then
 			swept[#swept + 1] = ("%.0f %.0f %.0f > %.0f %.0f %.0f%s"):format(a.x, a.y, a.z, b.x, b.y, b.z,
 				tr.Hit and (" hit %.0f %.0f %.0f"):format(tr.HitPos.x, tr.HitPos.y, tr.HitPos.z) or "")
@@ -320,28 +320,28 @@ function ENT:PassBesidePathGoal(path)
 	end
 	local extent = math.max(top:GetSizeX(), top:GetSizeY()) / 2
 	local around = { center = Point(center), extent = extent }
-	local route = Model.PassBeside(Point(pos), Point(land), around, Radius(self), Clear)
+	local route = Model.PassBeside(Point(pos), Point(land), around, Radius(bot), Clear)
 	if not route then
-		self.state.jumps.besideRefused[top:GetID()] = true
-		self.state.jumps.besideToldKey = nil
-		if swept then self:DebugStep("locomotion", "beside", "no way round a top: " .. table.concat(swept, "; ")) end
-		self:Repath()
+		bot.state.jumps.besideRefused[top:GetID()] = true
+		bot.state.jumps.besideToldKey = nil
+		if swept then bot:DebugStep("locomotion", "beside", "no way round a top: " .. table.concat(swept, "; ")) end
+		bot:Repath()
 		return false
 	end
 	local line = Polyline.New(route)
 	local length = line:Length()
-	self:DebugStep("locomotion", "beside", "round a top")
-	self:FaceTowards(V(route[2]))
-	self:PerformClimb({
-		duration = length / self.LocomotionDefaults.WalkSpeed,
+	bot:DebugStep("locomotion", "beside", "round a top")
+	bot:FaceTowards(V(route[2]))
+	bot:PerformClimb({
+		duration = length / bot.LocomotionDefaults.WalkSpeed,
 		at = function(t) return V(line:PointAt(t * length)) end,
 		jumps = false,
-		done = function() self:Repath() end,
+		done = function() bot:Repath() end,
 	})
-	return self:IsClimbing()
+	return bot:IsClimbing()
 end
 
--- A ledge it jumps: CustomClimbing; not again for LEAP_RETRY after a jump
+-- A ledge it jumps: ClimbLedge; not again for LEAP_RETRY after a jump
 -- with no way up.
 function ENT:ShouldClimb(ledge, height, down)
 	return isvector(ledge) and not down and self:CanClimb() and not self.state.jumps.cooldowns:Active(LEAP)
@@ -352,22 +352,22 @@ end
 -- the lip), and its body fits where it lands (a ledge that is a thin
 -- plate's edge, a stage over open space, would leave it set inside the
 -- plate); else it stays.
-function ENT:CustomClimbing(ledge)
-	local from = self:GetPos()
-	local hull = InsetHull(self)
+function Jumps.ClimbLedge(bot, ledge)
+	local from = bot:GetPos()
+	local hull = InsetHull(bot)
 	local function Clear(a, b)
 		hull.start = a
-		return not self:_TraceHull(b - a, hull).Hit
+		return not bot:_TraceHull(b - a, hull).Hit
 	end
 	local arc = Leap.Arc(from, ledge)
 	local land = V(arc:At(1))
 	local top = Vector(from.x, from.y, land.z)
 	if not (Clear(from, top) and Clear(top, land) and Clear(land, land)) then
-		self.state.jumps.cooldowns:Start(LEAP, LEAP_RETRY)
+		bot.state.jumps.cooldowns:Start(LEAP, LEAP_RETRY)
 		return
 	end
-	self:DebugStep("locomotion", "leap", "onto a ledge")
-	Move(self, Leap.DURATION, function(t) return V(arc:At(t)) end, ledge)
+	bot:DebugStep("locomotion", "leap", "onto a ledge")
+	Move(bot, Leap.DURATION, function(t) return V(arc:At(t)) end, ledge)
 end
 
 -- A vault over what stands toward dir (flat, of unit length) along
@@ -535,7 +535,7 @@ end
 -- The orders' hop when stuck (features.aiwar.ns_behaviors' Unstick, through
 -- the soldier port's Hop): toward p, a vault if one fits, else a plain hop
 -- (a soldier hopping beats one ramming a wall), run at its next step
--- (TakeHop). Its jumps' hopWhy says why no vault fitted, for the AI war's
+-- (its locomotion's, as it next moves). Its jumps' hopWhy says why no vault fitted, for the AI war's
 -- report. Whether it hops: always, but at p itself.
 function ENT:Hop(p)
 	local dir = p - self:GetPos()
@@ -561,18 +561,18 @@ end
 
 -- The hop asked for (Hop), run at its next step: what became of it, or nil for
 -- none asked.
-function ENT:TakeHop()
-	local jumps = self.state.jumps
+function Jumps.TakeHop(bot)
+	local jumps = bot.state.jumps
 	local plan = jumps.hop
 	if not plan then return nil end
 	jumps.hop = nil
 	if plan.dir then
-		self:PerformHop(plan.dir)
-		self:DebugStep("locomotion", "hop")
+		bot:PerformHop(plan.dir)
+		bot:DebugStep("locomotion", "hop")
 		return "hopped"
 	end
-	RunVault(self, plan)
-	self:DebugStep("locomotion", "vault", "as a hop")
+	RunVault(bot, plan)
+	bot:DebugStep("locomotion", "vault", "as a hop")
 	return "vaulted"
 end
 

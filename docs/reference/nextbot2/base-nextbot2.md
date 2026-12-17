@@ -240,18 +240,13 @@ gap, up a ladder). While one is under way nothing else moves the bot.
 | `ENT:GetClimb ()` | **Returns** the climb under way, or `nil` |
 | `ENT:IsClimbing ()` | **Returns** whether it is in a climb |
 | `ENT:CanClimb ()` | **Returns** whether a climb may begin (not where its locomotion component is a stand-in) |
-| `ENT:ClimbPathGoal (path)` | Begins the jump its path's next goal asks for (up a ledge, over a gap), when the class climbs ledges. **Returns** whether it did |
-| `ENT:ClimbPathLadder (path)` | Begins a climb of the ladder its path has brought it to. **Returns** whether it began one |
-| `ENT:ShouldClimb (ledge, height, down)` | A hook: whether to jump a ledge it could. **Return** `true` and the base jumps it (`CustomClimbing`). The default agrees to a ledge above it while it can climb, and not for a while after a jump with no way up |
-| `ENT:CustomClimbing (ledge)` | Jumps onto the ledge if the way up and across is clear and its body fits where it lands |
-| `ENT:Hop (p)` | Asks for a hop toward `p` at its next step: a vault if one fits, else a plain hop. For a stuck bot. **Returns** whether it hops |
+| `ENT:ShouldClimb (ledge, height, down)` | A hook: whether to jump a ledge it could. **Return** `true` and the base jumps onto it, if the way up and across is clear and its body fits where it lands. The default agrees to a ledge above it while it can climb, and not for a while after a jump with no way up |
+| `ENT:Hop (p)` | Asks for a hop toward `p`, taken as it next moves along a path (that move answers `"hopped"` or `"vaulted"`): a vault if one fits, else a plain hop. For a stuck bot. **Returns** whether it hops |
 | `ENT:PerformHop (dir)` | Hops now the way `dir` points, as high as it climbs. **Returns** `true`, else `false` and why (`dir` points no way) |
-| `ENT:TakeHop ()` | Runs the hop asked for. **Returns** what became of it, or `nil` when none was asked |
 | `ENT:PerformVault (way)` | Vaults now. `way` is a direction (a `Vector`, read flat), over what stands that way, or a plan already made (`{ from, top, land }`). **Returns** `true` when it vaulted, else `false` and why there is no way over. Planning, the push across and the vault of what holds up its path are its locomotion's own |
 | `ENT:PerformSprintJump (goal)` | Sprint jumps now. `goal` is a point (a `Vector`), or a nav area, reached by the jump the mesh laid into it from the area the bot stands on. **Returns** `true` when it took the jump, else `false` and why: its run and jump fall short of it, no jump is laid, its take-off is too far, or its battery is spent. Its path's own sprint jumps are its locomotion's |
 | `ENT:GetBesideTops ()` | **Returns** the obstacle tops its path goes round, or `nil` when the class goes round none (`PassBeside`) |
 | `ENT:IsBesideTop (area)` | **Returns** whether a nav area is a top it goes round |
-| `ENT:PassBesidePathGoal (path)` | Goes round a top its path's next goal climbs onto. **Returns** whether it began |
 
 ### Path cost
 
@@ -364,12 +359,7 @@ Called by the base each think. Listed for completeness; a class rarely calls the
 
 | Name | |
 |---|---|
-| `ENT:SetupVision ()` | Makes its vision component. An error where the binary has none |
-| `ENT:VisionLook ()` | Takes a look now, if one is due, and tells the class what it found |
-| `ENT:DrainVision ()` | Tells the class what its vision found since last asked |
-| `ENT:VisionPace (now)` | Sets how urgently it looks from now on |
-| `ENT:VisionPin ()` | Pins the threat its actions answer to the `ThreatToKeep` query, so its vision ranks it first |
-| `ENT:VisionTell (events)` | Turns the vision's events into the class's hooks |
+| `ENT:PerformLook ()` | Takes a look now, if one is due, and tells the class what it found. **Returns** `true` |
 
 ## Life
 

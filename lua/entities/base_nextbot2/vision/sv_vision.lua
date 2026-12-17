@@ -124,27 +124,27 @@ ENT.Sight = nil
 -- Its vision as CLuaNextBotVision, which it needs: an error where the binary has none or
 -- refuses it. Whom it is hostile to is its own relations' (the vision's, below), neutral to
 -- everyone but as its profile says (DefaultRelationship) and liking whoever shares a faction.
-function ENT:SetupVision()
+local function Setup(bot)
 	local host = {
-		cullByPVS = self.CullByPVS,
+		cullByPVS = bot.CullByPVS,
 		track = Host.current:Marksmanship().track,
-		-- how often it looks is as it is set each think (VisionPace), each look's cost an event;
-		-- the worse of two threats is the one its orders keep to (VisionPin), then its
+		-- how often it looks is as it is set each think (Pace), each look's cost an event;
+		-- the worse of two threats is the one its orders keep to (Pin), then its
 		-- relations' priority, then the nearer
 		hostility = "relations",
-		defaultDisposition = self.NextBotDefaults.DefaultRelationship or D_NU,
+		defaultDisposition = bot.NextBotDefaults.DefaultRelationship or D_NU,
 		allyDisposition = D_LI,
 	}
-	for key, value in pairs(self.Sight or {}) do
+	for key, value in pairs(bot.Sight or {}) do
 		host[key] = value
 	end
-	self.vision = Sight.Vision(self, host)
+	bot.vision = Sight.Vision(bot, host)
 end
 
--- The native vision, as nextbot2.components.Parts takes it: its bot's SetupVision's.
+-- The native vision, as nextbot2.components.Parts takes it: Setup's.
 local NATIVE = {
 	make = function(bot)
-		bot:SetupVision()
+		Setup(bot)
 		return bot.vision
 	end,
 }
@@ -209,7 +209,7 @@ function Attending.New(bot)
 		strategy = strategy,
 		-- its runs: its strategy's say, and each entity it follows
 		runs = Watching.New(),
-		-- the enemy its class was told of last (VisionTell)
+		-- the enemy its class was told of last (Tell)
 		enemy = nil,
 		-- the areas it is exposed to and has not looked at, from the area it stands on
 		areaExposure = AreaExposure.New(EYE_SHARE * bot:OBBMaxs().z),
@@ -356,7 +356,7 @@ function ENT:HasEnemy() return self:GetEnemy() ~= nil end
 -- left (what every vision reads of it); and how it regards another, and how pressing that is:
 -- what its looks and its hearing go by, only the hostile (D_HT, D_FR) seen or heard. Its own
 -- relation toward another first, then its factions' (the highest priority), then an ally's
--- where they share one, then its default (SetupVision).
+-- where they share one, then its default (Setup).
 function ENT:AddEntityRelationship(other, disposition, priority)
 	self.vision:SetRelation(other, disposition, priority)
 end
@@ -392,24 +392,26 @@ function ENT:SetNoTarget(none)
 	if none then self:AddFlags(FL_NOTARGET) else self:RemoveFlags(FL_NOTARGET) end
 end
 
--- A look now, if it is time, and its class told of what it found (its vision looks as the
--- engine updates it too: DrainVision tells those).
-function ENT:VisionLook()
+local Tell
+
+-- Its class told of what its vision found since its last look (the engine updates it too).
+local function Drain(bot) Tell(bot, bot.vision:Events()) end
+
+-- A look now, if one is due, and its class told of what it found. True.
+function ENT:PerformLook()
 	self.vision:Look()
-	self:DrainVision()
+	Drain(self)
+	return true
 end
 
--- Its class told of what its vision found since: VisionTell.
-function ENT:DrainVision() self:VisionTell(self.vision:Events()) end
-
 -- The urgency it looks with from now on, set once a think (Think), never asked during a look.
-function ENT:VisionPace(now) self.vision:SetUrgency(Urgency(self, now)) end
+local function Pace(bot, now) bot.vision:SetUrgency(Urgency(bot, now)) end
 
 -- The threat its orders keep to (their ThreatToKeep: a chase's target, a squad leader's enemy),
 -- pinned on its vision once a think (Think), which ranks it first; none, and it is let go.
-function ENT:VisionPin()
-	local keep = nextbot2.engine.Query(self, "ThreatToKeep")
-	self.vision:Pin(isentity(keep) and IsValid(keep) and keep or nil)
+local function Pin(bot)
+	local keep = nextbot2.engine.Query(bot, "ThreatToKeep")
+	bot.vision:Pin(isentity(keep) and IsValid(keep) and keep or nil)
 end
 
 -- Someone as a step's detail words them: a player by number and name, else class and index;
@@ -430,27 +432,27 @@ local STEP_KINDS = {
 }
 
 -- Vision's events as the class's hooks: sight, and the contact as its enemy.
-function ENT:VisionTell(events)
-	local attention = self.state.attention
+function Tell(bot, events)
+	local attention = bot.state.attention
 	for _, event in ipairs(events) do
 		local entity = event.entity
-		if self.DebugTraced and STEP_KINDS[event.kind] then
-			self:DebugStep("vision", STEP_KINDS[event.kind], Whom(self, entity))
+		if bot.DebugTraced and STEP_KINDS[event.kind] then
+			bot:DebugStep("vision", STEP_KINDS[event.kind], Whom(bot, entity))
 		end
 		if event.kind == LOOKED then
-			Looked(self, event.quickness)
+			Looked(bot, event.quickness)
 		elseif event.kind == SIGHT then
-			self:OnSpotted(entity)
+			bot:OnSpotted(entity)
 		elseif event.kind == LOST_SIGHT then
-			self:OnLost(entity)
+			bot:OnLost(entity)
 		elseif event.kind == CONTACT then
 			local old = attention.enemy
 			attention.enemy = entity
 			-- a first enemy is new; another after it is a change (DrGBase's split)
-			if IsValid(old) then self:OnEnemyChange(old, entity) else self:OnNewEnemy(entity) end
+			if IsValid(old) then bot:OnEnemyChange(old, entity) else bot:OnNewEnemy(entity) end
 		elseif event.kind == CONTACT_LOST then
 			attention.enemy = nil
-			self:OnLastEnemy(entity)
+			bot:OnLastEnemy(entity)
 		elseif event.kind == FOCUS or event.kind == FOCUS_LOST then
 			attention:Focused(event)
 		end
@@ -470,5 +472,10 @@ end
 
 return {
 	Attending = Attending,
+	Setup = Setup,
+	Drain = Drain,
+	Pace = Pace,
+	Pin = Pin,
+	Tell = Tell,
 	NATIVE = NATIVE,
 }

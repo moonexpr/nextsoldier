@@ -54,7 +54,7 @@ ENT.LocomotionDefaults = {
 	-- whether it makes the sprint jumps the mesh lays (sv_jumps), as its run and jump allow
 	SprintJumps = true,
 	-- whether it goes round a small obstacle's top its path would climb past its jump, on the
-	-- side its hull clears (sv_jumps' PassBesidePathGoal, sv_model's PassBeside): where the
+	-- side its hull clears (sv_jumps' Jumps.PassBesidePathGoal, sv_model's PassBeside): where the
 	-- mesh joins two floors only over a pillar's top
 	PassBeside = true,
 }

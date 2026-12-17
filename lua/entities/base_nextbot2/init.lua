@@ -350,9 +350,9 @@ function ENT:Think()
 	if self:IsAlive() then
 		local now = CurTime()
 		self.state.loco:Update(now)
-		self:VisionPace(now)
-		self:VisionPin()
-		self:DrainVision()
+		Vision.Pace(self, now)
+		Vision.Pin(self)
+		Vision.Drain(self)
 		self.state.attention:Update(now)
 	end
 	-- its body every tick, as a player's animates, while a player could see it (IsBodyShown):
@@ -414,7 +414,7 @@ function ENT:IsAdopted() return nextbot2.engine.Adopted(self) end
 
 -------------------------------------------------------------------------------
 -- The hooks' defaults, for a class that does not define one or calls this one through. The
--- ones with work of their own are their component's: ShouldClimb and CustomClimbing
+-- ones with work of their own are their component's: ShouldClimb
 -- (sv_jumps), OnSound (sv_vision), GetPathGenerator and GetLinkCost (sv_locomotion).
 
 -- Its own copy of its profile (self.BodyDefaults and the rest), before anything is built from
