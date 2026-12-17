@@ -69,6 +69,10 @@ end
 | `set:BriefBot (who)` | What binds a bot: `{ version, closed, factors, must, parts, component }` |
 | `set:FindAt (origin, radius)` | The annotations whose sphere (`pos`, `radius`) comes within `radius` (`FIND_RADIUS`) of `origin`, in three dimensions, nearest first: every one held, as found notes |
 
+!!! note "Not yet checked live"
+    `Parted` and `set:SetParts` are held by the tests alone. Two live checks are owed: a
+    NextBot2 bot walking end to end under parts, and a ladder or drop pair under parts.
+
 | Found notes | What |
 |---|---|
 | `for note in found do` | Each in order; a loop starts again from the first, and loops over the same found notes nest |

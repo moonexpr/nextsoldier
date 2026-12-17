@@ -315,6 +315,10 @@ How these compare with annotations dropped on the map, and when to use which:
 | `ENT:GetAnnotations ()` | **Returns** what the map's `info_annotator` annotations binding this bot say, or `nil` |
 | `ENT:GetPricedAnnotations ()` | **Returns** those annotations as a path's cost reads them, or `nil` |
 
+!!! note "Not yet checked live"
+    The props' parts are held by the tests alone. Two live checks are owed: a NextBot2 bot
+    walking end to end under parts, and a ladder or drop pair under parts.
+
 ```lua
 -- this bot avoids water
 function ENT:GetLinkCost (from, to, ladder)
