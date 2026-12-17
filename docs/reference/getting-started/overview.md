@@ -1,15 +1,23 @@
 # What NextBot2 and NextSoldier are
 
-Two Lua libraries ship in one addon, with two binary modules beside them. The libraries
-load without the modules, but every bot needs the first, `gmsv_nextbot2`.
+Welcome. If you have ever written a NextBot for Garry's Mod and wished it behaved more like
+the bots of Team Fortress 2 or Left 4 Dead 2, this addon is for you. It gives you two Lua
+libraries, one built on the other, so you can take as much or as little as your bot needs.
 
-| Library | Global | What it is |
-|---|---|---|
-| NextBot2 | `nextbot2` | The NextBot base: the entity `base_nextbot2`, bot players run by a Lua class, and what both read (actions, senses, locomotion helpers, a debug layer). It reads nothing of NextSoldier. |
-| NextSoldier | `nextsoldier` | The soldier on NextBot2: the entity `base_nextsoldier`, its gestures, weapons and speech, and squad behaviours. |
+- **NextBot2** (the global `nextbot2`) is the base every bot stands on: the entity
+  `base_nextbot2`, bot players run by a Lua class, and what both read (actions, senses,
+  locomotion helpers, a debug layer). It reads nothing of NextSoldier, so a plain bot needs
+  nothing more.
+- **NextSoldier** (the global `nextsoldier`) is a soldier built on NextBot2: the entity
+  `base_nextsoldier`, its gestures, weapons and speech, and squad behaviours. Reach for it
+  when your bot should fight alongside others.
 
-Both stand on a third addon, **foundation** (data structures, a statechart, ports), which
-must be installed too. The addon's autorun loads foundation first.
+Two more pieces have to be in place before a bot runs.
+
+- **foundation** is a third addon both libraries stand on (data structures, a statechart,
+  ports). It must be installed too, and the addon's autorun loads it first.
+- **`gmsv_nextbot2`** is the first of two binary modules that ship beside the libraries. The
+  libraries load without the modules, but every bot needs this one.
 
 ## How NextBot2 differs from `base_nextbot`
 
