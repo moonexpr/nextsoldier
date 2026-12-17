@@ -27,6 +27,11 @@
 --                 class's OnCommand first, then +/- keys held, a player's own (say, say_team,
 --                 kill, use, impulse), then Lua's console commands; the engine's nb_command
 --                 reaches it through its root
+--   moves         FollowPath(me, goal[, how]), ChasePath, PrecisePath keep one move, which its
+--                 tick searches for, drives the engine's follower along and settles by telling
+--                 its behaviours OnMoveToSuccess(me, move) or OnMoveToFailure(me, move, reason)
+--                 (nextbot2.locomotion.move); StopMoving, GetMove. Opt-in: a class may drive its
+--                 own paths (engine.Drive) instead, and must not do both at once
 --   user command  each tick (StartCommand) it presses what SetUserCmd gave it (once; a
 --                 nextbot2.player.usercmd's fields), else what its components mean to do
 --                 (ComposeUserCmd), with the keys its commands hold; OnUserCmd has the last word
@@ -38,12 +43,26 @@ local Action = nextbot2.behavior.action
 local Battery = nextbot2.behavior.battery
 local Registry = action_registry
 local PlayerBody = nextbot2.body.player_body
+local Move = nextbot2.locomotion.move
 local Distance2D = math.geometry.Distance2D
 local ipairs, math_min, pcall, select, setmetatable, tonumber, type =
 ipairs, math.min, pcall, select, setmetatable, tonumber, type
 
 -- How near its goal it stops (player_body's).
 local ARRIVE = PlayerBody.ARRIVE
+
+-- Where a goal stands now: a point, or an entity's position.
+local function Where (goal)
+	if goal.GetPos then return goal:GetPos () end
+	return goal
+end
+
+-- Its kept move's drive let go, its keys its class's again.
+local function Undrive (self, me)
+	local moving = self.state.moving
+	self.state.moving = nil
+	if moving and moving.driven then Player.current.Engine.Undrive (me) end
+end
 
 -- The components it actors, by the engine's names.
 local KINDS = { "locomotion", "body", "vision" }
@@ -226,6 +245,9 @@ function BOT:Reset (me)
 	state.body = {}
 	state.vision = {}
 	state.input = { held = 0 }
+	if state.moving then Undrive (self, me) end
+	local function Tell (event, move, reason) Player.current.Engine.Event (me, event, move, reason) end
+	state.mover = Move.Mover (Tell, self.Routes)
 	local profile = self.BatteryDefaults
 	state.battery = Battery.New (
 		{
@@ -275,6 +297,7 @@ function BOT:OnKilled (me, dmg)
 	state.life.alive = false
 	state.loco.goal = nil
 	state.body.aim = nil
+	self:StopMoving (me)
 	self:OnDeath (me, dmg)
 end
 
@@ -407,8 +430,11 @@ end
 
 -- Each tick's command (StartCommand): what it was given, else what it means, with the keys its
 -- commands hold and an impulse asked; then its class's last word (OnUserCmd), written onto the
--- engine's CUserCmd, and the weapon it names selected.
+-- engine's CUserCmd, and the weapon it names selected. While its kept move drives it, its keys
+-- are the drive's: nothing is written.
 function BOT:StartCommand (me, cmd)
+	local moving = self.state.moving
+	if moving and moving.driven then return end
 	local input = self.state.input
 	local given = input.given
 	input.given = nil
@@ -417,6 +443,107 @@ function BOT:StartCommand (me, cmd)
 	command = self:OnUserCmd (me, command) or command
 	Usercmd.Apply (command, cmd, Player.current.Angle)
 	if command.weapon then me:SelectWeapon (command.weapon) end
+end
+
+-------------------------------------------------------------------------------
+-- Its kept move: the bot player's half of nextbot2.locomotion.move's contract, as base_nextbot2's
+-- locomotion keeps one. A behaviour asks once; each tick (UpdateMove) its path is searched for,
+-- under the tick's shared budget, the engine's follower driven along it, and the move settled
+-- once the follower lets the path go. Opt-in: a class driving its own paths asks none of this.
+
+-- The route names its moves take, each handed to GetPathSpec to price.
+BOT.Routes = { [Move.DEFAULT_ROUTE] = true }
+
+-- How often a chase may plan again, and how far its target moves on before it does.
+local CHASE_REPLAN, CHASE_DRIFT = 0.5, 64
+BOT.CHASE_REPLAN, BOT.CHASE_DRIFT = CHASE_REPLAN, CHASE_DRIFT
+
+-- How the follower let a path go (engine.PathOutcome), and what each settles.
+local OUTCOMES = { arrived = { "reached" }, failed = { "failed", Move.FAIL_STUCK } }
+
+-- A path follower for its moves: NextBot2's, calibrated to follow.
+function BOT:NewPath (me) return Path ("follow") end
+
+-- Whether its hull fits the mesh's areas and openings: its host's (nextbot2.host).
+function BOT:PathClearance (me) return nextbot2.host.current:PathClearance (me) end
+
+-- Its path's cost as the engine's search takes it, for a route its moves name (one of Routes):
+-- its walker's limits and clearance, laid where its body fits. A class prices its own routes by
+-- returning another spec for them (a pricer's handle, its rooms...); fit is set after it.
+function BOT:GetPathSpec (me, route)
+	local profile = self.LocomotionDefaults
+	return
+	{
+		clearance = self:PathClearance (me),
+		jumpHeight = profile.MaxJumpHeight,
+		deathDropHeight = profile.DeathDropHeight
+	}
+end
+
+function BOT:FollowPath (me, goal, how) return self.state.mover:Start (Move.FOLLOW, goal, how) end
+function BOT:ChasePath (me, target, how) return self.state.mover:Start (Move.CHASE, target, how) end
+function BOT:PrecisePath (me, goal, how) return self.state.mover:Start (Move.PRECISE, goal, how) end
+function BOT:GetMove (me) return self.state.mover:Current () end
+
+-- Its move ended quietly, its drive let go.
+function BOT:StopMoving (me)
+	self.state.mover:Stop ()
+	Undrive (self, me)
+end
+
+-- Its kept move, a tick on (the game's Think, before Think): a move replaced or stopped lets its
+-- drive go; one not yet laid is searched for (nil: the budget spent, asked again next tick); a
+-- laid one is settled once the follower lets its path go, and a chase is laid again once its
+-- target has moved on.
+function BOT:UpdateMove (me)
+	local state = self.state
+	local mover, moving = state.mover, state.moving
+	local move = mover:Current ()
+	if moving and moving.move ~= move then
+		Undrive (self, me)
+		moving = nil
+	end
+	if not move then return end
+	local bound, now = Player.current.Engine, Player.current.Now ()
+	if not moving then
+		state.movePath = state.movePath or self:NewPath (me)
+		moving = { move = move, path = state.movePath }
+		state.moving = moving
+	end
+	if moving.driven then
+		local settled = OUTCOMES [bound.PathOutcome (me)]
+		if settled then
+			Undrive (self, me)
+			mover:Settle (settled [1], settled [2])
+			return
+		end
+		if move.kind ~= Move.CHASE or now - moving.laidAt < CHASE_REPLAN then return end
+		if Distance2D (Where (move.goal), moving.laidFor) < CHASE_DRIFT then return end
+	end
+	if not state.life.measures then
+		state.life.measures = self:GetBodyMeasures (me)
+		bound.Body (me, state.life.measures)
+	end
+	local goal = Where (move.goal)
+	local spec = self:GetPathSpec (me, move.route)
+	spec.fit = state.life.measures
+	local found = self:ComputePath (me, moving.path, Vector (goal.x, goal.y, goal.z), spec)
+	if found == nil then return end
+	if not (found and moving.path:IsValid ()) then
+		Undrive (self, me)
+		mover:Settle ("unreachable")
+		return
+	end
+	bound.Drive (
+		me,
+		{
+			now = now,
+			interval = engine.TickInterval (),
+			speed = state.loco.pace or self:GetDesiredSpeed (me),
+			path = moving.path
+		}
+	)
+	moving.driven, moving.laidAt, moving.laidFor = true, now, { x = goal.x, y = goal.y, z = goal.z }
 end
 
 -------------------------------------------------------------------------------

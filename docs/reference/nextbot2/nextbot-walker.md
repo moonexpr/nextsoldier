@@ -37,8 +37,6 @@ player, it needs the binary module.
 | `BOT:FollowTo (me, goal)` | What `WalkTo` calls: computes the path and has the engine drive the bot along it. Returns its path's points, or `nil` where the search found no way |
 | `BOT:FollowStatus (me)` | What `WalkStatus` calls while the bot has a path: `MOVING` while the path holds; once let go, `REACHED` where the bot stands at its goal, else `STUCK` |
 | `BOT:StopFollowing (me)` | Lets go of its drive and the path it followed: its keys are its class's again |
-| `BOT:NewPath (me)` | A path follower for its walks: `Path ("follow")` |
-| `BOT:PathClearance (me)` | Whether its hull fits the mesh's areas and openings: the host's `PathClearance` |
 | `BOT:StartCommand (me, cmd)` | While the engine's follower walks it, composes no command; otherwise the base's |
 | `BOT:OnDeath (me, dmg)` | Ends its walk |
 | `BOT:OnSpawn (me)` | The base's, then ends its walk |

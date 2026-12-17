@@ -235,7 +235,8 @@ bot this class builds it.
 Called each tick with the engine's `CUserCmd`. It takes the command given by `SetUserCmd`
 if there is one (once), else what `ComposeUserCmd` returns; adds the keys its console
 commands hold and any impulse asked; lets `OnUserCmd` replace it; writes it onto `cmd`; and
-selects the weapon it names. You rarely override this.
+selects the weapon it names. While its kept move drives it (see [Moves](#moves)), the keys
+are the engine's and it writes nothing. You rarely override this.
 
 ### `BOT:SetUserCmd (me, fields)`
 
@@ -292,6 +293,46 @@ called *actors* ([nextbot2.player.actors](player-actors.md)).
 | `BOT:BodyUpdate (me)` | A hook, every tick after `Think`. Empty by default |
 | `BOT:BehaveStart (me)` | Kept for parity with `base_nextbot2`. Nothing calls it |
 | `BOT:BehaveUpdate (me, interval)` | Kept for parity with `base_nextbot2`. Nothing calls it |
+
+## Moves
+
+The same contract as a `base_nextbot2` entity's `me.loco:FollowPath`
+([nextbot2.locomotion.move](locomotion.md#nextbot2locomotionmove)), as methods of the input
+controller. A behaviour asks once; each tick the input controller searches for the path, drives
+the engine's follower along it and tells the behaviours how the move ended:
+`OnMoveToSuccess (me, move)`, or `OnMoveToFailure (me, move, reason)` with `FAIL_NO_PATH_EXISTS`
+(no way there) or `FAIL_STUCK` (the follower let the path go short of it). A move replaced,
+stopped or ended by a death is told nothing.
+
+This is opt-in. A class that drives its own paths (`nextbot2.engine.Drive`, as `nextbot_walker`
+does) keeps doing so, but must not use both at once: they share one drive.
+
+```lua
+function Errand:OnStart (me)
+	self.move = nextbot2.player.InputController (me):FollowPath (me, self.goal)
+	return self:Continue ()
+end
+
+function Errand:OnMoveToFailure (me, move, reason)
+	if move == self.move then return self:TryDone ("No way there") end
+	return self:TryContinue ()
+end
+```
+
+| Name | |
+|---|---|
+| `BOT:FollowPath (me, goal[, how])` | Keeps a move to `goal` (a Vector or an entity). `how`: `tolerance`, `route` (a name in `BOT.Routes`). **Returns** the move; asked again with the same goal and route, the move under way. The engine's follower decides arrival: `tolerance` is kept on the move but not applied |
+| `BOT:ChasePath (me, target[, how])` | Keeps a chase of `target`, laid again once it has moved `BOT.CHASE_DRIFT` units, at most every `BOT.CHASE_REPLAN` seconds |
+| `BOT:PrecisePath (me, goal[, how])` | Keeps a precise move. On a bot player it is walked as `FollowPath`'s: the engine's follower stands it no closer |
+| `BOT:StopMoving (me)` | Ends the kept move quietly and lets its drive go |
+| `BOT:GetMove (me)` | **Returns** the kept move, or `nil` |
+| `BOT:UpdateMove (me)` | Steps the kept move; called by NextBot2 each tick before `Think`. Gives the engine `GetBodyMeasures` once a life, searches by `ComputePath` (asked again the next tick where the budget is spent), drives the follower, and settles the move from `nextbot2.engine.PathOutcome` |
+| `BOT.Routes` | `{ default = true }`: the route names its moves take. A move naming another is refused |
+| `BOT:GetPathSpec (me, route)` | **Returns** the spec a move's path is priced by, for `route`: by default the walker's jump and drop and its clearance. Override to price a route your own way (a pricer's handle, rooms). `fit` is set after it |
+| `BOT:NewPath (me)` | **Returns** the path follower its moves are laid on: `Path ("follow")` |
+| `BOT:PathClearance (me)` | **Returns** its host's clearance handle for its hull (`nextbot2.host`) |
+| `BOT.CHASE_REPLAN` | `0.5`: the fewest seconds between a chase's searches |
+| `BOT.CHASE_DRIFT` | `64`: how far a chased target moves before the chase is laid again |
 
 ## Paths
 

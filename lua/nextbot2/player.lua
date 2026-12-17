@@ -329,6 +329,7 @@ local HOOKS =
 	end,
 	Think = function ()
 		for ply, inputController in pairs (inputControllers) do
+			inputController:UpdateMove (ply)
 			inputController:Think (ply)
 			inputController:BodyUpdate (ply)
 		end

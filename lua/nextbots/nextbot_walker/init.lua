@@ -40,11 +40,7 @@ BOT.Base = Player.ROOT_CLASS
 -------------------------------------------------------------------------------
 -- Its walk
 
--- A path follower for its walks: NextBot2's, calibrated to follow.
-function BOT:NewPath (me) return G.Path ("follow") end
-
--- Whether its hull fits the mesh's areas and openings: its host's (nextbot2.host).
-function BOT:PathClearance (me) return nextbot2.host.current:PathClearance (me) end
+-- Its path follower (NewPath) and its hull's clearance (PathClearance) are the base's.
 
 -- Its drive and the path it followed are let go: its keys its class's again.
 function BOT:StopFollowing (me)
