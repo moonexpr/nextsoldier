@@ -1,0 +1,169 @@
+-- nextsoldier_bot: NextSoldier's soldier as a bot player, the input controller of a NextBot2 player
+-- class (nextbot2.player, on base_nextbot_player), as base_nextsoldier is the soldier as an NPC. A
+-- folder of this file and the four it includes, the server's alone: its half of the soldier port
+-- over a bot player (sv_port.lua, nextsoldier.behavior.PORT whole), its walks and hops
+-- (sv_walk.lua), its legs (sv_legs.lua: NextLegs' port) and its threats (sv_threats.lua:
+-- nextsoldier.behavior.danger's tiers). It reads foundation, NextBot2 and NextSoldier alone, so any
+-- mode can field it; a mode's own soldier bot derives from it (BOT.Base = "nextsoldier_bot":
+-- WetSands' ws_bot_soldier) and adds what is the mode's (its war, its routes, its arms).
+--
+-- Each part returns its Extend (Port[, facts]), which defines its methods on a port class: this
+-- file applies them to its own (BOT.soldierPort), and a derived class's parts include the same
+-- files by their LUA path and apply them to its own port class, before what is the mode's. A
+-- part included again defines its methods afresh, so a reload reaches a live bot's port.
+--
+-- What it does as a soldier is the mode's to run: it has no root of its own (GetRootAction), its
+-- tree inserted by whoever enlists it (Enlisted, with an entry { soldier, intention }); its
+-- components are the engine's own (Actor). Its port walks on base_nextbot_player's kept move
+-- (FollowPath), judges threats on the vision its class opts into (BOT.Sight, A-05's) and is armed
+-- by the player's own class (EquipKit).
+local Player = nextbot2.player
+local CLASS_NAME = "nextsoldier_bot"
+
+-- What its vision tells of the contact it settled on and lost (the binary's names).
+local CONTACT, CONTACT_LOST, LOOKED = "OnContact", "OnContactLost", "OnLooked"
+
+BOT.Base = Player.ROOT_CLASS
+
+--- A soldier's sight, the vision its class opts into (base_nextbot_player's `BOT.Sight`): TF2's
+--- bots see 4000 units across 90 degrees, notice an enemy within 256 whichever way they face, keep
+--- one out of sight 5 seconds, and recognize one they see in a fifth of a second.
+---@type table
+BOT.Sight = { range = 4000, fieldOfView = 90, noticeNear = 256, memory = 5, reaction = 0.2, cullByPVS = true }
+
+-- The port class is one table kept across a reload of the class and filled again in place, so a
+-- live bot's port takes the new methods at once. A port's metatable is the class itself.
+local registered = Player.IsRegistered (CLASS_NAME) and Player.Get (CLASS_NAME)
+local SoldierPort = registered and rawget (registered, "soldierPort") or {}
+for key in pairs (SoldierPort) do SoldierPort [key] = nil end
+
+--- Its half of the soldier port over a bot player, the class of every port it makes
+--- (`CreateSoldierPort`): `nextsoldier.behavior.PORT` whole, with its walk, legs and threats.
+---@type table
+BOT.soldierPort = SoldierPort
+
+include ("sv_port.lua").Extend (SoldierPort)
+include ("sv_walk.lua").Extend (SoldierPort)
+include ("sv_legs.lua").Extend (SoldierPort)
+include ("sv_threats.lua").Extend (SoldierPort)
+
+--- None: whoever enlists it inserts each life's tree (engine.End, then engine.Insert).
+---@param me Player The bot player.
+---@return nil
+function BOT:GetRootAction (me) end
+
+--- None: its components are the engine's own, as a bot player's with no class are.
+---@param me Player The bot player.
+---@param kind string The component.
+---@return nil
+function BOT:Actor (me, kind) end
+
+-------------------------------------------------------------------------------
+-- Enlisting: the entry it was enlisted with, while it is a soldier, kept in its state
+
+--- Keeps the entry it was enlisted with: `{ soldier, intention }`, its port and its tree.
+---@param me Player The bot player.
+---@param entry table The entry.
+---@return nil
+function BOT:Enlisted (me, entry) self.state.enlisted = entry end
+
+--- Lets its entry go: it has no orders until enlisted again.
+---@param me Player The bot player.
+---@return nil
+function BOT:Discharged (me) self.state.enlisted = nil end
+
+--- The entry it was enlisted with.
+---@param me Player The bot player.
+---@return table? entry Nil while it is not enlisted.
+function BOT:Enlistment (me) return self.state.enlisted end
+
+--- Makes its half of the soldier port over the player: the vision its class opted into, the
+--- host's marksmanship (`nextbot2.host`'s `Marksmanship`), its reaction its sight's.
+---@param me Player The bot player.
+---@param team number The team it fights for.
+---@return table soldier A port of its class's `soldierPort`.
+function BOT:CreateSoldierPort (me, team)
+	local marksmanship = nextbot2.host.current:Marksmanship ()
+	local skill = { track = marksmanship.track, pan = marksmanship.pan, reaction = self.Sight.reaction }
+	return self.soldierPort.New (me, team, self.vision, skill)
+end
+
+--- Armed anew: the player's own class dresses and arms it (`player_manager`'s `SetModel` and
+--- `Loadout`), the answer of the mode it plays in.
+---@param me Player The bot player.
+---@return nil
+function BOT:EquipKit (me)
+	player_manager.RunClass (me, "SetModel")
+	player_manager.RunClass (me, "Loadout")
+end
+
+-------------------------------------------------------------------------------
+-- Its life
+
+--- Hurt, after the game took the damage: enlisted, its vision notices whoever hurt it whichever way
+--- it faces, its port keeps when, and its orders hear of it.
+---@param me Player The bot player.
+---@param attacker Entity Whoever hurt it.
+---@param healthLeft number Its health after.
+---@param damage number The damage taken.
+---@return nil
+function BOT:OnHurt (me, attacker, healthLeft, damage)
+	local entry = self:Enlistment (me)
+	if not entry then return end
+	entry.soldier.hurtAt = CurTime ()
+	if IsValid (attacker) and attacker ~= me then entry.soldier.vision:Hurt (attacker) end
+	entry.intention:Event ("OnInjured", attacker, damage)
+end
+
+--- Tells its orders what its vision saw (but what a look cost, which a bot player never pays), and
+--- the response rules its contacts (`NSPlayerContact`, `NSPlayerContactLost`).
+---@param me Player The bot player.
+---@param events table Its vision's events, each `{ kind, entity }`.
+---@return nil
+function BOT:TellSight (me, events)
+	local intention = self.state.enlisted.intention
+	for _, e in ipairs (events) do
+		if e.kind ~= LOOKED then intention:Event (e.kind, e.entity) end
+		if e.kind == CONTACT then
+			hook.Run ("NSPlayerContact", me, e.entity)
+		elseif e.kind == CONTACT_LOST then
+			hook.Run ("NSPlayerContactLost", me, e.entity)
+		end
+	end
+end
+
+--- Every tick: enlisted and alive, its command is left as its drive made it; else it presses
+--- nothing (the engine's own command for a bot holds IN_DUCK). `bot_mimic` leaves its keys to copy
+--- the host's.
+---@param me Player The bot player.
+---@param cmd CUserCmd Its command this tick.
+---@return nil
+function BOT:StartCommand (me, cmd)
+	if GetConVar ("bot_mimic"):GetBool () then return end
+	if self:Enlistment (me) and me:Alive () then return end
+	cmd:ClearButtons ()
+	cmd:ClearMovement ()
+end
+
+-- A bot soldier as the nb2_debug layer shows it (nextbot2.debug.subjects' SUBJECT): its behaviour
+-- its intention's, its vision its port's, its sight its port class's.
+local DebugSubject = {}
+DebugSubject.__index = DebugSubject
+
+function DebugSubject:Stack () return self.entry.intention:Stack () end
+function DebugSubject:Watch (log) self.entry.intention:Watch (log) end
+function DebugSubject:PathWatch () end
+function DebugSubject:Vision () return self.entry.soldier.vision end
+function DebugSubject:Sight () return self.sight end
+function DebugSubject:Look () return nil end
+
+--- Its subject for the debug layer while it is enlisted, one an enlistment.
+---@param me Player The bot player.
+---@return table? subject Nil while it is not enlisted.
+function BOT:DebugSubject (me)
+	local entry = self:Enlistment (me)
+	if not entry then return nil end
+	local subject = { entry = entry, sight = self.soldierPort.SIGHT }
+	entry.debugSubject = entry.debugSubject or setmetatable (subject, DebugSubject)
+	return entry.debugSubject
+end

@@ -44,7 +44,7 @@ quotes its files; the check fails when a quoted listing no longer matches its fi
 | [Creating an NPC: a haunted doll](guides/haunted-doll.md) | `examples/nextbot2_haunted_doll/` | Its listings against its files |
 | [Shaping routes: the cost calculator and nav annotations](guides/route-costs.md) | `examples/nextbot2_route_courier/` | Its listings against its files |
 
-## Stub pages (19)
+## Stub pages (20)
 
 | Page | |
 |---|---|
@@ -63,6 +63,7 @@ quotes its files; the check fails when a quoted listing no longer matches its fi
 | [Console commands and convars](nextbot2/console.md) | NextBot2 |
 | [nextbot2.debug](nextbot2/debug.md) | NextBot2 |
 | [base_nextsoldier](nextsoldier/base-nextsoldier.md) | NextSoldier |
+| [nextsoldier_bot](nextsoldier/nextsoldier-bot.md) | NextSoldier |
 | [nextsoldier.body](nextsoldier/body.md) | NextSoldier |
 | [nextsoldier.locomotion](nextsoldier/locomotion.md) | NextSoldier |
 | [nextsoldier.behavior](nextsoldier/behavior.md) | NextSoldier |

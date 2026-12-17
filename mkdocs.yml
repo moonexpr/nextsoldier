@@ -104,6 +104,7 @@ nav:
   - Bot player classes:
       - base_nextbot_player: nextbot2/base-nextbot-player.md
       - nextbot_walker: nextbot2/nextbot-walker.md
+      - nextsoldier_bot: nextsoldier/nextsoldier-bot.md
   - Console and status:
       - Console commands and convars: nextbot2/console.md
       - Status of these pages: status.md
