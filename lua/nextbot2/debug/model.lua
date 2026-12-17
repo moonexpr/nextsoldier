@@ -883,12 +883,6 @@ MAX_BRIEFED_AREAS = 64
 --- Why a briefed area is drawn: closed to the bot, its cost multiplied by a factor, or judged
 --- into the parts the props on it leave.
 BRIEF_CLOSED, BRIEF_FACTOR, BRIEF_PARTS = "closed", "factor", "parts"
-local BRIEF_ORDER =
-{
-	[BRIEF_CLOSED] = 1,
-	[BRIEF_FACTOR] = 2,
-	[BRIEF_PARTS]  = 3
-}
 
 --- Each annotation kind's colour, `{ r, g, b }`.
 NOTE_COLORS =
@@ -953,29 +947,44 @@ local function Drawn (note, binds, now)
 	}
 end
 
--- The briefed areas within radius of origin, nearest first, then by brief and id, at most
--- MAX_BRIEFED_AREAS; an area centerOf finds no longer is left out.
+-- The briefed areas within radius of origin, nearest first, then by id, at most
+-- MAX_BRIEFED_AREAS, each once with every brief it is under in the order closed, factor, parts
+-- (its brief the first); an area centerOf finds no longer is left out.
 local function Briefed (told, origin, radius, centerOf)
-	local areas, reach = {}, radius * radius
+	local byId, reach = {}, radius * radius
 	local function Add (id, brief, factor)
-		local center = centerOf (id)
-		if center == nil then return end
-		local distance = SquaredDistance (center, origin)
-		if distance > reach then return end
-		areas [#areas + 1] = { id = id, brief = brief, factor = factor, center = center, distance = distance }
+		local area = byId [id]
+		if area == nil then
+			local center = centerOf (id)
+			if center == nil then return end
+			local distance = SquaredDistance (center, origin)
+			if distance > reach then return end
+			area = { id = id, briefs = {}, center = center, distance = distance }
+			byId [id] = area
+		end
+		area.briefs [#area.briefs + 1] = brief
+		if factor then area.factor = factor end
 	end
 	for id in pairs (told.closed) do Add (id, BRIEF_CLOSED) end
 	for id, factor in pairs (told.factors) do Add (id, BRIEF_FACTOR, factor) end
 	for id in pairs (told.parts or {}) do Add (id, BRIEF_PARTS) end
+	local areas = {}
+	for _, area in pairs (byId) do areas [#areas + 1] = area end
 	sort (areas, function (a, b)
 		if a.distance ~= b.distance then return a.distance < b.distance end
-		if a.brief ~= b.brief then return BRIEF_ORDER [a.brief] < BRIEF_ORDER [b.brief] end
 		return a.id < b.id
 	end)
 	local kept = {}
 	for i = 1, MAX_BRIEFED_AREAS < #areas and MAX_BRIEFED_AREAS or #areas do
 		local area = areas [i]
-		kept [i] = { id = area.id, brief = area.brief, factor = area.factor, center = area.center }
+		kept [i] =
+		{
+			id     = area.id,
+			brief  = area.briefs [1],
+			briefs = area.briefs,
+			factor = area.factor,
+			center = area.center
+		}
 	end
 	return kept
 end
@@ -983,8 +992,9 @@ end
 --- What the NOTES layer draws of a bot: the notes within `radius` of it, nearest first, each
 --- with whether it binds the bot, and the areas within `radius` its brief closes, prices by a
 --- factor or judges into parts. Nothing where the map has no annotator. A note is yielded as
---- `{ kind, pos, radius, factor, name, reason, binds, bound, life }` and an area as
---- `{ id, brief, factor, center }`.
+--- `{ kind, pos, radius, factor, name, reason, binds, bound, life }` and an area, once however
+--- many briefs it is under, as `{ id, brief, briefs, factor, center }`: `briefs` every one in
+--- the order closed, factor, parts, and `brief` the first of them, which colours it.
 ---@param annotator table? The map's annotator (`FindAt`, `BriefBot`), or nil where it has none.
 ---@param bot any The bot, as the annotator's `Filter` and `BriefBot` take it.
 ---@param origin table Where the bot stands, a `{ x, y, z }` point or a `Vector`.
@@ -1027,13 +1037,15 @@ function NoteLabel (note)
 	return label
 end
 
---- A briefed area's label: its id and why it is drawn.
+--- A briefed area's label: its id and every brief it is under, as `#5 closed, parts`.
 ---@param area table An area as `Annotations` yields it.
 ---@return string label
 function BriefLabel (area)
-	local why = area.brief
-	if why == BRIEF_FACTOR then why = Factor (area.factor) end
-	return "#" .. area.id .. " " .. why
+	local whys = {}
+	for i, brief in ipairs (area.briefs) do
+		whys [i] = brief == BRIEF_FACTOR and Factor (area.factor) or brief
+	end
+	return "#" .. area.id .. " " .. concat (whys, ", ")
 end
 
 -------------------------------------------------------------------------------

@@ -101,7 +101,8 @@ the hook `NextBot2DebugBots (found)`, setting `found [ent]` to a subject (see
 
 What the `NOTES` layer draws of the selected bot: the notes [`nav_notes`](nav-notes.md) holds near
 it, each a sphere of its radius in its kind's colour and dim where it binds another bot, and the
-nav areas its brief closes, prices by a factor or judges into parts, each outlined by why. The
+nav areas its brief closes, prices by a factor or judges into parts, each once, outlined in its
+first brief's colour and labelled with every brief it is under. The
 model decides all of it from the map's annotator, so the view only draws; a map with no
 annotator yields nothing.
 
@@ -117,7 +118,7 @@ annotator yields nothing.
 | `BRIEF_COLORS` | Each brief's colour |
 | `Annotations (annotator, bot, origin, radius, centerOf, now)` | The notes within `radius` of the bot, nearest first, each with whether it binds it, and the areas within `radius` its brief names; `nil` with no annotator |
 | `NoteLabel (note)` | A note's label: its kind, factor, radius and name, whom it binds, whether it binds the bot, and its life left |
-| `BriefLabel (area)` | A briefed area's label: its id and why it is drawn |
+| `BriefLabel (area)` | A briefed area's label: its id and every brief it is under, as `#5 closed, parts` |
 
 ### Wire sizes
 

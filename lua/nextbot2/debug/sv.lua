@@ -329,6 +329,7 @@ function Controller:SendNotes(ply, sub)
 			areas[#areas + 1] = {
 				id = area.id,
 				brief = area.brief,
+				briefs = area.briefs,
 				factor = area.factor,
 				corners = Corners(navmesh.GetNavAreaByID(area.id)),
 			}
