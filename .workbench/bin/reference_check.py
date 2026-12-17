@@ -10,6 +10,15 @@
 #       (`methods path=Path FILE`: the source's `path.Name`, shown and entered as `Path.Name`)
 #   <!-- reference: rust nextbot2.engine FUNCTIONS native/src/engine/binding.rs -->
 #       a Rust table `const FUNCTIONS: &[(&CStr, CFunction)]` whose names must each have one
+#   <!-- reference: rust-fn nextsoldier.engine native/nextsoldier/src -->
+#       the names a Rust file, or the files under a folder, register one by one (set_function,
+#       a row of an array that is no const table, an `impl Act` kind) and its refusal fields
+#   <!-- reference: handle CLuaVision native/src/engine/actor_bind.rs -->
+#       the METHODS table of the Rust handle whose NAME is CLuaVision
+#   <!-- reference: port nextbot2.host.NEXTBOT lua/nextbot2/host.lua -->
+#       the method names the code of a Port.New lists, the port named by its variable or class
+#   <!-- reference: class nextbot2.behavior.battery.Battery lua/nextbot2/behavior/battery.lua -->
+#       the methods of the table a `---@class` stands above
 #   <!-- reference: console lua -->
 #       the console commands and convars made under a folder: those named by a literal, and
 #       the keys of a COMMANDS table a file registers in a loop
@@ -25,7 +34,21 @@
 # ENT.Hop). A name the source exports with no entry is missing; an entry whose name the source
 # has neither as an export nor as a method of anything in that file is stale. Either fails.
 #
+# A section holding a fill marker is contracted (docs/api-authoring-plan.md, sections 2.3 and 2.4):
+#
+#   <!-- reference: entry nextbot2.world.doors.BlockedTeam -->
+#   <!-- reference: rest nextbot2.world.doors -->
+#
+# Its exports are reached by an entry marker each or by the section's rest, each export reached
+# carries its contract in the source (a description, a @param for each parameter in the code's
+# order, a @return; a value's description and type; types from the closed vocabulary), a module
+# section owes an example (a `lua` block or a quote), and a hand-written table of entries is
+# refused: the build fills the contract in. A section without a fill marker is legacy and keeps
+# the names-only comparison, so a tree migrated part of the way passes at every commit. Markers
+# inside a fenced block are text. Everything the check reads is the source and the raw pages.
+#
 #   reference_check.py                         check, list every problem, exit 1 on any
+#   reference_check.py --report                each section's state, and the counts of plan section 2.4
 #   reference_check.py --skeleton FILE         print a module section to start a page from
 #   reference_check.py --skeleton-methods PREFIX PATH   the same for an entity or class
 # The source is read by reference_source.py alone: its readers and the names they give are handed on
@@ -33,32 +56,52 @@
 import argparse
 import re
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Tuple
+from typing import Dict, FrozenSet, Tuple
 
 from reference_source import (
-    Definition, Exports, ReferenceFault, read_console_exports, read_method_exports, read_module_exports,
-    read_rust_exports,
+    Contract, Definition, Exports, Kind, ReferenceFault, Visibility, read_console_contracts, read_console_exports,
+    read_lua_source, read_method_exports, read_module_exports, read_rust_exports, read_rust_handle,
+    read_rust_registered, read_rust_table,
 )
 
 __all__ = [
-    "Definition", "Entry", "Exports", "Layout", "Problem", "Quote", "ReferenceFault", "Section",
-    "check_reference", "parse_entry_name", "read_console_exports", "read_method_exports",
-    "read_module_exports", "read_page_quotes", "read_page_sections", "read_rust_exports", "render_method_skeleton",
-    "render_module_skeleton",
+    "Definition", "Entry", "Exports", "Fill", "Layout", "Measures", "Problem", "Quote", "ReferenceFault", "Section",
+    "SectionSource", "check_reference", "judge_contract", "measure_reference", "parse_entry_name", "read_console_exports", "read_method_exports",
+    "read_module_exports", "read_page_quotes", "read_page_sections", "read_rust_exports", "read_vocabulary",
+    "render_method_skeleton", "render_module_skeleton", "render_report",
 ]
 
-KINDS = {"module": 2, "methods": 2, "rust": 3, "console": 1, "none": 0}
+KINDS = {"module": 2, "methods": 2, "rust": 3, "rust-fn": 2, "handle": 2, "port": 2, "class": 2, "console": 1, "none": 0}
+FILLS = ("entry", "rest")
 QUOTE = "quote"
 FENCE = re.compile(r"^(\s*)```")
+LUA_FENCE = re.compile(r"^\s*```\s*lua\s*$")
 
 COMMENT_LINE = re.compile(r"^\s*--\s?(.*)$")
 MARKER = re.compile(r"^<!--\s*reference:\s*(.*?)\s*-->\s*$")
 HEADING_ENTRY = re.compile(r"^#{1,6}\s+`([^`]+)`")
 ROW_ENTRY = re.compile(r"^\|\s*`([^`]+)`")
 TABLE_OF_NAMES = re.compile(r"^\|\s*Name\s*\|")
+TABLE_RULE = re.compile(r"^\|[\s:|-]+\|\s*$")
 ENTRY_NAME = re.compile(r"^([A-Za-z_]\w*)(?:[.:]([A-Za-z_]\w*))?")
+RECEIVER = re.compile(r"^([\w.]+):")
+METHOD_CALL = re.compile(r"([A-Za-z_][\w.]*)\s*:\s*[A-Za-z_]\w*\s*\(")
+TYPE_STRING = re.compile(r'"[^"]*"|\'[^\']*\'')
+TYPE_LABEL = re.compile(r"([(,{]\s*)(?:\.\.\.|[A-Za-z_]\w*)\??\s*:(?!:)")
+TYPE_NAME = re.compile(r"[A-Za-z_][\w.]*")
+
+PRIMITIVES = frozenset({
+    "nil", "any", "boolean", "number", "integer", "string", "table", "function", "userdata", "thread", "self", "fun",
+})
+GMOD_CLASSES = frozenset({
+    "Entity", "Player", "NextBot", "NPC", "Weapon", "Vector", "Angle", "Color", "CNavArea", "CNavLadder", "PathFollower",
+    "CUserCmd", "CMoveData", "CTakeDamageInfo", "CLuaLocomotion", "ConVar", "PhysObj", "VMatrix", "CEffectData",
+    "CRecipientFilter", "CSoundPatch", "IMaterial", "Panel",
+})
+STUB = "reference_tool.py --stub %s prints its block"
+RESOLVED_RECEIVERS = frozenset({"ENT", "BOT"})
 
 
 @dataclass(frozen=True)
@@ -68,11 +111,39 @@ class Entry:
 
 
 @dataclass(frozen=True)
+class Fill:
+    """A fill marker as written: `entry` or `rest`, the name it gives, its line."""
+    kind: str
+    name: str
+    line: int
+
+
+@dataclass(frozen=True)
 class Section:
+    """A section of a page: its marker's kind, arguments and line, the entries written in it,
+    and what makes it contracted or holds it to that: its fill markers, the first line of each
+    table of entries written by hand, the examples it gives (`lua` blocks and quotes) and the
+    method calls written in them, by receiver."""
     page: str
     kind: str
     args: Tuple[str, ...]
     entries: Tuple[Entry, ...]
+    line: int = 0
+    fills: Tuple[Fill, ...] = ()
+    tables: Tuple[int, ...] = ()
+    examples: int = 0
+    receivers: Tuple[str, ...] = ()
+
+    @property
+    def contracted(self):
+        return bool(self.fills)
+
+    @property
+    def label(self):
+        """The name a rest marker gives the section and its exports are qualified by."""
+        if self.kind == "methods":
+            return self.args[0].partition("=")[2] or self.args[0]
+        return "console" if self.kind == "console" else self.args[0]
 
 
 @dataclass(frozen=True)
@@ -136,43 +207,102 @@ def _section_prefix(kind, args):
     return ""
 
 
+def _name_member_entry(code, kind, args):
+    """An entry's name in a section of members (rust-fn, handle, port, class): the member alone,
+    its owner written in full, by its last part, or with `:` before a method taking its receiver."""
+    receiver = RECEIVER.match(code)
+    if receiver:
+        code = receiver.group(1) + "." + code[receiver.end():]
+    for prefix in (args[0], args[0].rpartition(".")[2]):
+        if code.startswith(prefix + "."):
+            return parse_entry_name(code[len(prefix) + 1:], "")
+    return parse_entry_name(code, "")
+
+
+def _name_entry(code, kind, args):
+    if kind in ("rust-fn", "handle", "port", "class"):
+        return _name_member_entry(code, kind, args)
+    return parse_entry_name(code, _section_prefix(kind, args))
+
+
+class _SectionReader:
+    """What read_page_sections gathers for the section it is in."""
+
+    def __init__(self, page, kind, args, line):
+        self.page, self.kind, self.args, self.line = page, kind, args, line
+        self.entries, self.fills, self.tables, self.receivers = [], [], [], []
+        self.examples = 0
+
+    def close(self):
+        return Section(self.page, self.kind, self.args, tuple(self.entries), self.line, tuple(self.fills),
+                       tuple(self.tables), self.examples, tuple(self.receivers))
+
+
 def read_page_sections(page, text):
     """A page's sections, each with the entries between its marker and the next."""
     sections = []
-    kind, args, entries = "none", (), []
-    in_table, listing = False, False
+    current = _SectionReader(page, "none", (), 0)
+    in_table, listing, fenced, example = False, False, False, False
 
     def close_section():
-        if kind != "none":
-            sections.append(Section(page, kind, args, tuple(entries)))
+        if current.kind != "none":
+            sections.append(current.close())
 
     for number, line in enumerate(text.splitlines(), 1):
+        if FENCE.match(line):
+            if not fenced:
+                example = LUA_FENCE.match(line) is not None
+                current.examples += example
+            fenced, in_table = not fenced, False
+            continue
+        if fenced:
+            if example:
+                current.receivers.extend(METHOD_CALL.findall(line))
+            continue
         marker = MARKER.match(line)
         if marker:
             words = marker.group(1).split()
             if words and words[0] == QUOTE:
+                current.examples += 1
+                continue
+            if words and words[0] in FILLS:
+                if len(words) != 2:
+                    raise ReferenceFault("%s:%d: a fill marker names one export or section: %s" % (page, number, line.strip()))
+                if current.kind == "none":
+                    raise ReferenceFault("%s:%d: %s stands in no section" % (page, number, line.strip()))
+                current.fills.append(Fill(words[0], words[1].replace(":", "."), number))
                 continue
             close_section()
             if not words or words[0] not in KINDS or len(words) - 1 != KINDS[words[0]]:
                 raise ReferenceFault("%s:%d: not a reference marker: %s" % (page, number, line.strip()))
-            kind, args, entries = words[0], tuple(words[1:]), []
+            current = _SectionReader(page, words[0], tuple(words[1:]), number)
             continue
-        if kind == "none":
+        if current.kind == "none":
             continue
+        found = None
         if line.startswith("|"):
             if not in_table:
                 listing = TABLE_OF_NAMES.match(line) is not None
+                current.tables.append((number, False))
             in_table = True
-            found = listing and ROW_ENTRY.match(line)
+            row = ROW_ENTRY.match(line)
+            if row and not TABLE_RULE.match(line) and not current.tables[-1][1]:
+                current.tables[-1] = (current.tables[-1][0], True)
+            found = listing and row
         else:
             in_table = False
             found = HEADING_ENTRY.match(line)
         if found:
-            name = parse_entry_name(found.group(1), _section_prefix(kind, args))
+            name = _name_entry(found.group(1), current.kind, current.args)
             if name:
-                entries.append(Entry(name, number))
+                current.entries.append(Entry(name, number))
     close_section()
-    return sections
+    return [_keep_entry_tables(section) for section in sections]
+
+
+def _keep_entry_tables(section):
+    """A section with only the first lines of its tables that list entries."""
+    return replace(section, tables=tuple(line for line, entries in section.tables if entries))
 
 
 @dataclass(frozen=True)
@@ -229,6 +359,96 @@ def _read_sources(layout, path):
     return [(_relative(layout, file), file.read_text(encoding="utf-8")) for file in _list_lua_files(layout.root / path)]
 
 
+# A section's source, as contracts.
+
+@dataclass(frozen=True)
+class SectionSource:
+    """What a section's source exports: the contracts a page owes an entry, by the name an entry
+    gives them (`Install`, `ENT.Hop`, `GetKnown`), the names it may give an entry besides, and
+    the port's fields that name no method it lists."""
+    module: str
+    required: Dict[str, Contract]
+    allowed: FrozenSet[str]
+    strays: Tuple[Contract, ...] = ()
+
+
+def _keep_first_described(contracts):
+    """Each name once: the first definition with a description, else the first."""
+    found: Dict[str, Contract] = {}
+    for name, contract in contracts:
+        if name not in found or (contract.description and not found[name].description):
+            found[name] = contract
+    return found
+
+
+def _split_visible(pairs):
+    """(name, contract) pairs as the public ones by name and the names of the others."""
+    required = _keep_first_described((name, c) for name, c in pairs if c.visibility is Visibility.PUBLIC)
+    return required, frozenset(name for name, c in pairs if c.visibility is not Visibility.PUBLIC)
+
+
+def _find_lua_class(source, section, kind):
+    short = section.args[0].rpartition(".")[2]
+    for declared in source.classes:
+        if declared.kind is kind and (declared.name == section.args[0] or (kind is Kind.PORT and declared.table == short)):
+            return declared
+    raise ReferenceFault("%s: %s declares no %s %s" % (section.page, section.args[-1], section.kind, section.args[0]))
+
+
+def _read_port(section, source):
+    port = _find_lua_class(source, section, Kind.PORT)
+    if port.listed is None:
+        raise ReferenceFault("%s: the methods %s lists cannot be read" % (section.page, section.args[0]))
+    fields = {field.name: field for field in port.fields}
+    required = {name: fields.get(name) or Contract(name, Kind.METHOD, port.file, port.line, owner=port.name)
+                for name in port.listed}
+    return SectionSource(section.args[0], required, frozenset(),
+                         tuple(field for field in port.fields if field.name not in port.listed))
+
+
+def _read_class(section, source):
+    declared = _find_lua_class(source, section, Kind.CLASS)
+    if not declared.table:
+        raise ReferenceFault("%s: class %s is bound to no table" % (section.page, section.args[0]))
+    members = [(c.name.rpartition(".")[2], c) for c in source.list_members(declared.table)]
+    required, allowed = _split_visible(members)
+    return SectionSource(section.args[0], required, allowed)
+
+
+def _read_section_source(layout, section):
+    """A section's exports as contracts, read from the source it names."""
+    path = section.args[-1]
+    if not (layout.root / path).exists():
+        raise ReferenceFault("%s: no such source: %s" % (section.page, path))
+    if section.kind in ("module", "port", "class"):
+        source = read_lua_source(path, (layout.root / path).read_text(encoding="utf-8"))
+        if section.kind == "port":
+            return _read_port(section, source)
+        if section.kind == "class":
+            return _read_class(section, source)
+        globals_ = [(c.name, c) for c in source.contracts if not c.owner]
+        members = [(c.name, c) for c in source.contracts if c.owner and c.visibility is not Visibility.PRIVATE]
+        required, _ = _split_visible(globals_)
+        return SectionSource(source.module, required, frozenset(name for name, _ in members))
+    if section.kind == "methods":
+        prefix = section.args[0].split("=")[0]
+        members = [(c.name, c) for file, text in _read_sources(layout, path)
+                   for c in read_lua_source(file, text).contracts if c.owner]
+        required, _ = _split_visible((name, c) for name, c in members if c.owner == prefix)
+        return SectionSource(prefix, required, frozenset(name for name, c in members if c.visibility is not Visibility.PRIVATE))
+    if section.kind == "rust":
+        return SectionSource(section.args[1], _keep_first_described(
+            (c.name, c) for c in read_rust_table(layout.root, path, section.args[1])), frozenset())
+    if section.kind == "rust-fn":
+        required, allowed = _split_visible([(c.name, c) for c in read_rust_registered(layout.root, path)])
+        return SectionSource(section.args[0], required, allowed)
+    if section.kind == "handle":
+        required, allowed = _split_visible([(c.name, c) for c in read_rust_handle(layout.root, path, section.args[0])])
+        return SectionSource(section.args[0], required, allowed)
+    contracts = [(c.name, c) for file, text in _read_sources(layout, path) for c in read_console_contracts(file, text)]
+    return SectionSource("console", _keep_first_described(contracts), frozenset())
+
+
 def _read_section_exports(layout, section):
     """A section's source as Exports, and the path it names."""
     path = section.args[-1]
@@ -244,7 +464,11 @@ def _read_section_exports(layout, section):
         return read_method_exports(_read_sources(layout, path), section.args[0].split("=")[0])
     if section.kind == "rust":
         return read_rust_exports(path, source.read_text(encoding="utf-8"), section.args[1])
-    return read_console_exports(_read_sources(layout, path))
+    if section.kind == "console":
+        return read_console_exports(_read_sources(layout, path))
+    read = _read_section_source(layout, section)
+    return Exports(read.module, tuple(Definition(name, name, "", True) for name in read.required)
+                   + tuple(Definition(name, name, "", False) for name in read.allowed))
 
 
 def _source_name(section, name):
@@ -257,20 +481,174 @@ def _source_name(section, name):
     return name
 
 
-def _compare_section(layout, section):
-    exports = _read_section_exports(layout, section)
-    path = section.args[-1]
+def _qualify(section, name):
+    """An export's name as a fill marker and the build give it (`nextbot2.host.Install`, `ENT.Hop`)."""
+    if section.kind == "methods":
+        source, _, shown = section.args[0].partition("=")
+        return (shown or source) + name[len(source):] if shown else name
+    if section.kind == "console":
+        return name
+    return "%s.%s" % (section.args[0], name)
+
+
+def _unqualify(section, name):
+    """A fill marker's name as the export it names, or None where it names none of the section."""
+    if section.kind == "methods":
+        return _source_name(section, name)
+    if section.kind == "console":
+        return name
+    prefix = section.args[0] + "."
+    return name[len(prefix):] if name.startswith(prefix) else None
+
+
+def _compare_names(section, exports, path, missing=True):
     label = section.args[0] if section.kind != "console" else "console"
     where = "%s: %s" % (section.page, label)
-    problems = []
-    if section.kind == "module" and exports.module != section.args[0]:
-        problems.append(Problem(section.page, "section says %s but %s is module %s" % (section.args[0], path, exports.module)))
     documented = {_source_name(section, entry.name) for entry in section.entries}
-    for name in sorted(exports.required - documented):
-        problems.append(Problem(where, "`%s` is exported by %s but has no entry" % (name, path)))
+    problems = []
+    if missing:
+        for name in sorted(exports.required - documented):
+            problems.append(Problem(where, "`%s` is exported by %s but has no entry" % (name, path)))
     for name in sorted(documented - exports.required - exports.allowed):
         problems.append(Problem(where, "`%s` is documented but not in %s" % (name, path)))
     return problems
+
+
+def _compare_section(layout, section, vocabulary):
+    exports = _read_section_exports(layout, section)
+    path = section.args[-1]
+    problems = []
+    if section.kind == "module" and exports.module != section.args[0]:
+        problems.append(Problem(section.page, "section says %s but %s is module %s" % (section.args[0], path, exports.module)))
+    if not section.contracted:
+        return problems + _compare_names(section, exports, path)
+    read = _read_section_source(layout, section)
+    return problems + _compare_names(section, exports, path, missing=False) + _check_fills(section, read) + \
+        _check_contracts(section, read, vocabulary)
+
+
+# A contracted section.
+
+def _check_fills(section, read):
+    """Plan section 2.4, point 2, and what section 2.3 refuses: every entry marker names an export
+    of the section, once; every export is reached by one or by the section's rest; no table of
+    entries is written by hand; and a module section gives an example."""
+    problems, placed = [], {}
+    for fill in section.fills:
+        at = "%s:%d" % (section.page, fill.line)
+        if fill.kind == "rest":
+            if fill.name != section.label:
+                problems.append(Problem(at, "the rest of %s stands in the section of %s" % (fill.name, section.label)))
+            continue
+        name = _unqualify(section, fill.name)
+        if name not in read.required and name not in read.allowed:
+            problems.append(Problem(at, "the entry marker names `%s`, no export of %s" % (fill.name, section.args[-1])))
+        elif name in placed:
+            problems.append(Problem(at, "`%s` has an entry marker already, at line %d" % (fill.name, placed[name])))
+        else:
+            placed[name] = fill.line
+    if not any(fill.kind == "rest" for fill in section.fills):
+        for name in sorted(set(read.required) - set(placed)):
+            problems.append(Problem("%s: %s" % (section.page, section.label),
+                                    "`%s` is reached by no entry marker, and the section has no rest marker"
+                                    % _qualify(section, name)))
+    for line in section.tables:
+        problems.append(Problem("%s:%d" % (section.page, line), "a hand-written table of entries in a contracted "
+                                                                "section: the contract is filled from the source"))
+    if section.kind == "module" and not section.examples:
+        problems.append(Problem("%s:%d" % (section.page, section.line),
+                                "%s: a contracted module section owes an example, a `lua` block or a quote" % section.label))
+    return problems
+
+
+def _list_type_names(type_):
+    """The names a type is made of: what a function type's or a table's labels name left out."""
+    text = TYPE_LABEL.sub(r"\1", TYPE_STRING.sub(" ", type_))
+    return [name for name in TYPE_NAME.findall(text) if name != "fun"]
+
+
+def _find_unknown_type(type_, vocabulary):
+    return next((name for name in _list_type_names(type_) if name not in vocabulary), None)
+
+
+def _judge_types(contract, vocabulary):
+    lacking = []
+    typed = [(p.name, p.type) for p in contract.parameters] + [("its return", r.type) for r in contract.returns]
+    if contract.kind in (Kind.FIELD, Kind.CONSTANT) and contract.type:
+        typed.append(("its type", contract.type))
+    if contract.kind is Kind.METHOD and contract.type.startswith("fun("):
+        typed = [("its type", contract.type)]
+    for name, type_ in typed:
+        unknown = _find_unknown_type(type_, vocabulary)
+        if unknown is not None:
+            lacking.append("a known type for %s (`%s`)" % (name, unknown))
+    return lacking
+
+
+def _judge_parameters(contract):
+    """What a function's @param tags lack against the code's parameters, and what they say wrongly."""
+    if contract.arguments is None:
+        return ["a first line that is the Lua call"], []
+    arguments = [argument.rstrip("?") for argument in contract.arguments]
+    tagged = [parameter.name for parameter in contract.parameters]
+    lacking = ["@param %s" % name for name in arguments if name not in tagged]
+    wrong = ["@param %s names no parameter of the code" % name for name in tagged if name not in arguments]
+    kept = [name for name in tagged if name in arguments]
+    if not lacking and kept != arguments:
+        lacking.append("its @params in the code's order (%s)" % ", ".join(arguments))
+    return lacking, wrong
+
+
+def judge_contract(contract, vocabulary):
+    """What a contract lacks of plan section 2.2's grammar (D4), and what it says wrongly."""
+    lacking, wrong = [], []
+    if contract.kind in (Kind.COMMAND, Kind.CONVAR):
+        return (["a help string"] if not contract.description else []), []
+    if not contract.description:
+        lacking.append("a description")
+    if contract.kind in (Kind.FUNCTION, Kind.METHOD):
+        missing, wrong = _judge_parameters(contract)
+        lacking.extend(missing)
+        if not contract.returns:
+            lacking.append("@return")
+    elif contract.value is None and not contract.type and not contract.file.endswith(".rs"):
+        lacking.append("a ---@type")
+    return lacking + _judge_types(contract, vocabulary), wrong
+
+
+def _judge_port_field(contract, vocabulary):
+    """What a port's method lacks: its `---@field`, with a description and known types."""
+    if not contract.type:
+        return ["a ---@field"], []
+    return (["a description"] if not contract.description else []) + _judge_types(contract, vocabulary), []
+
+
+def _check_contracts(section, read, vocabulary):
+    """Plan section 2.4, point 1: every export of a contracted section carries its contract; a
+    port's, a field for each method its code lists and none besides."""
+    judge = _judge_port_field if section.kind == "port" else judge_contract
+    found = []
+    for name, contract in read.required.items():
+        lacking, wrong = judge(contract, vocabulary)
+        if lacking or wrong:
+            qualified = _qualify(section, name)
+            said = (["lacks " + ", ".join(lacking)] if lacking else []) + wrong
+            found.append((contract, "`%s` %s; %s" % (qualified, "; ".join(said), STUB % qualified)))
+    for stray in read.strays:
+        found.append((stray, "`%s.%s` is a ---@field of a method the port does not list" % (section.args[0], stray.name)))
+    found.sort(key=lambda pair: (pair[0].file, pair[0].line))
+    return [Problem("%s:%d" % (contract.file, contract.line), what) for contract, what in found]
+
+
+def read_vocabulary(layout):
+    """The closed vocabulary of types: Lua's, the GMod classes the code uses, and every class,
+    port and action the source declares."""
+    names = set(PRIMITIVES | GMOD_CLASSES)
+    for root in layout.module_roots + layout.folder_roots:
+        for file in _list_lua_files(layout.root / root):
+            path = _relative(layout, file)
+            names.update(declared.name for declared in read_lua_source(path, file.read_text(encoding="utf-8")).classes)
+    return frozenset(names)
 
 
 def _relative(layout, path):
@@ -295,13 +673,19 @@ def _find_uncovered(layout, sections):
     return problems
 
 
-def check_reference(layout):
-    """Every problem between the pages and the source, none when they agree."""
+def _read_pages(layout):
     sections, quotes = [], []
     for page in sorted(layout.pages.rglob("*.md")):
         text = page.read_text(encoding="utf-8")
         sections.extend(read_page_sections(_relative(layout, page), text))
         quotes.extend(read_page_quotes(_relative(layout, page), text))
+    return sections, quotes
+
+
+def check_reference(layout):
+    """Every problem between the pages and the source, none when they agree."""
+    sections, quotes = _read_pages(layout)
+    vocabulary = read_vocabulary(layout) if any(section.contracted for section in sections) else frozenset()
     problems = []
     for quote in quotes:
         problems.extend(_compare_quote(layout, quote))
@@ -312,9 +696,72 @@ def check_reference(layout):
             problems.append(Problem(section.page, "%s is also a section of %s" % (" ".join(section.args), seen[key])))
             continue
         seen[key] = section.page
-        problems.extend(_compare_section(layout, section))
+        problems.extend(_compare_section(layout, section, vocabulary))
     problems.extend(_find_uncovered(layout, sections))
     return problems
+
+
+# The report.
+
+@dataclass(frozen=True)
+class Measures:
+    """Plan section 2.4, point 6: each section's state, and the counts the migration is followed by."""
+    states: Tuple[Tuple[str, str, str, bool], ...]
+    functions: int
+    annotated: int
+    typed_any: int
+    unresolved: int
+    prose_returns: Tuple[Tuple[Contract, str, str], ...]
+
+
+def _is_rust(contract):
+    return contract.file.endswith(".rs")
+
+
+def measure_reference(layout):
+    """The report's counts over every section, legacy or contracted. A function is annotated
+    where it lacks nothing D4 asks; a Rust return whose type names no known type is prose its
+    first line had read as one."""
+    sections, _ = _read_pages(layout)
+    vocabulary = read_vocabulary(layout)
+    states, seen, functions, unresolved = [], {}, {}, 0
+    prose: Dict[Tuple[str, int, str], Tuple[Contract, str, str]] = {}
+    for section in sections:
+        states.append((section.page, section.kind, section.label, section.contracted))
+        unresolved += sum(1 for receiver in section.receivers if receiver not in RESOLVED_RECEIVERS)
+        if (section.kind, section.args) in seen:
+            continue
+        seen[(section.kind, section.args)] = True
+        for name, contract in _read_section_source(layout, section).required.items():
+            qualified = _qualify(section, name)
+            if contract.kind in (Kind.FUNCTION, Kind.METHOD) and section.kind != "port":
+                functions[(contract.file, contract.line, qualified)] = contract
+            if _is_rust(contract):
+                for returned in contract.returns:
+                    unknown = _find_unknown_type(returned.type, vocabulary)
+                    if unknown is not None:
+                        prose[(contract.file, contract.line, qualified)] = (contract, qualified, returned.type)
+                        break
+    annotated = sum(1 for contract in functions.values() if judge_contract(contract, vocabulary) == ([], []))
+    typed_any = sum(1 for contract in functions.values() for p in contract.parameters if p.type == "any")
+    return Measures(tuple(states), len(functions), annotated, typed_any, unresolved,
+                    tuple(prose[key] for key in sorted(prose)))
+
+
+def render_report(measures):
+    lines = ["%s: %s %s: %s" % (page, kind, label, "contracted" if contracted else "legacy")
+             for page, kind, label, contracted in measures.states]
+    contracted = sum(1 for state in measures.states if state[3])
+    lines += [
+        "sections: %d contracted, %d legacy" % (contracted, len(measures.states) - contracted),
+        "functions annotated: %d of %d" % (measures.annotated, measures.functions),
+        "parameters typed any: %d" % measures.typed_any,
+        "method calls in examples whose receiver is not resolved: %d" % measures.unresolved,
+        "Rust returns whose type is no known type, prose read as a type: %d" % len(measures.prose_returns),
+    ]
+    lines += ["  %s:%d: `%s` returns `%s`" % (contract.file, contract.line, qualified, type_)
+              for contract, qualified, type_ in measures.prose_returns]
+    return "\n".join(lines) + "\n"
 
 
 def _render_rows(texts, definitions):
@@ -350,6 +797,7 @@ def main(argv):
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[2])
     parser.add_argument("--skeleton", metavar="FILE")
     parser.add_argument("--skeleton-methods", nargs=2, metavar=("PREFIX", "PATH"))
+    parser.add_argument("--report", action="store_true", help="each section's state, and the counts")
     options = parser.parse_args(argv)
     layout = Layout.for_repository(options.root)
     try:
@@ -360,6 +808,9 @@ def main(argv):
         if options.skeleton_methods:
             prefix, path = options.skeleton_methods
             sys.stdout.write(render_method_skeleton(_read_sources(layout, path), prefix, path))
+            return 0
+        if options.report:
+            sys.stdout.write(render_report(measure_reference(layout)))
             return 0
         problems = check_reference(layout)
     except ReferenceFault as fault:
