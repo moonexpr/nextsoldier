@@ -224,8 +224,9 @@ def _list_lua_files(path):
     return sorted(path.rglob("*.lua"))
 
 
-def _read_texts(path):
-    return [file.read_text(encoding="utf-8") for file in _list_lua_files(path)]
+def _read_sources(layout, path):
+    """Each Lua file of a path as the reader takes it: its name from the repository's root, and its text."""
+    return [(_relative(layout, file), file.read_text(encoding="utf-8")) for file in _list_lua_files(layout.root / path)]
 
 
 def _read_section_exports(layout, section):
@@ -235,15 +236,15 @@ def _read_section_exports(layout, section):
     if not source.exists():
         raise ReferenceFault("%s: no such source: %s" % (section.page, path))
     if section.kind == "module":
-        exports = read_module_exports(source.read_text(encoding="utf-8"))
+        exports = read_module_exports(path, source.read_text(encoding="utf-8"))
         if exports is None:
             raise ReferenceFault("%s: %s declares no module" % (section.page, path))
         return exports
     if section.kind == "methods":
-        return read_method_exports(_read_texts(source), section.args[0].split("=")[0])
+        return read_method_exports(_read_sources(layout, path), section.args[0].split("=")[0])
     if section.kind == "rust":
-        return read_rust_exports(source.read_text(encoding="utf-8"), section.args[1])
-    return read_console_exports(_read_texts(source))
+        return read_rust_exports(path, source.read_text(encoding="utf-8"), section.args[1])
+    return read_console_exports(_read_sources(layout, path))
 
 
 def _source_name(section, name):
@@ -282,8 +283,8 @@ def _find_uncovered(layout, sections):
     problems = []
     for root in layout.module_roots:
         for file in _list_lua_files(layout.root / root):
-            exports = read_module_exports(file.read_text(encoding="utf-8"))
             path = _relative(layout, file)
+            exports = read_module_exports(path, file.read_text(encoding="utf-8"))
             if exports is not None and ("module", path) not in covered:
                 problems.append(Problem(path, "module %s has no section in the reference" % exports.module))
     for root in layout.folder_roots:
@@ -327,18 +328,18 @@ def _render_rows(texts, definitions):
 
 def render_module_skeleton(text, path):
     """A module's section to start a page from: each export with the comment above it."""
-    exports = read_module_exports(text)
+    exports = read_module_exports(path, text)
     if exports is None:
         raise ReferenceFault("%s declares no module" % path)
     marker = "<!-- reference: module %s %s -->" % (exports.module, path)
     return "\n".join([marker, ""] + _render_rows([text] * len(exports.definitions), exports.definitions)) + "\n"
 
 
-def render_method_skeleton(texts, prefix, path):
-    """The same for the members of a prefix across a file or folder."""
+def render_method_skeleton(sources, prefix, path):
+    """The same for the members of a prefix across a file or folder, its sources each (file, text)."""
     rows = []
-    for text in texts:
-        definitions = read_method_exports([text], prefix).definitions
+    for file, text in sources:
+        definitions = read_method_exports([(file, text)], prefix).definitions
         rows.extend(_render_rows([text] * len(definitions), definitions)[2 if rows else 0:])
     marker = "<!-- reference: methods %s %s -->" % (prefix, path)
     return "\n".join([marker, ""] + (rows or _render_rows([], []))) + "\n"
@@ -358,7 +359,7 @@ def main(argv):
             return 0
         if options.skeleton_methods:
             prefix, path = options.skeleton_methods
-            sys.stdout.write(render_method_skeleton(_read_texts(layout.root / path), prefix, path))
+            sys.stdout.write(render_method_skeleton(_read_sources(layout, path), prefix, path))
             return 0
         problems = check_reference(layout)
     except ReferenceFault as fault:

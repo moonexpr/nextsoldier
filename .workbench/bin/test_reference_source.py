@@ -388,6 +388,35 @@ class RustTest(unittest.TestCase):
         self.assertEqual((count.arguments, count.returns, count.description),
                          (("bots", "fn(bot, at)?"), (Return("number", "", ""),), "how many it holds."))
 
+    def test_a_first_line_gives_each_return_after_a_comma(self):
+        text = "/// engine.GroupPush(bot) -> x, y: which way its group pushes it.\nfn push(l: L) -> c_int {\n}\n"
+        push = rs.read_rust_source("b.rs", text).find_function("push")
+        self.assertEqual((push.returns, push.description),
+                         ((Return("x", "", ""), Return("y", "", "")), "which way its group pushes it."))
+
+    def test_a_first_line_whose_last_return_is_said_without_a_colon(self):
+        text = "/// clearance:Area(area) -> fits, measured as the hull stands\nfn area(l: L) -> c_int {\n}\n"
+        area = rs.read_rust_source("b.rs", text).find_function("area")
+        self.assertEqual(area.returns, (Return("fits", "", ""), Return("measured", "", "as the hull stands")))
+
+    def test_a_first_line_whose_brackets_are_open_goes_on_at_the_next(self):
+        text = ("/// engine.DriveReport(ply) -> { following (whether a path is followed), updates (how often\n"
+                "/// its follower ran) }: what a driven bot did.\n"
+                "/// It answers nil for a bot not driven.\n"
+                "/// @param ply Player The bot player.\n"
+                "fn report(l: L) -> c_int {\n}\n")
+        report = rs.read_rust_source("b.rs", text).find_function("report")
+        self.assertEqual(report.signature, "engine.DriveReport(ply)")
+        self.assertEqual(report.returns, (
+            Return("{ following (whether a path is followed), updates (how often its follower ran) }", "", ""),))
+        self.assertEqual(report.description, "what a driven bot did. It answers nil for a bot not driven.")
+        self.assertEqual(report.parameters, (Parameter("ply", "Player", "The bot player.", False),))
+
+    def test_a_call_whose_arguments_are_open_goes_on_at_the_next(self):
+        text = "/// engine.Trace(from, to [, ignore\n/// [, mask]]) -> number: the fraction.\nfn trace(l: L) -> c_int {\n}\n"
+        trace = rs.read_rust_source("b.rs", text).find_function("trace")
+        self.assertEqual((trace.arguments, trace.returns), (("from", "to", "ignore?", "mask?"), (Return("number", "", ""),)))
+
     def test_a_field_whose_function_type_takes_a_function(self):
         text = "---@class fixture.Each\n---@field Each fun(self, visit: fun(item: any): boolean, from?: number): number, boolean Walks it.\n"
         each = rs.read_lua_source("each.lua", text).find_class("fixture.Each").fields[0]
@@ -432,6 +461,31 @@ class RustTest(unittest.TestCase):
         self.assertEqual((actor.file, actor.line, actor.returns), ("native/src/nb_player/actors_bind.rs", 4, (Return("table", "", ""),)))
         self.assertEqual([p.name for p in actor.parameters], ["ply", "kind"])
         self.assertEqual((bare.description, bare.arguments, bare.file, bare.line), ("", None, "native/src/engine/binding.rs", 13))
+
+    def make_crate(self, helper):
+        holder = tempfile.TemporaryDirectory()
+        self.addCleanup(holder.cleanup)
+        root = Path(holder.name)
+        (root / "native/src/engine").mkdir(parents=True)
+        (root / "native/src/nb_player").mkdir(parents=True)
+        (root / "native/src/engine/binding.rs").write_text(RUST_BINDING)
+        (root / "native/src/nb_player/actors_bind.rs").write_text(RUST_ACTORS + helper)
+        return root
+
+    def test_a_table_holds_only_the_functions_it_registers_to_the_grammar(self):
+        root = self.make_crate("\n/// Reads the kind.\n/// @see actor\nfn kind_at(l: L) -> Kind {\n}\n")
+        contracts = rs.read_rust_table(root, "native/src/engine/binding.rs", "FUNCTIONS")
+        self.assertEqual([c.name for c in contracts], ["Look", "Pace", "Actor", "Bare"])
+        with self.assertRaises(rs.SourceFault):
+            rs.read_rust_source("a.rs", RUST_ACTORS + "\n/// @see actor\nfn kind_at(l: L) -> Kind {\n}\n")
+
+    def test_a_table_refuses_a_malformed_doc_of_a_function_it_registers(self):
+        root = self.make_crate("")
+        path = root / "native/src/nb_player/actors_bind.rs"
+        path.write_text(RUST_ACTORS.replace("/// @param kind string Which of its components.", "/// @param kind"))
+        with self.assertRaises(rs.SourceFault) as caught:
+            rs.read_rust_table(root, "native/src/engine/binding.rs", "FUNCTIONS")
+        self.assertEqual((caught.exception.file, caught.exception.line), ("native/src/nb_player/actors_bind.rs", 3))
 
 
 class ConsoleTest(unittest.TestCase):
@@ -494,6 +548,12 @@ class RefusalTest(unittest.TestCase):
     def test_a_return_without_a_type(self):
         self.refuse_lua("---@return")
 
+    def test_a_return_of_two_values_on_one_line(self):
+        self.assertIn("comma", self.refuse_lua("---@return number, string both"))
+
+    def test_a_param_whose_type_ends_in_a_comma(self):
+        self.assertIn("comma", self.refuse_lua("---@param size number, the size"))
+
     def test_a_class_without_a_name(self):
         self.refuse_lua("---@class")
 
@@ -538,6 +598,12 @@ class RefusalTest(unittest.TestCase):
     def test_a_rust_first_line_whose_return_has_no_type(self):
         self.refuse_rust("/// engine.Bad(bot) ->", 1)
 
+    def test_a_rust_first_line_with_no_return_after_its_comma(self):
+        self.refuse_rust("/// engine.Bad(bot) -> number,", 1)
+
+    def test_a_rust_first_line_whose_brackets_never_close(self):
+        self.refuse_rust("/// engine.Bad(bot) -> { following (whether\n/// a path is followed.\n/// @param bot NextBot The bot.", 1)
+
     def test_a_macro_doc_string_whose_return_has_no_type(self):
         with self.assertRaises(rs.SourceFault) as caught:
             rs.read_rust_source("native/src/bad.rs", "body_value!(\n    bad,\n    \"body:Bad() ->\"\n);\n")
@@ -546,21 +612,46 @@ class RefusalTest(unittest.TestCase):
 
 class LegacyViewTest(unittest.TestCase):
     def test_a_modules_exports_are_its_public_globals_and_its_members_are_allowed(self):
-        exports = rs.read_module_exports(LUA_DOORS)
+        exports = rs.read_module_exports("lua/fixture/doors.lua", LUA_DOORS)
         self.assertEqual(exports.module, "fixture.doors")
         self.assertIn("IsFloor", exports.required)
         self.assertNotIn("_Hidden", exports.required | exports.allowed)
         self.assertEqual(exports.allowed, frozenset({"Battery.Level", "Battery.FULL", "t.Inner", "WaitForDoor.Update"}))
 
     def test_a_prefixes_exports_are_its_members_at_column_zero(self):
-        exports = rs.read_method_exports([LUA_ENTITY, LUA_DOORS], "ENT")
+        sources = [("lua/entities/fixture/shared.lua", LUA_ENTITY), ("lua/fixture/doors.lua", LUA_DOORS)]
+        exports = rs.read_method_exports(sources, "ENT")
         self.assertEqual(exports.required, frozenset({"ENT.Base", "ENT.Behavior", "ENT.Hop"}))
 
     def test_a_rust_tables_exports_are_its_names(self):
-        self.assertEqual(rs.read_rust_exports(RUST_BINDING, "FUNCTIONS").required, frozenset({"Look", "Pace", "Actor", "Bare"}))
+        exports = rs.read_rust_exports("native/src/engine/binding.rs", RUST_BINDING, "FUNCTIONS")
+        self.assertEqual(exports.required, frozenset({"Look", "Pace", "Actor", "Bare"}))
 
     def test_the_console_exports_are_the_literal_names(self):
-        self.assertEqual(len(rs.read_console_exports([LUA_CONSOLE]).required), 8)
+        self.assertEqual(len(rs.read_console_exports([("lua/fixture/console.lua", LUA_CONSOLE)]).required), 8)
+
+    def refuse_view(self, read, line):
+        with self.assertRaises(rs.SourceFault) as caught:
+            read()
+        self.assertEqual((caught.exception.file, caught.exception.line), ("lua/fixture/bad.lua", line))
+        self.assertTrue(str(caught.exception).startswith("lua/fixture/bad.lua:%d: " % line), str(caught.exception))
+
+    def test_a_module_view_refuses_a_tag_by_its_file_and_line(self):
+        text = 'module ("fixture.bad")\n--- Bad.\n---@see x\nfunction Bad () end\n'
+        self.refuse_view(lambda: rs.read_module_exports("lua/fixture/bad.lua", text), 3)
+
+    def test_a_method_view_refuses_a_tag_by_the_file_of_its_folder_and_its_line(self):
+        sources = [("lua/fixture/good.lua", LUA_ENTITY), ("lua/fixture/bad.lua", "---@param\nfunction ENT:Bad (a) end\n")]
+        self.refuse_view(lambda: rs.read_method_exports(sources, "ENT"), 1)
+
+    def test_a_console_view_refuses_a_tag_by_its_file_and_line(self):
+        sources = [("lua/fixture/bad.lua", "local COMMANDS = {}\n---@return\nfunction COMMANDS.nb2_bad () end\n")]
+        self.refuse_view(lambda: rs.read_console_exports(sources), 2)
+
+    def test_a_rust_view_names_its_file_when_the_table_is_missing(self):
+        with self.assertRaises(rs.ReferenceFault) as caught:
+            rs.read_rust_exports("native/src/engine/binding.rs", RUST_BINDING, "ABSENT")
+        self.assertIn("native/src/engine/binding.rs", str(caught.exception))
 
 
 if __name__ == "__main__":

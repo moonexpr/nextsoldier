@@ -129,31 +129,31 @@ Prose with `Install` in it is not an entry.
 
 class ExtractTest(unittest.TestCase):
     def test_module_globals_are_what_follows_the_module_line(self):
-        exports = rc.read_module_exports(LUA_MODULE)
+        exports = rc.read_module_exports("lua/fixture/host.lua", LUA_MODULE)
         self.assertEqual(exports.module, "fixture.host")
         self.assertEqual(exports.required, frozenset({"NEXTBOT", "LOW", "HIGH", "Install", "IsSpent", "IsFresh", "Alone", "Long", "After"}))
 
     def test_module_members_are_allowed_not_required(self):
-        exports = rc.read_module_exports(LUA_MODULE)
+        exports = rc.read_module_exports("lua/fixture/host.lua", LUA_MODULE)
         self.assertEqual(exports.allowed, frozenset({"Cmd.With", "Cmd.ZERO", "t.Inner"}))
 
     def test_a_file_without_a_module_line_is_no_module(self):
-        self.assertIsNone(rc.read_module_exports("local x = 1\n"))
+        self.assertIsNone(rc.read_module_exports("lua/fixture/host.lua", "local x = 1\n"))
 
     def test_methods_of_a_prefix(self):
-        exports = rc.read_method_exports([LUA_ENTITY], "ENT")
+        exports = rc.read_method_exports([("lua/fixture/shared.lua", LUA_ENTITY)], "ENT")
         self.assertEqual(exports.required, frozenset({"ENT.Base", "ENT.Behavior", "ENT.Initialize", "ENT.Low", "ENT.High"}))
 
     def test_rust_table_names_one_table_only(self):
-        exports = rc.read_rust_exports(RUST_TABLE, "FUNCTIONS")
+        exports = rc.read_rust_exports("native/src/binding.rs", RUST_TABLE, "FUNCTIONS")
         self.assertEqual(exports.required, frozenset({"Pace", "SetCullByPVS", "Probe"}))
 
     def test_rust_table_missing_is_refused(self):
         with self.assertRaises(rc.ReferenceFault):
-            rc.read_rust_exports(RUST_TABLE, "ABSENT")
+            rc.read_rust_exports("native/src/binding.rs", RUST_TABLE, "ABSENT")
 
     def test_console_names_are_the_literal_ones(self):
-        exports = rc.read_console_exports([LUA_CONSOLE])
+        exports = rc.read_console_exports([("lua/fixture/console.lua", LUA_CONSOLE)])
         self.assertEqual(exports.required, frozenset({"nb2_walker_add", "nb2_debug", "nb2_view", "nb2_debug_select", "nb2_select",
                        "nb2_walker_follow_engine"}))
 
@@ -252,6 +252,19 @@ class CheckTest(unittest.TestCase):
             "docs/reference/host.md: section says fixture.hosts but lua/fixture/host.lua is module fixture.host",
             rendered,
         )
+
+    def test_a_tag_the_reader_refuses_is_named_by_its_file_and_line(self):
+        layout = self.make_tree(PAGE.replace("| Plain cell |", "| `HIGH` |") + """
+<!-- reference: methods ENT lua/fixture/entity -->
+
+### `ENT:Hop (p)`
+""")
+        (layout.root / "lua/fixture/entity").mkdir()
+        (layout.root / "lua/fixture/entity/init.lua").write_text("function ENT:Hop (p) end\n")
+        (layout.root / "lua/fixture/entity/shared.lua").write_text("ENT.Base = 1\n--- Bad.\n---@see x\nfunction ENT:Bad () end\n")
+        with self.assertRaises(rc.ReferenceFault) as caught:
+            rc.check_reference(layout)
+        self.assertTrue(str(caught.exception).startswith("lua/fixture/entity/shared.lua:3: "), str(caught.exception))
 
     def test_a_skeleton_lists_each_export_with_its_comment(self):
         skeleton = rc.render_module_skeleton(LUA_MODULE, "lua/fixture/host.lua")
