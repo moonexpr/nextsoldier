@@ -103,7 +103,7 @@ ENTRY_NAME = re.compile(r"^([A-Za-z_]\w*)(?:[.:]([A-Za-z_]\w*))?")
 RECEIVER = re.compile(r"^([\w.]+):")
 METHOD_CALL = re.compile(r"([A-Za-z_][\w.]*)\s*:\s*[A-Za-z_]\w*\s*\(")
 TYPE_STRING = re.compile(r'"[^"]*"|\'[^\']*\'')
-TYPE_LABEL = re.compile(r"([(,{]\s*)(?:\.\.\.|[A-Za-z_]\w*)\??\s*:(?!:)")
+TYPE_LABEL = re.compile(r"((?:[(,{]|\):)\s*)(?:\.\.\.|[A-Za-z_]\w*)\??\s*:(?!:)")  # a parameter's, a field's, a return's
 TYPE_NAME = re.compile(r"[A-Za-z_][\w.]*")
 
 PRIMITIVES = frozenset({
@@ -576,7 +576,8 @@ def _check_fills(section, read):
 
 
 def _list_type_names(type_):
-    """The names a type is made of: what a function type's or a table's labels name left out."""
+    """The names a type is made of: what a function type's labels (its parameters' and its returns') or a
+    table's name left out."""
     text = TYPE_LABEL.sub(r"\1", TYPE_STRING.sub(" ", type_))
     return [name for name in TYPE_NAME.findall(text) if name != "fun"]
 

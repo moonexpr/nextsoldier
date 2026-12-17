@@ -50,6 +50,19 @@ class Entry(unittest.TestCase):
         self.assertEqual(rr.render_entry(SPLIT), (
             "Splits it.\n\n**Returns**\n\n- `low`, number: The lower.\n- `high`, number\n"))
 
+    def test_parameters_none_describes_are_a_table_of_names_and_types(self):
+        team = Contract("fix.Host.TeamOf", Kind.METHOD, "lua/fix/host.lua", 4, description="The team `ent` fights for.",
+                        owner="fix.Host", receiver=True, arguments=("ent",),
+                        parameters=(Parameter("ent", "Entity", "", False),), returns=(Return("number", "team", ""),))
+        self.assertEqual(rr.render_entry(team), (
+            "The team `ent` fights for.\n\n| Parameter | Type |\n|---|---|\n| `ent` | Entity |\n\n"
+            "**Returns** `team`, number\n"))
+
+    def test_a_return_shows_its_alternatives_as_a_parameter_does(self):
+        clearance = Contract("fix.Host.PathClearance", Kind.METHOD, "lua/fix/host.lua", 4, description="Its clearance.",
+                             owner="fix.Host", receiver=True, arguments=(), returns=(Return("userdata|nil", "clearance", ""),))
+        self.assertEqual(rr.render_entry(clearance), "Its clearance.\n\n**Returns** `clearance`, userdata or nil\n")
+
     def test_a_contract_with_no_annotation_renders_nothing(self):
         self.assertEqual(rr.render_entry(Contract("fix.doors.Bare", Kind.FUNCTION, "f", 1, arguments=())), "")
 

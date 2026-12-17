@@ -8,7 +8,8 @@
 #   constant or field  `---` above the assignment; the assignments that follow it without a blank
 #                      line share its description; the value is the literal, `---@type` otherwise
 #   ENT or BOT member  as a function, its owner the table it is defined on
-#   port               `---@class name` and a `---@field Name fun(...)` each, above `X = Port.New (...)`
+#   port               `---@class name` and a `---@field Name fun(...)` each, above `X = Port.New (...)`;
+#                      a return may be named as LuaLS names one, `fun(self): stepHeight: number`
 #   returned object    `---@class name` above `local X = {}`, a `---` block above each method
 #   action             `---@class name` above `X = Action.Extend ("X"[, "Base"])`
 #   Rust function      `///` whose first line is the Lua call (`engine.Look(bot, config)`), optionally
@@ -70,6 +71,7 @@ PLAIN_COMMENT = re.compile(r"^\s*--")
 TAG = re.compile(r"^@(\w*)\s*(.*)$")
 IDENTIFIER = re.compile(r"^[A-Za-z_]\w*$")
 CLASS_TAG = re.compile(r"^([A-Za-z_][\w.]*)\s*(:\s*(\S.*)?)?$")
+NAMED_RETURN = re.compile(r"^([A-Za-z_]\w*)\s*:\s*(\S.*)$")
 TYPED_NAME = re.compile(r"^(\.\.\.|[A-Za-z_]\w*)(\?)?\s*(?::\s*(\S.*))?$")
 NUMBER = re.compile(r"^-?(?:0[xX][0-9a-fA-F]+|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)$")
 STRING = r'"(?:[^"\\\n]|\\.)*"|\'(?:[^\'\\\n]|\\.)*\''
@@ -371,7 +373,7 @@ def _take_type(text):
                 raise _Malformed("a type closes a bracket it never opened: %s" % text)
         elif char.isspace() and depth == 0:
             after = len(text) - len(text[index:].lstrip())
-            returning = text[index - 2:index] == "):" or (text[index - 1] == "," and "):" in text[:index])
+            returning = text[index - 2:index] == "):" or (text[index - 1] in ",:" and "):" in text[:index])
             if returning or text[index - 1] == "|" or text[after] == "|":
                 index = after + (text[after] == "|")
                 continue
@@ -438,8 +440,14 @@ def _parse_function_type(text):
     returned = text[end + 1:].strip()
     returns = ()
     if returned.startswith(":"):
-        returns = tuple(Return(part, "", "") for part in _split_list(returned[1:]))
+        returns = tuple(_parse_function_return(part) for part in _split_list(returned[1:]))
     return receiver, parameters, returns
+
+
+def _parse_function_return(text):
+    """One of a function type's returns, `type` or LuaLS's named `name: type`, as a Return."""
+    named = NAMED_RETURN.match(text.strip())
+    return Return(named.group(2), named.group(1), "") if named else Return(text.strip(), "", "")
 
 
 # Annotation blocks.

@@ -423,6 +423,13 @@ class RustTest(unittest.TestCase):
         self.assertEqual(each.parameters, (Parameter("visit", "fun(item: any): boolean", "", False), Parameter("from", "number", "", True)))
         self.assertEqual((each.returns, each.description), ((Return("number", "", ""), Return("boolean", "", "")), "Walks it."))
 
+    def test_a_field_whose_function_type_names_its_returns(self):
+        text = "---@class fixture.Host\n---@field Movement fun(self): stepHeight: number, jumpHeight: number|nil How it steps.\n"
+        movement = rs.read_lua_source("host.lua", text).find_class("fixture.Host").fields[0]
+        self.assertEqual(movement.returns, (Return("number", "stepHeight", ""), Return("number|nil", "jumpHeight", "")))
+        self.assertEqual((movement.type, movement.description),
+                         ("fun(self): stepHeight: number, jumpHeight: number|nil", "How it steps."))
+
     def test_a_doc_that_begins_with_no_call_has_no_arguments(self):
         config = rs.read_rust_source("b.rs", RUST_BINDING).find_function("config_at")
         self.assertEqual((config.name, config.arguments, config.description), ("config_at", None, "Reads a config off the stack, which is no Lua call."))

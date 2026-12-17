@@ -4,7 +4,8 @@
 # names qualified as a page shows them (`nextbot2.world.doors.BlockedTeam`, `ENT.Hop`).
 #
 #   render_entry   what an `entry` marker becomes: the description, a table headed
-#                  `Parameter | Type` (the shape reference_site.py reads types from), the returns
+#                  `Parameter | Type` (the shape reference_site.py reads types from; its third column,
+#                  what each is, only where one is described), the returns
 #   render_rest    what a `rest` marker becomes: every function the page placed no entry for, each
 #                  under a heading of its own, then one table headed `Name` of the values
 #
@@ -43,15 +44,19 @@ def render_type(type_, optional=False):
 
 
 def _render_parameters(parameters):
-    rows = ["| Parameter | Type | |", "|---|---|---|"]
+    """A table of the parameters; the column of what each is left out where none is described (a port
+    method's, whose function type can name and type a parameter but say nothing of it)."""
+    described = any(parameter.description for parameter in parameters)
+    rows = ["| Parameter | Type | |", "|---|---|---|"] if described else ["| Parameter | Type |", "|---|---|"]
     for parameter in parameters:
-        rows.append(_render_row(("`%s`" % parameter.name, render_type(parameter.type, parameter.optional),
-                                 _escape_cell(parameter.description))))
+        cells = ("`%s`" % parameter.name, render_type(parameter.type, parameter.optional))
+        rows.append(_render_row(cells + (_escape_cell(parameter.description),) if described else cells))
     return "\n".join(rows) + "\n"
 
 
 def _render_return(returned):
-    said = ("`%s`, %s" % (returned.name, returned.type)) if returned.name else returned.type
+    kind = render_type(returned.type)
+    said = ("`%s`, %s" % (returned.name, kind)) if returned.name else kind
     return "%s: %s" % (said, returned.description) if returned.description else said
 
 
