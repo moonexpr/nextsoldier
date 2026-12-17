@@ -142,7 +142,9 @@ passes, and the live map (§4).
    there was none of those to fold. A bot player is briefed as itself (`BriefPathCost`, its
    base's `GetPricedAnnotations`). The marks' `AVOID` stays the war's own. Navsearch stays for the
    whole-mesh analyses (lanes, setup gates, rooms), which read `ClosedFor`, not annotations.
-4. **nb2_debug** draws live annotations, their radius, kind and whom they bind.
+4. **nb2_debug** draws live annotations, their radius, kind and whom they bind. Built as the
+   `NOTES` layer: `nextbot2.debug.model`'s `Annotations` decides what is drawn of the selected
+   bot (the notes near it and the areas they brief it), and the view draws it.
 
 ## 4. The dev map
 

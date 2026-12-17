@@ -9,7 +9,7 @@
 -- context menu (C, right-click a bot) is cl_menu.lua.
 --
 --   nb2_debug_select [index]          the bot named, else under the crosshair
---   nb2_debug [LAYER...|ALL|OFF] PATH COST BEHAVIOR LOOK_AT VISION NAV MARKS
+--   nb2_debug [LAYER...|ALL|OFF] PATH COST BEHAVIOR LOOK_AT VISION NAV NOTES MARKS
 --   nb2_debug_filter [token...]  by class or index
 --   nb2_behavior_print [index]   its action stack to your console
 --   nb2_dump                     the selected bot's last search, as JSON
@@ -30,7 +30,7 @@ local NW, SW = 0, 3 -- CNavArea::GetCorner's NavCornerType, first and last
 local COST_AREAS = 300
 
 -- The layers this port draws (the model's AIWAR is wetsands').
-local LAYERS = { Debug.PATH, Debug.COST, Debug.BEHAVIOR, Debug.LOOK_AT, Debug.VISION, Debug.NAV, Debug.MARKS }
+local LAYERS = { Debug.PATH, Debug.COST, Debug.BEHAVIOR, Debug.LOOK_AT, Debug.VISION, Debug.NAV, Debug.NOTES, Debug.MARKS }
 -- The bodies near a bot its VISION shows, at most.
 local MAX_SIGHTINGS = 24
 
@@ -299,6 +299,44 @@ function Controller:SendNav(ply, sub)
 	Send("nav", { areas = areas }, ply)
 end
 
+-- The map's annotator where it has one: the layer draws what is there and makes none
+-- (nav_notes.Annotator would).
+local function MapAnnotator()
+	local annotator = ents.FindByClass("info_annotator")[1]
+	if IsValid(annotator) then return annotator end
+	return nil
+end
+
+local function AreaCenter(id)
+	local area = navmesh.GetNavAreaByID(id)
+	if IsValid(area) then return area:GetCenter() end
+	return nil
+end
+
+-- The selected bot's NOTES: what the model decides of the annotations near it (nothing with no
+-- annotator), its briefed areas sent with their corners to outline.
+function Controller:SendNotes(ply, sub)
+	local ent = sub.selected
+	local drawn = Debug.Annotations(MapAnnotator(), ent, ent:GetPos(), Debug.NOTES_RADIUS, AreaCenter, CurTime())
+	local notes, areas = {}, {}
+	if drawn then
+		for i, note in ipairs(drawn.notes) do
+			-- a note's pos may be a plain { x, y, z }; the view draws at a Vector
+			note.pos = Vector(note.pos.x, note.pos.y or 0, note.pos.z or 0)
+			notes[i] = note
+		end
+		for _, area in ipairs(drawn.areas) do
+			areas[#areas + 1] = {
+				id = area.id,
+				brief = area.brief,
+				factor = area.factor,
+				corners = Corners(navmesh.GetNavAreaByID(area.id)),
+			}
+		end
+	end
+	Send("notes", { index = ent:EntIndex(), notes = notes, areas = areas }, ply)
+end
+
 -------------------------------------------------------------------------------
 -- The tick and the hooks
 
@@ -318,6 +356,7 @@ function Controller:Tick(now)
 		if sub:Shows(Debug.VISION) then self:SendVision(ply, sub, now) end
 		if sub:Shows(Debug.LOOK_AT) then self:SendLookAt(ply, sub) end
 		if sendNav and sub:Shows(Debug.NAV) and IsValid(sub.selected) then self:SendNav(ply, sub) end
+		if sendNav and sub:Shows(Debug.NOTES) and IsValid(sub.selected) then self:SendNotes(ply, sub) end
 	end
 end
 
@@ -425,8 +464,8 @@ COMMANDS.nb2_debug = function(self, ply, sub, args)
 		Tell(ply, string.format("nb2_debug: invalid layer '%s' (%s, ALL or OFF)", token, table.concat(LAYERS, ", ")))
 	end
 	Tell(ply, "nb2_debug: " .. Debug.DescribeLayers(sub.layers))
-	if (sub:Shows(Debug.COST) or sub:Shows(Debug.NAV)) and sub.selected == nil then
-		Tell(ply, "nb2_debug: COST and NAV draw the selected bot only; aim at one and run nb2_debug_select")
+	if (sub:Shows(Debug.COST) or sub:Shows(Debug.NAV) or sub:Shows(Debug.NOTES)) and sub.selected == nil then
+		Tell(ply, "nb2_debug: COST, NAV and NOTES draw the selected bot only; aim at one and run nb2_debug_select")
 	end
 	self:Changed(ply, sub)
 end

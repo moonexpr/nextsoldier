@@ -3,7 +3,9 @@
 -- draws what the controller (sv.lua) sends for nb2_debug's layers.
 -- Lines and areas in the world after the translucent renderables: PATH (each
 -- leg in its move's colour, the goal a sphere, green if reached), COST (the
--- selected bot's explored areas by cost), NAV (the areas near it), MARKS
+-- selected bot's explored areas by cost), NAV (the areas near it), NOTES (the
+-- annotations near it, each a sphere of its radius in its kind's colour, dim where it binds
+-- another bot, and the areas they brief it outlined by why: the model's Annotations), MARKS
 -- (where something stepped in on it) and the selection's ring. Then in
 -- HUDPaint one box per bot above its head with every layer's lines for it
 -- (BEHAVIOR: its action stack and recent changes), laid out so none covers
@@ -23,6 +25,9 @@ local COST_LIFT, NAV_LIFT = Vector(0, 0, 2), Vector(0, 0, 3)
 local COST_FILL_ALPHA = 60
 local COST_TEXT_DISTANCE = 400
 local NAV_COLOR = Color(220, 220, 220)
+local NOTES_LIFT, NOTE_LABEL_LIFT = Vector(0, 0, 4), Vector(0, 0, 24)
+local NOTE_UNBOUND_ALPHA = 70
+local NOTE_SPHERE_DETAIL = 12
 local GOAL_RADIUS = 12
 local GOAL_REACHED_COLOR, GOAL_SHORT_COLOR = Color(90, 230, 120), Color(255, 60, 60)
 local NODE_TICK = Vector(0, 0, 8)
@@ -57,6 +62,8 @@ local view = {
 	behaviorReceived = -math.huge,
 	nav = {},
 	navReceived = -math.huge,
+	notes = { notes = {}, areas = {} }, -- the selected bot's, as the model decided
+	notesReceived = -math.huge,
 	vision = {}, -- each bot's sight, as last sent
 	visionReceived = -math.huge,
 	lookAt = {}, -- each bot's attention, as last sent
@@ -87,6 +94,7 @@ Listen("state", function(fields)
 	view.selected = fields.selected
 	-- the server resends what the new view needs
 	view.paths, view.cost, view.behavior, view.nav, view.vision, view.lookAt = {}, nil, {}, {}, {}, {}
+	view.notes = { notes = {}, areas = {} }
 	-- the context menu (cl_menu.lua) checks the layers on and the bot selected
 	hook.Run("NextBot2DebugState", layers, fields.selected)
 end)
@@ -127,6 +135,21 @@ Listen("nav", function(fields)
 	view.nav, view.navReceived = nav, CurTime()
 end)
 
+Listen("notes", function(fields)
+	local notes, areas = {}, {}
+	for i, note in ipairs(fields.notes) do
+		local alpha = note.binds and 255 or NOTE_UNBOUND_ALPHA
+		local color = ToColor(Debug.NOTE_COLORS[note.kind], alpha)
+		notes[i] = { pos = note.pos, radius = note.radius, color = color, label = Debug.NoteLabel(note) }
+	end
+	for i, area in ipairs(fields.areas) do
+		local corners = Lifted(area.corners, NOTES_LIFT)
+		local color = ToColor(Debug.BRIEF_COLORS[area.brief])
+		areas[i] = { corners = corners, center = Center(corners), color = color, label = Debug.BriefLabel(area) }
+	end
+	view.notes, view.notesReceived = { notes = notes, areas = areas }, CurTime()
+end)
+
 Listen("vision", function(fields)
 	view.vision, view.visionReceived = fields.npcs, CurTime()
 end)
@@ -140,7 +163,7 @@ Listen("npc_removed", function(fields)
 	view.paths[index], view.behavior[index] = nil, nil
 	if view.cost and view.cost.index == index then view.cost = nil end
 	if view.selected == index then
-		view.selected, view.nav = NO_SELECTION, {}
+		view.selected, view.nav, view.notes = NO_SELECTION, {}, { notes = {}, areas = {} }
 		hook.Run("NextBot2DebugState", view.layers, view.selected)
 	end
 end)
@@ -181,6 +204,13 @@ end
 
 local function DrawNav(nav)
 	for _, area in ipairs(nav) do Outline(area.corners, NAV_COLOR) end
+end
+
+local function DrawNotes(notes)
+	for _, note in ipairs(notes.notes) do
+		render.DrawWireframeSphere(note.pos, note.radius, NOTE_SPHERE_DETAIL, NOTE_SPHERE_DETAIL, note.color, false)
+	end
+	for _, area in ipairs(notes.areas) do Outline(area.corners, area.color) end
 end
 
 local function MarkColor(alpha)
@@ -299,6 +329,7 @@ hook.Add("PostDrawTranslucentRenderables", "nextbot2.debug", function(_, skybox)
 	if skybox then return end
 	if view.layers[Debug.COST] and view.cost then DrawCost(view.cost) end
 	if view.layers[Debug.NAV] and Live(view.navReceived) then DrawNav(view.nav) end
+	if view.layers[Debug.NOTES] and Live(view.notesReceived) then DrawNotes(view.notes) end
 	if view.layers[Debug.MARKS] then DrawMarks(CurTime()) end
 	if view.layers[Debug.PATH] then
 		for _, path in pairs(view.paths) do DrawPath(path) end
@@ -453,6 +484,10 @@ local function DrawLabels()
 	end
 	if view.layers[Debug.NAV] and Live(view.navReceived) then
 		for _, area in ipairs(view.nav) do Label(area.center, area.label, NAV_COLOR) end
+	end
+	if view.layers[Debug.NOTES] and Live(view.notesReceived) then
+		for _, note in ipairs(view.notes.notes) do Label(note.pos + NOTE_LABEL_LIFT, note.label, note.color) end
+		for _, area in ipairs(view.notes.areas) do Label(area.center, area.label, area.color) end
 	end
 	if view.layers[Debug.MARKS] then
 		for _, mark in ipairs(view.marks) do

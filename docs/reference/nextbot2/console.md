@@ -35,7 +35,7 @@ Each superadmin has their own subscription: what they draw is sent to them alone
 | Name | What |
 |---|---|
 | `nb2_debug_select [index]` | Selects the bot named, else the one under the crosshair |
-| `nb2_debug [LAYER...\|ALL\|OFF]` | Toggles overlay layers: `PATH`, `COST`, `BEHAVIOR`, `LOOK_AT`, `VISION`, `NAV`, `MARKS`. A prefix of a layer's name is enough; no argument turns all off |
+| `nb2_debug [LAYER...\|ALL\|OFF]` | Toggles overlay layers: `PATH`, `COST`, `BEHAVIOR`, `LOOK_AT`, `VISION`, `NAV`, `NOTES`, `MARKS` (`COST`, `NAV`, `NOTES` and `MARKS` draw the selected bot alone). A prefix of a layer's name is enough; no argument turns all off |
 | `nb2_debug_filter [token...]` | Limits the overlays to bots by class or entity index; no argument clears the filter |
 | `nb2_behavior_print [index]` | Prints a bot's action stack to your console |
 | `nb2_dump` | Writes the selected bot's last path search as JSON |
