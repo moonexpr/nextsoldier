@@ -441,6 +441,22 @@ class RustTest(unittest.TestCase):
             ("Look", "look_config", 6), ("Pace", "pace", 7), ("Actor", "crate::nb_player::actors_bind::actor", 9), ("Bare", "bare", 13),
         ])
 
+    def test_a_tables_row_keeps_the_cfg_it_is_registered_under(self):
+        text = ('const FUNCTIONS: &[(&CStr, CFunction)] = &[\n    (c"Look", look),\n    #[cfg(feature = "probe")]\n'
+                '    (c"Probe", probe),\n    #[cfg(feature = "probe")]\n    (\n        c"ProbeMore",\n'
+                '        crate::debug::more,\n    ),\n    (c"After", after),\n];\n')
+        registrations = rs.read_rust_registrations("b.rs", text, "FUNCTIONS")
+        self.assertEqual([(r.name, r.condition) for r in registrations], [
+            ("Look", ""), ("Probe", 'feature = "probe"'), ("ProbeMore", 'feature = "probe"'), ("After", "")])
+        holder = tempfile.TemporaryDirectory()
+        self.addCleanup(holder.cleanup)
+        root = Path(holder.name)
+        (root / "native/src").mkdir(parents=True)
+        (root / "native/src/b.rs").write_text(text)
+        (root / "native/src/debug.rs").write_text("fn more() {}\n")
+        contracts = rs.read_rust_table(root, "native/src/b.rs", "FUNCTIONS")
+        self.assertEqual([c.condition for c in contracts], ["", 'feature = "probe"', 'feature = "probe"', ""])
+
     def test_a_missing_table_is_refused(self):
         with self.assertRaises(rs.ReferenceFault):
             rs.read_rust_registrations("b.rs", RUST_BINDING, "ABSENT")
@@ -735,6 +751,59 @@ const OTHER: &[(&CStr, CFunction)] = &[
 ];
 '''
 
+RUST_BUTTON_LOOP = '''\
+/// engine.Press<X>Button(ply[, seconds]): presses one.
+unsafe extern "C-unwind" fn press_bound<const I: usize>(l: L) -> c_int {
+    0
+}
+
+pub unsafe fn open(l: L) {
+    set_function(l, c"Look", look);
+    let bound = crate::nb_player::input::BOUND_BUTTONS
+        .iter()
+        .zip(BUTTON_FUNCTIONS);
+    for (button, (press, release)) in bound {
+        set_function(l, &button.press_name(), press);
+        set_function(l, &button.release_name(), release);
+    }
+}
+'''
+
+RUST_BUTTON_TABLE = '''\
+pub struct Button {
+    pub name: &'static str,
+    pub press: usize,
+}
+
+const FIRE: Button = button("Fire", 0);
+pub const ALT_FIRE: Button = button("AltFire", 2);
+const USE: Button = button("Use", 6);
+
+pub const BUTTONS_PRESSED: [Button; 2] = [FIRE, USE];
+
+pub const BOUND_BUTTONS: [Button; 2] = [
+    FIRE, ALT_FIRE,
+];
+
+const fn button(name: &'static str, press: usize) -> Button {
+    Button { name, press }
+}
+
+impl Button {
+    pub fn press_name(&self) -> CString {
+        lua_name("Press", self.name)
+    }
+
+    pub fn release_name(&self) -> CString {
+        lua_name("Release", self.name)
+    }
+}
+
+fn lua_name(verb: &str, name: &str) -> CString {
+    CString::new(format!("{verb}{name}Button")).unwrap_or_default()
+}
+'''
+
 RUST_HANDLES = '''\
 impl Native for Vision {
     const NAME: &'static CStr = c"CLuaVision";
@@ -791,6 +860,40 @@ class SectionKindReaderTest(unittest.TestCase):
         names = [c.name for c in rs.read_rust_registered(root, "native/src")]
         self.assertEqual(names[0], "TacticalMonitor")
         self.assertEqual(names[-1], "Other")
+
+    def test_names_registered_in_a_loop_are_read_from_the_table_it_walks(self):
+        root = self.make_root({"native/src/engine/binding.rs": RUST_BUTTON_LOOP, "native/src/nb_player/input.rs": RUST_BUTTON_TABLE})
+        found = rs.read_rust_registered(root, "native/src/engine/binding.rs")
+        self.assertEqual([c.name for c in found], [
+            "Look", "PressFireButton", "ReleaseFireButton", "PressAltFireButton", "ReleaseAltFireButton"])
+        press = found[1]
+        self.assertEqual((press.kind, press.visibility, press.file, press.line), (Kind.FUNCTION, Visibility.PUBLIC,
+                                                                                  "native/src/engine/binding.rs", 12))
+        self.assertEqual((found[2].line, found[3].line), (13, 12))
+
+    def test_a_loop_over_the_table_itself_is_read_as_one_bound_by_a_let(self):
+        direct = RUST_BUTTON_LOOP.replace(
+            "    let bound = crate::nb_player::input::BOUND_BUTTONS\n        .iter()\n        .zip(BUTTON_FUNCTIONS);\n"
+            "    for (button, (press, release)) in bound {",
+            "    for (button, (press, release)) in crate::nb_player::input::BOUND_BUTTONS.iter().zip(BUTTON_FUNCTIONS) {")
+        root = self.make_root({"native/src/engine/binding.rs": direct, "native/src/nb_player/input.rs": RUST_BUTTON_TABLE})
+        self.assertEqual([c.name for c in rs.read_rust_registered(root, "native/src/engine/binding.rs")][1:3],
+                         ["PressFireButton", "ReleaseFireButton"])
+
+    def test_a_loop_name_whose_method_cannot_be_read_is_refused_at_its_line(self):
+        unread = RUST_BUTTON_TABLE.replace('lua_name("Press", self.name)', "make(self)")
+        root = self.make_root({"native/src/engine/binding.rs": RUST_BUTTON_LOOP, "native/src/nb_player/input.rs": unread})
+        with self.assertRaises(rs.SourceFault) as raised:
+            rs.read_rust_registered(root, "native/src/engine/binding.rs")
+        self.assertEqual((raised.exception.file, raised.exception.line), ("native/src/engine/binding.rs", 12))
+        self.assertIn("press_name", str(raised.exception))
+
+    def test_a_loop_name_outside_any_loop_is_refused(self):
+        stray = 'pub unsafe fn open(l: L) {\n    set_function(l, &button.press_name(), press);\n}\n'
+        root = self.make_root({"native/src/engine/binding.rs": stray})
+        with self.assertRaises(rs.SourceFault) as raised:
+            rs.read_rust_registered(root, "native/src/engine/binding.rs")
+        self.assertEqual(raised.exception.line, 2)
 
     def test_a_handles_methods_are_its_table_joined_to_their_docs(self):
         root = self.make_root({"native/src/actor.rs": RUST_HANDLES})

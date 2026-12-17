@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The reference's command line: the annotation block to paste, the file-to-page table, a page as the build fills it."""
+"""The reference's command line: the annotation block to paste, the file-to-page table, a page as the build fills it, the names a Rust file registers."""
 # It reads the source through reference_source.py and fills pages as the MkDocs hook does
 # (reference_site.py's fill_page), so what it prints is what the build makes. It writes nothing.
 #
@@ -8,6 +8,12 @@
 #                                      annotated kept, every parameter and return not yet typed `any`
 #   reference_tool.py --owners         each source file a section reads, with the pages it feeds
 #   reference_tool.py --preview PAGE   a page of docs/reference with its fill markers filled
+#   reference_tool.py --names PATH [TABLE]
+#                                      the Lua names a Rust file registers, `kind name` a line: a
+#                                      table's rows with TABLE, else those registered one by one
+#                                      (read_rust_registered), a row under a `#[cfg(...)]` followed
+#                                      by it as written; what native/'s cargo test compares
+#                                      with the tables the binary registers from
 import argparse
 import sys
 from dataclasses import dataclass
@@ -16,9 +22,9 @@ from typing import Dict, List, Tuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import reference_site  # noqa: E402
-from reference_source import Contract, ReferenceFault  # noqa: E402
+from reference_source import Contract, ReferenceFault, read_rust_registered, read_rust_table  # noqa: E402
 
-__all__ = ["Reference", "main", "render_stub"]
+__all__ = ["Reference", "main", "render_names", "render_stub"]
 
 
 @dataclass(frozen=True)
@@ -113,6 +119,17 @@ def render_stub(contract: Contract) -> str:
     return "\n".join(["--- %s" % contract.description] + ["---@%s %s" % tag for tag in tags]) + "\n"
 
 
+def render_names(root, path, table=None):
+    """The names a Rust file registers, `kind name` a line, in the order it registers them."""
+    if table is None:
+        contracts = read_rust_registered(root, path)
+    else:
+        contracts = read_rust_table(root, path, table)
+    return "".join("%s %s%s\n" % (contract.kind.value, contract.name,
+                                   " cfg(%s)" % contract.condition if contract.condition else "")
+                   for contract in contracts)
+
+
 def main(argv):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[2])
@@ -120,7 +137,10 @@ def main(argv):
     action.add_argument("--stub", metavar="NAME")
     action.add_argument("--owners", action="store_true")
     action.add_argument("--preview", metavar="PAGE")
+    action.add_argument("--names", nargs="+", metavar=("PATH", "TABLE"))
     options = parser.parse_args(argv)
+    if options.names and len(options.names) > 2:
+        parser.error("--names takes a PATH and at most one TABLE")
     reference = Reference(options.root)
     try:
         if options.stub:
@@ -133,6 +153,8 @@ def main(argv):
                 else:
                     print("%s:%d" % (contract.file, contract.line), file=sys.stderr)
                 sys.stdout.write(render_stub(contract))
+        elif options.names:
+            sys.stdout.write(render_names(options.root, *options.names))
         elif options.owners:
             for file, pages in reference.map_owners().items():
                 print("%s: %s" % (file, ", ".join(pages)))

@@ -23,7 +23,12 @@
 #                      holding a dotted name (`local engine = nextbot2.engine`) read as that name
 #   Rust, one by one   read_rust_registered: `set_function`, a row of an array that is no `const`
 #                      table, an `impl Act` kind by its NAME (its doc above its `struct`), and the
-#                      fields set by a literal name, a refusal public, their `//` comment said
+#                      fields set by a literal name, a refusal public, their `//` comment said;
+#                      `set_function(l, &button.press_name(), press)` in a `for` over a table (or a
+#                      `let` holding one) is a name an element, read in the table's file: each
+#                      element's constructor argument for the field the method's helper formats
+#                      (`lua_name("Press", self.name)`, `format!("{verb}{name}Button")`); a table
+#                      row's `#[cfg(...)]` is kept as its condition
 #   Rust handle        read_rust_handle: the METHODS table of the `impl` whose NAME it is given
 #
 # A tag that cannot be read is refused with its file and line (SourceFault), so every reader takes
@@ -83,6 +88,11 @@ RUST_CONST_TABLE = re.compile(r"\bconst\s+[A-Za-z_]\w*\s*:[^=;]*=\s*&\[")
 RUST_METHODS = re.compile(r"\bconst\s+METHODS\s*:[^=;]*=\s*&\[")
 RUST_ROW = re.compile(r'\(\s*c"([A-Za-z_]\w*)"\s*,\s*([A-Za-z_][\w:]*)\s*,?\s*\)')
 RUST_SET_FUNCTION = re.compile(r'\bset_function\s*\(\s*\w+\s*,\s*c"([A-Za-z_]\w*)"\s*,\s*([A-Za-z_][\w:]*)\s*\)')
+RUST_CFG = re.compile(r"#\[cfg\((.*)\)\]")
+RUST_SET_LOOP_NAME = re.compile(r"\bset_function\s*\(\s*\w+\s*,\s*&([A-Za-z_]\w*)\.([A-Za-z_]\w*)\(\)\s*,\s*([A-Za-z_][\w:]*)\s*\)")
+RUST_FOR = re.compile(r"\bfor\s+\(?\s*([A-Za-z_]\w*)[^{]*?\bin\s+([^{]+)\{")
+RUST_TABLE_PATH = re.compile(r"\b((?:[A-Za-z_]\w*::)*[A-Z][A-Z0-9_]*)\b")
+RUST_FORMAT = re.compile(r'\bformat!\s*\(\s*"((?:[^"\\]|\\.)*)"\s*\)')
 RUST_SET_FIELD = re.compile(r'\bsetfield\)?\s*\([^;]*?c"([A-Za-z_]\w*)"')
 RUST_ACT = re.compile(r'\bimpl\s+Act\s+for\s+([A-Za-z_]\w*)\s*\{[^}]*?\bconst\s+NAME\s*:[^=]*=\s*c"([A-Za-z_]\w*)"')
 RUST_MACRO = re.compile(r"^[A-Za-z_]\w*!\s*\(", re.MULTILINE)
@@ -161,7 +171,8 @@ class Contract:
     `arguments` are the names the code itself gives (None where it gives none that can be read: a
     Rust function whose doc begins with no call), `parameters` and `returns` what the tags say; the
     check compares them. `value` is the literal as it is written, None for an expression. `bounds`
-    are a convar's minimum and maximum, as many as its call gives."""
+    are a convar's minimum and maximum, as many as its call gives. `condition` is the `#[cfg(...)]` a
+    Rust table's row is registered under, as written (`feature = "probe"`), "" for every build."""
     name: str
     kind: Kind
     file: str
@@ -177,6 +188,7 @@ class Contract:
     value: Optional[str] = None
     bounds: Tuple[str, ...] = ()
     visibility: Visibility = Visibility.PUBLIC
+    condition: str = ""
 
     @property
     def summary(self):
@@ -238,10 +250,12 @@ class RustSource:
 
 @dataclass(frozen=True)
 class Registration:
-    """One row of a Rust table of Lua functions: the name Lua calls, and the path of the function."""
+    """One row of a Rust table of Lua functions: the name Lua calls, the path of the function, and
+    the `#[cfg(...)]` it is registered under ("" for every build)."""
     name: str
     symbol: str
     line: int
+    condition: str = ""
 
 
 @dataclass(frozen=True)
@@ -961,10 +975,13 @@ def read_rust_registrations(file, text, table):
     if not opening:
         raise ReferenceFault("%s: no table %s" % (file, table))
     end = text.index("];", opening.end())
-    return tuple(
-        Registration(row.group(1), row.group(2), _count_line(text, row.start()))
-        for row in RUST_TABLE_ENTRY.finditer(text, opening.end(), end)
-    )
+    registrations, after = [], opening.end()
+    for row in RUST_TABLE_ENTRY.finditer(text, opening.end(), end):
+        conditions = RUST_CFG.findall(text, after, row.start())
+        registrations.append(Registration(row.group(1), row.group(2), _count_line(text, row.start()),
+                                          conditions[-1] if conditions else ""))
+        after = row.end()
+    return tuple(registrations)
 
 
 def _find_crate_file(root, path, registration):
@@ -1010,7 +1027,8 @@ def _join_registrations(root, path, registrations):
             found = Contract(registration.name, Kind.FUNCTION, path, registration.line, signature=registration.name)
         else:
             found = _make_rust_contract(file, doc.symbol, doc.line, list(doc.entries))
-        contracts.append(replace(found, name=registration.name, visibility=_visibility_of(registration.name)))
+        contracts.append(replace(found, name=registration.name, visibility=_visibility_of(registration.name),
+                                 condition=registration.condition))
     return tuple(contracts)
 
 
@@ -1048,8 +1066,134 @@ def _describe_rust_field(lines, index):
     return ""
 
 
+class _LoopNames:
+    """What a loop registering by name (`set_function(l, &button.press_name(), press)`) is read
+    through: the table it walks, and in that table's file the elements, their constructor, the
+    method naming each and the helper the method formats the name with. Each step's text is
+    Rust's, read as the binding writes it; any step not written so is refused at the call."""
+
+    def __init__(self, root, path, text, registered):
+        self.root, self.path, self.text, self.registered = root, path, text, registered
+        self.line = _count_line(text, registered.start())
+        self.variable, self.method = registered.group(1), registered.group(2)
+
+    def refuse(self, why):
+        raise SourceFault(self.path, self.line, "cannot read the name &%s.%s(): %s" % (self.variable, self.method, why))
+
+    def find_loop(self):
+        """The `for` whose first binding is the call's variable, nearest above it."""
+        loops = [found for found in RUST_FOR.finditer(self.text, 0, self.registered.start())
+                 if found.group(1) == self.variable]
+        if not loops:
+            self.refuse("no `for %s in` loop above it" % self.variable)
+        return loops[-1]
+
+    def find_table(self, loop):
+        """The table's path: the first SCREAMING_CASE path of what the loop walks, through a `let`."""
+        walked = loop.group(2).strip()
+        if IDENTIFIER.match(walked):
+            bound = list(re.compile(r"\blet\s+%s\s*=\s*([^;]+);" % re.escape(walked)).finditer(self.text, 0, loop.start()))
+            walked = bound[-1].group(1) if bound else walked
+        path = RUST_TABLE_PATH.search(walked)
+        if not path:
+            self.refuse("the loop walks no table (%s)" % walked)
+        return path.group(1)
+
+    def read_table_file(self, table):
+        if "::" not in table:
+            return self.path, self.text
+        file = _find_crate_file(self.root, self.path, Registration(table, table, self.line))
+        return file, (self.root / file).read_text(encoding="utf-8")
+
+    def read_call(self, text, opening, what):
+        """The arguments of the call whose `(` the match `opening` ends on."""
+        arguments = opening and _scan_arguments(text, opening.end(), "//", '"')
+        if arguments is None:
+            self.refuse(what)
+        return arguments
+
+    def read_string(self, text, what):
+        said = _read_string(text.strip())
+        if said is None:
+            self.refuse("%s is no string literal (%s)" % (what, text.strip()))
+        return said
+
+    def list_names(self):
+        """Each element's name, in the table's order."""
+        table = self.find_table(self.find_loop())
+        file, text = self.read_table_file(table)
+        name = table.split("::")[-1]
+        declared = re.search(r"\bconst\s+%s\s*:\s*\[\s*([A-Za-z_]\w*)\s*;[^\]]*\]\s*=\s*\[([^\]]*)\]" % name, text)
+        if not declared:
+            self.refuse("%s declares no array %s" % (file, name))
+        kind = declared.group(1)
+        template = self.read_template(text, file)
+        names = []
+        for element in [part for part in _split_list(declared.group(2)) if part]:
+            made = re.search(r"\bconst\s+%s\s*:\s*%s\s*=\s*([A-Za-z_]\w*)\s*\(" % (re.escape(element), kind), text)
+            arguments = self.read_call(text, made, "%s makes no %s %s by a call" % (file, kind, element))
+            constructor = made.group(1)
+            fields = self.list_parameters(text, constructor, file)
+            names.append(template(lambda field: self.read_string(
+                arguments[self.index_field(fields, field, constructor)][0], "%s's %s" % (element, field))))
+        return names
+
+    def list_parameters(self, text, function, file):
+        declared = re.search(r"\bfn\s+%s\s*\(([^)]*)\)" % re.escape(function), text)
+        if not declared:
+            self.refuse("%s defines no fn %s" % (file, function))
+        return [part.split(":")[0].strip() for part in _split_list(declared.group(1)) if part]
+
+    def index_field(self, fields, field, constructor):
+        if field not in fields:
+            self.refuse("%s takes no %s" % (constructor, field))
+        return fields.index(field)
+
+    def read_template(self, text, file):
+        """The method as a function of an element's fields: its helper's `format!` with each
+        placeholder the method's argument for it, a string literal or a `self.` field."""
+        method = re.search(r"\bfn\s+%s\s*\(\s*&self\s*\)[^{]*\{\s*([A-Za-z_]\w*)\s*\(" % re.escape(self.method), text)
+        arguments = self.read_call(text, method, "%s's %s is not one call of a helper" % (file, self.method))
+        helper = method.group(1)
+        parameters = self.list_parameters(text, helper, file)
+        body = re.search(r"\bfn\s+%s\s*\([^)]*\)[^{]*\{" % re.escape(helper), text)
+        formatted = RUST_FORMAT.search(text, body.end(), text.find("\n}", body.end()))
+        if not formatted or len(arguments) != len(parameters):
+            self.refuse("%s's %s formats no name from its arguments" % (file, helper))
+        said = {}
+        for parameter, (argument, _) in zip(parameters, arguments):
+            field = re.fullmatch(r"self\.([A-Za-z_]\w*)", argument)
+            # a field is read of each element, a literal once
+            said[parameter] = (field.group(1),) if field else self.read_string(
+                argument, "%s's argument %s" % (self.method, parameter))
+
+        def fill(read_field):
+            def place(placeholder):
+                value = said.get(placeholder.group(1))
+                if value is None:
+                    self.refuse("%s's placeholder {%s} is none of its parameters" % (helper, placeholder.group(1)))
+                return read_field(value[0]) if isinstance(value, tuple) else value
+            return re.sub(r"\{([^{}]*)\}", place, formatted.group(1))
+        return fill
+
+
+def _read_loop_rows(root, path, text):
+    """The names a file registers in loops, each ((loop, element, offset), contract): an element's
+    names in the order the loop body registers them, element by element. Lua calls a function no
+    `///` of which the reader can reach, so each is a contract with no doc, at its call."""
+    rows = []
+    for registered in RUST_SET_LOOP_NAME.finditer(text):
+        reading = _LoopNames(root, path, text, registered)
+        loop = reading.find_loop()
+        for index, name in enumerate(reading.list_names()):
+            rows.append(((loop.start(), index, registered.start()),
+                         Contract(name, Kind.FUNCTION, path, reading.line, signature=name, visibility=_visibility_of(name))))
+    return rows
+
+
 def _read_registered_file(root, path, text):
-    """One file's names registered one by one, each (offset, contract)."""
+    """One file's names registered one by one, each (key, contract), the key ordering them as
+    they are registered: (offset, 0, 0), or a loop's (loop, element, offset)."""
     tables = _find_const_tables(text)
     lines = text.splitlines()
     found, rows = [], []
@@ -1060,7 +1204,7 @@ def _read_registered_file(root, path, text):
             contract = replace(_make_rust_contract(path, kind.group(1), docs[0].line, list(docs[0].entries)), line=line)
         else:
             contract = Contract(kind.group(2), Kind.FUNCTION, path, line, signature=kind.group(2))
-        found.append((kind.start(2), replace(contract, name=kind.group(2), file=path)))
+        found.append(((kind.start(2), 0, 0), replace(contract, name=kind.group(2), file=path)))
     for registered in RUST_SET_FUNCTION.finditer(text):
         rows.append((registered.start(), Registration(registered.group(1), registered.group(2), _count_line(text, registered.start()))))
     for row in RUST_ROW.finditer(text):
@@ -1068,11 +1212,12 @@ def _read_registered_file(root, path, text):
             rows.append((row.start(), Registration(row.group(1), row.group(2), _count_line(text, row.start()))))
     rows.sort(key=lambda pair: pair[0])
     joined = _join_registrations(root, path, [registration for _, registration in rows])
-    found.extend((offset, contract) for (offset, _), contract in zip(rows, joined))
+    found.extend(((offset, 0, 0), contract) for (offset, _), contract in zip(rows, joined))
+    found.extend(_read_loop_rows(root, path, text))
     for field in RUST_SET_FIELD.finditer(text):
         name, line = field.group(1), _count_line(text, field.start())
         refusal = name == "refused" or name.endswith("Refused")
-        found.append((field.start(), Contract(
+        found.append(((field.start(), 0, 0), Contract(
             name, Kind.FIELD, path, line, description=_describe_rust_field(lines, line - 1), signature=name,
             visibility=Visibility.PUBLIC if refusal else Visibility.NESTED)))
     return sorted(found, key=lambda pair: pair[0])

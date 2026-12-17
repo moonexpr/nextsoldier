@@ -93,6 +93,29 @@ class Tool(unittest.TestCase):
         self.assertIn("| `LIMIT` | `3` | |", out)
         self.assertEqual(out, self.run_tool("--preview", "docs/reference/doors.md")[1])
 
+    def test_names_are_a_rust_tables_rows_each_with_its_kind(self):
+        code, out, _ = self.run_tool("--names", "native/src/binding.rs", "FUNCTIONS")
+        self.assertEqual((code, out), (0, "function Look\n"))
+
+    def test_names_of_rows_under_a_cfg_say_it(self):
+        (self.root / "native/src/probe.rs").write_text(
+            'const FUNCTIONS: &[(&CStr, CFunction)] = &[\n    (c"Look", look),\n'
+            '    #[cfg(feature = "probe")]\n    (c"Probe", probe),\n];\n', encoding="utf-8")
+        code, out, _ = self.run_tool("--names", "native/src/probe.rs", "FUNCTIONS")
+        self.assertEqual((code, out), (0, 'function Look\nfunction Probe cfg(feature = "probe")\n'))
+
+    def test_names_without_a_table_are_those_registered_one_by_one(self):
+        (self.root / "native/src/open.rs").write_text(
+            'fn open(l: L) {\n    set_function(l, c"Hop", hop);\n    (api.setfield)(l, -2, c"refused".as_ptr());\n}\n',
+            encoding="utf-8")
+        code, out, _ = self.run_tool("--names", "native/src/open.rs")
+        self.assertEqual((code, out), (0, "function Hop\nfield refused\n"))
+
+    def test_names_of_a_table_the_file_lacks_are_refused(self):
+        code, _, err = self.run_tool("--names", "native/src/binding.rs", "GONE")
+        self.assertEqual(code, 2)
+        self.assertIn("GONE", err)
+
     def test_a_preview_of_no_page_is_refused(self):
         self.assertEqual(self.run_tool("--preview", "gone.md")[0], 2)
 

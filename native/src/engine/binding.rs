@@ -2837,3 +2837,94 @@ unsafe fn unbind() {
     // no action of any kind is left to point at their vtables
     b.natives.borrow_mut().clear();
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{BUTTON_FUNCTIONS, FUNCTIONS};
+    use crate::nb_player::input::BOUND_BUTTONS;
+    use std::error::Error;
+    use std::ffi::CStr;
+    use std::path::Path;
+    use std::process::Command;
+
+    /// This file, from the repository's root, as the reference's pages name it.
+    const BINDING: &str = "native/src/engine/binding.rs";
+
+    /// The functions the reference reader reads this file to register in this build: `TABLE`'s
+    /// rows, or with none those registered one by one (`.workbench/bin/reference_tool.py
+    /// --names`), a row under a `#[cfg(...)]` kept where it holds here. The reader is run, not a
+    /// copy of its list kept, so there is no file to fall out of date.
+    fn read_reference_functions(table: Option<&str>) -> Result<Vec<String>, Box<dyn Error>> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let output = Command::new("python3")
+            .arg(root.join(".workbench/bin/reference_tool.py"))
+            .arg("--root")
+            .arg(&root)
+            .args(["--names", BINDING])
+            .args(table)
+            .output()?;
+        if !output.status.success() {
+            return Err(format!(
+                "reference_tool.py --names {BINDING} failed: {}",
+                String::from_utf8_lossy(&output.stderr)
+            )
+            .into());
+        }
+        let mut functions = Vec::new();
+        for line in String::from_utf8(output.stdout)?.lines() {
+            let Some(function) = line.strip_prefix("function ") else {
+                continue;
+            };
+            match function.split_once(" cfg(") {
+                None => functions.push(function.to_owned()),
+                Some((name, condition)) => {
+                    if holds(condition.trim_end_matches(')'))? {
+                        functions.push(name.to_owned());
+                    }
+                }
+            }
+        }
+        Ok(functions)
+    }
+
+    /// Whether a row's `#[cfg(...)]` holds in this build: the conditions this file registers
+    /// under, each answered by the compiler; another is this test's to learn.
+    fn holds(condition: &str) -> Result<bool, String> {
+        match condition {
+            r#"feature = "probe""# => Ok(cfg!(feature = "probe")),
+            other => Err(format!(
+                "a row under cfg({other}), which this test cannot judge"
+            )),
+        }
+    }
+
+    fn text(name: &CStr) -> String {
+        name.to_string_lossy().into_owned()
+    }
+
+    #[test]
+    fn test_functions_match_the_reference_reader() -> Result<(), Box<dyn Error>> {
+        let registered: Vec<String> = FUNCTIONS.iter().map(|(name, _)| text(name)).collect();
+        assert_eq!(read_reference_functions(Some("FUNCTIONS"))?, registered);
+        Ok(())
+    }
+
+    #[test]
+    fn test_bound_buttons_match_the_reference_reader() -> Result<(), Box<dyn Error>> {
+        // gmod13_open's loop: each bound button's press, then its release
+        let registered: Vec<String> = BOUND_BUTTONS
+            .iter()
+            .zip(BUTTON_FUNCTIONS)
+            .flat_map(|(button, _)| [text(&button.press_name()), text(&button.release_name())])
+            .collect();
+        let is_button = |name: &String| {
+            (name.starts_with("Press") || name.starts_with("Release")) && name.ends_with("Button")
+        };
+        let read: Vec<String> = read_reference_functions(None)?
+            .into_iter()
+            .filter(is_button)
+            .collect();
+        assert_eq!(read, registered);
+        Ok(())
+    }
+}
