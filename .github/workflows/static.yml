@@ -1,15 +1,15 @@
-# Builds the Lua API reference (mkdocs.yml, docs/reference/) and deploys it to GitHub Pages.
-#
-# This does nothing useful until Pages is enabled for the repository with "GitHub Actions" as
-# its source (Settings > Pages): until then the deploy job fails and nothing is published.
-# Enabling it is the repository owner's decision; the repository is private.
+# Builds the Lua API reference (mkdocs.yml, docs/reference/) and deploys it to GitHub Pages,
+# whose source for this repository is GitHub Actions (Settings > Pages). The github-pages
+# environment lets main and indev deploy.
 name: reference
 
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, indev]
     paths:
+      - ".github/workflows/static.yml"
+      - ".workbench/bin/reference_check.py"
       - "docs/reference/**"
       - "mkdocs.yml"
       - "lua/**"
