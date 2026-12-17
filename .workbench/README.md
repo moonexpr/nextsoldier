@@ -2,7 +2,7 @@
 
 <!-- Written by `dt devtools/index`: edit the tools' first lines, not this file. -->
 
-## Tools (15)
+## Tools (16)
 
 | Tool | What |
 |---|---|
@@ -18,6 +18,7 @@
 | `bin/run_srcds_smoke.sh` | A live smoke run of gmsv_nextbot2_win64.dll and gmsv_nextsoldier_win64.dll on GMod's win64 |
 | `bin/run_srcds_smoke_linux.sh` | A live smoke run of gmsv_nextbot2_linux64.dll and gmsv_nextsoldier_linux64.dll on GMod's own |
 | `bin/srcds-wine.Dockerfile` | GMod's win64 dedicated server under Wine, for a live run of gmsv_nextbot2_win64.dll and gmsv_nextsoldier_win64.dll. |
+| `bin/srcds_smoke/components_smoke.lua` | A bot player's components answered from Rust through NextBot2Components001, as another binary |
 | `bin/srcds_smoke/cscanner_smoke.lua` | A live smoke run of nextbot_cscanner on a bare server (no Wetsands): installed as an addon's |
 | `bin/srcds_smoke/ns_smoke.lua` | A live smoke run of gmsv_nextbot2_win64.dll's and gmsv_nextsoldier_win64.dll's native acts on a bare server: installed by |
 | `bin/srcds_smoke/precise_stand_smoke.lua` | How near the engine's follower stands a bot player to its goal (base_nextbot_player's kept move: |

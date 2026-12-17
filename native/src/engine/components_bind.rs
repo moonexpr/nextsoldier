@@ -2,16 +2,20 @@
 //! binary finds in the registry on a server NextBot2 binds (`publish`, as the engine binds), its
 //! `install`, which makes a component another binary wrote in Rust the actor of a bot player's
 //! locomotion, body or vision through the same slots `engine.Actor` takes for a Lua table
-//! (`actors_bind::adopt_player_owned`), and its `release_components`, which lets every component
-//! of one binary go as it closes. What `install` is handed is checked first
-//! (`components::accept`): an unknown kind or a null table is refused naming it, before any
-//! player is read.
+//! (`actors_bind::adopt_player`, its owner the component's destructor), and its
+//! `release_components`, which lets every component of one binary go as it closes
+//! (`actors_bind::owned_by`). What `install` is handed is checked first (`components::accept`):
+//! an unknown kind or a null table is refused naming it, before any player is read.
+//!
+//! With the `probe` feature, `engine.ProbeComponent`, `engine.ProbeComponentTally` and
+//! `engine.ProbeComponentsRelease`: this binary as a consumer of its own registration, installing
+//! a `ComponentProbe` through the table in the registry as another binary would, for a live run
+//! to check the interface end to end.
 
 use crate::engine::components::{accept, Accepted};
+use crate::engine::push_names;
 use crate::engine::{binding_open, entity_at};
-use crate::nb_player::actors_bind::{
-    adopt_player_owned, player_component, push_names, release_owned,
-};
+use crate::nb_player::actors_bind::{adopt_player, owned_by, player_component, unadopt};
 use foundation::lua::{api, push_str, L};
 use nextbot2_api::engine::components::{
     Component, Components, Release, INSTALLED, KEY, REFUSED, VERSION,
@@ -62,7 +66,7 @@ unsafe extern "C-unwind" fn install(
         return REFUSED;
     }
     let component = player_component(entity, kind);
-    match adopt_player_owned(b, entity, kind, component, actor, Some(owner)) {
+    match adopt_player(b, entity, kind, component, actor, Some(owner)) {
         Ok(names) => {
             push_names(l, &names);
             INSTALLED
@@ -77,7 +81,9 @@ unsafe extern "C-unwind" fn install(
 /// `Components::release_components`.
 unsafe extern "C-unwind" fn release_components(release: Release) {
     if let Some(b) = binding_open() {
-        release_owned(b, release as usize);
+        for component in owned_by(b, release as usize) {
+            unadopt(b, component);
+        }
     }
 }
 
@@ -102,4 +108,78 @@ pub(crate) unsafe fn publish(l: L) {
 pub(crate) unsafe fn close(l: L) {
     (api().pushnil)(l);
     (api().setfield)(l, REGISTRY, KEY.as_ptr());
+}
+
+#[cfg(feature = "probe")]
+pub(crate) use probe::{probe_component, probe_component_tally, probe_components_release};
+
+#[cfg(feature = "probe")]
+mod probe {
+    use crate::debug::component_probe::{ComponentProbe, Tally};
+    use crate::nb_player::actors::{Kind, KINDS};
+    use foundation::lua::{api, push_str, raise_where, string_at, L};
+    use nextbot2_api::engine::components::{self, INSTALLED};
+    use std::ffi::{c_int, CString};
+    use std::rc::Rc;
+
+    thread_local! {
+        /// What every probe installed on this server has heard.
+        static TALLY: Rc<Tally> = Rc::default();
+    }
+
+    /// engine.ProbeComponent(ply, kind[, null]) -> the names it took (the `probe` feature): a
+    /// `ComponentProbe` installed as the bot player's `kind` through `NextBot2Components001`,
+    /// found in the registry as another binary finds it; with `null`, a null table in its place.
+    /// Raises what `install` refused it with.
+    pub(crate) unsafe extern "C-unwind" fn probe_component(l: L) -> c_int {
+        let table = match components::find(l) {
+            Ok(table) => table,
+            Err(why) => raise_where(l, why),
+        };
+        let name = string_at(l, 2).unwrap_or_default();
+        let Ok(kind) = CString::new(name) else {
+            raise_where(l, "a kind with a zero byte in it".into())
+        };
+        let null = (api().toboolean)(l, 3) != 0;
+        let code = if null {
+            (table.install)(l, 1, kind.as_ptr(), std::ptr::null())
+        } else {
+            // an unknown kind's probe is refused, and released, before it answers anything
+            let counted = Kind::parse(name).unwrap_or(Kind::Locomotion);
+            let probe = ComponentProbe::new(counted, TALLY.with(Rc::clone));
+            components::install(l, table, 1, &kind, probe)
+        };
+        if code != INSTALLED {
+            let why = String::from_utf8_lossy(string_at(l, -1).unwrap_or_default()).into_owned();
+            raise_where(l, why)
+        }
+        1
+    }
+
+    /// engine.ProbeComponentTally() -> { locomotion, body, vision, released } (the `probe`
+    /// feature): each kind's `Update`s the probes answered, and how many probes were released.
+    pub(crate) unsafe extern "C-unwind" fn probe_component_tally(l: L) -> c_int {
+        let api = api();
+        let tally = TALLY.with(Rc::clone);
+        (api.createtable)(l, 0, 4);
+        for kind in KINDS {
+            push_str(l, kind.name());
+            (api.pushnumber)(l, tally.updates(kind) as f64);
+            (api.rawset)(l, -3);
+        }
+        push_str(l, "released");
+        (api.pushnumber)(l, tally.released() as f64);
+        (api.rawset)(l, -3);
+        1
+    }
+
+    /// engine.ProbeComponentsRelease() (the `probe` feature): every probe installed let go
+    /// through `release_components`, as a binary closing does.
+    pub(crate) unsafe extern "C-unwind" fn probe_components_release(l: L) -> c_int {
+        match components::find(l) {
+            Ok(table) => components::release_all::<ComponentProbe>(table),
+            Err(why) => raise_where(l, why),
+        }
+        0
+    }
 }

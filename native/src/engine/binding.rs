@@ -1126,6 +1126,16 @@ pub(crate) unsafe fn push_entity(l: L, entity: usize) {
     (api.call)(l, 1, 1);
 }
 
+/// Pushes `names` as a Lua list, in order.
+pub(crate) unsafe fn push_names(l: L, names: &[&str]) {
+    let api = api();
+    (api.createtable)(l, names.len() as c_int, 0);
+    for (place, name) in names.iter().enumerate() {
+        push_str(l, name);
+        (api.rawseti)(l, -2, place as c_int + 1);
+    }
+}
+
 /// Pushes the Vector at `at` as Lua has it (`Vector(x, y, z)`); nil for null.
 pub(crate) unsafe fn push_vector(l: L, at: *const [f32; 3]) {
     let api = api();
@@ -2262,6 +2272,21 @@ const FUNCTIONS: &[(&CStr, CFunction)] = &[
     (c"SetButtonScale", set_button_scale),
     #[cfg(feature = "probe")]
     (c"ProbeResponder", probe_responder),
+    #[cfg(feature = "probe")]
+    (
+        c"ProbeComponent",
+        crate::engine::components_bind::probe_component,
+    ),
+    #[cfg(feature = "probe")]
+    (
+        c"ProbeComponentTally",
+        crate::engine::components_bind::probe_component_tally,
+    ),
+    #[cfg(feature = "probe")]
+    (
+        c"ProbeComponentsRelease",
+        crate::engine::components_bind::probe_components_release,
+    ),
 ];
 
 // The interface ------------------------------------------------------------------------

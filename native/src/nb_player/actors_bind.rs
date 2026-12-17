@@ -15,7 +15,7 @@
 //! actors are the binding's shared state's, borrowed only to clone one out, never across a
 //! call into it.
 
-use crate::engine::{binding, entity_at, push_entity, push_vector, Binding};
+use crate::engine::{binding, entity_at, push_entity, push_names, push_vector, Binding};
 use crate::memory::hook::guard;
 use crate::memory::image::Image;
 use crate::memory::layout::{COMPONENT_INTERVAL, PLAYER_INEXTBOT_OFFSET};
@@ -832,14 +832,6 @@ unsafe fn component_at(l: L) -> (usize, usize, Kind) {
     (entity, component, kind)
 }
 
-pub(crate) unsafe fn push_names(l: L, names: &[&str]) {
-    (api().createtable)(l, names.len() as c_int, 0);
-    for (place, name) in names.iter().enumerate() {
-        push_str(l, name);
-        (api().rawseti)(l, -2, place as c_int + 1);
-    }
-}
-
 /// engine.Actor(ply, kind, table) -> the names it took: the bot player's component of `kind`
 /// ("locomotion", "body", "vision") answers from `table` (`actors::SLOTS`), whose methods are
 /// called (table, ply, ...). Only the methods `table` defines now are taken: actor it again
@@ -986,30 +978,16 @@ pub(crate) unsafe fn player_component(entity: usize, kind: Kind) -> usize {
 
 /// A bot player's component of `kind`, at `component`, answers from `actor`, a component in
 /// Rust, in every slot it answers; the rest stay the plain component's own, as `engine.Actor`
-/// gives it a Lua actor. The names it took. Refused, saying why, when the kind is not read from
-/// this binary, the component is neither plain nor already ours, or the actor is of another
-/// kind.
+/// gives it a Lua actor. `owner` is the destructor's address of a component another binary
+/// installed (`engine::components_bind`), which `owned_by` finds it by; none for this binary's
+/// own. The names it took. Refused, saying why, when the kind is not read from this binary, the
+/// component is neither plain nor already ours, or the actor is of another kind.
 ///
 /// # Safety
 /// `component` must be the live component of `kind` of the bot player at `entity`
 /// (`player_component`), on Lua's thread; the actor is let go with the entity
 /// (`entity_removed`), on unload (`close`) or `unadopt`.
 pub(crate) unsafe fn adopt_player(
-    b: &Binding,
-    entity: usize,
-    kind: Kind,
-    component: usize,
-    actor: Actor,
-) -> Result<Vec<&'static str>, String> {
-    adopt_player_owned(b, entity, kind, component, actor, None)
-}
-
-/// As `adopt_player`, the actor a component another binary installed (`owner`, its destructor's
-/// address, which `release_owned` lets it go by).
-///
-/// # Safety
-/// As `adopt_player`.
-pub(crate) unsafe fn adopt_player_owned(
     b: &Binding,
     entity: usize,
     kind: Kind,
@@ -1068,24 +1046,15 @@ pub(crate) unsafe fn adopt_player_owned(
     Ok(names)
 }
 
-/// Every component whose actor `owner` (a destructor's address) installed answers for itself
-/// again, its actor let go: what another binary's closing asks. How many.
-///
-/// # Safety
-/// On Lua's thread, while `owner`'s binary is loaded.
-pub(crate) unsafe fn release_owned(b: &Binding, owner: usize) -> usize {
-    let taken: Vec<usize> = b
-        .actors
+/// The components whose actors `owner` (a destructor's address, `adopt_player`'s) installed.
+pub(crate) fn owned_by(b: &Binding, owner: usize) -> Vec<usize> {
+    b.actors
         .borrow()
         .entries
         .iter()
         .filter(|(_, e)| e.owner == Some(owner))
         .map(|(&at, _)| at)
-        .collect();
-    for &at in &taken {
-        release(b, at);
-    }
-    taken.len()
+        .collect()
 }
 
 /// The component at `component` answers for itself again: its actor let go, if it has one.
