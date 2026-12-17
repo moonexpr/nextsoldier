@@ -11,9 +11,14 @@ gunfire heard.
 
 ## nextbot2.vision
 
-Hearing gunfire, as TF2's bots do: a bot that hears a shot within earshot turns to look, and
-its own sight does the rest. A listener is `{ team, pos }`; a shot is
-`{ team, pos, dir }` (`team` is `nil` for a shot from no side, `dir` a unit vector).
+A bot's vision component, made by the binary module, and the world it looks at. The vision
+looks, remembers, ranks and reports, and never calls into Lua: a bot's class sets it up and
+reads what changed from its events. [`base_nextbot2`](base-nextbot2.md#vision-and-enemies)
+wraps it in the entity's own methods, which is where most code should reach it.
+
+A bot also hears gunfire, as TF2's bots do: one that hears a shot within earshot turns to look,
+and its vision does the rest. A listener is `{ team, pos }`; a shot is `{ team, pos, dir }`
+(`team` is `nil` for a shot from no side, `dir` a unit vector).
 
 <!-- reference: module nextbot2.vision lua/nextbot2/vision.lua -->
 
