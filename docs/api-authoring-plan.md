@@ -30,6 +30,8 @@ leaves port and object methods unread; `8c69e71` gave the hook its realms. None 
 | B10 | No packaging moves. |
 | B11 | Batteries on missions are documented and left unbuilt. |
 | B12 | Route replay rounding is out of scope. The orchestrator files an issue on moonexpr/foundation. |
+| B13 | `nextbot2.senses` becomes `nextbot2.vision`, after NextBot's `IVision`: one component for everything a bot perceives, gunfire heard included. Its part `senses.sight` is lifted onto it (`World`, `Factions`, `Vision`), the contract field `Sight` becomes `Vision`, and `senses.md` becomes `vision.md` (the old URL is not redirected). Task R-01. |
+| B14 | `nextbot2.debug.model` names no layer of a library above it. `AIWAR` leaves it; it gains `RegisterLayer(name, after)`, and NextSoldier registers its own layer, drawing what is its own: squads, leaders, orders and the legs' mode. The AI war's overlay (lanes, fronts, fire teams) stays Wetsands'. Task R-02. |
 
 ## 2. The single-source design
 
