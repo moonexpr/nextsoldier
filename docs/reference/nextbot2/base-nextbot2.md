@@ -239,7 +239,6 @@ gap, up a ladder). While one is under way nothing else moves the bot.
 | `ENT:GetClimb ()` | **Returns** the climb under way, or `nil` |
 | `ENT:IsClimbing ()` | **Returns** whether it is in a climb |
 | `ENT:CanClimb ()` | **Returns** whether a climb may begin (not where its locomotion component is a stand-in) |
-| `ENT:ShouldClimb (ledge, height, down)` | A hook: whether to jump a ledge it could. **Return** `true` and the base jumps onto it, if the way up and across is clear and its body fits where it lands. The default agrees to a ledge above it while it can climb, and not for a while after a jump with no way up |
 | `ENT:Hop (p)` | Asks for a hop toward `p`, taken as it next moves along a path (that move answers `"hopped"` or `"vaulted"`): a vault if one fits, else a plain hop. For a stuck bot. **Returns** whether it hops |
 | `ENT:PerformHop (dir)` | Hops now the way `dir` points, as high as it climbs. **Returns** `true`, else `false` and why (`dir` points no way) |
 | `ENT:PerformVault (way)` | Vaults now. `way` is a direction (a `Vector`, read flat), over what stands that way, or a plan already made (`{ from, top, land }`). **Returns** `true` when it vaulted, else `false` and why there is no way over. Planning, the push across and the vault of what holds up its path are its locomotion's own |
@@ -272,6 +271,7 @@ Empty by default unless noted.
 | Name | |
 |---|---|
 | `ENT:OnFallImpact (fallSpeed)` | A hook: it has landed hard, at `fallSpeed` units a second. Its locomotion noticed the fall itself and has already slowed it while it recovers; nothing by default |
+| `ENT:ShouldClimb (ledge, height, down)` | A hook: whether to jump a ledge it could. **Return** `true` and the base jumps onto it, if the way up and across is clear and its body fits where it lands. The default agrees to a ledge above it while it can climb, and not for a while after a jump with no way up |
 
 ## Vision and enemies
 
