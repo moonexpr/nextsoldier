@@ -14,9 +14,9 @@ The doll does four things. Each is one [action](../nextbot2/action.md).
 
 | Action | What the doll does | Ends when |
 |---|---|---|
-| **Stalking** (first) | Teleports to a hiding place 1000 to 2500 units from its prey and makes a sound. While it is watched it holds still and its sound fades; it vanishes to another hiding place once a random cooldown is out, or at once when the watcher looks away | A hiding place goes unnoticed for 8 seconds: **Approaching**, on top of it |
-| **Approaching** | Runs at its prey along the nav mesh, fast, with a roach's footsteps every few seconds, and stops dead the instant anyone looks at it | Within 100 units and looked at: **Retreating**. Within 50 units and never noticed: **Attacking** |
-| **Attacking** | Takes half the health its prey has, with a crack and a squeal | A second later: **Retreating** |
+| **Stalking** (first) | Teleports to a hiding place 1000 to 2500 units from its enemy and makes a sound. While it is watched it holds still and its sound fades; it vanishes to another hiding place once a random cooldown is out, or at once when the watcher looks away | A hiding place goes unnoticed for 8 seconds: **Approaching**, on top of it |
+| **Approaching** | Runs at its enemy along the nav mesh, fast, with a roach's footsteps every few seconds, and stops dead the instant anyone looks at it | Within 100 units and looked at: **Retreating**. Within 50 units and never noticed: **Attacking** |
+| **Attacking** | Takes half the health its enemy has, with a crack and a squeal | A second later: **Retreating** |
 | **Retreating** | Holds still while watched, teleports away when it is not (or after the watched cooldown), then rests | Its rest is over: the doll is **Stalking** again |
 
 The last 100 units are the *critical step*: from there in, being noticed sends the doll
@@ -28,7 +28,7 @@ if you want otherwise:
 - **"Noticed"** means a player looked at the doll (below) within `NOTICE_WINDOW` seconds of
   it arriving at a hiding place. Noticed, it keeps relocating; unnoticed, it comes.
 - **After attacking** the doll retreats and starts over.
-- **Its prey** is the nearest living player; *anyone* looking at it counts as watching.
+- **Its enemy** is the nearest living player; *anyone* looking at it counts as watching.
 
 ## The files
 
@@ -101,7 +101,7 @@ Every number you might tune is a named constant at the top of `shared.lua`:
 <!-- reference: quote examples/nextbot2_haunted_doll/lua/entities/npc_haunted_doll/shared.lua -->
 
 ```lua
--- Stalking: how far from its prey it hides, and how long a new hiding place has to be noticed.
+-- Stalking: how far from its enemy it hides, and how long a new hiding place has to be noticed.
 ENT.STALK_MIN, ENT.STALK_MAX = 1000, 2500
 ENT.NOTICE_WINDOW = 8
 
@@ -115,7 +115,7 @@ ENT.WALK_SOUND_MIN, ENT.WALK_SOUND_MAX = 2, 4
 -- The critical step: from CRITICAL_RANGE in it must not be noticed; at ATTACK_RANGE it strikes.
 ENT.CRITICAL_RANGE, ENT.ATTACK_RANGE = 100, 50
 
--- Its blow takes this share of the health its prey has, and it gloats this long after.
+-- Its blow takes this share of the health its enemy has, and it gloats this long after.
 ENT.ATTACK_SHARE = 0.5
 ENT.ATTACK_PAUSE = 1
 
@@ -199,7 +199,76 @@ function ENT:SeenBy (ply, margin, point)
 end
 ```
 
-## Step 4: the behaviour, as actions
+## Step 4: hiding places
+
+A hiding place is a spot of the nav mesh that is in the stalking band (1000 to 2500 units
+from the enemy) and **out of the enemy's line of sight**: a trace from the enemy's eyes to
+just above the spot must hit something. Being merely behind the player is not hiding.
+
+The candidates are each nearby nav area's own hiding spots (`CNavArea:GetHidingSpots ()`,
+which the nav mesh generator marks in corners and behind cover), or its centre when it has
+none. Up to `HIDE_TRIES` of them are traced, in random order:
+
+<!-- reference: quote examples/nextbot2_haunted_doll/lua/entities/npc_haunted_doll/init.lua -->
+
+```lua
+function ENT:HidingPlace (enemy)
+	local from, eye = enemy:GetPos (), enemy:EyePos ()
+	local spots = {}
+	for _, area in ipairs (navmesh.Find (from, self.STALK_MAX, HIDE_STEP, HIDE_STEP)) do
+		local places = area:GetHidingSpots ()
+		if #places == 0 then places = { area:GetCenter () } end
+		for _, spot in ipairs (places) do
+			local distance = spot:Distance (from)
+			if distance >= self.STALK_MIN and distance <= self.STALK_MAX then spots [#spots + 1] = spot end
+		end
+	end
+	for _ = 1, math.min (HIDE_TRIES, #spots) do
+		local spot = table.remove (spots, math.random (#spots))
+		if not self:ClearLine (eye, spot + HIDE_HEIGHT, enemy) then return spot end
+	end
+	return nil
+end
+```
+
+Stopping dead removes its momentum and holds its path:
+
+<!-- reference: quote examples/nextbot2_haunted_doll/lua/entities/npc_haunted_doll/init.lua -->
+
+```lua
+function ENT:Halt ()
+	self.loco:SetVelocity (vector_origin)
+	self:HoldStill (0.1)
+end
+```
+
+`Hide` teleports the doll to a hiding place, stops it, and starts its record of where it was
+afresh. The record is `RecordPlace`, under [latency](#3-the-server-works-out-the-rest), and
+[teleports](#5-teleports) says why it starts over:
+
+<!-- reference: quote examples/nextbot2_haunted_doll/lua/entities/npc_haunted_doll/init.lua -->
+
+```lua
+function ENT:Hide (enemy, watched)
+	local doll, now = self.state.doll, CurTime ()
+	if now < doll.hideRetryAt then return false end
+	local spot = self:HidingPlace (enemy)
+	if not spot then
+		doll.hideRetryAt = now + HIDE_RETRY
+		return false
+	end
+	self:SetPos (spot)
+	self:Halt ()
+	if watched then self:SetNW2Int (self.VanishedKey, self:GetNW2Int (self.VanishedKey, 0) + 1) end
+	-- a new track: nothing joins where it was to where it is
+	doll.places = {}
+	self:RecordPlace (now)
+	doll.watchers = {}
+	return true
+end
+```
+
+## Step 5: the behaviour, as actions
 
 `behavior.lua` has one action for each thing the doll does. [`Action (name, derived)`](../nextbot2/action.md#action-name-derived)
 makes each a class deriving from the root, `"Action"`, registered by its name:
@@ -248,9 +317,94 @@ function ENT:InitialAction ()
 end
 ```
 
+### What the actions ask of the doll
+
+Whom it haunts is `ENT:GetEnemy ()`, the same question every NextBot2 entity answers. The
+base's answer is the enemy its vision settled on; the doll's vision is off, so it gives its own:
+
+<!-- reference: quote examples/nextbot2_haunted_doll/lua/entities/npc_haunted_doll/init.lua -->
+
+```lua
+function ENT:GetEnemy ()
+	local nearest, range
+	for _, ply in player.Iterator () do
+		if ply:Alive () then
+			local distance = self:GetRangeTo (ply)
+			if not range or distance < range then nearest, range = ply, distance end
+		end
+	end
+	return nearest
+end
+```
+
+Whether anyone is looking at it is `IsWatched`. A player the server's own test finds looking is
+enough. `watchers` holds the players whose clients say they see it, and each counts only while
+the server's test, widened by `CLAIM_MARGIN`, still supports it
+([how a claim gets there](#4-a-claim-is-checked-and-the-server-keeps-its-own-test)):
+
+<!-- reference: quote examples/nextbot2_haunted_doll/lua/entities/npc_haunted_doll/init.lua -->
+
+```lua
+function ENT:IsWatched ()
+	local watchers, centre = self.state.doll.watchers, self:WorldSpaceCenter ()
+	for _, ply in player.Iterator () do
+		if ply:Alive () then
+			if self:SeenBy (ply, 0, centre) then return true end
+			if watchers [ply] then
+				if self:SeenBy (ply, self.CLAIM_MARGIN, centre) then return true end
+				watchers [ply] = nil
+			end
+		end
+	end
+	return false
+end
+```
+
+Its blow and its sounds are the doll's too:
+
+<!-- reference: quote examples/nextbot2_haunted_doll/lua/entities/npc_haunted_doll/init.lua -->
+
+```lua
+function ENT:StartStalkSound ()
+	self:StopStalkSound ()
+	if #STALK_SOUNDS == 0 then return end
+	local sound = CreateSound (self, STALK_SOUNDS [math.random (#STALK_SOUNDS)])
+	sound:Play ()
+	self.state.doll.stalkSound = sound
+end
+
+function ENT:FadeStalkSound ()
+	local doll = self.state.doll
+	if not doll.stalkSound then return end
+	doll.stalkSound:FadeOut (STALK_FADE)
+	doll.stalkSound = nil
+end
+
+function ENT:StopStalkSound ()
+	local doll = self.state and self.state.doll
+	if not (doll and doll.stalkSound) then return end
+	doll.stalkSound:Stop ()
+	doll.stalkSound = nil
+end
+
+function ENT:StepSound () self:EmitSound (WALK_SOUND) end
+
+-- Its blow: a share of the health the enemy has, and the sounds of it.
+function ENT:Strike (enemy)
+	local damage = DamageInfo ()
+	damage:SetDamage (math.max (1, enemy:Health () * self.ATTACK_SHARE))
+	damage:SetAttacker (self)
+	damage:SetInflictor (self)
+	damage:SetDamageType (DMG_SLASH)
+	enemy:TakeDamageInfo (damage)
+	self:EmitSound (DEATH_SOUND)
+	enemy:EmitSound (ATTACK_SOUNDS [math.random (#ATTACK_SOUNDS)])
+end
+```
+
 ### Approaching
 
-The shortest to read, and the heart of the doll. Each update it asks who its prey is and
+The shortest to read, and the heart of the doll. Each update it asks who its enemy is and
 whether it is watched. Watched, it flees or stops dead; unwatched, it strikes or comes on:
 
 <!-- reference: quote examples/nextbot2_haunted_doll/lua/entities/npc_haunted_doll/behavior.lua -->
@@ -263,9 +417,9 @@ function Approaching:OnStart (me)
 end
 
 function Approaching:Update (me, interval)
-	local prey, now = me:Prey (), CurTime ()
-	if not prey then return self:ChangeTo (Retreating:New (), "Nobody to haunt") end
-	local distance = me:GetRangeTo (prey)
+	local enemy, now = me:GetEnemy (), CurTime ()
+	if not enemy then return self:ChangeTo (Retreating:New (), "Nobody to haunt") end
+	local distance = me:GetRangeTo (enemy)
 	if me:IsWatched () then
 		if distance <= me.CRITICAL_RANGE then
 			return self:ChangeTo (Retreating:New (), "Noticed in the last step")
@@ -274,7 +428,7 @@ function Approaching:Update (me, interval)
 		return self:Continue ()
 	end
 	if distance <= me.ATTACK_RANGE then return self:ChangeTo (Attacking:New (), "Reached them unnoticed") end
-	if me:ChasePath (prey) == "unreachable" then return self:ChangeTo (Retreating:New (), "No way to them") end
+	if me:ChasePath (enemy) == "unreachable" then return self:ChangeTo (Retreating:New (), "No way to them") end
 	if now >= self.nextStep then
 		me:StepSound ()
 		self.nextStep = now + math.Rand (me.WALK_SOUND_MIN, me.WALK_SOUND_MAX)
@@ -283,19 +437,9 @@ function Approaching:Update (me, interval)
 end
 ```
 
-`me:ChasePath (prey)` is [`base_nextbot2`'s movement tool](../nextbot2/base-nextbot2.md#movement)
+`me:ChasePath (enemy)` is [`base_nextbot2`'s movement tool](../nextbot2/base-nextbot2.md#movement)
 for a moving target: called every update, it plans, replans and walks. The doll's speed is
-its profile's (`WalkSpeed` and `RunSpeed` are both `APPROACH_SPEED`). Stopping is
-`me:Halt ()`, which removes its momentum and holds its path:
-
-<!-- reference: quote examples/nextbot2_haunted_doll/lua/entities/npc_haunted_doll/init.lua -->
-
-```lua
-function ENT:Halt ()
-	self.loco:SetVelocity (vector_origin)
-	self:HoldStill (0.1)
-end
-```
+its profile's (`WalkSpeed` and `RunSpeed` are both `APPROACH_SPEED`).
 
 ### Stalking
 
@@ -307,6 +451,14 @@ doll comes back, whatever happened up there, `OnResume` has it look for a new hi
 <!-- reference: quote examples/nextbot2_haunted_doll/lua/entities/npc_haunted_doll/behavior.lua -->
 
 ```lua
+local function WatchedCooldown (me)
+	return math.Rand (me.WATCHED_COOLDOWN_MIN, me.WATCHED_COOLDOWN_MAX)
+end
+```
+
+<!-- reference: quote examples/nextbot2_haunted_doll/lua/entities/npc_haunted_doll/behavior.lua -->
+
+```lua
 -- It has no hiding place yet, and looks for one.
 function Stalking:Unsettle (me)
 	self.settled = false
@@ -314,8 +466,8 @@ function Stalking:Unsettle (me)
 end
 
 -- To a new hiding place, where it has NOTICE_WINDOW to be noticed.
-function Stalking:Settle (me, prey, now, watched)
-	if not me:Hide (prey, watched) then return end
+function Stalking:Settle (me, enemy, now, watched)
+	if not me:Hide (enemy, watched) then return end
 	me:StartStalkSound ()
 	self.settled, self.noticed, self.vanishAt = true, false, nil
 	self.noticeBy = now + me.NOTICE_WINDOW
@@ -333,11 +485,11 @@ function Stalking:OnResume (me, interruptingAction)
 end
 
 function Stalking:Update (me, interval)
-	local prey, now = me:Prey (), CurTime ()
-	if not prey then return self:Continue () end
+	local enemy, now = me:GetEnemy (), CurTime ()
+	if not enemy then return self:Continue () end
 	local watched = me:IsWatched ()
 	if not self.settled then
-		if not watched or now >= self.vanishAt then self:Settle (me, prey, now, watched) end
+		if not watched or now >= self.vanishAt then self:Settle (me, enemy, now, watched) end
 		return self:Continue ()
 	end
 	if watched then
@@ -345,12 +497,12 @@ function Stalking:Update (me, interval)
 		me:FadeStalkSound ()
 		self.noticed = true
 		self.vanishAt = self.vanishAt or now + WatchedCooldown (me)
-		if now >= self.vanishAt then self:Settle (me, prey, now, true) end
+		if now >= self.vanishAt then self:Settle (me, enemy, now, true) end
 		return self:Continue ()
 	end
 	if self.noticed then
 		-- noticed, and now looked away from: off to another hiding place, unseen
-		self:Settle (me, prey, now, false)
+		self:Settle (me, enemy, now, false)
 		return self:Continue ()
 	end
 	if now >= self.noticeBy then
@@ -373,8 +525,8 @@ it does not say what comes next, because what comes next is whatever was waiting
 
 ```lua
 function Attacking:OnStart (me)
-	local prey = me:Prey ()
-	if prey then me:Strike (prey) end
+	local enemy = me:GetEnemy ()
+	if enemy then me:Strike (enemy) end
 	self.doneAt = CurTime () + me.ATTACK_PAUSE
 	return self:Continue ()
 end
@@ -402,43 +554,11 @@ function Retreating:Update (me, interval)
 		return self:Continue ()
 	end
 	me:Halt ()
-	local prey, watched = me:Prey (), me:IsWatched ()
-	if prey and (not watched or now >= self.vanishAt) and me:Hide (prey, watched) then
+	local enemy, watched = me:GetEnemy (), me:IsWatched ()
+	if enemy and (not watched or now >= self.vanishAt) and me:Hide (enemy, watched) then
 		self.restUntil = now + math.Rand (me.RETREAT_COOLDOWN_MIN, me.RETREAT_COOLDOWN_MAX)
 	end
 	return self:Continue ()
-end
-```
-
-## Step 5: hiding places
-
-A hiding place is a spot of the nav mesh that is in the stalking band (1000 to 2500 units
-from the prey) and **out of the prey's line of sight**: a trace from the prey's eyes to
-just above the spot must hit something. Being merely behind the player is not hiding.
-
-The candidates are each nearby nav area's own hiding spots (`CNavArea:GetHidingSpots ()`,
-which the nav mesh generator marks in corners and behind cover), or its centre when it has
-none. Up to `HIDE_TRIES` of them are traced, in random order:
-
-<!-- reference: quote examples/nextbot2_haunted_doll/lua/entities/npc_haunted_doll/init.lua -->
-
-```lua
-function ENT:HidingPlace (prey)
-	local from, eye = prey:GetPos (), prey:EyePos ()
-	local spots = {}
-	for _, area in ipairs (navmesh.Find (from, self.STALK_MAX, HIDE_STEP, HIDE_STEP)) do
-		local places = area:GetHidingSpots ()
-		if #places == 0 then places = { area:GetCenter () } end
-		for _, spot in ipairs (places) do
-			local distance = spot:Distance (from)
-			if distance >= self.STALK_MIN and distance <= self.STALK_MAX then spots [#spots + 1] = spot end
-		end
-	end
-	for _ = 1, math.min (HIDE_TRIES, #spots) do
-		local spot = table.remove (spots, math.random (#spots))
-		if not self:ClearLine (eye, spot + HIDE_HEIGHT, prey) then return spot end
-	end
-	return nil
 end
 ```
 
@@ -458,9 +578,43 @@ trusted with a position.
 
 ### 1. The client freezes its own drawing, at once
 
-Every frame, before anything is drawn, the client tests whether its own view has the doll
-in it, using the real render view. The moment it does, it remembers where the doll was
-last drawn and keeps drawing it there:
+The client tests whether its own view has the doll in it, using the real render view:
+
+<!-- reference: quote examples/nextbot2_haunted_doll/lua/entities/npc_haunted_doll/cl_init.lua -->
+
+```lua
+local function ViewHas (doll, at)
+	local view = render.GetViewSetup ()
+	local aspect = view.aspect or ScrW () / ScrH ()
+	local half = doll:ViewHalfAngle (view.fov, aspect)
+	return doll:InSight (view.origin, view.angles:Forward (), half, at + doll:OBBCenter (), LocalPlayer ())
+end
+```
+
+It remembers where it last drew the doll, and can let go of a doll it holds frozen:
+
+<!-- reference: quote examples/nextbot2_haunted_doll/lua/entities/npc_haunted_doll/cl_init.lua -->
+
+```lua
+-- Where this client shows it, and facing which way: as drawn the frame before, else (it was
+-- off screen) where the server has it.
+function ENT:ShownAt ()
+	local drawn = self.DollDrawn
+	if drawn and FrameNumber () - drawn.frame <= 1 then return drawn.origin, drawn.angles end
+	return self:GetNetworkOrigin (), self:GetNetworkAngles ()
+end
+
+-- Drawn from now on where the server has it, the base's smoothing starting afresh.
+function ENT:Unfreeze ()
+	self.DollFrozen, self.DollDrawn = nil, nil
+	self.state.smooth = nil
+	self:SetRenderOrigin (nil)
+	self:SetRenderAngles (nil)
+end
+```
+
+Every frame, before anything is drawn, it runs the test. The moment the doll is in view, it is
+kept where it was last drawn (`ReportSeen`, at the end, is [the next part](#2-the-client-tells-the-server-only-that-it-sees-it)):
 
 <!-- reference: quote examples/nextbot2_haunted_doll/lua/entities/npc_haunted_doll/cl_init.lua -->
 
@@ -641,6 +795,21 @@ each player: more than an honest client sends, because a network can deliver sev
 <!-- reference: quote examples/nextbot2_haunted_doll/lua/entities/npc_haunted_doll/init.lua -->
 
 ```lua
+-- Whether a player's report is one of the first REPORTS_A_SECOND it sent this second: more than
+-- an honest client sends, and the rest go unheard.
+function ENT:AdmitReport (ply, now)
+	local reports = self.state.doll.reports
+	local count = reports [ply]
+	if not count or now - count.from >= 1 then
+		count = { from = now, heard = 0 }
+		reports [ply] = count
+	end
+	count.heard = count.heard + 1
+	return count.heard <= self.REPORTS_A_SECOND
+end
+
+-- Whether the server's own test supports a player's claim to have seen the doll since a time: it
+-- was in that player's sight, widened by CLAIM_MARGIN, at one of the places it has been since.
 function ENT:ClaimHolds (ply, since)
 	local centre, first = self:OBBCenter (), self:PlaceAt (since)
 	if not first then return false end
@@ -672,27 +841,9 @@ function ENT:HearReport (ply, seeing, now)
 end
 ```
 
-And the server's own test needs no client at all. Every update, a player the server itself
-finds looking freezes the doll, whatever that player's client says or fails to say; a
-player's standing claim counts only while the widened server test still supports it:
-
-<!-- reference: quote examples/nextbot2_haunted_doll/lua/entities/npc_haunted_doll/init.lua -->
-
-```lua
-function ENT:IsWatched ()
-	local watchers, centre = self.state.doll.watchers, self:WorldSpaceCenter ()
-	for _, ply in player.Iterator () do
-		if ply:Alive () then
-			if self:SeenBy (ply, 0, centre) then return true end
-			if watchers [ply] then
-				if self:SeenBy (ply, self.CLAIM_MARGIN, centre) then return true end
-				watchers [ply] = nil
-			end
-		end
-	end
-	return false
-end
-```
+And the server's own test needs no client at all. Every update, `IsWatched` (shown
+[above](#what-the-actions-ask-of-the-doll)) freezes the doll for a player the server itself finds
+looking, whatever that player's client says or fails to say.
 
 What a dishonest client can and cannot do:
 

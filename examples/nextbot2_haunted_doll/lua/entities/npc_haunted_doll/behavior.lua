@@ -23,8 +23,8 @@ function Stalking:Unsettle (me)
 end
 
 -- To a new hiding place, where it has NOTICE_WINDOW to be noticed.
-function Stalking:Settle (me, prey, now, watched)
-	if not me:Hide (prey, watched) then return end
+function Stalking:Settle (me, enemy, now, watched)
+	if not me:Hide (enemy, watched) then return end
 	me:StartStalkSound ()
 	self.settled, self.noticed, self.vanishAt = true, false, nil
 	self.noticeBy = now + me.NOTICE_WINDOW
@@ -42,11 +42,11 @@ function Stalking:OnResume (me, interruptingAction)
 end
 
 function Stalking:Update (me, interval)
-	local prey, now = me:Prey (), CurTime ()
-	if not prey then return self:Continue () end
+	local enemy, now = me:GetEnemy (), CurTime ()
+	if not enemy then return self:Continue () end
 	local watched = me:IsWatched ()
 	if not self.settled then
-		if not watched or now >= self.vanishAt then self:Settle (me, prey, now, watched) end
+		if not watched or now >= self.vanishAt then self:Settle (me, enemy, now, watched) end
 		return self:Continue ()
 	end
 	if watched then
@@ -54,12 +54,12 @@ function Stalking:Update (me, interval)
 		me:FadeStalkSound ()
 		self.noticed = true
 		self.vanishAt = self.vanishAt or now + WatchedCooldown (me)
-		if now >= self.vanishAt then self:Settle (me, prey, now, true) end
+		if now >= self.vanishAt then self:Settle (me, enemy, now, true) end
 		return self:Continue ()
 	end
 	if self.noticed then
 		-- noticed, and now looked away from: off to another hiding place, unseen
-		self:Settle (me, prey, now, false)
+		self:Settle (me, enemy, now, false)
 		return self:Continue ()
 	end
 	if now >= self.noticeBy then
@@ -78,9 +78,9 @@ function Approaching:OnStart (me)
 end
 
 function Approaching:Update (me, interval)
-	local prey, now = me:Prey (), CurTime ()
-	if not prey then return self:ChangeTo (Retreating:New (), "Nobody to haunt") end
-	local distance = me:GetRangeTo (prey)
+	local enemy, now = me:GetEnemy (), CurTime ()
+	if not enemy then return self:ChangeTo (Retreating:New (), "Nobody to haunt") end
+	local distance = me:GetRangeTo (enemy)
 	if me:IsWatched () then
 		if distance <= me.CRITICAL_RANGE then
 			return self:ChangeTo (Retreating:New (), "Noticed in the last step")
@@ -89,7 +89,7 @@ function Approaching:Update (me, interval)
 		return self:Continue ()
 	end
 	if distance <= me.ATTACK_RANGE then return self:ChangeTo (Attacking:New (), "Reached them unnoticed") end
-	if me:ChasePath (prey) == "unreachable" then return self:ChangeTo (Retreating:New (), "No way to them") end
+	if me:ChasePath (enemy) == "unreachable" then return self:ChangeTo (Retreating:New (), "No way to them") end
 	if now >= self.nextStep then
 		me:StepSound ()
 		self.nextStep = now + math.Rand (me.WALK_SOUND_MIN, me.WALK_SOUND_MAX)
@@ -98,11 +98,11 @@ function Approaching:Update (me, interval)
 end
 
 -------------------------------------------------------------------------------
--- Attacking: one blow, a moment over its prey, and away.
+-- Attacking: one blow, a moment over its enemy, and away.
 
 function Attacking:OnStart (me)
-	local prey = me:Prey ()
-	if prey then me:Strike (prey) end
+	local enemy = me:GetEnemy ()
+	if enemy then me:Strike (enemy) end
 	self.doneAt = CurTime () + me.ATTACK_PAUSE
 	return self:Continue ()
 end
@@ -129,8 +129,8 @@ function Retreating:Update (me, interval)
 		return self:Continue ()
 	end
 	me:Halt ()
-	local prey, watched = me:Prey (), me:IsWatched ()
-	if prey and (not watched or now >= self.vanishAt) and me:Hide (prey, watched) then
+	local enemy, watched = me:GetEnemy (), me:IsWatched ()
+	if enemy and (not watched or now >= self.vanishAt) and me:Hide (enemy, watched) then
 		self.restUntil = now + math.Rand (me.RETREAT_COOLDOWN_MIN, me.RETREAT_COOLDOWN_MAX)
 	end
 	return self:Continue ()

@@ -13,7 +13,7 @@ ENT.Spawnable = true
 -------------------------------------------------------------------------------
 -- Tunables
 
--- Stalking: how far from its prey it hides, and how long a new hiding place has to be noticed.
+-- Stalking: how far from its enemy it hides, and how long a new hiding place has to be noticed.
 ENT.STALK_MIN, ENT.STALK_MAX = 1000, 2500
 ENT.NOTICE_WINDOW = 8
 
@@ -27,7 +27,7 @@ ENT.WALK_SOUND_MIN, ENT.WALK_SOUND_MAX = 2, 4
 -- The critical step: from CRITICAL_RANGE in it must not be noticed; at ATTACK_RANGE it strikes.
 ENT.CRITICAL_RANGE, ENT.ATTACK_RANGE = 100, 50
 
--- Its blow takes this share of the health its prey has, and it gloats this long after.
+-- Its blow takes this share of the health its enemy has, and it gloats this long after.
 ENT.ATTACK_SHARE = 0.5
 ENT.ATTACK_PAUSE = 1
 

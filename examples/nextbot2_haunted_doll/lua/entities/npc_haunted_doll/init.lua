@@ -187,8 +187,9 @@ end)
 -------------------------------------------------------------------------------
 -- What its actions ask of it
 
--- The player it haunts: the nearest one alive, or nil.
-function ENT:Prey ()
+-- The player it haunts: the nearest one alive, or nil. The base's own answer is the enemy its
+-- vision settled on, and the doll's vision is off.
+function ENT:GetEnemy ()
 	local nearest, range
 	for _, ply in player.Iterator () do
 		if ply:Alive () then
@@ -206,9 +207,9 @@ function ENT:Halt ()
 end
 
 -- A hiding place: a spot of the nav mesh (an area's hiding spots, else its centre) in the
--- stalking band round prey, with something between it and prey's eyes. nil for none found.
-function ENT:HidingPlace (prey)
-	local from, eye = prey:GetPos (), prey:EyePos ()
+-- stalking band round the enemy, with something between it and the enemy's eyes. nil for none found.
+function ENT:HidingPlace (enemy)
+	local from, eye = enemy:GetPos (), enemy:EyePos ()
 	local spots = {}
 	for _, area in ipairs (navmesh.Find (from, self.STALK_MAX, HIDE_STEP, HIDE_STEP)) do
 		local places = area:GetHidingSpots ()
@@ -220,18 +221,18 @@ function ENT:HidingPlace (prey)
 	end
 	for _ = 1, math.min (HIDE_TRIES, #spots) do
 		local spot = table.remove (spots, math.random (#spots))
-		if not self:ClearLine (eye, spot + HIDE_HEIGHT, prey) then return spot end
+		if not self:ClearLine (eye, spot + HIDE_HEIGHT, enemy) then return spot end
 	end
 	return nil
 end
 
--- Teleports to a hiding place out of prey's sight. Whether it found one: after a search
+-- Teleports to a hiding place out of the enemy's sight. Whether it found one: after a search
 -- finds none, the next waits HIDE_RETRY. Done while watched, the clients are told it vanished,
 -- or one holding it frozen would go on drawing it where it was.
-function ENT:Hide (prey, watched)
+function ENT:Hide (enemy, watched)
 	local doll, now = self.state.doll, CurTime ()
 	if now < doll.hideRetryAt then return false end
-	local spot = self:HidingPlace (prey)
+	local spot = self:HidingPlace (enemy)
 	if not spot then
 		doll.hideRetryAt = now + HIDE_RETRY
 		return false
@@ -270,14 +271,14 @@ end
 
 function ENT:StepSound () self:EmitSound (WALK_SOUND) end
 
--- Its blow: a share of the health prey has, and the sounds of it.
-function ENT:Strike (prey)
+-- Its blow: a share of the health the enemy has, and the sounds of it.
+function ENT:Strike (enemy)
 	local damage = DamageInfo ()
-	damage:SetDamage (math.max (1, prey:Health () * self.ATTACK_SHARE))
+	damage:SetDamage (math.max (1, enemy:Health () * self.ATTACK_SHARE))
 	damage:SetAttacker (self)
 	damage:SetInflictor (self)
 	damage:SetDamageType (DMG_SLASH)
-	prey:TakeDamageInfo (damage)
+	enemy:TakeDamageInfo (damage)
 	self:EmitSound (DEATH_SOUND)
-	prey:EmitSound (ATTACK_SOUNDS [math.random (#ATTACK_SOUNDS)])
+	enemy:EmitSound (ATTACK_SOUNDS [math.random (#ATTACK_SOUNDS)])
 end
