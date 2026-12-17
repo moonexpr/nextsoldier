@@ -11,7 +11,10 @@
 #   render_meta    the `---@meta` files of the contracted sections, a file a root (`nextbot2.lua`,
 #                  `nextsoldier.lua`; `entities.lua` for ENT and BOT): each module's table and its
 #                  functions and values, each class or port in a `do` block of its own, annotated as
-#                  the source is, so an author's editor completes and checks what `module (...)` hides
+#                  the source is, so an author's editor completes and checks what `module (...)` hides.
+#                  What a library adds to GMod's own goes to its page's library's file and leaves
+#                  GMod's declaration standing: a metatable (`CNavArea`) as GMod's class, a library
+#                  (`navmesh`) its functions on GMod's table. The console names no Lua name: no file
 #
 # Order is the source's: by file and line, and a run on one line as the reader gives it.
 from dataclasses import dataclass
@@ -139,19 +142,39 @@ META_HEADER = (
 class MetaSection:
     """A contracted section as the meta declares it: `kind` its page marker's, `name` the module's
     table or the class (`nextbot2.world`, `nextbot2.world.travel.Queries`, `ENT`), `description` a
-    class's own, and its exports, named as the page shows them."""
+    class's own, and its exports, named as the page shows them. `library` is the folder of the
+    page it stands on (`nextbot2`), `extends` the GMod class a `methods` section's metatable is
+    (`CNavArea`, `CLuaLocomotion`), "" for a table."""
     kind: str
     name: str
     description: str
     contracts: Tuple[Contract, ...]
+    library: str = ""
+    extends: str = ""
 
     @property
     def is_class(self):
-        return self.kind in CLASS_KINDS
+        return self.kind in CLASS_KINDS or bool(self.extends)
+
+    @property
+    def is_extension(self):
+        """Whether it adds to a table or class GMod declares (`navmesh`, `CNavArea`), which the meta
+        leaves GMod's to declare."""
+        return self.kind == "methods" and self.name not in ENTITY_TABLES
+
+    @property
+    def declares_tables(self):
+        """Whether the meta makes the tables its name stands in."""
+        return not self.is_class and not self.is_extension
 
     @property
     def file(self):
-        """The meta file it is written to, by its root."""
+        """The meta file it is written to: an entity's `entities.lua`, an extension its library's,
+        anything else its root's; None for the console, whose names are no Lua names."""
+        if self.kind == "console":
+            return None
+        if self.is_extension:
+            return self.library + ".lua"
         root = self.name.split(".")[0]
         return "entities.lua" if self.kind == "methods" or root in ENTITY_TABLES else root + ".lua"
 
@@ -213,6 +236,7 @@ def _member_of(section, contract):
 
 def _render_class(section):
     local = section.name.split(".")[-1]
+    declared = section.extends or section.name
     fields, functions = [], []
     for contract in section.contracts:
         member = _member_of(section, contract)
@@ -223,7 +247,7 @@ def _render_class(section):
             functions.append(_render_function(contract, "%s%s%s" % (
                 local, ":" if contract.receiver else ".", member), "\t"))
     head = "do\n%s\t---@class %s\n%s\tlocal %s = {}\n" % (
-        _describe(section.description, "\t"), section.name, "".join(fields), local)
+        _describe(section.description, "\t"), declared, "".join(fields), local)
     return "\n".join([head] + functions) + "end\n"
 
 
@@ -231,7 +255,7 @@ def _list_tables(sections):
     """Every table a module's names stand in, each once, a table before those inside it."""
     names = set()
     for section in sections:
-        if not section.is_class:
+        if section.declares_tables:
             parts = section.name.split(".")
             names.update(".".join(parts[:end]) for end in range(1, len(parts) + 1))
     return sorted(names, key=lambda name: (name.count("."), name))
@@ -260,5 +284,6 @@ def render_meta(sections: Sequence[MetaSection]) -> Dict[str, str]:
     the order given."""
     files: Dict[str, List[MetaSection]] = {}
     for section in sections:
-        files.setdefault(section.file, []).append(section)
+        if section.file is not None:
+            files.setdefault(section.file, []).append(section)
     return {name: _render_file(sorted(found, key=lambda s: s.is_class)) for name, found in sorted(files.items())}

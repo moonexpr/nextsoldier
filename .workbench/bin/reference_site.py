@@ -398,6 +398,19 @@ def _read_class_description(sources, kind, args):
     return declared.description if declared else ""
 
 
+def _read_extended_class(sources, kind, args):
+    """The GMod class a `methods` section's table is the metatable of (`local Area = FindMetaTable
+    ("CNavArea")`), or "" for a table of its own."""
+    if kind != "methods":
+        return ""
+    found = re.compile(r"\b%s\s*=\s*FindMetaTable\s*\(\s*\"(\w+)\"\s*\)" % re.escape(args[0].partition("=")[0]))
+    for _, text in sources._read_files(args[-1]):
+        match = found.search(text)
+        if match:
+            return match.group(1)
+    return ""
+
+
 def read_meta_sections(sources, pages):
     """The contracted sections of the pages under `pages` as the meta declares them."""
     found = []
@@ -406,8 +419,15 @@ def read_meta_sections(sources, pages):
             contracts = sources.read_contracts(kind, args)
         except ReferenceFault as fault:
             raise ReferenceFault("%s: %s" % (page, fault)) from fault
-        found.append(reference_render.MetaSection(
-            kind, _label_section(kind, args), _read_class_description(sources, kind, args), tuple(contracts)))
+        name = _label_section(kind, args)
+        section = reference_render.MetaSection(
+            kind, name, _read_class_description(sources, kind, args), tuple(contracts),
+            library=page.split("/")[0] if "/" in page else "",
+            extends=_read_extended_class(sources, kind, args))
+        if section.is_extension and not section.library:
+            raise ReferenceFault("%s: %s extends GMod's %s, which the meta writes to its library's file, "
+                                 "and the page is in no library's folder" % (page, kind, name))
+        found.append(section)
     return found
 
 

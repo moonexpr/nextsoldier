@@ -101,5 +101,59 @@ class Rest(unittest.TestCase):
         self.assertEqual(first, rr.render_rest(contracts[::-1], frozenset({"fix.doors.Open"}), 3, "fix.doors"))
 
 
+FOLLOW = Contract("loco.FollowPath", Kind.METHOD, "lua/entities/fix/sv_locomotion.lua", 9, description="Follows a path.",
+                  owner="LocoMeta", receiver=True, arguments=("goal", "how?"),
+                  parameters=(Parameter("goal", "Vector", "Where.", False),))
+LAY = Contract("navmesh.LaySprintJump", Kind.FUNCTION, "lua/fix/navmesh.lua", 4, description="Lays one.",
+               owner="navmesh", arguments=("jump",), parameters=(Parameter("jump", "table", "The jump.", False),))
+LANDING = Contract("CNavArea.GetLandingNear", Kind.METHOD, "lua/fix/nav_area.lua", 7, description="Where to land.",
+                   owner="CNavArea", receiver=True, arguments=("point",),
+                   parameters=(Parameter("point", "Vector", "Near what.", False),))
+ADD = Contract("fix_add", Kind.CONSTANT, "lua/fix/world.lua", 3, description="Adds one.", type="string")
+
+
+class Meta(unittest.TestCase):
+    """The meta of each kind of section: a module's tables, an entity's in entities.lua, a GMod class or
+    library a library extends left GMod's, and the console, which holds no Lua name, left out."""
+
+    def test_a_module_declares_its_tables_in_its_roots_file(self):
+        files = rr.render_meta([rr.MetaSection("module", "fix.doors", "", (OPEN,), library="fix")])
+        self.assertEqual(list(files), ["fix.lua"])
+        self.assertIn("fix = {}\nfix.doors = {}\n", files["fix.lua"])
+
+    def test_an_entitys_methods_are_entities_lua(self):
+        files = rr.render_meta([rr.MetaSection("methods", "ENT", "", (HOP,), library="fix")])
+        self.assertEqual(list(files), ["entities.lua"])
+        self.assertIn("ENT = {}\n", files["entities.lua"])
+        self.assertIn("function ENT:Hop (p) end\n", files["entities.lua"])
+
+    def test_a_metatable_extended_is_its_gmod_class_in_its_librarys_file(self):
+        files = rr.render_meta([rr.MetaSection("methods", "loco", "", (FOLLOW,), extends="CLuaLocomotion",
+                                               library="fix")])
+        self.assertEqual(list(files), ["fix.lua"])
+        meta = files["fix.lua"]
+        self.assertIn("do\n\t---@class CLuaLocomotion\n\tlocal loco = {}\n", meta)
+        self.assertIn("\tfunction loco:FollowPath (goal, how) end\n", meta)
+        self.assertNotIn("\nloco = {}", meta)
+        self.assertNotIn("CLuaLocomotion = {}", meta)
+
+    def test_a_gmod_library_extended_keeps_gmods_table(self):
+        files = rr.render_meta([rr.MetaSection("module", "fix.doors", "", (OPEN,), library="fix"),
+                                rr.MetaSection("methods", "navmesh", "", (LAY,), library="fix")])
+        meta = files["fix.lua"]
+        self.assertIn("function navmesh.LaySprintJump (jump) end\n", meta)
+        self.assertNotIn("navmesh = {}", meta)
+        self.assertIn("fix = {}\n", meta)
+
+    def test_a_gmod_class_extended_by_its_own_name_is_that_class(self):
+        meta = rr.render_meta([rr.MetaSection("methods", "CNavArea", "", (LANDING,), extends="CNavArea",
+                                              library="fix")])["fix.lua"]
+        self.assertIn("\t---@class CNavArea\n\tlocal CNavArea = {}\n", meta)
+        self.assertNotIn("\nCNavArea = {}", meta)
+
+    def test_the_console_holds_no_lua_name_and_writes_nothing(self):
+        self.assertEqual(rr.render_meta([rr.MetaSection("console", "console", "", (ADD,), library="fix")]), {})
+
+
 if __name__ == "__main__":
     unittest.main()

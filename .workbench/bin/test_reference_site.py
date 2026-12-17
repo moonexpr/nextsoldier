@@ -300,6 +300,26 @@ class Building(Fixture):
         meta = (self.build() / "fix.lua").read_text(encoding="utf-8")
         self.assertIn("---@param door Entity The door.\n---@return nil\nfunction fix.doors.Open (door) end\n", meta)
 
+    def test_an_extension_is_written_to_its_pages_library_as_gmods_class_or_table(self):
+        (self.root / "lua/fix/nav_area.lua").write_text(
+            'local Area = FindMetaTable ("CNavArea")\n--- Where to land.\n---@param point Vector Near what.\n'
+            "function Area:GetLandingNear (point) end\n", encoding="utf-8")
+        (self.root / "lua/fix/navmesh.lua").write_text(
+            "--- Lays one.\n---@param jump table The jump.\nfunction navmesh.LaySprintJump (jump) end\n", encoding="utf-8")
+        (self.root / "docs/reference/fix").mkdir(parents=True)
+        (self.root / "docs/reference/fix/extensions.md").write_text(
+            "# Extensions\n\n<!-- reference: methods Area=area lua/fix/nav_area.lua -->\n\n<!-- reference: rest area -->\n\n"
+            "<!-- reference: methods navmesh lua/fix/navmesh.lua -->\n\n<!-- reference: rest navmesh -->\n\n"
+            "<!-- reference: console lua -->\n\n<!-- reference: rest console -->\n", encoding="utf-8")
+        folder = self.build()
+        self.assertEqual(sorted(path.name for path in folder.iterdir()), ["fix.lua"])
+        meta = (folder / "fix.lua").read_text(encoding="utf-8")
+        self.assertIn("\t---@class CNavArea\n\tlocal area = {}\n", meta)
+        self.assertIn("function area:GetLandingNear (point) end\n", meta)
+        self.assertIn("function navmesh.LaySprintJump (jump) end\n", meta)
+        self.assertNotIn("navmesh = {}", meta)
+        self.assertNotIn("fix_add", meta)
+
     def test_a_tree_with_no_contracted_section_writes_an_empty_folder(self):
         (self.root / "docs/reference").mkdir(parents=True)
         (self.root / "docs/reference/doors.md").write_text(
