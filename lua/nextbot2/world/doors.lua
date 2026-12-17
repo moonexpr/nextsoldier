@@ -42,8 +42,9 @@ function TouchOpens (spawnflags)
 	return band (spawnflags, SF_USE_OPENS + SF_TOUCH_OPENS) ~= 0 and band (spawnflags, SF_NO_NPCS) == 0
 end
 
---- Whether a toggle state is shut or shutting (`TS_AT_BOTTOM` or `TS_GOING_DOWN`).
----@param toggleState number The door's toggle state.
+--- Whether a toggle state is shut or shutting (`TS_AT_BOTTOM` or `TS_GOING_DOWN`). A brush with no
+--- toggle state is not shut.
+---@param toggleState? number The door's toggle state, or nil for a brush with none.
 ---@return boolean closed True where the door is shut or shutting.
 function IsClosed (toggleState)
 	return toggleState == TS_AT_BOTTOM or toggleState == TS_GOING_DOWN
