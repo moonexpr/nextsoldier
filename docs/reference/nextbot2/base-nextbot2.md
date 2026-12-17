@@ -221,7 +221,6 @@ within a few units, cutting no corners.
 | `ENT:Pace (gait)` | Sets its pace for this update, in units a second. Its root calls this; a class changes `GetDesiredSpeed` instead |
 | `ENT:HasArrivedAt (goal, within)` | **Returns** whether it has come within `within` units of `goal` across the ground |
 | `ENT:HoldStill (seconds)` | Has it stand still for `seconds`, its path waiting |
-| `ENT:OnFallImpact (fallSpeed)` | A hook: it has landed hard, at `fallSpeed` units a second. Its locomotion noticed the fall itself and has already slowed it while it recovers; nothing by default |
 | `ENT:FaceTowards (target)` | Turns it toward a Vector or an entity |
 | `ENT:IsMoving ()` | **Returns** whether it is moving across the ground |
 | `ENT:PerformJump ()` | Has its locomotion jump now. **Returns** `true` |
@@ -265,6 +264,14 @@ function ENT:GetLinkCost (from, to, ladder)
 	if to:IsUnderwater () then return -1 end
 end
 ```
+
+### Movement hooks
+
+Empty by default unless noted.
+
+| Name | |
+|---|---|
+| `ENT:OnFallImpact (fallSpeed)` | A hook: it has landed hard, at `fallSpeed` units a second. Its locomotion noticed the fall itself and has already slowed it while it recovers; nothing by default |
 
 ## Vision and enemies
 
