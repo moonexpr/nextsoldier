@@ -1,6 +1,7 @@
 -- nav_notes: ephemeral nav annotations (docs/nav-annotations-plan.md), a global library as
--- action_registry is. What Lua drops on the nav mesh to guide NextBot2's bots, held by the map's info_annotator as a gamerules proxy holds its
--- rules. Each covers the nav areas within its radius, found once as it is dropped, binds the
+-- action_registry is: what Lua drops on the nav mesh to guide NextBot2's bots, held by the map's
+-- info_annotator as a gamerules proxy holds its rules. Each covers the nav areas within its
+-- radius, found once as it is dropped, binds the
 -- bots its filter names (every bot when it names none), and lasts its life or until removed:
 --   no_pass      its areas closed (Source's func_nav_blocker)
 --   avoid_pass   a step into them costs factor times its own (func_nav_avoid)
@@ -10,7 +11,7 @@
 -- (an audience: class, team, player or not) until an annotation changes. Pure: the clock is
 -- the caller's, and the areas come through the areasNear port.
 local error, ipairs, pairs, setmetatable, tostring, type = error, ipairs, pairs, setmetatable, tostring, type
-local table_remove = table.remove
+local table_remove, table_sort = table.remove, table.sort
 module ("nav_notes")
 
 KINDS = { no_pass = true, avoid_pass = true, prefer_pass = true, must_pass = true }
@@ -18,6 +19,9 @@ FILTER_KEYS = { classes = true, entities = true, players = true, teams = true }
 
 -- a drop's factor when it gives none and the annotator says none (the lanes' LANE_PENALTY)
 AVOID_FACTOR, PREFER_FACTOR = 8, 8
+
+-- how far round a point FindAt looks when it is told no radius
+FIND_RADIUS = 32
 
 local FACTORED = { avoid_pass = true, prefer_pass = true }
 
@@ -184,6 +188,32 @@ function Set:SetEnabled (enabled)
 	if self.enabled == enabled then return end
 	self.enabled = enabled
 	self:Changed ()
+end
+
+-- FindAt(origin[, who[, radius]]) -> the notes whose sphere (pos, radius) comes within radius
+-- (FIND_RADIUS) of origin, measured in three dimensions, touching included, nearest centre first
+-- and in drop order at one distance; a fresh list. who ({ class, ent, player, team }, as
+-- BriefBot takes it) keeps only the notes binding it, none where the set is disabled; with no
+-- who, every note held. A scan of the notes: a map holds tens, not thousands.
+function Set:FindAt (origin, who, radius)
+	radius = radius or FIND_RADIUS
+	if who ~= nil and not self.enabled then return {} end
+	local found, distances, order = {}, {}, {}
+	for _, note in ipairs (self.notes) do
+		if who == nil or Binds (note.filter, who) then
+			local dx, dy, dz = note.pos.x - origin.x, (note.pos.y or 0) - (origin.y or 0), (note.pos.z or 0) - (origin.z or 0)
+			local squared, reach = dx * dx + dy * dy + dz * dz, note.radius + radius
+			if squared <= reach * reach then
+				found [#found + 1] = note
+				distances [note], order [note] = squared, #found
+			end
+		end
+	end
+	table_sort (found, function (a, b)
+		if distances [a] ~= distances [b] then return distances [a] < distances [b] end
+		return order [a] < order [b]
+	end)
+	return found
 end
 
 function Set:Count () return #self.notes end

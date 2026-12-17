@@ -291,6 +291,12 @@ concommand.Add ("courier_notes", function (ply)
 end)
 ```
 
+To ask what is *at a place* rather than what binds a bot everywhere, use
+`nav_notes.FindAt (origin, audience, radius)`: the annotations within `radius` (32 by
+default) of `origin`, nearest first, only those binding `audience` when one is given (a bot or
+an audience table), every one when it is `nil`. It answers from where each annotation was
+dropped and its radius, not from its nav areas.
+
 ### `must_pass`
 
 A `must_pass` is a waypoint, not a price. When a `base_nextbot2` follows a path

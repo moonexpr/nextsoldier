@@ -29,6 +29,11 @@ local function AreasNear (pos, radius)
 	return ids
 end
 
+-- The notes at origin on the map's annotator: nav_notes.FindAt (origin[, audience[, radius]]).
+function nav_notes.FindAt (origin, audience, radius)
+	return nav_notes.Annotator ():FindAt (origin, audience, radius)
+end
+
 -- The map's annotator, made where it has none.
 function nav_notes.Annotator ()
 	if IsValid (current) then return current end
@@ -85,11 +90,24 @@ function ENT:Drop (spec)
 	return note
 end
 
--- What binds bot, as one told { version, closed, factors, must }.
-function ENT:BriefBot (bot)
+-- The audience a bot is, as an annotation's filter reads it: its class, itself, whether it is a
+-- player, and its team (the host's word on it where there is a host).
+local function AudienceOf (bot)
 	local host = nextbot2.host and nextbot2.host.current
 	local team = host and host:TeamOf (bot) or bot:Team ()
-	return self.annotations:BriefBot ({ class = bot:GetClass (), ent = bot, player = bot:IsPlayer (), team = team })
+	return { class = bot:GetClass (), ent = bot, player = bot:IsPlayer (), team = team }
+end
+
+-- What binds bot, as one told { version, closed, factors, must }.
+function ENT:BriefBot (bot)
+	return self.annotations:BriefBot (AudienceOf (bot))
+end
+
+-- The notes at origin (nav_notes' FindAt): audience a bot (an entity), an audience as a filter
+-- reads one ({ class, ent, player, team }), or nil for every note held.
+function ENT:FindAt (origin, audience, radius)
+	if isentity (audience) then audience = AudienceOf (audience) end
+	return self.annotations:FindAt (origin, audience, radius)
 end
 
 -- What the annotations binding bot price its path by, as a path spec's annotations (the told's

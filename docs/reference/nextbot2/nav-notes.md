@@ -27,6 +27,19 @@ How annotations compare with a class's own cost calculator, and when to use whic
 nav_notes.Annotator ():Drop ({ kind = "no_pass", pos = Vector (0, 0, 0), radius = 128, life = 30 })
 ```
 
+`nav_notes.FindAt (origin, audience, radius)`, which that entity's file also puts on this
+table, asks the map's set which annotations are at a point. `audience` is a bot (an entity,
+read as the annotator reads one), an audience as a filter reads it
+(`{ class, ent, player, team }`), or `nil` for every annotation held; `radius` defaults to
+`FIND_RADIUS`. It returns the annotations, nearest first.
+
+```lua
+-- is anything keeping this bot out of where it stands?
+for _, note in ipairs (nav_notes.FindAt (bot:GetPos (), bot)) do
+	print (note.kind, note.name, note.reason)
+end
+```
+
 <!-- reference: module nav_notes lua/includes/modules/nav_notes.lua -->
 
 | Name | What |
@@ -35,6 +48,7 @@ nav_notes.Annotator ():Drop ({ kind = "no_pass", pos = Vector (0, 0, 0), radius 
 | `FILTER_KEYS` | The set of keys a filter may have: `classes`, `entities`, `players`, `teams` |
 | `AVOID_FACTOR` | `8`: an `avoid_pass`'s factor when it gives none |
 | `PREFER_FACTOR` | `8`: a `prefer_pass`'s factor when it gives none |
+| `FIND_RADIUS` | `32`: how far round a point `FindAt` looks when it is given no radius |
 | `New (ports)` | Makes an empty, enabled set. `ports` is `{ areasNear (pos, radius) → area ids, defaults = { avoid, prefer } }` |
 
 | Method of the set | What |
@@ -49,3 +63,4 @@ nav_notes.Annotator ():Drop ({ kind = "no_pass", pos = Vector (0, 0, 0), radius 
 | `set:Version ()` | A number that changes whenever the set does |
 | `set:Notes ()` | Its annotations, a list |
 | `set:BriefBot (who)` | What binds a bot: `{ version, closed, factors, must }` |
+| `set:FindAt (origin, who, radius)` | The annotations whose sphere (`pos`, `radius`) comes within `radius` (`FIND_RADIUS`) of `origin`, in three dimensions, nearest first; only those binding `who` when it is given (none in a disabled set), every one held when it is not. A fresh list |
