@@ -134,6 +134,10 @@ Hits read and set aside, being other receivers:
   `player_class/player_spectator.lua:114`.
 - Outside the three repositories, `jaycemod/tests/nextsoldier_player_test.lua:484` calls the
   `Vision` actor table directly, not `actor.vision`.
+- The dev workbench's probe `jaycemod/addons/sandcastle_dev/lua/sandcastle_dev/probes/nextsoldier_components_check.lua`
+  calls two mutating methods on `actor.vision`: `SetFieldOfView` at line 111 and `SetMaxVisionRange`
+  at line 114 (`vision = a.vision`, line 108). It also expects `SetMaxVisionRange` to be refused on a
+  soldier whose vision the binary has taken over (line 117). D-12 changes what this probe relies on.
 
 Reading calls of `CLuaVision` are in the same smoke alone (`ns_smoke.lua:188-237`); the
 `IsLineOfSightClear` hits in Wetsands' haunting bosses and `ws_bot_soldier` are on an actor port
