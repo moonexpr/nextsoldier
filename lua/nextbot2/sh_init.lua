@@ -3,9 +3,9 @@
 -- (docs/nextbot2-split-plan.md). It loads itself whole, and what it exports is its collections:
 --   world       the map as a walker meets it: doors, portals, clips
 --   body        attention, gaze, noise, a player's body, voice, melee pacing
---   locomotion  a walker's path delegate, the native path cost, HL2's physics flyer and its
---               routes over air nodes (base_nextbot2 keeps its own walker's rules, and its jumps'
---               acts, in its components)
+--   locomotion  where a hull fits the mesh, a straight walk, a retreat's search, the native path
+--               cost, HL2's physics flyer and its routes over air nodes (base_nextbot2 keeps its
+--               own walker's rules, and its jumps' acts, in its components)
 --   senses      sight
 --   behavior    what behaviours hear and are asked; actions, battery, intention
 --   components  a bot's components and their stand-ins

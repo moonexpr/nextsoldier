@@ -55,7 +55,9 @@ None can where:
 
 - the binary module is not installed or did not bind (the reason is `nextbot2.engine`'s
   `refused`);
-- the engine lacks `Insert`, `Drive` or `ComputePath`;
+- the engine lacks `Insert` or `Drive`;
+- the engine searches for no path (the reason is its
+  [`ComputePathRefused`](engine.md#also-on-the-engine-table));
 - the engine follows no path (the reason is its
   [`DrivePathRefused`](engine.md#also-on-the-engine-table));
 - the engine measures no hull against the mesh (the reason is its
