@@ -169,7 +169,8 @@ function Loco:Update(now)
 	Motion.Tick(self.motion, self.engine, now)
 end
 
--- The move it keeps (me.loco:FollowPath), a step taken along it, settled as the step answers.
+-- The move it keeps (me.loco:FollowPath), a step taken along it, settled as the step answers: no
+-- path fails it as FAIL_NO_PATH_EXISTS, stuck ("obstacle", GMod's IsStuck) as FAIL_STUCK.
 function Loco:Step(now)
 	local move = self.mover:Current()
 	if not move then return end

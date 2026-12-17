@@ -8,7 +8,8 @@
 -- move from one asked before it. A move replaced by another, or stopped, ends quietly.
 --
 --   Mover(tell[, routes]) -> a bot's mover: Start(kind, goal[, how]) -> the move (the one under way where it
---     asks the same), Current(), Stop(), Settle(status[, reason]); tell(event, move, reason)
+--     asks the same), Current(), Stop(), Settle(status[, reason]) ("unreachable" fails for no
+--     path, "obstacle" for stuck, "failed" for the reason named); tell(event, move, reason)
 --   Arrived(pos, goal, within, height) -> whether a body has come to its goal, the rule both arrive by
 local error, pairs, setmetatable, tostring, type = error, pairs, setmetatable, tostring, type
 module ("nextbot2.locomotion.move")
@@ -24,21 +25,26 @@ DEFAULT_ROUTE = "default"
 -- The events that settle a move.
 SUCCESS, FAILURE = "OnMoveToSuccess", "OnMoveToFailure"
 
--- Why a move failed (Valve's MoveToFailureType): no way there, stuck on it, fallen off it.
-FAIL_NO_PATH_EXISTS, FAIL_STUCK, FAIL_FELL_OFF = 0, 1, 2
+--- Why a move failed, as `OnMoveToFailure` is told (Valve's MoveToFailureType): the engine's search
+--- found no way there, or the body got stuck on the way. Each body reports the one its engine gives.
+FAIL_NO_PATH_EXISTS, FAIL_STUCK = 0, 1
 
--- What a locomotion's step answers, and what it settles: an arrival, a failure (its reason), or
--- nothing (under way, or a hop or a vault taken on the way).
+-- What a locomotion's step answers, and what it settles: an arrival, a failure, or nothing (under
+-- way, or a hop or a vault taken on the way).
 local SETTLES =
 {
 	reached     = SUCCESS,
 	unreachable = FAILURE,
+	obstacle    = FAILURE,
 	failed      = FAILURE,
 	moving      = false,
-	obstacle    = false,
 	hopped      = false,
 	vaulted     = false
 }
+
+-- The reason a failing step gives where its caller names none: no path found, or its engine
+-- locomotion stuck (base_nextbot2's "obstacle", GMod's IsStuck).
+local REASONS = { unreachable = FAIL_NO_PATH_EXISTS, obstacle = FAIL_STUCK, failed = FAIL_NO_PATH_EXISTS }
 
 local MoverClass = {}
 MoverClass.__index = MoverClass
@@ -90,7 +96,7 @@ function MoverClass:Settle (status, reason)
 	if not (event and move) then return end
 	self.current = nil
 	if event == FAILURE then
-		self.tell (event, move, reason or FAIL_NO_PATH_EXISTS)
+		self.tell (event, move, reason or REASONS [status])
 	else
 		self.tell (event, move)
 	end

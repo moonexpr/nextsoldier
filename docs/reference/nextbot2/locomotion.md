@@ -143,7 +143,7 @@ it each tick and tells the behaviours:
 | Event | |
 |---|---|
 | `OnMoveToSuccess (me, move)` | It arrived |
-| `OnMoveToFailure (me, move, reason)` | It cannot get there; `reason` one of the `FAIL_*` below |
+| `OnMoveToFailure (me, move, reason)` | It cannot get there; `reason` one of the `FAIL_*` below. Both bodies give the reason their engine gives: `FAIL_NO_PATH_EXISTS` where the search finds no way, `FAIL_STUCK` where an entity's locomotion is stuck (GMod's `IsStuck`) or the engine's follower lets a bot player's path go short of its end |
 
 `move` is the value the intent returned, so an action tells its own move from one asked before
 it. A move replaced by another, or stopped, ends quietly. Where `move` is `nil`, the event came
@@ -164,9 +164,8 @@ its locomotion. Nothing obliges a behaviour to use this: an action may still kee
 | `FAILURE` | `"OnMoveToFailure"` |
 | `FAIL_NO_PATH_EXISTS` | `0`: there is no way there |
 | `FAIL_STUCK` | `1`: it got stuck on the way |
-| `FAIL_FELL_OFF` | `2`: it fell off the way |
 | `Arrived (pos, goal, within, height)` | **Returns** whether a body at `pos` has come to `goal`: within `within` units across the ground, `goal` no further below its feet than `height` nor further above them than `within`. The one rule both bodies arrive by (`HasArrivedAt`) |
-| `Mover (tell[, routes])` | A bot's mover. `tell (event, move, reason)` raises the event; `routes` is the set of route names it takes (`{ default = true }` where not given). Its methods: `Start (kind, goal[, how])` → the move (`how`: `tolerance`, `route`; an unknown kind or route refused; the same kind, route and goal again answers the move under way), `Current ()`, `Stop ()` (ends it quietly), `Settle (status[, reason])` (a status of a locomotion's step: `"reached"` tells success, `"unreachable"` or `"failed"` failure, `FAIL_NO_PATH_EXISTS` where no reason is given; the move is cleared before it tells) |
+| `Mover (tell[, routes])` | A bot's mover. `tell (event, move, reason)` raises the event; `routes` is the set of route names it takes (`{ default = true }` where not given). Its methods: `Start (kind, goal[, how])` → the move (`how`: `tolerance`, `route`; an unknown kind or route refused; the same kind, route and goal again answers the move under way), `Current ()`, `Stop ()` (ends it quietly), `Settle (status[, reason])` (a status of a locomotion's step: `"reached"` tells success; `"unreachable"` tells failure with `FAIL_NO_PATH_EXISTS`, `"obstacle"` with `FAIL_STUCK`, and `"failed"` with the reason given, `FAIL_NO_PATH_EXISTS` where none is; the move is cleared before it tells) |
 
 ## Moves a locomotion keeps
 

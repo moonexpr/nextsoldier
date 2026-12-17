@@ -112,7 +112,7 @@ TIMER_SPREAD = 0.5
 -- from the walker, so each plan carries it a range further).
 RETREAT_CLEAR, RETREAT_UNSEEN, RETREAT_MOVED, RETREAT_REACH = 1.5, 1, 50, 32
 -- Why a move failed (NextBot's MoveToFailureType), told to OnMoveToFailure: NextBot2's own.
-FAIL_NO_PATH_EXISTS, FAIL_STUCK, FAIL_FELL_OFF = Move.FAIL_NO_PATH_EXISTS, Move.FAIL_STUCK, Move.FAIL_FELL_OFF
+FAIL_NO_PATH_EXISTS, FAIL_STUCK = Move.FAIL_NO_PATH_EXISTS, Move.FAIL_STUCK
 
 -- seconds drawn about itself by TIMER_SPREAD.
 local function DrawnTimer (me, seconds)

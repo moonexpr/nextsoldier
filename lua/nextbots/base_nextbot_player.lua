@@ -309,11 +309,9 @@ end
 
 -------------------------------------------------------------------------------
 -- The update: no coroutine. Its root (BOT.Behavior) is its own each update; the game's Think
--- hook runs Think and BodyUpdate each tick. BehaveStart and BehaveUpdate, which GMod's
--- CLuaBehaviour calls on an entity, are kept as base_nextbot2 keeps them: nothing calls them here.
+-- hook runs Think and BodyUpdate each tick. GMod's CLuaBehaviour, which calls BehaveStart and
+-- BehaveUpdate on an entity, never runs on a bot player, so it has neither.
 
-function BOT:BehaveStart (me) end
-function BOT:BehaveUpdate (me, interval) end
 function BOT:Think (me) end
 function BOT:BodyUpdate (me) end
 
@@ -464,7 +462,9 @@ BOT.CHASE_REPLAN, BOT.CHASE_DRIFT = CHASE_REPLAN, CHASE_DRIFT
 ---@type table
 BOT.DrivePan = { frequency = 2, damping = 1, pursuit = 1 }
 
--- How the follower let a path go (engine.PathOutcome), and what each settles.
+-- How the follower let a path go (engine.PathOutcome), and what each settles: the engine says only
+-- arrived or failed, and its follower fails a path only where its body cannot go on along it, so a
+-- failure is stuck. No way there is the search's to say (FAIL_NO_PATH_EXISTS, UpdateMove).
 local OUTCOMES = { arrived = { "reached" }, failed = { "failed", Move.FAIL_STUCK } }
 
 -- A path follower for its moves: NextBot2's, calibrated to follow.
@@ -859,7 +859,6 @@ function BOT:OnEnemyChange (me, old, new) end
 function BOT:OnLastEnemy (me, enemy) end
 function BOT:OnSpotted (me, ent) end
 function BOT:OnLost (me, ent) end
-function BOT:GetLinkCost (me, from, to, ladder) return nil end
 function BOT:GetAnimation (me) return nil end
 function BOT:OnDeath (me, dmg) end
 -- After the game has done it (PlayerHurt, PlayerDeath), where OnInjured (EntityTakeDamage) and
