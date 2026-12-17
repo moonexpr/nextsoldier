@@ -184,3 +184,20 @@ Follow-ups the renames imply outside this table (for the architect, not decided 
   from `nextsoldier.engine.refused` through a local alias.
 - Button functions with 0 callers are kept on the SDK's names; their counts are by the pattern
   only, and the loop registering them (binding.rs:2713-2717) names none literally.
+
+## Settled after the review
+
+The survey's last review found one blocking point and one should-fix point, and the orchestrator settled
+them as follows. Where this section and a row above disagree, this section holds. R-03 applies the
+renames above with these changes.
+
+| Name | Becomes | Why |
+|---|---|---|
+| `NextBotVision` | `SetupVision` | It is one of three installers of the same shape: each replaces one component of a CLuaNextBot (IVision, IBody, ILocomotion) with the binary's own and returns its handle (`nextbot_bind.rs` 410, 506, 548). The three are decided together with `SetupFlight` and `SetupNextBot2`. `CLuaNextBotVision` is the binary's own metatable name, not an SDK term, so criterion 1 does not keep it. It also agrees with B13's `vision`. |
+| `NextBotBody` | `SetupBody` | The same family. |
+| `Pace` | `SetManualUpdate` | It makes the main tree skip the engine's own turn and run only when `engine.Update` says, one way (`binding.rs` 1933). `TakeOverUpdate` would give `Take` a second meaning on a table where `TakePanics` and `TakePathTimers` mean "drain on read". `SetManualUpdate` joins the `Set` family (`SetDefaultHooks`, `SetActionObserver`). The intention handle's own `Pace` (`actor_bind.rs` 865) takes the same name. |
+| `Live` | `CountAllActions` | It takes no bot and counts every Lua-backed action across all bots (`binding.rs` 1651). `CountActions` with no subject invites a per-bot call that does not exist. |
+| `SightKeep` | `AddVisibleBody` | It adds an entity, or brings one already added up to date. `SetVisibleBody` could be read as setting a body's visibility. |
+| `SightLeave` | `RemoveVisibleBody` | Unchanged, and now an even pair with `AddVisibleBody`. |
+
+The B15 decisions of the PROMPTER are `SetupNextBot2`, `IsNextBot2`, `SetupFlight` and `StopDriving`.
