@@ -116,7 +116,7 @@ pub unsafe fn provide_search(l: L, table: c_int) -> Result<(), String> {
 /// nextsoldier.engine.CreatePathWalker(model)
 ///
 /// Registers the walker a model describes with NextBot2's path pricers, so that a path search
-/// prices each link natively, with no Lua called a link. NextBot2 owns the walker from then and
+/// prices each link natively, calling no Lua for any link. NextBot2 owns the walker from then and
 /// frees it once. `nextsoldier.locomotion.path_walker.New` calls it.
 ///
 /// @param model table The walker's model, as a path strategy's `WalkerModel` gives it:
