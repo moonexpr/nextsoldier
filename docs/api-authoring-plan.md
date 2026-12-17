@@ -1,0 +1,419 @@
+# Authoring the rest of the API, and keeping one source of truth
+
+Plan, 2026-12-17, on `indev` at `b205916`. The evidence is `.workbench/artifacts/api-plan/unbuilt-api.md`
+(items A1 to A10, B1 to B12, C, D) and `.workbench/artifacts/api-plan/docs-state.md` (sections 0 to 7),
+both measured by `.workbench/experiments/api-docs-drift/`. Roles are the PROMPTER, the orchestrator,
+and the agents named in the task table. This document describes a plan; it sets no rule.
+
+History search, one question ("what holds the API reference pages to the source"): `e8a15ad` made
+`reference_check.py` a comparison of names through page markers, which this plan keeps and extends;
+`6ab1fb3` decided that only a table headed `Name` lists entries, which section 2.3 reverses for
+contracted sections because that choice is what leaves port and object methods unread; `8c69e71`
+gave `reference_site.py` the drawing of realms, which is kept. No commit bears on Part A; its
+constraints come from the two reports and the files they quote.
+
+## 1. Decisions (the PROMPTER, 2026-12-17)
+
+| Id | Decided |
+|---|---|
+| D1 | The source owns each export's contract: description, parameters, returns and types, as LuaLS annotations in Lua and `///` on the Rust that registers Lua functions. A generator writes them into the pages. The pages own introductions, narrative, examples and other detail. |
+| D2 | jaycemod's `CLAUDE.md` index becomes a generated block, written when jaycemod bumps its pin and held by a `--check` test there. The README's engine table and line anchors are deleted in favour of links to the site. `docs/ARCHITECTURE.md` is marked design history. |
+| D3 | Every fenced `lua` block compiles under LuaJIT, and every `nextbot2.*`, `nextsoldier.*`, `ENT` and `BOT` name in it is a current export with matching arity. Guides keep quoting `examples/`. |
+| D4 | Finished: every function has a description, parameters and returns; a constant or field is one row; an example is owed per module section; object, handle and port methods are rows. The check enforces this, and the pages called full are brought up to it. |
+| D5 | All documentation prose, source descriptions included, follows the PROMPTER's writing profile (section 2.7). |
+| B1 | A named core contract both bodies answer, held by a test (section 5). The other `ENT`-only names are documented as NPC-only. A1 to A4 fall under it. |
+| B2 | A bot player's vision is opt-in by the class. The getters always exist and answer nil or false without one. |
+| B3 | Attention feeds look: `nb_body::look` stays the one arbiter of the head, and `nb_attention` hands it priorities. This unblocks A6. |
+| B4 | Scripted moves on a bot player: a live probe first, as an experiment. The build is sized from its result and is not committed here. |
+| B5 | A NextSoldier bot player class is built now in this addon, from the generic parts of Wetsands' `ws_bot_soldier`. It follows B1 and B2. |
+| B6 | Tactical monitor: health and ammo only, through a host port. Sentries, teleporters and buffs stay blocked on jaycemod #7. |
+| B7 | `ShouldAttack` and `ShouldPickUp` are wired into the engine's query vtable, each slot held to the binary. `ThreatToKeep` stays Lua's. |
+| B8 | A Rust locomotion, body or vision is installed through a new versioned interface. `NextBot2Interface001` is untouched. |
+| B9 | The binary's `CLuaNextBotVision` is the bot's vision. `actor.vision` is documented read-only, for debugging. Epic #2's item is closed as overtaken. |
+| B10 | No packaging moves. |
+| B11 | Batteries on missions are documented and left unbuilt. |
+| B12 | Route replay rounding is out of scope. The orchestrator files an issue on moonexpr/foundation. |
+
+## 2. The single-source design
+
+### 2.1 One reader, three writers
+
+A new module, `.workbench/bin/reference_source.py`, is the only code that reads the source. It parses
+Lua and Rust into frozen `Contract` values (name, kind, parameters, returns, description, literal
+value, file and line, visibility) and refuses a malformed annotation by naming its file and line.
+The reading functions now in `reference_check.py` (`_read_lua_definitions`, `read_rust_exports`,
+`read_console_exports`) move into it; `_read_comment_above` and both `--skeleton` modes are deleted,
+because the generator replaces them. Three tools stand on the reader:
+
+- `reference_generate.py` writes the generated regions (`--write`), fails while one is stale
+  (`--check`), prints an annotation stub for a name (`--stub NAME`), the file-to-page table
+  (`--owners`), the LuaLS meta (`--meta DIR`) and the compact index (`--index`).
+- `reference_check.py` keeps its markers, its `quote` comparison and its problem list, and gains
+  the checks of section 2.4.
+- `reference_site.py` is unchanged in what it draws. It already reads types from a table headed
+  `Parameter | Type`, which is the shape the generator emits. It gains one hook, `on_post_build`,
+  which writes the meta files into `site/meta/`.
+
+### 2.2 The annotation grammar
+
+A `---` comment is the contract. A `--` comment stays an implementation note and is never
+generated, so an engine citation (65 comments carry one today) is kept as a `--` line beneath.
+The first sentence of a description is the summary a row shows. jaycemod's `lua_format.py` leaves
+`---` lines as written (`line_comment`), so the formatter and the grammar agree.
+
+```lua
+--- Whether a door's brush is a floor.
+---@param size table The brush's extents, as `{ x, y, z }`.
+---@return boolean floor True for a brush flat and wide enough to walk on.
+function IsFloor (size)
+
+--- A door's toggle state, as `CBaseToggle` keeps it.      -- one description for the run;
+TS_AT_TOP, TS_AT_BOTTOM, TS_GOING_UP, TS_GOING_DOWN = 0, 1, 2, 3   -- each row prints its own value
+
+--- What a NextBot needs of the mode hosting it.
+---@class nextbot2.host.NEXTBOT
+---@field Movement fun(self, ent: Entity): table The movement measures of a body.
+NEXTBOT = Port.New ("NextBot host", { "Movement", ... })
+
+--- A store of charge spent by effort and recovered by rest.
+---@class nextbot2.behavior.battery.Battery
+local Battery = {}
+--- The charge it holds now.
+---@param now number The time, in seconds.
+---@return number level
+function Battery:Level (now)
+```
+
+| Kind | Where the contract is written | What the check requires |
+|---|---|---|
+| Module function | `---` block above `function Name (...)` | a description, a `@param` for each parameter in order, a `@return` or `@return nil` |
+| Constant or field | `---` above the assignment; a run shares one description | a description; the value is read from the literal, `---@type` where it is an expression |
+| `ENT` method or field | as a function; `self` is implied | the same; the class is declared once by `---@class` in the entity's `shared.lua` |
+| `BOT` method | as a function, with `---@param me Player` first | the same |
+| Port method | `---@field Name fun(...)` in the `---@class` above `Port.New` | a field for every name in the port's list, and none besides |
+| Returned object | `---@class` above the table, `---` above each method; the export's `@return` names the class | every method of a class that a public `@param` or `@return` names; the file-header listing is deleted in the same commit |
+| Action | `---@class` and a description at its `Extend` line; its responders in the description | one row an action; its hooks are the protocol of `action.md` and are owed no row |
+| Rust function | `///` whose first line stays the Lua call (`engine.Look(bot, config)`), then prose, then `/// @param` and `/// @return` in the same tag syntax | the first line's parameters equal the tags; a macro's doc string (`body_value!`) is read as the first line with `-> type` |
+| Console command or convar | the help string given to `concommand.Add` or `CreateConVar`; a `COMMANDS` key takes `---` above it | a help string; the default and range are read from the call |
+
+Types are a closed vocabulary, parsed once: Lua's primitives, GMod's classes the code uses
+(`Entity`, `Player`, `NextBot`, `Vector`, `Angle`, `CNavArea`, `PathFollower`, `CUserCmd`), and every
+`---@class` the source declares. An unknown type name fails the check. Optional parameters are
+`name?`, which replaces the eight `[ ]` marks on pages today.
+
+### 2.3 Page markers
+
+The section markers stay (`<!-- reference: module NAME PATH -->`). Two generated regions are added,
+and a section is contracted once it holds them:
+
+```markdown
+### `nextbot2.world.doors.BlockedTeam (door)`
+<!-- generated: begin nextbot2.world.doors.BlockedTeam -->
+(signature, description, parameter table, returns)
+<!-- generated: end -->
+Hand-written notes and an example follow here.
+
+<!-- generated: begin rest nextbot2.world.doors -->
+(every export of the section with no region of its own: functions in full, then one table of constants)
+<!-- generated: end -->
+```
+
+The page decides which entries have a heading of their own and in what order; the `rest` region
+takes every other export, so a new export appears without an edit to the page. Everything outside
+a region is hand-written: the introduction, the narrative between entries, examples, and notes on
+what was checked live. A table headed other than `Name` is refused in a contracted section, which
+closes the 93 unread rows. The regions are committed, as `dt devtools/index` commits its file.
+
+Judgment call: the regions could be filled at build time by the MkDocs hook instead, which would
+remove the "run the generator" step from every source commit. Committed regions were chosen because
+the pages then read whole on GitHub and in a diff, and because the same mechanism serves jaycemod's
+index. The cost is stated in section 2.8.
+
+### 2.4 What `reference_check.py` gains
+
+1. In a contracted section, every function has the annotations of section 2.2 (D4). A legacy
+   section keeps today's names-only comparison, so a half-migrated tree passes at every commit.
+2. `reference_generate.py --check`: no generated region differs from what the source yields.
+3. D3. Each fenced `lua` block is compiled by `luajit -b`. Each qualified `nextbot2.*` or
+   `nextsoldier.*` name must be an export, and a call's argument count must lie between its
+   required and its total parameters. `ENT:Name` and `BOT:Name` definitions and `BaseClass` calls
+   are resolved the same way. A block that is a fragment is retagged `text`. LuaJIT missing from
+   the path is a named failure; the workflow installs it (`apt-get install luajit`).
+4. An example is owed per contracted module section: at least one `lua` block or `quote`.
+5. New section kinds for the gaps `status.md` admits: `rust-fn` for names registered one by one
+   (`nextsoldier.engine`'s five and its two `Refused` fields, the seven `nextbot2.engine` functions
+   outside `FUNCTIONS`, the button pattern from `input.rs`, `path_cost`'s `New`, `Direct` and
+   `DirectRefused`, `attention.New`), `handle` for a Rust method table (`CLuaVision`, `CLuaBody`,
+   `CLuaIntention`, `NextBotVision`, `NextBotBody`, `NextBotFlight`, `NodeRoutes`), `port` and `class`.
+   Aliases and late assignments (`engine.CreateBotPlayer`, `host.current`, `nav_notes.Annotator`,
+   `nextbot2.bots`) take a `---@alias`-style `---` line where they are assigned.
+6. `--report` prints the counts: sections contracted and legacy, functions annotated, parameters
+   typed `any`, method calls in examples whose receiver could not be resolved.
+
+`.github/workflows/static.yml` adds `native/**` and the new tools to its paths, installs LuaJIT, and
+runs the tools' tests, the check, the prose lint and the strict build, in that order.
+
+### 2.5 The LuaLS meta output
+
+`reference_generate.py --meta DIR` writes `---@meta` files (`nextbot2.lua`, `nextsoldier.lua`,
+`entities.lua`) from the same contracts. The source uses `module (...)`, which LuaLS cannot follow,
+so the meta is the only way an addon author gets completion. It is built into `site/meta/` and never
+committed. jaycemod's `luals_meta.py` reads foundation's `Twin` lines alone and no comment; it is
+left as it is.
+
+### 2.6 jaycemod's index, across the repository boundary
+
+`reference_generate.py --index` prints one line a module: its name and its export names. In
+jaycemod, `.workbench/bin/check/nextsoldier_index.py` runs that tool from the `addons/nextsoldier`
+checkout and writes the block between `<!-- nextsoldier-index: begin COMMIT -->` and its end marker
+in `CLAUDE.md`. Its `--check`, run by a test in the `tooling` group, fails when the block differs
+from the tool's output or when `COMMIT` is not the gitlink. The index's opening paragraph (the
+layering, the loading order) holds statements that tests in jaycemod enforce; it stays hand-written
+outside the block and is corrected by hand in the same task. The first generation requires a pin
+at a commit that has the tool; the pin today (`a8ba0d8`) has neither tool nor reference.
+
+### 2.7 Applying D5
+
+The profile was built from sixteen emails and records no documentation surface. A writer loads the
+`my-writing-style` skill and carries over its register and mechanics only: formal and complete
+sentences, few contractions, one move a paragraph, em dashes closed up, no "not X but Y", no
+corporate words, no question marks or exclamation marks, and never a greeting or a sign-off. A
+description opens with what the thing does or is, in a full sentence.
+
+`.workbench/bin/reference_prose.py` checks what a pattern can: a contraction list, a spaced em
+dash, the "not ... but" construction, the banned words, `?` and `!` outside code, a description
+that does not end in a full stop. Register, the one move of a paragraph and whether a sentence
+sounds like its author cannot be checked mechanically. The pilot is therefore the calibration:
+the PROMPTER reads its pages, and what he changes is folded into the profile before any batch starts.
+
+### 2.8 Costs, on their merits
+
+- **Annotation mass on a busy branch.** About 1,150 entries and up to 499 methods gain `---`
+  blocks across roughly 130 files, on a branch that took 99 commits in the last seven days, nine of
+  them in `base_nextbot_player.lua` alone. Every later commit that adds an export to a contracted
+  section must annotate it or the deploy stops. `--stub NAME` prints the block to paste, and the
+  failure message names that command.
+- **Committed regions.** A source edit that changes a contract requires `--write`. A conflict
+  inside a region is never merged by hand; the region is regenerated.
+- **Which text wins.** 148 stub and 86 full entries are reworded or unlike their comment, and the
+  report found no page stating something false. The page's text is therefore the starting draft
+  for those 234; the comment is the draft for the 298 copies; the 336 with no comment are written
+  from the code. D5 requires full sentences, so nearly every description is rewritten once in any
+  case, and the old `--` comment remains beneath as the implementation note where it says more.
+- **Invented types.** The Lua declares none, so each type is a reading of the code. Three things
+  catch a wrong one: the closed vocabulary; LuaLS run in CI over `examples/` against the meta
+  (task T-07, a probe first, because GMod's own globals may drown the signal); and a witness in
+  jaycemod's harness that wraps annotated exports while the `nextsoldier` group runs and fails on
+  an argument or return whose `type ()` contradicts its tag (T-08). The witness is only as good
+  as the tests' reach, and it reports how many functions it saw. A type that was not determined is
+  written `any`, counted by `--report`, and the count may only fall.
+
+## 3. Existing facilities
+
+| Need | What covers it | Use |
+|---|---|---|
+| A contract two bodies answer | foundation's `core.port`; `lua/nextbot2/locomotion/move.lua` (the kept move) | used and extended |
+| A bot player's vision | `nextbot2.senses.sight.Vision (bot, opinion, sight)`, either body | used |
+| Attention's verbs and enum | `nextbot2.body.attention` and `nb_attention`; `core.enum` | extended |
+| Annotations drawn live | `nextbot2.debug`'s layers, `nav_notes`, GMod's `debugoverlay` | extended |
+| Health and ammo for the monitor | `nextsoldier.host`'s `PORT` | extended |
+| Registering a Rust component | the pattern of `NextBot2PathPricers001` in `nextbot2_api` | a new interface on that pattern (B8) |
+| A soldier on a player | `ws_bot_soldier` (386 lines), `nextbot2.player`'s class loader, `lua/nextbots/` | lifted |
+| A document held to code | `reference_check.py`, `reference_site.py`, the pattern of `dt devtools/index` | extended |
+| Type checking | LuaLS itself | used; no checker of our own is written |
+
+## 4. Migration order
+
+1. **Tools first** (T-01 to T-06), with their tests, on the pages as they are. Nothing is contracted
+   yet, so the check passes on legacy sections and the site deploys unchanged.
+2. **One pilot, end to end** (D-01, D-02). It covers every Lua form: `nextbot2/world.md` (functions,
+   a run of constants), `nextbot2/behavior.md` (the `Battery` object, described today in a file
+   header), `nextbot2/host.md` (a port, and a page called full). D-02 covers Rust on the smallest
+   page, `nextsoldier/engine.md`. The PROMPTER reads both before phase 4 opens.
+3. **Batches**, each on its own branch, each leaving every section it touches contracted.
+4. **Closing**: the other copies, the stale claims, and the removal of the legacy path from the check.
+
+Mixed mode is a supported state. A section is legacy or contracted by its own markup, so no list
+is kept and every commit between the first tool and the last batch deploys.
+
+## 5. Part A: what is built
+
+**B1, the core contract.** `lua/nextbot2/contract.lua` declares `CORE`, a `core.port` over: the move
+intents (`FollowPath`, `ChasePath`, `PrecisePath`, `GetMove`, `StopMoving`, `IsMoving`,
+`HasArrivedAt`, `DistanceTo`, `FaceTowards`), enemies and sight (`GetEnemy`, `HasEnemy`,
+`CanSeeEntity`, `Sight`) and relations (`JoinFaction`, `LeaveFaction`, `GetFactions`,
+`GetDisposition`). The test, `tests/nextbot2_body_contract_test.lua` in jaycemod, holds that `ENT`
+and `BOT` each define every name, that a `BOT` method's parameters are the `ENT` method's with `me`
+first, and that both answer alike in the cases it sets up with fakes. The failure reasons of A2
+are part of the contract: a reason neither body emits (`FAIL_FELL_OFF` today) is removed from it.
+
+The evidence complicates B1 in one place. `ENT:FollowPath (goal, tolerance)`, `ENT:ChasePath
+(target)` and `ENT:PrecisePath (goal)` already exist as the older per-update calls
+(`sv_locomotion.lua:586-596`), while the kept move is `self.loco:FollowPath (goal, how)` and
+`BOT:FollowPath (me, goal, how)`. One name cannot hold both meanings. This plan makes the `ENT`
+trio the kept move and moves the per-update calls to their `Loco` methods, which breaks any caller
+of the old form; A-02 counts those callers in this addon, sandcastle and jaycemod first.
+
+**Placed on their merits.** A9 (PR #14) is rebased first, because its names land in files three
+batches annotate. A7 is built, small and specified. Three items are left out: A5 (water routes)
+needs a swimmer's locomotion that nothing has, and no Lua caller reaches the refusal; A8
+(`must_pass` pricing) needs a search from an arbitrary point, which the engine does not offer; A10
+(inspect and trace) is two lines of intention on the largest stub page. Each stays listed in
+`unbuilt-api.md`.
+
+## 6. Tasks
+
+Tests for `lua/` live in jaycemod's `tests/` (group `nextsoldier`); `LUA` below is
+`.workbench/bin/check/check_lua.sh nextsoldier`, run from jaycemod with `addons/nextsoldier` at the
+task's branch. `RUST` is `cargo test && cargo clippy -- -D warnings` in `native/`. `REF` is
+`python3 .workbench/bin/reference_check.py && python3 .workbench/bin/reference_generate.py --check &&
+python3 .workbench/bin/reference_prose.py && mkdocs build --strict`. Each task ends with the
+architect evaluating it against its acceptance command. Sizes: S under a day, M days, L a week.
+
+### Phase 0: preconditions (the orchestrator)
+
+| Id | What | Acceptance |
+|---|---|---|
+| P-01 | Check out jaycemod's `addons/nextsoldier` (empty in this container) at the working branch; install `luajit`. | `LUA` runs and exits 0 on `b205916` |
+| P-02 | Fetch the server binaries (`.workbench/bin/fetch_server_dll.sh`) for A-08 and A-09; name the live server for A-12 and A-13. | the tests that read `server.dll` run |
+| P-03 | File the foundation issue for B12. Close epic #2's `actor.vision` item as overtaken (B9). | two links recorded in this file |
+| P-04 | Decide PR #14's fate if A-01 finds the rebase larger than M: rebase or close. | a line in this file |
+
+### Phase 1: tooling (parallel with phase 3; touches `.workbench/` and the workflow only)
+
+| Id | What | Role | Written first | Acceptance | After | Size |
+|---|---|---|---|---|---|---|
+| T-01 | `reference_source.py`: the Lua and Rust readers and the `Contract` types of section 2.2 | programmer | `test_reference_source.py`: one case per kind in the grammar table, and one refusal per malformed tag | the test prints `OK`; `test_reference_check.py` still `OK` | | M |
+| T-02 | `reference_generate.py`: `--write`, `--check`, `--stub`, `--owners` | programmer | `test_reference_generate.py`: a region written, a stale region caught, `rest` omitting placed entries, idempotence | the test prints `OK`; `--check` prints `the generated regions are current` on the untouched tree | T-01 | M |
+| T-03 | `reference_check.py`: D4 on contracted sections, the new section kinds, `--report` | programmer | cases added to `test_reference_check.py` for each numbered point of section 2.4 | `OK`; the check prints `the reference and the source agree` | T-01 | M |
+| T-04 | D3: compile, names and arity for fenced blocks | programmer | cases: a block that fails to compile, a name that is no export, too many arguments, a `text` block skipped | `OK`; the check lists today's failures among the 92 blocks under a `--examples` switch that is off by default until D-13 | T-03 | M |
+| T-05 | `reference_prose.py`, the D5 lint; and `.workbench/README.md` by `dt devtools/index` | programmer | `test_reference_prose.py`: one case per pattern of section 2.7 | `OK`; `dt devtools/index --check` exits 0 | | S |
+| T-06 | The workflow: `native/**`, the new tools, LuaJIT, the order of section 2.4 | programmer | none (configuration) | a push to the branch runs the job green; a change to `native/src/engine/binding.rs` alone triggers it | T-02, T-03, T-05 | S |
+| T-07 | `--meta`, the `site/meta/` hook, and a probe of LuaLS over `examples/` | researcher, then programmer | the probe is an experiment, `.workbench/experiments/luals-examples/`; then a test that the meta of the pilot modules parses | `mkdocs build --strict` leaves `site/meta/nextbot2.lua`; the probe's README states whether LuaLS joins CI | D-01 | M |
+| T-08 | The type witness in jaycemod's harness | programmer | a test with one export annotated wrongly on purpose, which the witness must fail | `LUA` exits 0 and prints the count of functions witnessed | D-01 | M |
+| T-09 | Classify the 69 tables with methods as public or private, by whether a public `@return` or a page reaches them | researcher | none (a list, `.workbench/artifacts/api-plan/tables.md`) | the architect approves the list; it fixes D4's method count | | S |
+| T-10 | Does the unbound build publish the whole `nextbot2.engine` table under the harness. If it does, a native-pass test compares the names it publishes with the reader's; if it does not, a `cargo test` walks the registration tables | researcher, then programmer | the comparison test | `LUA` or `RUST` exits 0 with the test present | T-01 | S |
+
+### Phase 2: the pilot
+
+| Id | What | Role | Written first | Acceptance | After | Size |
+|---|---|---|---|---|---|---|
+| D-01 | `nextbot2/world.md`, `nextbot2/behavior.md`, `nextbot2/host.md` contracted (about 55 entries, one object, one port) | writer | T-02's regions on the three pages, failing until the source is annotated | `REF` passes; `--report` shows 0 legacy sections on the three pages; `comment_only` (section 7) passes | T-01 to T-05, T-09 | M |
+| D-02 | `nextsoldier/engine.md` contracted from Rust (five functions, two fields) | programmer and writer | the `rust-fn` section on the page | `REF` and `RUST` pass | T-03 | S |
+| G-01 | The PROMPTER reads the pilot's pages; his edits update the profile and the lint | PROMPTER | | his word in conversation | D-01, D-02 | |
+
+### Phase 3: Part A, the build (tests first in every task)
+
+| Id | What | Role | Written first | Acceptance | After | Size |
+|---|---|---|---|---|---|---|
+| A-01 | A9: rebase PR #14 onto `indev` | programmer | its own tests, carried over | `LUA`, `RUST`, `REF` pass; its two live checks listed as owed | P-01 | M |
+| A-02 | B1: `nextbot2.contract`, the `ENT` trio as the kept move, the missing `BOT` names, relations on a bot player | programmer | `nextbot2_body_contract_test.lua` | `LUA` passes with the new test in it | A-01 | M |
+| A-03 | A1 and A3: `how.tolerance` and `PrecisePath` on a bot player. First establish whether `engine.Drive` takes a tolerance; if it cannot stand a player closer, the limit is written into the contract | researcher, then programmer | cases in the contract test for a tolerance and a precise goal | `LUA` and `RUST` pass | A-02 | M |
+| A-04 | A2 and A4: the failure reasons each body reports; `BOT:GetLinkCost`, `BehaveStart` and `BehaveUpdate`, which nothing calls, removed | programmer | cases for each reason on each body; a test that the three names are gone | `LUA` passes | A-02 | S |
+| A-05 | B2: opt-in vision on `base_nextbot_player`; the four getters answer nil or false without it | programmer | cases with and without a vision | `LUA` passes | A-02 | M |
+| A-06 | B3 and A6: `AttendTo`, `Disregard`, `IsAwareOf`, `AwareFor`, `SIGNIFICANCE` in both twins, feeding `look` | programmer | the twins' tests, the same cases in both passes | `LUA` and `RUST` pass | | M |
+| A-07 | A7: `nb2_debug` draws live annotations | programmer | a test of the layer's model | `LUA` passes | A-01 | S |
+| A-08 | B7: `ShouldAttack` and `ShouldPickUp` in the query vtable. `ShouldAttack` takes a `CKnownEntity`, whose layout no check holds, so a layout check on both engines comes first | programmer | the slot tests against the binaries | `RUST` passes with the binaries present; the two live firings listed as owed | P-02 | M to L |
+| A-09 | B8: `NextBot2Components001` in `nextbot2_api`, with a test component as its consumer | programmer | a test that registers a component and sees it answer | `RUST` passes; `NextBot2Interface001`'s layout test unchanged | P-02 | M |
+| A-10 | B6: health and ammo in `TacticalMonitor` through two methods on the soldier's host port | programmer | the monitor's tests; the port's test | `LUA` and `RUST` pass | | M |
+| A-11 | B9: the mutating methods of `CLuaVision` are listed; the page says read-only | researcher | none | the list is in D-12's brief | | S |
+| A-12 | B4: the live probe, `.workbench/experiments/bot-player-scripted-moves/` | gmod:test-engineer | the experiment's README with its question | its README states what the engine's follower does on a ladder, a hop, a vault and a sprint jump, with the data | P-02 | M |
+| A-13 | B5: `nextsoldier_bot` in `lua/nextbots/`, lifted from `ws_bot_soldier`; Wetsands' class derives from it. Of its dependencies, `WS.Feature`, `features.aiwar.*` and `npc.nextbot` stay Wetsands' | programmer, then gmod:test-engineer | `tests/nextsoldier_bot_player_test.lua`; `addons_nextsoldier_test.lua` still holds the layering | `LUA` passes; `check_lua.sh ws features` passes in jaycemod; a live 8v8 check is owed | A-02 to A-05 | L |
+
+### Phase 4: Part B, the documentation batches
+
+Sizes weigh a function or method as one, a constant as a quarter (docs-state §6). Every batch is
+written by a writer, with a programmer for Rust, and is accepted by `REF`, `--report` showing no
+legacy section on its pages, and `comment_only` on its Lua.
+
+| Id | Pages | Weight | After |
+|---|---|---|---|
+| D-03 | `senses`, `extensions`, `nav-notes`, `info-annotator`, `func-nav-prerequisite`, `bots` | 70 | G-01, A-01 |
+| D-04 | `nextbot2/body`, `components`, `player-actors` | 140 | G-01, A-06 |
+| D-05 | `nextbot2/locomotion`, `nextsoldier/locomotion` | 110 | G-01, A-01, A-04 |
+| D-06 | `debug`, `console` | 150 | G-01, A-07 |
+| D-07 | `action`, `action-registry`, `npc-pathfollower`, `nextbot-cscanner` | 135 | G-01 |
+| D-08 | `nextsoldier/behavior` (the soldier port, `Order`); B11's paragraph on batteries and missions | 155 | G-01 |
+| D-09 | `nextsoldier/squad` | 100 | G-01 |
+| D-10 | `nextsoldier/body`, `base-nextsoldier`, `nextsoldier/host`, the new bot class's page | 135 | G-01, A-10, A-13 |
+| D-11 | `base-nextbot-player`, `player`, `usercmd`, `nextbot-walker`; the NPC-only list of B1 | 120 | A-03, A-04, A-05 |
+| D-12 | `nextbot2/engine`: 52 functions, the buttons, 102 handle methods | 155 | A-06, A-08, A-09, A-11, T-10 |
+| D-13 | `base-nextbot2` (141 entries, the busiest files) | 150 | A-02, A-06 |
+| D-14 | Getting started, the three guides, `index`: every block to D3; `--examples` turned on | 92 blocks | D-03 to D-13 |
+
+D-03 to D-09 run in parallel once the pilot is accepted. D-10 to D-13 wait for Part A.
+
+### Phase 5: the other copies, and closing
+
+| Id | What | Role | Acceptance | After |
+|---|---|---|---|---|
+| C-01 | README: the engine table and the 22 line anchors deleted, the layout table corrected, links to the site | writer | `grep -c '#L[0-9]' README.md` prints `0` | D-12 |
+| C-02 | `docs/ARCHITECTURE.md` headed as design history; the 14 stale claims of section D corrected where they stand (README, `ARCHITECTURE.md`, `batteries.md`, `gmod-player-bot.md`, `nav-annotations-plan.md`); the issue items among them (#2, jaycemod #25) listed for the orchestrator to close | writer | a script in the drift experiment finds none of the 14 quoted sentences | A-13 |
+| C-03 | jaycemod: the pin bumped, `nextsoldier_index.py` and its test, the index paragraph corrected by hand | programmer (the bump is the orchestrator's) | `nextsoldier_index.py --check` exits 0; `check_lua.sh tooling` passes | D-14 |
+| C-04 | The legacy path removed from the check; `status.md` reduced to what was checked live, its page lists generated from `--report` | programmer | `--report` prints `0 legacy`; `REF` passes | D-14 |
+
+Count: 4 precondition, 10 tooling, 3 pilot, 13 build, 12 documentation and 4 closing tasks; 46 in all.
+
+## 7. Working beside daily commits
+
+- A batch is a branch off `indev`, rebased before every push and at least daily, and merged within
+  two days. A batch larger than that is merged page by page.
+- `reference_generate.py --owners` maps each source file to its pages. Two open batches may not
+  share a file; the grouping above keeps a page's files together, and the orchestrator regroups
+  where `--owners` shows an overlap (388 unique functions feed 415 page slots, so some exist).
+- A documentation commit changes comments only. A small tool, `.workbench/bin/comment_only.py
+  BASE..HEAD`, strips comments from both sides of each Lua file and prints `comments only` when the
+  rest is identical. A run of constants that needs a sentence a name is split in a separate commit,
+  which runs `LUA`.
+- The busiest files (`base_nextbot_player.lua`, `sv_locomotion.lua`, `sv_vision.lua`, `sv_model.lua`,
+  `player.lua`) belong to D-11 and D-13, which come last, after Part A has finished changing them,
+  and are merged a file at a time.
+
+## 8. Acceptance
+
+| Phase | Command | Expected |
+|---|---|---|
+| 1 | `for t in .workbench/bin/test_reference_*.py; do python3 $t; done` | `OK` from each of five files |
+| 1 | `python3 .workbench/bin/reference_check.py` | `the reference and the source agree` |
+| 2 | `python3 .workbench/bin/reference_check.py --report` | no legacy section on the four pilot pages |
+| 3 | `LUA` in jaycemod; `RUST` in `native/` | exit 0, with `nextbot2_body_contract_test` among the tests run |
+| 4 | `REF` | exit 0 after every batch |
+| 5 | `python3 .workbench/bin/reference_check.py --report` | `sections: 0 legacy`, every function annotated |
+| 5 | `grep -rc -- '---@param' lua \| awk -F: '{s+=$2} END {print s}'` | above 600 (597 functions carry parameters or none today) |
+| 5 | `python3 .workbench/bin/reference_generate.py --check` | `the generated regions are current` |
+| 5 | in jaycemod, `.workbench/bin/check/nextsoldier_index.py --check` | exit 0 |
+| whole | the `reference` workflow on `indev` | green, and the site shows a parameter table under `nextbot2.world.doors.BlockedTeam` |
+
+## 9. Blocked, and what unblocks each
+
+| Item | Unblocked by |
+|---|---|
+| C1, lag compensation | reverse engineering, perhaps a detour; a Windows `server.dll`; a live server with clients |
+| C2, `OnSound` and `OnWeaponFired` from the engine | a decision to fan them out ourselves or leave hearing to the host |
+| C3, events without Valve's arguments | each layout held by a check on both engines |
+| C4, unbound platforms | a binding for 32-bit; more than one linux64 build read |
+| C5, live checks owed | a live server; A-01, A-08 and A-13 add to this list and say so on their pages |
+| C6, performance items | none is specified as API |
+| B4's build | A-12's result |
+| B6's sentries, teleporters and buffs | jaycemod #7 |
+| A5, A8 | a swimmer's locomotion; a search from an arbitrary point |
+
+## 10. Risks
+
+- **Half-migrated and left there.** This is the likeliest end. The check then carries two modes
+  for good, and the pages differ in depth as they do now. The cheapest stopping point is the end of
+  phase 2: the tools, four contracted pages and a site that is coherent because mixed mode is a
+  supported state. Each batch after that is a stopping point of the same kind.
+- **Other sessions meet the check.** A session that adds an export to a contracted section and
+  does not know the tool stops the deploy. The site stays at its last good build, so the harm is a
+  red branch. If this happens weekly, the committed regions are the first thing to reconsider.
+- **Prose at volume.** About 1,650 descriptions are rewritten by agents and read by the PROMPTER
+  on the pilot alone. The lint catches mechanics and nothing of register.
+- **Wrong types that pass.** An untested function's types are held by the vocabulary only.
+- **Part A without a server.** A-08, A-09, A-12 and the live halves of A-01 and A-13 need binaries
+  or a server this container lacks. They can stall D-12 and D-10; those batches then document the
+  API as it stands and are revisited.
+- **B5 across three repositories.** A-13 changes this addon, sandcastle and jaycemod, after four
+  other tasks. It is the task most likely to slip, and D-10's bot class page slips with it.
+- **The pin.** jaycemod's index stays 64 commits stale until someone bumps the pin, which this
+  plan cannot do for them. C-03 is last for that reason, and nothing else waits on it.
