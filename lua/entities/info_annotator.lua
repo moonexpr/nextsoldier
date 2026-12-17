@@ -112,6 +112,11 @@ end
 ---@return nil
 function ENT:SetParts (parts, component) self.annotations:SetParts (parts, component) end
 
+--- Removes its annotations of a name, as the `Remove` input does, for Lua.
+---@param name string The name the annotations were dropped with.
+---@return number removed How many it removed.
+function ENT:RemoveByName (name) return self.annotations:RemoveByName (name) end
+
 -- What binds bot, as one told { version, closed, factors, must, parts, component }.
 function ENT:BriefBot (bot)
 	return self.annotations:BriefBot (AudienceOf (bot))
