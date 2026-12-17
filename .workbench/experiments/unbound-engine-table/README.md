@@ -8,9 +8,10 @@ Status: answered (2026-12-17): no. It publishes one key, `refused` (`"server.so 
 linux64). `gmod13_open` (`native/src/engine/binding.rs`) fills the table, `FUNCTIONS`, the buttons
 and every `provide`, only in its `Ok(binding)` arm; the `Err` arm sets `refused` alone. jaycemod's
 `tests/nextbot2_native_open_test.lua` already holds this ("a refused engine publishes nothing that
-needs the binding"). So T-10's comparison is a `cargo test`:
-`engine::binding::tests::test_functions_and_buttons_match_the_reference_reader`. Delete the folder
-once nothing reads it.
+needs the binding"). So T-10's comparison is two `cargo test`s in `engine::binding::tests`:
+`test_functions_match_the_reference_reader` (`FUNCTIONS`) and
+`test_bound_buttons_match_the_reference_reader` (the bound buttons). Delete the folder once nothing
+reads it.
 
 ## How to run
 
