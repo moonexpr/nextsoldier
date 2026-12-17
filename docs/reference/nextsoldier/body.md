@@ -115,7 +115,7 @@ content comes from script files and what a line does is the caller's.
 | `Memory ()` | Makes what a set of speakers remembers of the response groups; speakers sharing a memory share their groups' repeats |
 | `System (defs)` | Builds the rules once from definitions (as `responserules_script.Load` gives them), refusing a definition that names something it lacks. Its `Speak (speaker, concept, criteria, random, now)` returns `{ rule, response = { kind, value }, delay, soundLevel }` or `nil` |
 
-A bot on `base_nextbot2` speaks through [`ENT:Speak`](../nextbot2/base-nextbot2.md#speech).
+A bot on `base_nextbot2` speaks through [`ENT:SpeakConcept`](../nextbot2/base-nextbot2.md#speech).
 
 ## responserules_script
 

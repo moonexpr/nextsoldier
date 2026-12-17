@@ -1,7 +1,7 @@
 -- nextbot_cscanner on the server (shared.lua says what it is): its locomotion and the port its
 -- actions (behavior.lua) drive it by. The test subject of NextBot2's aerial locomotion and
 -- routes.
---   its locomotion  ENT.Components.locomotion, nextbot2.locomotion.flight: HL2's physics flyer,
+--   its locomotion  ENT.NextBotOverrideComponents.locomotion, nextbot2.locomotion.flight: HL2's physics flyer,
 --                   whole in the binary (nextbot2.engine.AdoptFlight), a physics box pushed toward
 --                   the velocity it wants, at least HOVER_HEIGHT over the ground beneath its
 --                   goal (SCANNER_NOSPOTLIGHT_FLY_HEIGHT), held to FLY_SPEED (SCANNER_MAX_SPEED),
@@ -79,7 +79,7 @@ local function MakeLocomotion (bot)
 	)
 end
 
-ENT.Components =
+ENT.NextBotOverrideComponents =
 {
 	locomotion = { make = MakeLocomotion }
 }

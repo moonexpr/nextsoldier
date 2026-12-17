@@ -236,9 +236,9 @@ Each component has three kinds of implementation, each a spec
 |---|---|---|
 | native | `Loco.NATIVE`, `Body.NATIVE`, `Vision.NATIVE` | The base's own. The native locomotion needs a body: its paths are priced for a hull that crouches |
 | stand-in | [standins.lua](../lua/nextbot2/components/standins.lua) | What `ENT.NextBotFeatures = { vision = false }` builds. It answers every method and does nothing |
-| given | `ENT.Components = { vision = { make = ..., needs = {...} } }` | A class's own |
+| given | `ENT.NextBotOverrideComponents = { vision = { make = ..., needs = {...} } }` | A class's own |
 
-`nextbot2.components.Parts` parses `ENT.NextBotFeatures`, `ENT.Components` and the class's
+`nextbot2.components.Parts` parses `ENT.NextBotFeatures`, `ENT.NextBotOverrideComponents` and the class's
 `NeededComponents()` before anything is built. It refuses the spawn for:
 - an unknown name or a malformed spec;
 - a component that is both off and given;

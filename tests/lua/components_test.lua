@@ -1,5 +1,5 @@
 -- nextbot2.components and its stand-ins under plain LuaJIT: which implementation of each of
--- a bot's components its base builds, from the features its class has (ENT.NextBotFeatures), gives (ENT.Components)
+-- a bot's components its base builds, from the features its class has (ENT.NextBotFeatures), gives (ENT.NextBotOverrideComponents)
 -- and needs. Run from the repository root:
 --   luajit tests/lua/components_test.lua
 local function Load(path, name)
@@ -166,7 +166,7 @@ Test("test_parts_features_not_table_refused", function()
 end)
 
 -------------------------------------------------------------------------------
--- What the class gives (ENT.Components)
+-- What the class gives (ENT.NextBotOverrideComponents)
 
 Test("test_parts_given_vision_is_made", function()
 	local mine = Conforming(VISION)
@@ -225,11 +225,11 @@ Test("test_parts_given_unknown_name_refused", function()
 end)
 
 Test("test_parts_given_not_table_refused", function()
-	Refused({ given = VISION }, "ENT.Components")
+	Refused({ given = VISION }, "ENT.NextBotOverrideComponents")
 end)
 
 Test("test_parts_given_spec_not_table_refused", function()
-	Refused({ given = { [VISION] = function() end } }, "ENT.Components.vision")
+	Refused({ given = { [VISION] = function() end } }, "ENT.NextBotOverrideComponents.vision")
 end)
 
 Test("test_parts_given_spec_without_make_refused", function()

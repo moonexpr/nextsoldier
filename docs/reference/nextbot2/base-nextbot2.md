@@ -447,7 +447,7 @@ For a class that swings at things. `interval` is a
 
 | Name | |
 |---|---|
-| `ENT:Speak (concept, criteria)` | Says a line chosen by the response rules for `concept`, with `criteria` (a table) added to its own. **Returns** what it said (`{ rule, response, delay, soundLevel }`) or `nil` |
+| `ENT:SpeakConcept (concept, criteria)` | Says a line chosen by the response rules for `concept`, with `criteria` (a table) added to its own. **Returns** what it said (`{ rule, response, delay, soundLevel }`) or `nil` |
 | `ENT:GetSpeechCriteria ()` | **Returns** its criteria: `healthfrac` and `randomnum`. A class adds its own and calls this through |
 
 ## Networked properties
@@ -485,7 +485,7 @@ end
 | Name | |
 |---|---|
 | `ENT.NextBotFeatures` | `{ behavior = true, locomotion = true, body = true, vision = true }`. Which components the bot has. Name only the ones you change: `{ vision = false }`. Each one turned off is replaced by a [stand-in](components.md) that does nothing |
-| `ENT.Components` | `nil`. A class's own implementation of `locomotion`, `body` or `vision`: each `{ make = function (bot) → component, needs = { names } }` |
+| `ENT.NextBotOverrideComponents` | `nil`. A class's own implementation of `locomotion`, `body` or `vision`: each `{ make = function (bot) → component, needs = { names } }` |
 
 See [nextbot2.components](components.md) for what each component's interface is and what
 cutting one means.

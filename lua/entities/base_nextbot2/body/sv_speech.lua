@@ -4,7 +4,7 @@
 -- scripts/sentences.txt), or text (print, a placeholder). Its state is self.state.speech:
 -- its speaker, whose contexts its rules apply.
 --
---   ENT:Speak(concept[, criteria]) -> what it said ({ rule, response, delay, soundLevel })
+--   ENT:SpeakConcept(concept[, criteria]) -> what it said ({ rule, response, delay, soundLevel })
 --     or nil; criteria over its own (GetSpeechCriteria)
 --   ENT:GetSpeechCriteria() -> its criteria set: healthfrac, randomnum; a class adds its own
 --     (its affiliation and voice) and calls this through
@@ -47,7 +47,7 @@ function ENT:GetSpeechCriteria()
 	}
 end
 
-function ENT:Speak(concept, criteria)
+function ENT:SpeakConcept(concept, criteria)
 	local set = self:GetSpeechCriteria()
 	for key, value in pairs(criteria or {}) do set[key] = value end
 	local label = ("%s #%d"):format(self:GetClass(), self:EntIndex())

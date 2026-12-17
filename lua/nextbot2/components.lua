@@ -10,7 +10,7 @@
 --   native    the base's own (CLuaNextBotVision, CLuaNextBotBody, the Lua locomotion)
 --   stand-in  what one turned off is built as (nextbot2.components.standins): answers every
 --             method and does nothing
---   given     a class's own (ENT.Components = { vision = { make = MyVision } })
+--   given     a class's own (ENT.NextBotOverrideComponents = { vision = { make = MyVision } })
 -- Behaviour has none: it is the root the bot adopts, or not (off), and a class swaps it by name
 -- (ENT.Behavior).
 --
@@ -142,15 +142,15 @@ local function FeaturesFrom(features)
 	return has
 end
 
--- What a class gives (ENT.Components: nil, or name -> spec): each implementation, or nil and why.
+-- What a class gives (ENT.NextBotOverrideComponents: nil, or name -> spec): each implementation, or nil and why.
 local function GivenFrom(given)
 	if given == nil then return {} end
-	if type(given) ~= "table" then return nil, "ENT.Components is a " .. type(given) .. ", not a table of implementations" end
+	if type(given) ~= "table" then return nil, "ENT.NextBotOverrideComponents is a " .. type(given) .. ", not a table of implementations" end
 	local made = {}
 	for name, spec in pairs(given) do
-		if name == BEHAVIOR then return nil, "ENT.Components cannot give behavior: name its root in ENT.Behavior" end
-		if not MADE[name] then return nil, "ENT.Components names " .. tostring(name) .. ", no component (" .. Listed() .. ")" end
-		local implementation, why = Implementation(name, spec, "ENT.Components." .. name)
+		if name == BEHAVIOR then return nil, "ENT.NextBotOverrideComponents cannot give behavior: name its root in ENT.Behavior" end
+		if not MADE[name] then return nil, "ENT.NextBotOverrideComponents names " .. tostring(name) .. ", no component (" .. Listed() .. ")" end
+		local implementation, why = Implementation(name, spec, "ENT.NextBotOverrideComponents." .. name)
 		if not implementation then return nil, why end
 		made[name] = implementation
 	end
@@ -178,7 +178,7 @@ end
 
 -- What a bot is built of, from declared:
 --   features ENT.NextBotFeatures
---   given    ENT.Components
+--   given    ENT.NextBotOverrideComponents
 --   needed   the class's list of components it cannot run without (NeededComponents)
 --   native   the base's implementations, by name
 --   standin  the stand-ins, by name
@@ -192,7 +192,7 @@ function Parts(declared)
 	local chosen = {}
 	for _, name in ipairs(NAMES) do
 		if given[name] and not kept[name] then
-			return nil, name .. " is both off (ENT.NextBotFeatures) and given (ENT.Components)"
+			return nil, name .. " is both off (ENT.NextBotFeatures) and given (ENT.NextBotOverrideComponents)"
 		end
 		if MADE[name] and given[name] then
 			chosen[name] = given[name]

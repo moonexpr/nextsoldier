@@ -193,7 +193,7 @@ local function Doing (bot)
 	return doing
 end
 
--- Its locomotion, the flight locomotor (nextbot_cscanner's ENT.Components.locomotion), or nil.
+-- Its locomotion, the flight locomotor (nextbot_cscanner's ENT.NextBotOverrideComponents.locomotion), or nil.
 local function Locomotor (bot) return bot.state and bot.state.loco end
 
 -- The binary's reads of its physics object against GMod's own PhysObj methods: the largest

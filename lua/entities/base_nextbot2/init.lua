@@ -8,7 +8,7 @@
 --   body    body/sv_body               self.body: hull, posture, animation
 --   vision  vision/sv_vision           self.vision: what it sees and hears, its enemy; and its
 --                                      attention, what its head looks at
---   speech  body/sv_speech             what it says by the response rules (ENT:Speak), and
+--   speech  body/sv_speech             what it says by the response rules (ENT:SpeakConcept), and
 --                                      the line played
 --   melee   body/sv_melee              what it measures of a victim for a swing's blow
 --                                      (MeleeInterval)
@@ -18,7 +18,7 @@
 -- (nextbot2.components.INTERFACES), reached only by this file and its own folder's, and asks
 -- the bot for anything of another (tests/lua/architecture_test.lua holds every file to it). So
 -- any implementation can stand in: the native one, a stand-in for one turned off
--- (ENT.NextBotFeatures), or a class's own (ENT.Components).
+-- (ENT.NextBotFeatures), or a class's own (ENT.NextBotOverrideComponents).
 AddCSLuaFile("cl_init.lua")
 AddCSLuaFile("shared.lua")
 AddCSLuaFile("sh_helpers.lua")
@@ -72,9 +72,9 @@ ENT.Behavior = "NextBot2"
 --               and calls BodyUpdate, where the class animates it; it never crouches
 --   vision      no CLuaNextBotVision, nor the engine's own IVision: it sees and hears no one,
 --               so it has no enemy and its class is told of none, and its head turns to nothing
--- ENT.Components gives a class's own implementation of locomotion, body or vision, each
+-- ENT.NextBotOverrideComponents gives a class's own implementation of locomotion, body or vision, each
 -- { make = function(bot) -> an object answering its interface, needs = { names } }
--- (ENT.Components = { vision = { make = MyVision.New } }); its behaviour it names in
+-- (ENT.NextBotOverrideComponents = { vision = { make = MyVision.New } }); its behaviour it names in
 -- ENT.Behavior. A spawn is refused where a kept implementation needs one turned off (the
 -- native locomotion needs a body), the class needs one (NeededComponents), or one is both
 -- off and given; and where what an implementation makes does not answer its interface.
@@ -84,7 +84,7 @@ ENT.NextBotFeatures = {
 	body = true,
 	vision = true,
 }
-ENT.Components = nil
+ENT.NextBotOverrideComponents = nil
 
 -- The base's own implementations, by component.
 local NATIVE = {
@@ -132,7 +132,7 @@ function ENT:Initialize()
 	-- needs what it turned off
 	local parts, refusal = Components.Parts({
 		features = self.NextBotFeatures,
-		given = self.Components,
+		given = self.NextBotOverrideComponents,
 		needed = self:NeededComponents(),
 		native = NATIVE,
 		standin = Standins.SPECS,

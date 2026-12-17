@@ -11,7 +11,7 @@ the interface can stand in:
 - **stand-in**: what a component the class turned off is built as
   (`ENT.NextBotFeatures = { vision = false }`):
   it answers every method and does nothing;
-- **given**: a class's own (`ENT.Components = { vision = { make = MyVision.New } }`).
+- **given**: a class's own (`ENT.NextBotOverrideComponents = { vision = { make = MyVision.New } }`).
 
 Behaviour has no object: it is the root action the bot adopts, or not when that is off, and a class
 swaps it by name (`ENT.Behavior`).

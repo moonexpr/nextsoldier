@@ -6,7 +6,7 @@ Half-Life 2's city scanner on [`base_nextbot2`](base-nextbot2.md): a flying bot 
 patrols, follows and photographs people, and blinds enemies with its flash. It is the worked
 example of two things: a bot that **flies**
 ([`nextbot2.locomotion.flight`](locomotion.md#nextbot2locomotionflight), given through
-`ENT.Components.locomotion`), and a **family of actions** with required responders
+`ENT.NextBotOverrideComponents.locomotion`), and a **family of actions** with required responders
 ([`action_registry.Responders`](action-registry.md#action_registryresponders-name-events-owner)).
 
 Its behaviour, in `behavior.lua`:
@@ -42,7 +42,7 @@ them of what is running and suspends for the first answered yes.
 | `ENT.HULL_MINS` | `Vector (-8, -8, -4)`: its hull's lower corner |
 | `ENT.HULL_MAXS` | `Vector (8, 8, 4)`: its hull's upper corner |
 | `ENT.CrouchHeight` | A crouch height inside its small hull: a flyer never crouches, but the body component still needs one |
-| `ENT.Components` | Gives its own locomotion: the physics flyer |
+| `ENT.NextBotOverrideComponents` | Gives its own locomotion: the physics flyer |
 | `ENT.Sight` | Its sight, HL2's scanner's: its look distance and field of view; whom it sees it fights at once |
 
 ## Setup and hooks
