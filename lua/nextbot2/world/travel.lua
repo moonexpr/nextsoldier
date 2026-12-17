@@ -78,8 +78,8 @@ end
 ---@param goal Entity|Vector|table The goal: a point, or an entity where it stands.
 ---@param range? number How far the walk goes, at the most.
 ---@return CNavArea|nil area The area reached nearest the goal, or nil where none is.
----@return number cost The walk's cost to that area.
----@return number away How far the goal is from that area's floor.
+---@return number|nil cost The walk's cost to that area, or nil where none is.
+---@return number|nil away How far the goal is from that area's floor, or nil where none is.
 function Queries:Nearest (bot, spec, goal, range)
 	local ports = self.ports
 	local start = ports.AreaNear (bot:GetPos ())
