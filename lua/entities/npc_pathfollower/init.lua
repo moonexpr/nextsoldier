@@ -170,7 +170,7 @@ function ENT:UpdateToolBehavior ()
 		end
 		return
 	end
-	self:FollowPath (follower.goal)
+	self.state.loco:Follow (follower.goal, nil, CurTime ())
 	self:ShowPath (CurTime ())
 	if self:HasArrivedAt (follower.goal, Task.ARRIVE) then self:Stop () end
 end
@@ -188,7 +188,7 @@ function ENT:UpdateTask ()
 	local task = self.state.follower.task
 	if not task or task.done then return end
 	-- a hop it asked for is taken as it next moves, its move answering "hopped" or "vaulted"
-	local result = self:FollowPath (task.goal)
+	local result = self.state.loco:Follow (task.goal, nil, CurTime ())
 	local hop = (result == "hopped" or result == "vaulted") and result or nil
 	local path = self:GetPath ()
 	local valid = path and path:IsValid ()
@@ -248,7 +248,7 @@ function ENT:UpdateProbe ()
 		self:Hop (order.to)
 	else
 		if kind == Probe.REPATH then self:Repath () end
-		self:FollowPath (order.to)
+		self.state.loco:Follow (order.to, nil, CurTime ())
 	end
 end
 

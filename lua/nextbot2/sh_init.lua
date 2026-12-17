@@ -66,6 +66,8 @@ end
 if SERVER then AddCSLuaFile ("nextbot2/sh_init.lua") end
 
 Load ("nextbot2/host.lua")
+-- the core contract both bodies answer, the server's alone: no client runs a bot
+LoadServer ("nextbot2/contract.lua")
 
 LoadServer ("nextbot2/world.lua")
 LoadServer ("nextbot2/world/doors.lua")

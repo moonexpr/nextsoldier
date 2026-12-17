@@ -14,6 +14,71 @@ end
 Load ("fix/host.lua")
 if not fix.native then LoadServer ("fix/world.lua") end
 LoadClient ("fix/draw.lua")
+Load ("fix/doors.lua")
+Load ("fix/ported.lua")
+'''
+
+DOORS = '''\
+module ("fix.doors")
+
+--- How many doors.
+LIMIT = 3
+
+--- Whether a door's brush is a floor.
+---@param size table The brush's extents.
+---@return boolean floor True for a floor.
+function IsFloor (size) end
+
+--- Opens it.
+---@param door Entity The door.
+---@return nil
+function Open (door) end
+'''
+
+PORTED = '''\
+local Port = core.port
+module ("fix.ported")
+
+--- What a door needs of its mode.
+---@class fix.ported.HOST
+---@field Movement fun(self, ent: Entity): table The movement measures of a body.
+HOST = Port.New ("Door host", { "Movement" })
+
+--- A store of charge.
+---@class fix.ported.Battery
+local Battery = {}
+
+--- The charge it holds now.
+---@param now number The time, in seconds.
+---@return number level
+function Battery:Level (now) end
+'''
+
+KINDS = '''\
+/// kinds.CreateWalker(model) -> userdata: a walker, registered.
+/// @param model table The walker's model.
+unsafe extern "C-unwind" fn create_walker(l: L) -> c_int {
+    0
+}
+
+pub unsafe fn provide(l: L, table: c_int) {
+    set_function(l, c"CreateWalker", create_walker);
+}
+'''
+
+ROUTES = '''\
+impl Native for Routes {
+    const NAME: &'static CStr = c"NodeRoutes";
+    const METHODS: &'static [(&'static CStr, CFunction)] = &[
+        (c"Count", routes_count),
+    ];
+}
+
+/// routes:Count() -> number: how many routes it holds.
+/// @return number count The routes.
+unsafe extern "C-unwind" fn routes_count(l: L) -> c_int {
+    0
+}
 '''
 
 FILES = {
@@ -22,6 +87,10 @@ FILES = {
     "lua/fix/world.lua": 'module ("fix.world")\nfunction New () end\nconcommand.Add ("fix_add", New)\n',
     "lua/fix/draw.lua": 'CreateClientConVar ("fix_draw", "1")\n',
     "lua/fix/lost.lua": 'module ("fix.lost")\n',
+    "lua/fix/doors.lua": DOORS,
+    "lua/fix/ported.lua": PORTED,
+    "native/src/kinds.rs": KINDS,
+    "native/src/routes.rs": ROUTES,
     "lua/includes/modules/registry.lua": 'module ("registry")\n',
     "lua/includes/modules/rules.lua": 'module ("rules")\n',
     "lua/autorun/server/rules.lua": 'require ("rules")\n',
@@ -43,6 +112,7 @@ class Fixture(unittest.TestCase):
         for path, text in FILES.items():
             (root / path).parent.mkdir(parents=True, exist_ok=True)
             (root / path).write_text(text, encoding="utf-8")
+        self.root = root
         self.realms = rs.Realms.read(root)
 
 
@@ -80,6 +150,12 @@ class EntryRealms(Fixture):
         found = self.realms.of_section("console", ("lua",))
         self.assertEqual((found["fix_add"], found["fix_draw"]), ("server", "client"))
 
+    def test_a_binarys_members_are_the_servers_and_a_ports_or_classs_its_files(self):
+        self.assertEqual(self.realms.of_section("rust-fn", ("kinds", "native/src/kinds.rs"))["CreateWalker"], "server")
+        self.assertEqual(self.realms.of_section("handle", ("NodeRoutes", "native/src/routes.rs"))["Count"], "server")
+        self.assertEqual(self.realms.of_section("port", ("fix.ported.HOST", "lua/fix/ported.lua"))["Movement"], "shared")
+        self.assertEqual(self.realms.of_section("class", ("fix.ported.Battery", "lua/fix/ported.lua"))["Level"], "shared")
+
 
 class Marking(Fixture):
     def mark(self, text):
@@ -110,6 +186,14 @@ class Marking(Fixture):
             "| Method of a world | What |\n|---|---|\n| `world:Close ()` | x |\n")
         self.assertIn('`world:Close ()`{ .sig realm="server" id="fix.world.world.Close" }', text)
 
+    def test_a_members_row_is_linked_by_its_sections_name(self):
+        text = self.mark(
+            "<!-- reference: handle NodeRoutes native/src/routes.rs -->\n| Name | What |\n|---|---|\n| `Count ()` | x |\n"
+            "<!-- reference: class fix.ported.Battery lua/fix/ported.lua -->\n| Name | What |\n|---|---|\n"
+            "| `Battery:Level (now)` | y |\n")
+        self.assertIn('| `Count ()`{ .sig realm="server" id="NodeRoutes.Count" } | x |', text)
+        self.assertIn('| `Battery:Level (now)`{ .sig realm="shared" id="fix.ported.Battery.Level" } | y |', text)
+
     def test_a_table_of_parameters_and_a_quoted_heading_are_left_alone(self):
         text = ("<!-- reference: module fix.host lua/fix/host.lua -->\n"
                 "| Parameter | Type |\n|---|---|\n| `host` | table |\n```lua\n### `x`\n```\n")
@@ -124,6 +208,79 @@ class Marking(Fixture):
 
     def test_the_pages_realm_line_gets_its_block(self):
         self.assertIn('**Realm:** <span class="realm realm-server"', self.mark("**Realm:** server · **Source:** x\n"))
+
+
+CONTRACTED = """\
+## fix.doors
+
+<!-- reference: module fix.doors lua/fix/doors.lua -->
+
+### `fix.doors.IsFloor (size)`
+<!-- reference: entry fix.doors.IsFloor -->
+Notes by hand.
+
+<!-- reference: rest fix.doors -->
+"""
+
+
+class Filling(Fixture):
+    def fill(self, text):
+        return rs.fill_page("page.md", text, rs.SourceTree(self.root))
+
+    def test_a_filled_page_still_draws_its_realms(self):
+        text = rs.mark_page("page.md", self.fill(CONTRACTED), self.realms)
+        self.assertNotIn("<!-- reference: entry", text)
+        self.assertNotIn("<!-- reference: rest", text)
+        self.assertIn('### `fix.doors.IsFloor (size)`{ .sig realm="shared" types="size=table" }\n'
+                      "Whether a door's brush is a floor.\n", text)
+        self.assertIn("**Returns** `floor`, boolean: True for a floor.\n\nNotes by hand.", text)
+        self.assertIn('### `fix.doors.Open (door)`{ .sig realm="shared" types="door=Entity" }', text)
+        self.assertIn('| `LIMIT`{ .sig realm="shared" owner="fix.doors." id="fix.doors.LIMIT" } | `3` | How many doors. |', text)
+        self.assertEqual(text.count("IsFloor"), 1)
+
+    def test_a_methods_section_fills_from_its_members(self):
+        text = self.fill("## ENT\n\n<!-- reference: methods ENT lua/entities/fix_bot -->\n\n<!-- reference: rest ENT -->\n")
+        self.assertIn("### `ENT:Walk ()`", rs.mark_page("page.md", text, self.realms))
+        self.assertEqual(text.count("ENT:Think"), 1)
+
+    def test_the_member_sections_fill_and_draw_as_the_check_reads_them(self):
+        page = ("## fix.ported\n\n"
+                "<!-- reference: rust-fn kinds native/src/kinds.rs -->\n\n<!-- reference: rest kinds -->\n\n"
+                "<!-- reference: handle NodeRoutes native/src/routes.rs -->\n\n<!-- reference: rest NodeRoutes -->\n\n"
+                "<!-- reference: port fix.ported.HOST lua/fix/ported.lua -->\n\n<!-- reference: rest fix.ported.HOST -->\n\n"
+                "<!-- reference: class fix.ported.Battery lua/fix/ported.lua -->\n\n"
+                "### `fix.ported.Battery:Level (now)`\n<!-- reference: entry fix.ported.Battery.Level -->\n")
+        text = rs.mark_page("page.md", self.fill(page), self.realms)
+        self.assertIn('### `kinds.CreateWalker (model)`{ .sig realm="server" types="model=table" }', text)
+        self.assertIn('### `NodeRoutes:Count ()`{ .sig realm="server" }', text)
+        self.assertIn('### `fix.ported.HOST:Movement (ent)`{ .sig realm="shared" types="ent=Entity" }', text)
+        self.assertIn('### `fix.ported.Battery:Level (now)`{ .sig realm="shared" types="now=number" }\n'
+                      "The charge it holds now.\n", text)
+
+    def test_a_member_entry_naming_no_member_is_refused(self):
+        with self.assertRaisesRegex(rs.ReferenceFault, "page.md:2: .*fix.ported.Battery.Spend"):
+            self.fill("<!-- reference: class fix.ported.Battery lua/fix/ported.lua -->\n"
+                      "<!-- reference: entry fix.ported.Battery.Spend -->\n")
+
+    def test_a_page_with_no_fill_marker_is_unchanged(self):
+        text = "<!-- reference: module fix.doors lua/fix/doors.lua -->\n### `fix.doors.Open (door)`\n"
+        self.assertEqual(self.fill(text), text)
+
+    def test_a_marker_in_a_code_block_is_left_alone(self):
+        text = "<!-- reference: module fix.doors lua/fix/doors.lua -->\n```md\n<!-- reference: rest fix.doors -->\n```\n"
+        self.assertEqual(self.fill(text), text)
+
+    def test_an_entry_naming_no_export_is_refused(self):
+        with self.assertRaisesRegex(rs.ReferenceFault, "page.md:2: .*fix.doors.Shut"):
+            self.fill("<!-- reference: module fix.doors lua/fix/doors.lua -->\n<!-- reference: entry fix.doors.Shut -->\n")
+
+    def test_a_fill_marker_outside_a_section_is_refused(self):
+        with self.assertRaisesRegex(rs.ReferenceFault, "page.md:1: "):
+            self.fill("<!-- reference: rest fix.doors -->\n")
+
+    def test_a_rest_naming_another_section_is_refused(self):
+        with self.assertRaisesRegex(rs.ReferenceFault, "page.md:2: "):
+            self.fill("<!-- reference: module fix.doors lua/fix/doors.lua -->\n<!-- reference: rest fix.host -->\n")
 
 
 class Drawing(unittest.TestCase):

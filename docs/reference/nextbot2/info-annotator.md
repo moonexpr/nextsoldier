@@ -33,7 +33,9 @@ For mappers: keyvalues `avoidfactor`, `preferfactor`, `startdisabled`; inputs `E
 | `ENT:KeyValue (key, value)` | Reads its keyvalues |
 | `ENT:Initialize ()` | Makes its annotation set |
 | `ENT:Drop (spec)` | Drops an annotation now. Returns the annotation |
-| `ENT:BriefBot (bot)` | What binds `bot`: `{ version, closed, factors, must }` |
+| `ENT:SetParts (parts, component)` | Tells every bot the props' parts a host judges (`nav_notes`' `set:SetParts`); `nil, nil` clears them |
+| `ENT:RemoveByName (name)` | Removes its annotations of a name, as the `Remove` input does. Returns how many it removed |
+| `ENT:BriefBot (bot)` | What binds `bot`: `{ version, closed, factors, must, parts, component }` |
 | `ENT:BriefPathCost (bot)` | What the annotations binding `bot` price its path by (closed areas and factors), or `nil` where none does |
 | `ENT:FindAt (origin, radius)` | The annotations at `origin` (`nav_notes`' `set:FindAt`), every one held, as found notes; their `Filter` takes a bot or an audience. `nav_notes.FindAt` asks the map's annotator this |
 | `ENT:Think ()` | Expires annotations whose life is over |

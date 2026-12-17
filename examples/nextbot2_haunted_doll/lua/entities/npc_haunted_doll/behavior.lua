@@ -89,12 +89,21 @@ function Approaching:Update (me, interval)
 		return self:Continue ()
 	end
 	if distance <= me.ATTACK_RANGE then return self:ChangeTo (Attacking:New (), "Reached them unnoticed") end
-	if me:ChasePath (enemy) == "unreachable" then return self:ChangeTo (Retreating:New (), "No way to them") end
+	me:ChasePath (enemy)
 	if now >= self.nextStep then
 		me:StepSound ()
 		self.nextStep = now + math.Rand (me.WALK_SOUND_MIN, me.WALK_SOUND_MAX)
 	end
 	return self:Continue ()
+end
+
+-- Its locomotion found no way to its enemy.
+function Approaching:OnMoveToFailure (me, move, reason)
+	return self:TryChangeTo (Retreating:New (), Action.RESULT_IMPORTANT, "No way to them")
+end
+
+function Approaching:OnEnd (me)
+	me:StopMoving ()
 end
 
 -------------------------------------------------------------------------------

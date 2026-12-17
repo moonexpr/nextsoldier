@@ -654,5 +654,183 @@ class LegacyViewTest(unittest.TestCase):
         self.assertIn("native/src/engine/binding.rs", str(caught.exception))
 
 
+class CarriedGapTest(unittest.TestCase):
+    """The three gaps T-01's reader carried: an unspaced comma in a tag's type, a Rust first line
+    whose call never closes, and prose after a legacy first line's arrow read as a type."""
+
+    def refuse(self, block):
+        text = "module (\"fixture.bad\")\n%s\nfunction Bad (size) end\n" % block
+        with self.assertRaises(rs.SourceFault) as caught:
+            rs.read_lua_source("lua/fixture/bad.lua", text)
+        self.assertEqual(caught.exception.line, 2)
+        return str(caught.exception)
+
+    def test_an_unspaced_comma_in_a_return_type_is_refused_like_a_spaced_one(self):
+        self.assertIn("comma", self.refuse("---@return number,string both"))
+
+    def test_an_unspaced_comma_in_a_param_type_is_refused(self):
+        self.assertIn("comma", self.refuse("---@param size number,string The size."))
+
+    def test_a_comma_that_a_bracket_holds_or_that_lists_a_function_types_returns_is_kept(self):
+        text = ('module ("fixture.ok")\n---@class fixture.ok.Port\n'
+                "---@field Each fun(self, visit: fun(item: any): boolean): number,boolean Walks it.\n"
+                "--- Reads it.\n---@param map table<string,number> The map.\n---@return nil\nfunction Read (map) end\n")
+        source = rs.read_lua_source("lua/fixture/ok.lua", text)
+        self.assertEqual(source.find_contract("Read").parameters[0].type, "table<string,number>")
+        each = source.find_class("fixture.ok.Port").fields[0]
+        self.assertEqual(each.returns, (Return("number", "", ""), Return("boolean", "", "")))
+
+    def test_a_rust_first_line_whose_call_never_closes_before_a_tag_is_refused(self):
+        text = "/// engine.Bad(bot,\n/// @param bot NextBot The bot.\nfn bad(l: L) -> c_int {\n}\n"
+        with self.assertRaises(rs.SourceFault) as caught:
+            rs.read_rust_source("native/src/bad.rs", text)
+        self.assertEqual(caught.exception.line, 1)
+        self.assertIn("never close", str(caught.exception))
+
+    def test_a_rust_first_line_whose_call_never_closes_is_refused_in_a_table_it_registers(self):
+        holder = tempfile.TemporaryDirectory()
+        self.addCleanup(holder.cleanup)
+        root = Path(holder.name)
+        (root / "native/src").mkdir(parents=True)
+        (root / "native/src/b.rs").write_text('const FUNCTIONS: &[(&CStr, CFunction)] = &[\n    (c"Bad", bad),\n];\n'
+                                              "/// engine.Bad(bot, [config\nfn bad(l: L) -> c_int {\n}\n")
+        with self.assertRaises(rs.SourceFault):
+            rs.read_rust_table(root, "native/src/b.rs", "FUNCTIONS")
+
+
+RUST_REGISTERED = '''\
+/// The tactical monitor, which is no Lua call yet.
+pub struct Tactical;
+
+impl Act for Tactical {
+    const NAME: &'static CStr = c"TacticalMonitor";
+}
+
+/// kinds.CreateWalker(model) -> userdata: a walker, registered.
+/// @param model table The walker's model.
+unsafe extern "C-unwind" fn create_walker(l: L) -> c_int {
+    0
+}
+
+unsafe extern "C-unwind" fn collect(l: L) -> c_int {
+    0
+}
+
+pub unsafe fn provide(l: L, table: c_int) {
+    set_function(l, c"CreateWalker", create_walker);
+    set_function(l, c"__gc", collect);
+    let functions: &[(&CStr, CFunction)] = &[(c"New", create_walker)];
+    module::push(l, functions, None);
+    // why it registered no walker, where it did not
+    if let Err(why) = provide_search(l) {
+        push_str(l, &why);
+        (api.setfield)(l, table, c"CreateWalkerRefused".as_ptr());
+    }
+    (api.pushboolean)(l, 1);
+    l.setfield(-2, c"Direct");
+}
+
+const OTHER: &[(&CStr, CFunction)] = &[
+    (c"Tabled", create_walker),
+];
+'''
+
+RUST_HANDLES = '''\
+impl Native for Vision {
+    const NAME: &'static CStr = c"CLuaVision";
+    const METHODS: &'static [(&'static CStr, CFunction)] = &[
+        (c"__tostring", vision_tostring),
+        (c"GetKnown", vision_known),
+    ];
+}
+
+impl Native for Routes {
+    const NAME: &'static CStr = c"NodeRoutes";
+    const METHODS: &'static [(&'static CStr, CFunction)] =
+        &[(c"Count", routes_count)];
+}
+
+/// vision:GetKnown(entity) -> table: what it knows of one.
+/// @param entity Entity The one asked of.
+unsafe extern "C-unwind" fn vision_known(l: L) -> c_int {
+    0
+}
+'''
+
+
+class SectionKindReaderTest(unittest.TestCase):
+    """The readers of the section kinds of plan section 2.4, point 5."""
+
+    def make_root(self, files):
+        holder = tempfile.TemporaryDirectory()
+        self.addCleanup(holder.cleanup)
+        root = Path(holder.name)
+        for path, text in files.items():
+            (root / path).parent.mkdir(parents=True, exist_ok=True)
+            (root / path).write_text(text)
+        return root
+
+    def test_names_registered_one_by_one_are_read_with_their_docs(self):
+        root = self.make_root({"native/src/kinds.rs": RUST_REGISTERED})
+        found = {c.name: c for c in rs.read_rust_registered(root, "native/src/kinds.rs")}
+        self.assertEqual(list(found), ["TacticalMonitor", "CreateWalker", "__gc", "New", "CreateWalkerRefused", "Direct"])
+        self.assertEqual((found["TacticalMonitor"].kind, found["TacticalMonitor"].arguments, found["TacticalMonitor"].line),
+                         (Kind.FUNCTION, None, 5))
+        self.assertEqual(found["TacticalMonitor"].description, "The tactical monitor, which is no Lua call yet.")
+        walker = found["CreateWalker"]
+        self.assertEqual((walker.arguments, walker.returns, walker.line), (("model",), (Return("userdata", "", ""),), 10))
+        self.assertEqual(found["New"].arguments, ("model",))
+        self.assertEqual(found["__gc"].visibility, Visibility.PRIVATE)
+        refused = found["CreateWalkerRefused"]
+        self.assertEqual((refused.kind, refused.visibility, refused.line), (Kind.FIELD, Visibility.PUBLIC, 26))
+        self.assertEqual(refused.description, "why it registered no walker, where it did not")
+        self.assertEqual((found["Direct"].kind, found["Direct"].visibility), (Kind.FIELD, Visibility.NESTED))
+
+    def test_names_registered_across_a_folder_are_read_file_by_file(self):
+        root = self.make_root({"native/src/a/kinds.rs": RUST_REGISTERED, "native/src/b.rs": 'set_function(l, c"Other", other);\n'})
+        names = [c.name for c in rs.read_rust_registered(root, "native/src")]
+        self.assertEqual(names[0], "TacticalMonitor")
+        self.assertEqual(names[-1], "Other")
+
+    def test_a_handles_methods_are_its_table_joined_to_their_docs(self):
+        root = self.make_root({"native/src/actor.rs": RUST_HANDLES})
+        vision = rs.read_rust_handle(root, "native/src/actor.rs", "CLuaVision")
+        self.assertEqual([c.name for c in vision], ["__tostring", "GetKnown"])
+        self.assertEqual(vision[0].visibility, Visibility.PRIVATE)
+        self.assertEqual((vision[1].receiver, vision[1].arguments, vision[1].line), (True, ("entity",), 17))
+        self.assertEqual([c.name for c in rs.read_rust_handle(root, "native/src/actor.rs", "NodeRoutes")], ["Count"])
+
+    def test_a_handle_the_file_does_not_make_is_refused(self):
+        root = self.make_root({"native/src/actor.rs": RUST_HANDLES})
+        with self.assertRaises(rs.ReferenceFault):
+            rs.read_rust_handle(root, "native/src/actor.rs", "CLuaBody")
+
+
+class LateAssignmentTest(unittest.TestCase):
+    """An alias or a late assignment is an export where a `---` block stands above it."""
+
+    def test_an_alias_through_a_local_is_named_by_what_the_local_holds(self):
+        text = ("local engine = nextbot2.engine\n"
+                "--- The binary's maker of a bot player of no class.\n---@type function\n"
+                "if not engine.CreateBotPlayer then engine.CreateBotPlayer = player.CreateNextBot2 end\n")
+        found = rs.read_lua_source("lua/nextbot2/sh_init.lua", text).find_contract("nextbot2.engine.CreateBotPlayer")
+        self.assertEqual((found.kind, found.owner, found.type, found.line), (Kind.FIELD, "nextbot2.engine", "function", 4))
+        self.assertEqual((found.description, found.visibility), ("The binary's maker of a bot player of no class.", Visibility.PUBLIC))
+
+    def test_a_global_set_inside_a_function_of_a_module_is_its_export(self):
+        text = ('module ("fixture.host")\n--- Installs it.\n---@param host table The host.\n---@return table host\n'
+                "function Install (host)\n\t--- The installed host.\n\t---@type table\n\tcurrent = host\n\treturn current\nend\n")
+        found = rs.read_lua_source("lua/fixture/host.lua", text).find_contract("current")
+        self.assertEqual((found.kind, found.owner, found.type, found.visibility), (Kind.CONSTANT, "", "table", Visibility.PUBLIC))
+
+    def test_a_late_assignment_with_no_block_above_is_no_export(self):
+        text = 'module ("fixture.host")\nfunction Install (host)\n\tcurrent = host\nend\n'
+        self.assertIsNone(rs.read_lua_source("lua/fixture/host.lua", text).find_contract("current"))
+
+    def test_a_local_with_a_block_above_is_no_export(self):
+        text = 'module ("fixture.host")\nfunction Install (host)\n\t--- A note.\n\tlocal held = host\nend\n'
+        self.assertEqual([c.name for c in rs.read_lua_source("lua/fixture/host.lua", text).contracts], ["Install"])
+
+
 if __name__ == "__main__":
     unittest.main()

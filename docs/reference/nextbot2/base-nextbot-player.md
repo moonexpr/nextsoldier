@@ -291,12 +291,10 @@ called *actors* ([nextbot2.player.actors](player-actors.md)).
 | `BOT:ActorComponents (me, engine)` | Connects each kind's actor to the engine (`engine.Actor`). Where the binary gives a kind no actor, `self.state.actors.refused [kind]` says why and the actor is reached from Lua alone. Called by `Initialize` |
 | `BOT:Think (me)` | A hook, every tick. Empty by default |
 | `BOT:BodyUpdate (me)` | A hook, every tick after `Think`. Empty by default |
-| `BOT:BehaveStart (me)` | Kept for parity with `base_nextbot2`. Nothing calls it |
-| `BOT:BehaveUpdate (me, interval)` | Kept for parity with `base_nextbot2`. Nothing calls it |
 
 ## Moves
 
-The same contract as a `base_nextbot2` entity's `me.loco:FollowPath`
+The [core contract](contract.md)'s move intents, as a `base_nextbot2` entity's `me:FollowPath`
 ([nextbot2.locomotion.move](locomotion.md#nextbot2locomotionmove)), as methods of the input
 controller. A behaviour asks once; each tick the input controller searches for the path, drives
 the engine's follower along it and tells the behaviours how the move ended:
@@ -326,6 +324,10 @@ end
 | `BOT:PrecisePath (me, goal[, how])` | Keeps a precise move: its path is laid to the `precise` mode's goal tolerance (4) and lookahead (16), or `how.tolerance`. A bot player keeps one path a life, laid to each move's mode as the move is laid |
 | `BOT:StopMoving (me)` | Ends the kept move quietly and lets its drive go |
 | `BOT:GetMove (me)` | **Returns** the kept move, or `nil` |
+| `BOT:IsMoving (me)` | **Returns** whether the player is moving across the ground (a fall straight down is not) |
+| `BOT:HasArrivedAt (me, goal, within)` | **Returns** whether it has come within `within` units of `goal` across the ground, `goal` no further under its feet than its hull's height: the rule both bodies arrive by (`nextbot2.locomotion.move.Arrived`) |
+| `BOT:DistanceTo (me, target)` | **Returns** its distance to a Vector or an entity |
+| `BOT:FaceTowards (me, target)` | Turns its body toward a Vector or an entity, at its next command, where it aims at nothing |
 | `BOT:UpdateMove (me)` | Steps the kept move; called by NextBot2 each tick before `Think`. Gives the engine `GetBodyMeasures` once a life, searches by `ComputePath` (asked again the next tick where the budget is spent), drives the follower, and settles the move from `nextbot2.engine.PathOutcome` |
 | `BOT.Routes` | `{ default = true }`: the route names its moves take. A move naming another is refused |
 | `BOT:GetPathSpec (me, route)` | **Returns** the spec a move's path is priced by, for `route`: by default the walker's jump and drop and its clearance. Override to price a route your own way (a pricer's handle, rooms). `fit` is set after it |
@@ -333,6 +335,38 @@ end
 | `BOT:PathClearance (me)` | **Returns** its host's clearance handle for its hull (`nextbot2.host`) |
 | `BOT.CHASE_REPLAN` | `0.5`: the fewest seconds between a chase's searches |
 | `BOT.CHASE_DRIFT` | `64`: how far a chased target moves before the chase is laid again |
+| `BOT.DrivePan` | `{ frequency = 2, damping = 1, pursuit = 1 }`: how its drive pans its eyes along its way, the `pan` that `engine.Drive` requires of its orders |
+
+How near the engine's follower stands it, measured on GMod's linux64 dedicated server
+(gm_construct, `run_srcds_smoke_linux.sh SERVER 150 precise_stand_smoke.lua`, 2026-12-17): a
+`nextbot_walker` sent from a spawn point to three level goals, in three runs. As the move settled
+it stood 1.5 to 2.7 units from a precise goal (tolerance 4), 12.8 to 17.3 from a followed one (20),
+and 42.3 to 44.9 from a precise goal with `how.tolerance` 48. Its drive let go, it coasts on: a
+second later it stood 5.7 to 8.2 units from the precise goal. With the follow mode's calibration
+put in a precise move's place, it settled 12.8 to 17.3 units away.
+
+## Enemies, sight and relations
+
+The [core contract](contract.md)'s, as a `base_nextbot2` entity's with the player as `me`. A bot
+player's vision is its class's choice. A class that sets `BOT.Sight` is given one at spawn through
+[nextbot2.senses.sight](senses.md)'s `Vision`, by the same defaults as an entity's (hostile by its
+own relations, liking whoever shares a faction) with the class's keys over them. It is kept as the
+input controller's `vision`, made once a bot and reset each life after; the class looks with it
+(`vision:Look ()`) and reads its events (`vision:Events ()`) as it chooses. A class that sets no
+sight, `nextbot_walker` among them, has no vision and pays nothing for one, so it has no enemy and
+sees nothing. Its relations are its own, kept on the input controller across its lives, and its
+vision joins and leaves the same factions.
+
+| Name | |
+|---|---|
+| `BOT.Sight` | `nil`: the class's own sight, as `ENT.Sight`. A class that sets it (the keys of `nextbot2.senses.sight.Vision`) is given a vision at spawn |
+| `BOT:GetEnemy (me)` | **Returns** the enemy its vision has settled on while it is there; `nil` without a vision |
+| `BOT:HasEnemy (me)` | **Returns** whether `GetEnemy` answers an enemy |
+| `BOT:CanSeeEntity (me, ent)` | **Returns** whether `ent` was in sight at its vision's last look; `false` without a vision |
+| `BOT:JoinFaction (me, faction)` | Puts it in a faction, once, and its vision too. Bots sharing a faction like each other |
+| `BOT:LeaveFaction (me, faction)` | Takes it out of a faction it joined, and its vision too |
+| `BOT:GetFactions (me)` | **Returns** the factions it is in: its mode's for a player (the host's `PlayerFactions`, where it has one), then those it joined, each once. Every vision reads this of it (`nextbot2.senses.sight.Factions`) |
+| `BOT:GetDisposition (me, other)` | **Returns** how it regards `other`, and a priority of 0: `D_LI` where they share a faction, else `NextBotDefaults.DefaultRelationship` (`D_NU` where unset) |
 
 ## Spatial queries
 
@@ -357,7 +391,6 @@ budget.
 | `BOT:ComputePath (me, path, goal, spec)` | Computes `path` (a `PathFollower`) to `goal` with the engine's search, priced by `spec`, under the budget every bot's searches share in a tick (`Path.ComputeBudgeted`). **Returns** whether it found the goal, or `nil` when the tick's budget is spent (ask again next tick). A search being watched by the debug layer is reported through the `OnPathComputed` hook |
 | `BOT:GetBodyMeasures (me)` | **Returns** what the engine is told of the bot's legs and hull: `stepHeight`, `maxJumpHeight`, `deathDropHeight`, `hullWidth`, `standHeight`, `crouchHeight`, `solidMask`, `climbs`, `jumpsGaps`, read from the player and its profile. Given to `nextbot2.engine.Body` |
 | `BOT:GetPricedAnnotations (me)` | **Returns** the map's path annotations that apply to this bot, as a path's cost reads them, or `nil` where there are none |
-| `BOT:GetLinkCost (me, from, to, ladder)` | A hook kept for parity with `base_nextbot2`; returns `nil` by default. Whether anything calls it for a bot player was not determined from the source |
 
 See [nextbot2.locomotion](locomotion.md#walking-a-bot-player-with-the-engines-follower)
 for how a bot player is walked along a path.

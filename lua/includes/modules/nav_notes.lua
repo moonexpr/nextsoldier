@@ -7,10 +7,19 @@
 --   avoid_pass   a step into them costs factor times its own (func_nav_avoid)
 --   prefer_pass  divided by factor (func_nav_prefer)
 --   must_pass    a route goes through it (TF2's func_nav_prerequisite), told as a waypoint
--- What binds one bot is one told, { version, closed, factors, must }, shared by bots alike
--- (an audience: class, team, player or not) until an annotation changes. Pure: the clock is
--- the caller's, and the areas come through the areasNear port.
+-- What binds one bot is one told, { version, closed, factors, must, parts, component }, shared
+-- by bots alike (an audience: class, team, player or not) until an annotation changes. Pure:
+-- the clock is the caller's, and the areas come through the areasNear port.
+-- The props' parts (docs/navgenplus-obstacles-plan.md §3) its host judges are told every bot,
+-- disabled or not (facts of the floor, not guidance): SetParts (parts, component), parts as
+-- graph.meshsearch's told.parts, plain data, component (id, pos) -> the component a position
+-- in the judged area id takes (the host's to say: WetSands' the one under it, else the nearest),
+-- nil where the area has none (wholly covered). A told is not plain data: its component is a
+-- function, kept in Lua; only its parts cross to the native cost. Parted (told, start,
+-- startPos, goal, goalPos) -> what a compute's path cost takes of them (its spec's parts,
+-- start, from, goal, to, refused), nil with none told.
 local error, ipairs, pairs, setmetatable, tostring, type = error, ipairs, pairs, setmetatable, tostring, type
+local ANY = graph.meshsearch.ANY
 local table_remove, table_sort = table.remove, table.sort
 module ("nav_notes")
 
@@ -260,13 +269,62 @@ function Found:List ()
 	return list
 end
 
+--- Tells every bot from now on the props' parts its host judges, enabled or not: they are facts
+--- of the floor, not guidance. `nil, nil` clears them.
+---@param parts table? Area id to `{ links = { [Link] = { component, ... } } }`, as `graph.meshsearch`'s `told.parts`.
+---@param component function? `component (id, pos)`: the component a position in judged area `id` takes, or nil where the area has none.
+---@return nil
+function Set:SetParts (parts, component)
+	if parts ~= nil and type (parts) ~= "table" then Refuse ("set's parts are a table, or none") end
+	if parts ~= nil and type (component) ~= "function" then
+		Refuse ("set's parts come with a component (id, pos) to resolve a compute's ends by")
+	end
+	self.parts, self.component = parts, parts and component or nil
+	self:Changed ()
+end
+
+--- What a compute's path cost takes of a told's parts: its start's and goal's areas, their
+--- components (`graph.meshsearch.ANY` where the area is not judged or the position has none), and
+--- a `refused` table of its own for the check on its route.
+---@param told table A told, as `BriefBot` gives it.
+---@param start number? The start's area id.
+---@param startPos Vector Where the compute starts.
+---@param goal number? The goal's area id.
+---@param goalPos Vector Where the compute goes.
+---@return table? parted `{ parts, start, from, goal, to, refused }`, or nil where the told has no parts.
+function Parted (told, start, startPos, goal, goalPos)
+	local parts = told.parts
+	if parts == nil then return nil end
+	local function At (id, pos)
+		if id == nil or parts [id] == nil then return ANY end
+		return told.component (id, pos) or ANY
+	end
+	return
+	{
+		parts   = parts,
+		start   = start,
+		from    = At (start, startPos),
+		goal    = goal,
+		to      = At (goal, goalPos),
+		refused = {}
+	}
+end
+
 function Set:Count () return #self.notes end
 function Set:Version () return self.version end
 function Set:Notes () return self.notes end
 
--- The told of the annotations in notes that bind (bind(filter) true).
-local function Tell (version, notes, bind)
-	local told = { version = version, closed = {}, factors = {}, must = {} }
+-- The told of the annotations in notes that bind (bind(filter) true), and the set's parts.
+local function Tell (set, notes, bind)
+	local told =
+	{
+		version   = set.version,
+		closed    = {},
+		factors   = {},
+		must      = {},
+		parts     = set.parts,
+		component = set.component
+	}
 	for _, note in ipairs (notes) do
 		if bind (note.filter) then
 			if note.kind == "must_pass" then
@@ -290,16 +348,16 @@ end
 -- What binds who ({ class, ent, player, team }), as one told. Bots alike share a told until an
 -- annotation changes; a bot an entity filter names is told apart.
 function Set:BriefBot (who)
-	if not self.enabled then return Tell (self.version, {}, nil) end
+	if not self.enabled then return Tell (self, {}, nil) end
 	for _, note in ipairs (self.notes) do
 		if note.filter ~= nil and note.filter.entities ~= nil and note.filter.entities [who.ent] then
-			return Tell (self.version, self.notes, function (filter) return Binds (filter, who) end)
+			return Tell (self, self.notes, function (filter) return Binds (filter, who) end)
 		end
 	end
 	local key = tostring (who.class) .. "|" .. tostring (who.team) .. "|" .. tostring (who.player == true)
 	local told = self.told [key]
 	if told == nil then
-		told = Tell (self.version, self.notes, function (filter) return BindsAudience (filter, who) end)
+		told = Tell (self, self.notes, function (filter) return BindsAudience (filter, who) end)
 		self.told [key] = told
 	end
 	return told

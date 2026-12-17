@@ -129,13 +129,13 @@ or back off, attack) and contains the class's `ENT:GetInitialAction()`
 its base, takes its base's metamethods, and is refilled in place when its
 file is loaded again; `Action.Extend(name)` registers through it
 ([action_registry.lua](lua/includes/modules/action_registry.lua#L1-L26)).
-Movement uses one of three tools:
+Movement is one of three intents, each a move its locomotion keeps and walks every tick:
 
-| Tool | Use | Repaths when |
+| Intent | Use | Repaths when |
 |---|---|---|
-| `ENT:ChasePath(target)` | a moving entity | its path is at least 0.5 s old, and its goal moved more than 32 u or a third of the distance, or the path is older than 0.5 s |
-| `ENT:FollowPath(goal)` | a goal that stays put, or nearly | its goal moves more than 64 u, or its path is older than 2 s |
-| `ENT:PrecisePath(goal)` | a spot to stand on exactly | its goal moves more than 8 u |
+| `ENT:ChasePath(target[, how])` | a moving entity | its path is at least 0.5 s old, and its goal moved more than 32 u or a third of the distance, or the path is older than 0.5 s |
+| `ENT:FollowPath(goal[, how])` | a goal that stays put, or nearly | its goal moves more than 64 u, or its path is older than 2 s |
+| `ENT:PrecisePath(goal[, how])` | a spot to stand on exactly | its goal moves more than 8 u |
 
 In every mode a path that finds no way holds its goal for `0.005 × distance`
 seconds (at most 2) before trying again, unless the goal moves away; and the

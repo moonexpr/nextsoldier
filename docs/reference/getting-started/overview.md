@@ -26,7 +26,7 @@ If you have written a stock GMod NextBot, these are the differences that matter 
 | `base_nextbot` | `base_nextbot2` |
 |---|---|
 | `ENT:RunBehaviour ()` is a coroutine you write | No coroutine. A bot's behaviour is a tree of **actions**: classes with `OnStart`, `Update`, `OnEnd` hooks that the engine starts, updates, suspends and ends |
-| `self:MoveToPos (pos)` blocks the coroutine | `self:FollowPath (goal)`, `self:ChasePath (target)` and `self:PrecisePath (goal)` are called every update and answer `"moving"`, `"reached"`, `"obstacle"` or `"unreachable"` |
+| `self:MoveToPos (pos)` blocks the coroutine | `self:FollowPath (goal)`, `self:ChasePath (target)` and `self:PrecisePath (goal)` are asked once and return the move the bot's locomotion keeps; the action hears how it ended (`OnMoveToSuccess`, `OnMoveToFailure`) |
 | `BehaveStart` and `BehaveUpdate` drive it | They are not called, unless the class turns its behaviour component off (`ENT.NextBotFeatures`) |
 | Works on any server | Needs the binary module `gmsv_nextbot2`; without it a `base_nextbot2` entity says why and is removed |
 | The `NEXTBOT` hooks (`ENT:OnInjured`, `ENT:OnKilled`, `ENT:OnContact`, ...) | Still fire |

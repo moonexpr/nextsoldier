@@ -110,9 +110,8 @@ What it costs you:
 - **It is scaled by annotations.** What it adds is inside the factor, so an `avoid_pass` of 8
   makes the courier's 200 into 1600 in those areas.
 
-A **bot player** (`base_nextbot_player`) has a `BOT:GetLinkCost (me, from, to, ladder)`
-stub, but nothing calls it: a bot player's path is searched and priced by the engine with no
-Lua per link. To shape a bot player's routes, drop annotations, or give its path a pricer
+A **bot player** (`base_nextbot_player`) has no `GetLinkCost`: its path is searched and priced
+by the engine with no Lua per link. To shape a bot player's routes, drop annotations, or give its path a pricer
 another binary registered (`nextsoldier.locomotion.path_walker`).
 
 ## The map's annotations: `nav_notes`
@@ -354,6 +353,6 @@ each step.
 - A grenade, a fire, a sentry's field of fire, a door that is shut for now: **`no_pass`** or
   **`avoid_pass`**, with a `life` or removed with what caused it.
 - One team should use a route the other should not: an annotation with a `teams` filter.
-- A bot player of any kind: **annotations**, or a registered pricer. `GetLinkCost` does
-  nothing for it.
+- A bot player of any kind: **annotations**, or a registered pricer. It has no
+  `GetLinkCost`.
 - Every bot should go through a point first: **`must_pass`**, on `base_nextbot2` bots only.

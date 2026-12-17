@@ -105,7 +105,19 @@ function ENT:Drop (spec)
 	return note
 end
 
--- What binds bot, as one told { version, closed, factors, must }.
+--- Tells every bot the props' parts a host judges, as the set's `SetParts` does. `nil, nil`
+--- clears them.
+---@param parts table? Area id to its judged links, as `graph.meshsearch`'s `told.parts`.
+---@param component function? `component (id, pos)`: the component a position in judged area `id` takes.
+---@return nil
+function ENT:SetParts (parts, component) self.annotations:SetParts (parts, component) end
+
+--- Removes its annotations of a name, as the `Remove` input does, for Lua.
+---@param name string The name the annotations were dropped with.
+---@return number removed How many it removed.
+function ENT:RemoveByName (name) return self.annotations:RemoveByName (name) end
+
+-- What binds bot, as one told { version, closed, factors, must, parts, component }.
 function ENT:BriefBot (bot)
 	return self.annotations:BriefBot (AudienceOf (bot))
 end

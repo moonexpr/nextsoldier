@@ -1126,6 +1126,16 @@ pub(crate) unsafe fn push_entity(l: L, entity: usize) {
     (api.call)(l, 1, 1);
 }
 
+/// Pushes `names` as a Lua list, in order.
+pub(crate) unsafe fn push_names(l: L, names: &[&str]) {
+    let api = api();
+    (api.createtable)(l, names.len() as c_int, 0);
+    for (place, name) in names.iter().enumerate() {
+        push_str(l, name);
+        (api.rawseti)(l, -2, place as c_int + 1);
+    }
+}
+
 /// Pushes the Vector at `at` as Lua has it (`Vector(x, y, z)`); nil for null.
 pub(crate) unsafe fn push_vector(l: L, at: *const [f32; 3]) {
     let api = api();
@@ -2262,6 +2272,21 @@ const FUNCTIONS: &[(&CStr, CFunction)] = &[
     (c"SetButtonScale", set_button_scale),
     #[cfg(feature = "probe")]
     (c"ProbeResponder", probe_responder),
+    #[cfg(feature = "probe")]
+    (
+        c"ProbeComponent",
+        crate::engine::components_bind::probe_component,
+    ),
+    #[cfg(feature = "probe")]
+    (
+        c"ProbeComponentTally",
+        crate::engine::components_bind::probe_component_tally,
+    ),
+    #[cfg(feature = "probe")]
+    (
+        c"ProbeComponentsRelease",
+        crate::engine::components_bind::probe_components_release,
+    ),
 ];
 
 // The interface ------------------------------------------------------------------------
@@ -2670,6 +2695,7 @@ pub unsafe extern "C-unwind" fn gmod13_open(l: L) -> c_int {
             (api.settop)(l, -2);
             crate::nb_player::actors_bind::open(l);
             crate::nb_player::follow_bind::open(l);
+            crate::engine::components_bind::publish(l);
             crate::nb_player::actors_bind::publish_refusal(
                 l,
                 &crate::engine::binding().actors.borrow(),
@@ -2723,11 +2749,15 @@ pub unsafe extern "C-unwind" fn gmod13_open(l: L) -> c_int {
 /// The code the engine's Actions point at is about to unload: every NextSoldier's
 /// intention goes back as it was, every adopted bot gets a CLuaBehaviour back through its
 /// intention's own Reset, and every Action of ours goes, through the engine's own
-/// destructors, each one a tree's top. Then the path pricers other binaries registered are
-/// released, while those binaries are loaded.
+/// destructors, each one a tree's top, and every component another binary installed is
+/// released with its actor. Then the components' registration is taken out, and the path
+/// pricers other binaries registered are released, while those binaries are loaded.
 #[no_mangle]
 pub unsafe extern "C-unwind" fn gmod13_close(l: L) -> c_int {
     interface_close();
+    if foundation::lua::open().is_ok() {
+        crate::engine::components_bind::close(l);
+    }
     crate::nb_locomotion::path_pricer_bind::close(l);
     0
 }

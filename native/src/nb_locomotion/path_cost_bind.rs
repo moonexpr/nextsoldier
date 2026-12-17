@@ -43,6 +43,13 @@
 //!
 //! Under a pricer the base rule's `jumpHeight`, `deathDropHeight`, `sprints`, `extra` and
 //! `passBeside` are not read, as under `cost`: the pricer holds its own limits.
+//!   parts, start, from, goal, to, refused
+//!                    the props' parts (docs/navgenplus-obstacles-plan.md §3), as the Lua twin
+//!                    reads them (base_nextbot2's sv_model.lua): a move out of a judged area by
+//!                    a component it was entered by (its parent's link, read through the area's
+//!                    `GetParent` and `GetParentHow`, as the search stands), into the judged
+//!                    goal's area by the goal's; `refused[from][to]` refused outright. Every move
+//!                    gated, whatever prices it, a mode's strategy too; read raw (nil: none)
 //!
 //! An area is read one of two ways. Direct, where the binding read GMod's NavArea layout at bind
 //! (`area_layout`, win64's): GMod's own getter gives the CNavArea at the stack index, its id,
@@ -129,6 +136,31 @@ struct Spec {
     pricer: Option<Handle>,
     rooms: bool,
     uncrossable: bool,
+    parts: Option<Parted>,
+}
+
+/// The ends of a search under the props' parts (spec.start, from, goal, to).
+#[derive(Clone, Copy)]
+struct Parted {
+    /// The start's area id (NaN: none named), and its component (ANY: any link).
+    start: f64,
+    from: f64,
+    /// The goal's area id (NaN: none named), and its component (ANY: no link enters it).
+    goal: f64,
+    to: f64,
+}
+
+/// A component no judged area has: a start that leaves by any link, a goal entered by none.
+const ANY: f64 = 0.0;
+/// Source's NavTraverseType: a floor's sides, a ladder's ways, and each the other way.
+const GO_NORTH: u8 = 0;
+const GO_WEST: u8 = 3;
+const GO_LADDER_UP: u8 = 4;
+const GO_LADDER_DOWN: u8 = 5;
+const REVERSE: [u8; 9] = [2, 3, 0, 1, 5, 4, 6, 8, 7];
+/// A link's key (graph.meshsearch's Link): its neighbour's id and how it is crossed.
+fn link_key(neighbour: f64, how: u8) -> f64 {
+    neighbour * 16.0 + f64::from(how)
 }
 
 /// The cost function's upvalues: its Spec, the spec table, the sprint jumps it has been told,
@@ -141,6 +173,7 @@ const SPRINTS_TOLD: c_int = GLOBALSINDEX - 3;
 const AREA: c_int = 1;
 const FROM: c_int = 2;
 const LADDER: c_int = 3;
+const ELEVATOR: c_int = 4;
 const LENGTH: c_int = 5;
 
 /// Lua 5.1's LUA_REGISTRYINDEX: indices at or below it are pseudo-indices.
@@ -242,6 +275,12 @@ unsafe extern "C-unwind" fn new(l: L) -> c_int {
         pricer,
         rooms: spec_given(l, c"rooms", TTABLE, "a table"),
         uncrossable: spec_given(l, c"uncrossable", TTABLE, "a table of tables"),
+        parts: spec_given(l, c"parts", TTABLE, "a table").then(|| Parted {
+            start: spec_number(l, c"start", Some(f64::NAN)),
+            from: spec_number(l, c"from", Some(ANY)),
+            goal: spec_number(l, c"goal", Some(f64::NAN)),
+            to: spec_number(l, c"to", Some(ANY)),
+        }),
     };
     if spec.cost && spec.annotations {
         raise_where(
@@ -522,6 +561,12 @@ unsafe extern "C-unwind" fn price(l: L) -> c_int {
     if past_bound(so_far, spec.bound) {
         return answer(l, IMPASSABLE);
     }
+    // the props' parts: every move gated by them, whatever prices it, a pricer too
+    if let Some(parted) = spec.parts {
+        if !admits(l, &parted, areas.ids(l)) {
+            return answer(l, IMPASSABLE);
+        }
+    }
     if let Some(handle) = spec.pricer {
         // released (its binary closed): it prices nothing
         let Some(pricer) = path_pricers::get(handle) else {
@@ -760,6 +805,167 @@ impl LinkFacts for BindFacts<'_> {
             factor
         }
     }
+}
+
+/// Pushes `table[key]` for a string key, raw; `table` absolute.
+unsafe fn field_raw(l: L, table: c_int, key: &CStr) {
+    let api = api();
+    (api.pushlstring)(l, key.as_ptr(), key.to_bytes().len());
+    (api.rawget)(l, table);
+}
+
+/// The components of a judged area's link (its `links[key]`, none where unnamed: covered).
+/// `judged` is the absolute index of the area's `{ links = ... }`.
+unsafe fn components(l: L, judged: c_int, key: f64) -> Vec<f64> {
+    let api = api();
+    let top = (api.gettop)(l);
+    field_raw(l, judged, c"links");
+    let mut list = Vec::new();
+    if (api.type_of)(l, -1) == TTABLE {
+        memo(l, -1, key);
+        if (api.type_of)(l, -1) == TTABLE {
+            let at = (api.gettop)(l);
+            for i in 1..=(api.objlen)(l, at) {
+                (api.rawgeti)(l, at, i as c_int);
+                if (api.type_of)(l, -1) == TNUMBER {
+                    list.push((api.tonumber)(l, -1));
+                }
+                (api.settop)(l, at);
+            }
+        }
+    }
+    (api.settop)(l, top);
+    list
+}
+
+/// Whether two lists of components share one; `entered` None: any, so every link, a covered
+/// one too (graph.meshsearch's ANY: a start on no component leaves its area by any link).
+fn shares(entered: Option<&[f64]>, list: &[f64]) -> bool {
+    match entered {
+        None => true,
+        Some(entered) => entered.iter().any(|a| list.contains(a)),
+    }
+}
+
+/// The start's component as a list, or None for any.
+fn start_of(parted: &Parted) -> Option<Vec<f64>> {
+    (parted.from != ANY).then(|| vec![parted.from])
+}
+
+/// The id of the area at the top (an area's method's answer), popped; None where it is none.
+unsafe fn pop_area_id(l: L) -> Option<f64> {
+    let api = api();
+    let at = (api.gettop)(l);
+    let id = if valid(l, at) {
+        method(l, at, c"GetID", || 0);
+        Some(pop_number(l, "an area's GetID"))
+    } else {
+        None
+    };
+    (api.settop)(l, at - 1);
+    id
+}
+
+/// The components the judged area moved from was entered by: its parent's link, named by the
+/// way back; with no parent it is the search's start, left by the start's component where it
+/// is the start's area (None: any).
+unsafe fn entered(l: L, parted: &Parted, judged: c_int, from: f64) -> Option<Vec<f64>> {
+    method(l, FROM, c"GetParent", || 0);
+    let Some(parent) = pop_area_id(l) else {
+        return if from == parted.start {
+            start_of(parted)
+        } else {
+            None
+        };
+    };
+    method(l, FROM, c"GetParentHow", || 0);
+    let how = pop_number(l, "an area's GetParentHow");
+    let Some(&back) = REVERSE.get(how as usize) else {
+        raise_where(
+            l,
+            format!("path_cost: an area's GetParentHow {how} is no NavTraverseType"),
+        )
+    };
+    Some(components(l, judged, link_key(parent, back)))
+}
+
+/// How the move crosses: a ladder up (from its bottom) or down, else each side of the area
+/// moved from that joins the area moved into; an elevator, which GMod's meshes lay none of, by
+/// none.
+unsafe fn hows(l: L, from: f64) -> Vec<u8> {
+    let api = api();
+    if valid(l, LADDER) {
+        method(l, LADDER, c"GetBottomArea", || 0);
+        let up = pop_area_id(l) == Some(from);
+        return vec![if up { GO_LADDER_UP } else { GO_LADDER_DOWN }];
+    }
+    if valid(l, ELEVATOR) {
+        return Vec::new();
+    }
+    (GO_NORTH..=GO_WEST)
+        .filter(|&how| {
+            method(l, FROM, c"IsConnectedAtSide", || {
+                (api.pushvalue)(l, AREA);
+                (api.pushnumber)(l, f64::from(how));
+                2
+            });
+            pop_truth(l)
+        })
+        .collect()
+}
+
+/// The parts' word on the move from `from` into `to` (the Lua twin's Admits): not refused, and
+/// by some way it crosses, out of a judged area by a component it was entered by, into a judged
+/// area by a link not covered (a covered one would claim it as its parent and leave it no way
+/// on), the judged goal's area by the goal's component.
+unsafe fn admits(l: L, parted: &Parted, (from, to): (f64, f64)) -> bool {
+    let api = api();
+    let top = (api.gettop)(l);
+    (api.getfield)(l, TABLE, c"refused".as_ptr());
+    if (api.type_of)(l, -1) == TTABLE {
+        memo(l, -1, from);
+        if (api.type_of)(l, -1) == TTABLE {
+            memo(l, -1, to);
+            if (api.toboolean)(l, -1) != 0 {
+                (api.settop)(l, top);
+                return false;
+            }
+        }
+    }
+    (api.settop)(l, top);
+    (api.getfield)(l, TABLE, c"parts".as_ptr());
+    let parts = (api.gettop)(l);
+    memo(l, parts, from);
+    let out = ((api.type_of)(l, -1) == TTABLE).then(|| (api.gettop)(l));
+    if out.is_none() {
+        (api.settop)(l, parts);
+    }
+    memo(l, parts, to);
+    let into = ((api.type_of)(l, -1) == TTABLE).then(|| (api.gettop)(l));
+    let goal = to == parted.goal;
+    if out.is_none() && into.is_none() {
+        (api.settop)(l, top);
+        return true;
+    }
+    let entered = match out {
+        Some(out) => entered(l, parted, out, from),
+        None => None,
+    };
+    let admitted = hows(l, from).into_iter().any(|how| {
+        let leaves = match out {
+            Some(out) => shares(entered.as_deref(), &components(l, out, link_key(to, how))),
+            None => true,
+        };
+        let back = REVERSE[usize::from(how)];
+        let arrives = match into {
+            Some(into) if goal => components(l, into, link_key(from, back)).contains(&parted.to),
+            Some(into) => !components(l, into, link_key(from, back)).is_empty(),
+            None => true,
+        };
+        leaves && arrives
+    });
+    (api.settop)(l, top);
+    admitted
 }
 
 /// The way round the top `to` past the link (spec.passBeside), or None where it names none.

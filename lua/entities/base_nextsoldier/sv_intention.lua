@@ -48,16 +48,18 @@ function Intention:Update(now)
 	local distance = bot:DistanceTo(enemy)
 	local stage = Ranges.Stage(distance, ranges)
 	self.stage = stage
+	-- its locomotion's per-update calls: a step each update, ending any move its locomotion kept
+	local loco = bot.state.loco
 	if bot:IsExhausted() then
 		-- spent, it backs off a while whatever the range, still fighting, as its battery recharges
 		local away = bot:GetPos() + (bot:GetPos() - enemy:GetPos()):GetNormalized() * RETREAT
-		bot:FollowPath(away)
+		loco:Follow(away, nil, now)
 	elseif stage == Ranges.CHASE then
-		if not bot:OnChaseEnemy(enemy) then bot:ChasePath(enemy) end
+		if not bot:OnChaseEnemy(enemy) then loco:Chase(enemy, now) end
 	elseif stage == Ranges.AVOID then
 		if not bot:OnAvoidEnemy(enemy) then
 			local away = bot:GetPos() + (bot:GetPos() - enemy:GetPos()):GetNormalized() * ranges.avoid
-			bot:FollowPath(away)
+			loco:Follow(away, nil, now)
 		end
 	elseif not bot:OnIdleEnemy(enemy) then
 		bot:FaceTowards(enemy)

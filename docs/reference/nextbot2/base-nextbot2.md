@@ -48,6 +48,20 @@ commanded:
 
 Its behaviour, locomotion, vision and body methods are named this way. What is left as it was: the engine's and GMod's own hooks (`Initialize`, `Think`, `OnInjured`, `OnKilled`, `BodyUpdate`), setters and requests that are carried out later (`SetCrouching`, `Pace`, `Hop`, `Attend`, `FollowPath`), and the life, networking and debug methods, not yet reviewed.
 
+## What a bot player answers too
+
+A [bot player](base-nextbot-player.md) answers the [core contract](contract.md) as this base does,
+each method with the player first: the move intents, its enemy and sight, its relations and the
+spatial queries. It also has, under the same names, the profile tables, `Behavior`, `Routes`, its
+root and life methods (`Initialize`, `SetupProfile`, `Reset`, `IsAlive`, `IsDead`, `IsDown`, `GetDesiredSpeed`,
+`GetInitialAction`, `GetRootAction`, `Think`, `BodyUpdate`, `BehaveStart`, `BehaveUpdate`,
+`OnRemove`), its battery
+(`GetBattery`, `IsExhausted`, `SpendBattery`, `RewardBattery`), the hooks (`OnProfile`,
+`OnInjured`, `OnKilled`, `OnDeath`, `OnSpotted`, `OnLost`, `OnNewEnemy`, `OnEnemyChange`,
+`OnLastEnemy`, `GetAnimation`, `GetLinkCost`), `GetPricedAnnotations` and the debug layer's
+methods. Every other method and field on this page is **NPC-only**: a bot player does not answer
+it, and a behaviour meant for both bodies calls none of them.
+
 ## Class fields
 
 | Name | Value | |
@@ -173,30 +187,42 @@ end
 
 ## Movement
 
-Call one of the three movement tools on every update the bot should keep moving. Each
-plans a path when it needs one, repaths as its goal moves, walks, and **returns** one of
-`"moving"`, `"reached"`, `"obstacle"` or `"unreachable"`.
+A behaviour asks the bot once for a move, and its locomotion keeps it: it plans a path when it
+needs one, repaths as its goal moves, walks it every tick, and tells the behaviours how it ended,
+by `OnMoveToSuccess (me, move)` and `OnMoveToFailure (me, move, reason)`
+([nextbot2.locomotion.move](locomotion.md#nextbot2locomotionmove)). Each of the three intents
+**returns** the move it keeps. Asked again for the same goal and route, an intent answers the move
+under way, so a behaviour may ask on every update; another goal replaces the move quietly. These
+are the [core contract](contract.md)'s intents, which a bot player answers alike.
 
-### `ENT:FollowPath (goal, tolerance)`
+The same verbs are on its engine locomotion, `me.loco:FollowPath (goal[, how])` and the rest
+([Moves a locomotion keeps](locomotion.md#moves-a-locomotion-keeps)), and keep the same move.
 
-Moves toward a goal that stays put, or nearly.
+### `ENT:FollowPath (goal[, how])`
+
+Keeps a move toward a goal that stays put, or nearly.
 
 | Parameter | Type | |
 |---|---|---|
 | `goal` | Vector or Entity | A point, or an entity (where it stands) |
-| `tolerance` | number or `nil` | How near counts as reached. The default was not determined from the source |
+| `how` | table or `nil` | `tolerance`, how near counts as reached (the `follow` mode's where unset); `route`, a name in `ENT.Routes` |
 
 ```lua
-function Patrol:Update (me, interval)
-	if me:FollowPath (self.post) == "reached" then return self:Done ("At my post") end
+function Patrol:OnStart (me)
+	self.move = me:FollowPath (self.post)
 	return self:Continue ()
+end
+
+function Patrol:OnMoveToSuccess (me, move)
+	if move == self.move then return self:TryDone (Action.RESULT_IMPORTANT, "At my post") end
+	return self:TryContinue ()
 end
 ```
 
-### `ENT:ChasePath (target)`
+### `ENT:ChasePath (target[, how])`
 
-Moves toward a moving entity: its path leads the target, is planned again often, and
-approaches straight on once close.
+Keeps a chase of a moving entity: its path leads the target, is planned again often, and
+approaches straight on once close. Asking it on every update keeps the one chase.
 
 ```lua
 function Hunt:Update (me, interval)
@@ -205,35 +231,36 @@ function Hunt:Update (me, interval)
 	me:ChasePath (enemy)
 	return self:Continue ()
 end
-```
 
-### `ENT:PrecisePath (goal)`
-
-Moves to a spot to stand on exactly (a Vector): through a doorway, a small gap or a window,
-within a few units, cutting no corners.
-
-### Moves its locomotion keeps
-
-Instead of calling a tool each update, a behaviour can ask its locomotion once. The
-locomotion steps the move every tick and tells the behaviours how it ended, by
-`OnMoveToSuccess (me, move)` and `OnMoveToFailure (me, move, reason)`
-([nextbot2.locomotion.move](locomotion.md#nextbot2locomotionmove)). Calling one of the three
-tools above takes the wheel back: the kept move ends quietly.
-
-Its verbs, `me.loco:FollowPath (goal[, how])`, `ChasePath`, `PrecisePath`, `StopMoving` and
-`GetMove`, are listed under [Moves a locomotion keeps](locomotion.md#moves-a-locomotion-keeps).
-
-```lua
-function Errand:OnStart (me)
-	self.move = me.loco:FollowPath (self.goal, { route = "retreat" })
-	return self:Continue ()
-end
-
-function Errand:OnMoveToSuccess (me, move)
-	if move == self.move then return self:TryDone ("Got there") end
-	return self:TryContinue ()
+function Hunt:OnEnd (me)
+	me:StopMoving ()
 end
 ```
+
+### `ENT:PrecisePath (goal[, how])`
+
+Keeps a move to a spot to stand on exactly (a Vector): through a doorway, a small gap or a
+window, within a few units, cutting no corners.
+
+### The move it keeps
+
+| Name | |
+|---|---|
+| `ENT:GetMove ()` | **Returns** the move its locomotion keeps, or `nil` |
+| `ENT:StopMoving ()` | Ends the move quietly: no behaviour is told |
+
+A bot whose locomotion keeps no move (a flyer's, a stand-in's) refuses these and the three
+intents by name.
+
+### Each update, its own way
+
+An action that walks its own way each update, reading what each step answers, asks its
+locomotion component, `me.state.loco`, and not the bot: `Follow (goal, tolerance, now)`,
+`Chase (target, now)` and `Precise (goal, now)` each take one step and **return** one of
+`"moving"`, `"reached"`, `"obstacle"`, `"unreachable"`, `"hopped"` or `"vaulted"`. Each takes the
+wheel: a move the locomotion kept ends quietly. These are the locomotion component's interface
+([nextbot2.components](components.md)), answered by any implementation of it, and no part of the
+core contract: a bot player has none.
 
 ### Other movement methods
 
@@ -308,11 +335,16 @@ How these compare with annotations dropped on the map, and when to use which:
 | Name | |
 |---|---|
 | `ENT:GetLinkCost (from, to, ladder, route)` | A hook, asked for each link of a path being searched, `route` the name of the move's route (`"default"` where it names none): **return** a cost to add, or a number below 0 to refuse the link. `nil` by default; a class that keeps the default is priced with no call to it |
-| `ENT:GetPathGenerator (cost, bound, links, route)` | **Returns** the cost function its path search takes (`Path:Compute`'s generator) |
-| `ENT:GetPathCostSpec (cost, bound, links, route)` | **Returns** its path's cost as data: the spec `nextbot2.locomotion.path_cost.New` takes |
+| `ENT:GetPathGenerator (cost, bound, links, route, parted)` | **Returns** the cost function its path search takes (`Path:Compute`'s generator) |
+| `ENT:GetPathCostSpec (cost, bound, links, route, parted)` | **Returns** its path's cost as data: the spec `nextbot2.locomotion.path_cost.New` takes. `parted` (`GetPathParts`'s) adds the props' parts, which gate every move whatever prices it |
+| `ENT:GetPathParts (goal)` | **Returns** the props' parts its annotations tell it, as a compute to `goal` takes them (`nav_notes.Parted`), or `nil` where none are told. A compute under parts is priced in Lua, and its finished route is checked and searched again |
 | `ENT:GetNativePathSpec (bound, links, route)` | **Returns** its path's cost as a spec the engine's own search prices without calling Lua, or `nil` where pricing needs Lua (a class that defines `GetLinkCost`) |
 | `ENT:GetAnnotations ()` | **Returns** what the map's `info_annotator` annotations binding this bot say, or `nil` |
 | `ENT:GetPricedAnnotations ()` | **Returns** those annotations as a path's cost reads them, or `nil` |
+
+!!! note "Not yet checked live"
+    The props' parts are held by the tests alone. Two live checks are owed: a NextBot2 bot
+    walking end to end under parts, and a ladder or drop pair under parts.
 
 ```lua
 -- this bot avoids water

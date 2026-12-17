@@ -271,12 +271,20 @@ pub(crate) unsafe extern "C-unwind" fn drive(l: L) -> c_int {
         Kind::Locomotion,
         component,
         Actor::Locomotion(loco.clone()),
+        None,
     ) {
         raise_where(l, format!("its locomotion cannot be driven: {why}"))
     }
     let posture = Rc::new(PlayerPosture::new(measures));
     let body = player_component(entity, Kind::Body);
-    if let Err(why) = adopt_player(b, entity, Kind::Body, body, Actor::Body(posture.clone())) {
+    if let Err(why) = adopt_player(
+        b,
+        entity,
+        Kind::Body,
+        body,
+        Actor::Body(posture.clone()),
+        None,
+    ) {
         unadopt(b, component);
         raise_where(l, format!("its body cannot be driven: {why}"))
     }

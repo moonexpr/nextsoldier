@@ -32,15 +32,14 @@ BOT.MOVING, BOT.REACHED, BOT.STUCK, BOT.UNREACHABLE = MOVING, REACHED, STUCK, UN
 -- How near its goal a path let go of is a walk reached (across the ground, and in height).
 local FOLLOW_ARRIVE_RANGE, FOLLOW_ARRIVE_HEIGHT = 64, 80
 BOT.FOLLOW_ARRIVE_RANGE, BOT.FOLLOW_ARRIVE_HEIGHT = FOLLOW_ARRIVE_RANGE, FOLLOW_ARRIVE_HEIGHT
--- How its drive pans its eyes along its way: it aims at nothing.
-local DRIVE_PAN = { frequency = 2, damping = 1, pursuit = 1 }
 
 BOT.Base = Player.ROOT_CLASS
 
 -------------------------------------------------------------------------------
 -- Its walk
 
--- Its path follower (NewPath) and its hull's clearance (PathClearance) are the base's.
+-- Its path follower (NewPath), its hull's clearance (PathClearance) and its drive's pan (DrivePan) are
+-- the base's.
 
 -- Its drive and the path it followed are let go: its keys its class's again.
 function BOT:StopFollowing (me)
@@ -82,7 +81,7 @@ function BOT:FollowTo (me, goal)
 			now = Player.current.Now (),
 			interval = G.engine.TickInterval (),
 			speed = profile.RunSpeed,
-			pan = DRIVE_PAN,
+			pan = self.DrivePan,
 			path = path
 		}
 	)

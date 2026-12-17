@@ -18,14 +18,23 @@
 #                      as a first line
 #   console            the help string of `concommand.Add`, `CreateConVar` and `CreateClientConVar`,
 #                      a convar's default and range; a `COMMANDS` key takes the `---` above it
+#   alias or late      a `---` block above an assignment no reader above reads (indented, after
+#   assignment         `if ... then`, or three names deep): an export named as assigned, a local
+#                      holding a dotted name (`local engine = nextbot2.engine`) read as that name
+#   Rust, one by one   read_rust_registered: `set_function`, a row of an array that is no `const`
+#                      table, an `impl Act` kind by its NAME (its doc above its `struct`), and the
+#                      fields set by a literal name, a refusal public, their `//` comment said
+#   Rust handle        read_rust_handle: the METHODS table of the `impl` whose NAME it is given
 #
 # A tag that cannot be read is refused with its file and line (SourceFault), so every reader takes
-# the file's name with its text. A tag gives one value: a type that ends in a comma is refused. What
+# the file's name with its text. A tag gives one value: a type that ends in a comma, or lists values
+# with one (`number,string`), is refused; a comma a bracket holds, or that lists a function type's
+# returns, is kept. A Rust first line whose call never closes before its tags is refused. What
 # a contract lacks (a description, a tag for a parameter) is the check's to report, not this
 # reader's to refuse. A Rust table holds to the grammar only the functions it registers: the `///`
 # of a function Lua never calls is Rust's own.
-# This module reads text it is handed; only read_rust_table opens files, to follow a table across
-# its crate.
+# This module reads text it is handed; only the Rust table, registration and handle readers open
+# files, to follow a function across its crate.
 import re
 from dataclasses import dataclass, replace
 from enum import Enum
@@ -36,7 +45,8 @@ __all__ = [
     "ClassContract", "Contract", "Definition", "Exports", "Kind", "LuaSource", "Parameter", "ReferenceFault",
     "Registration", "Return", "RustSource", "SourceFault", "Visibility", "read_console_contracts",
     "read_console_exports", "read_lua_source", "read_method_exports", "read_module_exports",
-    "read_rust_exports", "read_rust_registrations", "read_rust_source", "read_rust_table",
+    "read_rust_exports", "read_rust_handle", "read_rust_registered", "read_rust_registrations", "read_rust_source",
+    "read_rust_table",
 ]
 
 MODULE_LINE = re.compile(r'^module\s*\(\s*"([^"]+)"')
@@ -45,6 +55,8 @@ MEMBER_FUNCTION = re.compile(r"^(\s*)function\s+([A-Za-z_]\w*)([.:])([A-Za-z_]\w
 GLOBAL_ASSIGNMENT = re.compile(r"^([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*)\s*=(?!=)")
 MEMBER = r"[A-Za-z_]\w*\.[A-Za-z_]\w*"
 MEMBER_ASSIGNMENT = re.compile(r"^(%s(?:\s*,\s*%s)*)\s*=(?!=)" % (MEMBER, MEMBER))
+LATE_ASSIGNMENT = re.compile(r"^\s*(?:if\s.*?\sthen\s+)?(?!local\b)([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\s*=(?!=)")
+LOCAL_ALIAS = re.compile(r"^\s*local\s+([A-Za-z_]\w*)\s*=\s*([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+)\s*$")
 TABLE_LINE = re.compile(r"^(?:local\s+)?([A-Za-z_]\w*)\s*=(?!=)")
 PORT_CALL = re.compile(r"\bPort\.New\s*\(")
 ACTION_CALL = re.compile(r'\bExtend\s*\(\s*"([^"]+)"(?:\s*,\s*"([^"]+)")?')
@@ -65,6 +77,14 @@ RUST_TABLE_ENTRY = re.compile(r'c"([A-Za-z_]\w*)"\s*,\s*([A-Za-z_][\w:]*)')
 RUST_DOC = re.compile(r"^\s*///(.*)$")
 RUST_ATTRIBUTE = re.compile(r"^\s*#\[")
 RUST_FUNCTION = re.compile(r'^\s*(?:pub(?:\([^)]*\))?\s+)?(?:unsafe\s+)?(?:extern\s+"[^"]*"\s+)?fn\s+([A-Za-z_]\w*)')
+RUST_STRUCT = re.compile(r"^\s*(?:pub(?:\([^)]*\))?\s+)?struct\s+([A-Za-z_]\w*)")
+RUST_COMMENT = re.compile(r"^\s*//+\s?(.*)$")
+RUST_CONST_TABLE = re.compile(r"\bconst\s+[A-Za-z_]\w*\s*:[^=;]*=\s*&\[")
+RUST_METHODS = re.compile(r"\bconst\s+METHODS\s*:[^=;]*=\s*&\[")
+RUST_ROW = re.compile(r'\(\s*c"([A-Za-z_]\w*)"\s*,\s*([A-Za-z_][\w:]*)\s*,?\s*\)')
+RUST_SET_FUNCTION = re.compile(r'\bset_function\s*\(\s*\w+\s*,\s*c"([A-Za-z_]\w*)"\s*,\s*([A-Za-z_][\w:]*)\s*\)')
+RUST_SET_FIELD = re.compile(r'\bsetfield\)?\s*\([^;]*?c"([A-Za-z_]\w*)"')
+RUST_ACT = re.compile(r'\bimpl\s+Act\s+for\s+([A-Za-z_]\w*)\s*\{[^}]*?\bconst\s+NAME\s*:[^=]*=\s*c"([A-Za-z_]\w*)"')
 RUST_MACRO = re.compile(r"^[A-Za-z_]\w*!\s*\(", re.MULTILINE)
 LUA_CALL = re.compile(r"^([A-Za-z_][\w.]*)([.:])([A-Za-z_]\w*)\s*\(")
 FIRST_SENTENCE = re.compile(r"(.+?[.])(?=\s|$)", re.DOTALL)
@@ -89,6 +109,10 @@ class SourceFault(ReferenceFault):
 
 class _Malformed(Exception):
     """What is wrong with a tag, before the place it was read at is known."""
+
+
+class _Unclosed(_Malformed):
+    """A first line's Lua call whose arguments never close."""
 
 
 class Kind(Enum):
@@ -351,7 +375,20 @@ def _take_tag_type(tag, text):
     type_, rest = _take_type(text)
     if type_.endswith(","):
         raise _Malformed("@%s's type ends in a comma: %s (a tag gives one value, each on a line of its own)" % (tag, type_))
+    if _find_listing_comma(type_) is not None:
+        raise _Malformed("@%s's type lists values with a comma: %s (a tag gives one value, each on a line of its own)"
+                         % (tag, type_))
     return type_, rest
+
+
+def _find_listing_comma(type_):
+    """The index of a comma no bracket holds and that lists no function type's returns, or None."""
+    depth = 0
+    for index, char in enumerate(type_):
+        depth += (char in "([{<") - (char in ")]}>")
+        if char == "," and depth == 0 and "):" not in type_[:index]:
+            return index
+    return None
 
 
 def _count_open(text):
@@ -622,6 +659,23 @@ def _make_class(file, doc, line, kind, table="", fallback="", **more):
     )
 
 
+def _resolve_alias(aliases, target):
+    """A target named through a local that holds a dotted name (`engine.X`, `local engine =
+    nextbot2.engine`) as the name it is reached by everywhere else."""
+    head, dot, rest = target.partition(".")
+    return aliases[head] + dot + rest if dot and head in aliases else target
+
+
+def _make_late(file, line, name, assigned, doc):
+    """An alias or a late assignment a `---` block stands above: an export where it is assigned."""
+    written = re.sub(r"\s+end\s*$", "", _strip_comment(assigned).strip())
+    value, literal_type = _read_literal(written)
+    owner = name.rpartition(".")[0]
+    return Contract(name, Kind.FIELD if owner else Kind.CONSTANT, file, line, description=_join_text(doc.description),
+                    owner=owner, signature=name, type=doc.type or literal_type, value=value,
+                    visibility=_visibility_of(name))
+
+
 def read_lua_source(file, text):
     """A Lua file's contracts and classes. Members are read wherever they are defined; globals
     only after a `module ("name")` line, as they are the module's exports."""
@@ -631,6 +685,7 @@ def read_lua_source(file, text):
     for line in lines:
         offsets.append(offsets[-1] + len(line) + 1)
     joined = "\n".join(lines)
+    aliases = dict(alias.groups() for alias in map(LOCAL_ALIAS.match, lines) if alias)
     module, contracts, classes = "", [], []
     run_at, run_description = -2, ""
 
@@ -683,6 +738,11 @@ def read_lua_source(file, text):
         field = MEMBER_ASSIGNMENT.match(line)
         if field:
             add_assignment(index, re.split(r"\s*,\s*", field.group(1)), Kind.FIELD, doc)
+            continue
+        late = doc is not None and LATE_ASSIGNMENT.match(line)
+        if late and (line[:1].isspace() or line.startswith("if") or late.group(1).count(".") > 1):
+            contracts.append(_make_late(file, index + 1, _resolve_alias(aliases, late.group(1)),
+                                        line[late.end():], doc))
             continue
         if not module:
             continue
@@ -782,9 +842,11 @@ def _parse_first_line(text):
     """A doc's first line as (fields of the contract, its prose), or None where it begins with no
     Lua call (`table.Name(...)` or `object:Name(...)`)."""
     call = LUA_CALL.match(text)
-    found = call and _scan_call(text, call.end(), "\0", "\"")
-    if not found:
+    if not call:
         return None
+    found = _scan_call(text, call.end(), "\0", "\"")
+    if not found:
+        raise _Unclosed("the call's arguments never close before its tags: %s" % text)
     owner, separator, name = call.groups()
     end = found[1]
     rest = text[end + 1:].strip()
@@ -819,6 +881,8 @@ def _make_rust_contract(file, symbol, line, entries):
     first_line, first = joined[0]
     try:
         parsed = _parse_first_line(first)
+    except _Unclosed as unclosed:
+        raise SourceFault(file, first_line, str(unclosed)) from unclosed
     except _Malformed as malformed:
         raise SourceFault(file, first_line, "the call's return %s" % malformed) from malformed
     doc = _parse_doc(file, joined[1:] if parsed else entries, RUST_TAGS)
@@ -840,14 +904,13 @@ class _RustDoc:
     entries: Tuple[Tuple[int, str], ...]
 
 
-def _list_rust_docs(text):
-    """A Rust file's documented functions in line order: each `fn` under a `///` block, and each
-    macro invoked at column 0 whose first argument is the function's name and whose last is its
-    doc string."""
+def _list_rust_item_docs(text, item):
+    """Each item an `item` pattern matches at the start of a line, under a `///` block, with the
+    block (attributes between them skipped)."""
     lines = text.splitlines()
     docs: List[_RustDoc] = []
     for index, line in enumerate(lines):
-        defined = RUST_FUNCTION.match(line)
+        defined = item.match(line)
         if not defined:
             continue
         entries, above = [], index - 1
@@ -858,6 +921,19 @@ def _list_rust_docs(text):
             above -= 1
         if entries:
             docs.append(_RustDoc(defined.group(1), index + 1, tuple(entries[::-1])))
+    return docs
+
+
+def _list_rust_struct_docs(text):
+    """Each `struct` under a `///` block: the doc of a kind an `impl Act` registers by name."""
+    return _list_rust_item_docs(text, RUST_STRUCT)
+
+
+def _list_rust_docs(text):
+    """A Rust file's documented functions in line order: each `fn` under a `///` block, and each
+    macro invoked at column 0 whose first argument is the function's name and whose last is its
+    doc string."""
+    docs = _list_rust_item_docs(text, RUST_FUNCTION)
     for invoked in RUST_MACRO.finditer(text):
         arguments = _scan_arguments(text, invoked.end(), "//", "\"")
         if not arguments or len(arguments) < 2 or not IDENTIFIER.match(arguments[0][0]):
@@ -910,6 +986,14 @@ def read_rust_table(root, path, table):
     """A Rust table's contracts under the names Lua calls, each joined to its function's doc,
     which may be in another file of the crate. A function with no doc is a contract with none,
     at its row. Only the functions the table registers are held to the grammar."""
+    registrations = read_rust_registrations(path, (root / path).read_text(encoding="utf-8"), table)
+    return _join_registrations(root, path, registrations)
+
+
+def _join_registrations(root, path, registrations):
+    """Each registration of a file as a contract under the name Lua calls, joined to its
+    function's doc (a `crate::` path followed to its file); one with no doc has none, at its row.
+    A name Lua reads as a metamethod (`__gc`) is private."""
     listed: Dict[str, Dict[str, _RustDoc]] = {}
 
     def find_doc(file, symbol):
@@ -919,15 +1003,109 @@ def read_rust_table(root, path, table):
         return listed[file].get(symbol)
 
     contracts = []
-    for registration in read_rust_registrations(path, (root / path).read_text(encoding="utf-8"), table):
+    for registration in registrations:
         file = path if "::" not in registration.symbol else _find_crate_file(root, path, registration)
         doc = find_doc(file, registration.symbol.split("::")[-1])
         if doc is None:
             found = Contract(registration.name, Kind.FUNCTION, path, registration.line, signature=registration.name)
         else:
             found = _make_rust_contract(file, doc.symbol, doc.line, list(doc.entries))
-        contracts.append(replace(found, name=registration.name))
+        contracts.append(replace(found, name=registration.name, visibility=_visibility_of(registration.name)))
     return tuple(contracts)
+
+
+def _find_const_tables(text):
+    """The spans of a file's `const NAME: ... = &[ ... ];` tables, which register by table."""
+    spans = []
+    for opening in RUST_CONST_TABLE.finditer(text):
+        end = text.find("];", opening.end())
+        spans.append((opening.start(), len(text) if end < 0 else end))
+    return spans
+
+
+def _describe_rust_field(lines, index):
+    """The `//` comment of a field set at a line: the block directly above the statement that
+    sets it, or above the one opening the block it is set in (`if let Err(why) = ...`)."""
+    def indent_of(line):
+        return len(line) - len(line.lstrip())
+
+    def comment_above(at):
+        found, above = [], at - 1
+        while above >= 0 and RUST_COMMENT.match(lines[above]):
+            found.append(RUST_COMMENT.match(lines[above]).group(1).strip())
+            above -= 1
+        return _join_text(reversed(found)) if found else None
+
+    statements = [index]
+    if index >= 1 and lines[index - 1].strip():
+        statements.append(index - 1)
+        if index >= 2 and lines[index - 2].strip() and indent_of(lines[index - 2]) < indent_of(lines[index]):
+            statements.append(index - 2)
+    for at in statements:
+        said = comment_above(at)
+        if said is not None:
+            return said
+    return ""
+
+
+def _read_registered_file(root, path, text):
+    """One file's names registered one by one, each (offset, contract)."""
+    tables = _find_const_tables(text)
+    lines = text.splitlines()
+    found, rows = [], []
+    for kind in RUST_ACT.finditer(text):
+        docs = [doc for doc in _list_rust_struct_docs(text) if doc.symbol == kind.group(1)]
+        line = _count_line(text, kind.start(2))
+        if docs:
+            contract = replace(_make_rust_contract(path, kind.group(1), docs[0].line, list(docs[0].entries)), line=line)
+        else:
+            contract = Contract(kind.group(2), Kind.FUNCTION, path, line, signature=kind.group(2))
+        found.append((kind.start(2), replace(contract, name=kind.group(2), file=path)))
+    for registered in RUST_SET_FUNCTION.finditer(text):
+        rows.append((registered.start(), Registration(registered.group(1), registered.group(2), _count_line(text, registered.start()))))
+    for row in RUST_ROW.finditer(text):
+        if not any(start <= row.start() < end for start, end in tables):
+            rows.append((row.start(), Registration(row.group(1), row.group(2), _count_line(text, row.start()))))
+    rows.sort(key=lambda pair: pair[0])
+    joined = _join_registrations(root, path, [registration for _, registration in rows])
+    found.extend((offset, contract) for (offset, _), contract in zip(rows, joined))
+    for field in RUST_SET_FIELD.finditer(text):
+        name, line = field.group(1), _count_line(text, field.start())
+        refusal = name == "refused" or name.endswith("Refused")
+        found.append((field.start(), Contract(
+            name, Kind.FIELD, path, line, description=_describe_rust_field(lines, line - 1), signature=name,
+            visibility=Visibility.PUBLIC if refusal else Visibility.NESTED)))
+    return sorted(found, key=lambda pair: pair[0])
+
+
+def read_rust_registered(root, path):
+    """The names a Rust file, or every `.rs` file under a folder, registers one by one: a
+    `set_function(l, c"Name", function)`, a row `(c"Name", function)` of an array that is no
+    `const` table, a kind an `impl Act for T` names (`const NAME: &CStr = c"Name"`, its doc the
+    `///` above `struct T`), each joined to its doc; and the fields set by a literal name
+    (`setfield(l, at, c"Name")`), their `//` comment their description, a refusal (`refused`,
+    `<Name>Refused`) public and any other allowed only (NESTED). In file order."""
+    source = root / path
+    files = [source] if source.is_file() else sorted(source.rglob("*.rs"))
+    contracts = []
+    for file in files:
+        relative = file.relative_to(root).as_posix()
+        contracts.extend(contract for _, contract in _read_registered_file(root, relative, file.read_text(encoding="utf-8")))
+    return tuple(contracts)
+
+
+def read_rust_handle(root, path, name):
+    """A handle's methods: the `METHODS` table of the `impl` whose `NAME` is `name`, each row
+    joined to its function's doc and named as Lua calls it; a metamethod private."""
+    text = (root / path).read_text(encoding="utf-8")
+    named = re.search(r'const\s+NAME\s*:[^=]*=\s*c"%s"\s*;' % re.escape(name), text)
+    methods = named and RUST_METHODS.search(text, named.end())
+    if not methods or text.rfind("impl", 0, methods.start()) > named.start():
+        raise ReferenceFault("%s: no handle %s with a METHODS table" % (path, name))
+    end = text.index("];", methods.end())
+    registrations = [Registration(row.group(1), row.group(2), _count_line(text, row.start()))
+                     for row in RUST_TABLE_ENTRY.finditer(text, methods.end(), end)]
+    return _join_registrations(root, path, registrations)
 
 
 # The names alone, as the check compares them with a page's entries.

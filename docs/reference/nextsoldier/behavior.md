@@ -151,7 +151,6 @@ The legs' actions: what a member does under the legs' root. An order's action
 | `RETREAT_REACH` | How near its retreat spot counts as reached |
 | `FAIL_NO_PATH_EXISTS` | Why a move failed, as `OnMoveToFailure` is told |
 | `FAIL_STUCK` | Why a move failed |
-| `FAIL_FELL_OFF` | Why a move failed |
 | `Legs` | The action every legs action derives from. Being held and let go by a main-tree action are the family's responders |
 | `LegsWait` | Stands its ground until every action holding the legs has let go; also a member with no group |
 | `LegsAtEase` | A member with no order (read from its name and the header) |

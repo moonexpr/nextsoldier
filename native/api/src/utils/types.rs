@@ -2,8 +2,10 @@
 //! a point, and handles to what the engine holds. A handle can be held, compared and handed
 //! back to the binding; nothing pure looks inside one.
 
-/// A point or direction in the world.
+/// A point or direction in the world, laid out as its three floats (a component's fixed vector,
+/// `engine::components::SlotReply::fixed`, is read as one).
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[repr(transparent)]
 pub struct Vector(pub [f32; 3]);
 
 /// An entity the engine passed (a CBaseEntity*), as a handle.

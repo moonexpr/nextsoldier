@@ -15,7 +15,7 @@
 //! actors are the binding's shared state's, borrowed only to clone one out, never across a
 //! call into it.
 
-use crate::engine::{binding, entity_at, push_entity, push_vector, Binding};
+use crate::engine::{binding, entity_at, push_entity, push_names, push_vector, Binding};
 use crate::memory::hook::guard;
 use crate::memory::image::Image;
 use crate::memory::layout::{COMPONENT_INTERVAL, PLAYER_INEXTBOT_OFFSET};
@@ -48,6 +48,9 @@ struct Entry {
     names: Vec<&'static str>,
     /// What answers them.
     actor: Actor,
+    /// The destructor of the component in another binary answering them, by address
+    /// (`engine::components_bind`); none for Lua's and this binary's own.
+    owner: Option<usize>,
 }
 
 /// The binding's actors: by kind, its class's own slots as the running binary has them (or why
@@ -829,14 +832,6 @@ unsafe fn component_at(l: L) -> (usize, usize, Kind) {
     (entity, component, kind)
 }
 
-unsafe fn push_names(l: L, names: &[&str]) {
-    (api().createtable)(l, names.len() as c_int, 0);
-    for (place, name) in names.iter().enumerate() {
-        push_str(l, name);
-        (api().rawseti)(l, -2, place as c_int + 1);
-    }
-}
-
 /// engine.Actor(ply, kind, table) -> the names it took: the bot player's component of `kind`
 /// ("locomotion", "body", "vision") answers from `table` (`actors::SLOTS`), whose methods are
 /// called (table, ply, ...). Only the methods `table` defines now are taken: actor it again
@@ -892,6 +887,7 @@ pub(crate) unsafe extern "C-unwind" fn actor(l: L) -> c_int {
             restore,
             names: names.clone(),
             actor: lua_actor(kind, id, names.clone()),
+            owner: None,
         },
     );
     push_names(l, &names);
@@ -962,6 +958,7 @@ pub(crate) unsafe fn adopt(
             restore,
             names: names.clone(),
             actor,
+            owner: None,
         },
     );
     Ok(names)
@@ -981,9 +978,10 @@ pub(crate) unsafe fn player_component(entity: usize, kind: Kind) -> usize {
 
 /// A bot player's component of `kind`, at `component`, answers from `actor`, a component in
 /// Rust, in every slot it answers; the rest stay the plain component's own, as `engine.Actor`
-/// gives it a Lua actor. The names it took. Refused, saying why, when the kind is not read from
-/// this binary, the component is neither plain nor already ours, or the actor is of another
-/// kind.
+/// gives it a Lua actor. `owner` is the destructor's address of a component another binary
+/// installed (`engine::components_bind`), which `owned_by` finds it by; none for this binary's
+/// own. The names it took. Refused, saying why, when the kind is not read from this binary, the
+/// component is neither plain nor already ours, or the actor is of another kind.
 ///
 /// # Safety
 /// `component` must be the live component of `kind` of the bot player at `entity`
@@ -995,6 +993,7 @@ pub(crate) unsafe fn adopt_player(
     kind: Kind,
     component: usize,
     actor: Actor,
+    owner: Option<usize>,
 ) -> Result<Vec<&'static str>, String> {
     if actor.kind() != kind {
         return Err(format!(
@@ -1041,9 +1040,21 @@ pub(crate) unsafe fn adopt_player(
             restore,
             names: names.clone(),
             actor,
+            owner,
         },
     );
     Ok(names)
+}
+
+/// The components whose actors `owner` (a destructor's address, `adopt_player`'s) installed.
+pub(crate) fn owned_by(b: &Binding, owner: usize) -> Vec<usize> {
+    b.actors
+        .borrow()
+        .entries
+        .iter()
+        .filter(|(_, e)| e.owner == Some(owner))
+        .map(|(&at, _)| at)
+        .collect()
 }
 
 /// The component at `component` answers for itself again: its actor let go, if it has one.

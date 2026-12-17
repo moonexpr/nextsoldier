@@ -22,7 +22,7 @@ Each constructor takes a config table and returns an action to hand to
 
 | Function | What |
 |---|---|
-| `nextsoldier.engine.TacticalMonitor (config)` | The top of a soldier's main tree. `config`: `scenario` (the action it runs), `never_retreats`, `retreat` (a function of the soldier making the action it suspends for when retreating), `commands` (functions of the soldier, each making what it suspends for on a command) |
+| `nextsoldier.engine.TacticalMonitor (config)` | The top of a soldier's main tree. `config`: `scenario` (the action it runs), `never_retreats`, `retreat` (a function of the soldier making the action it suspends for when retreating), `commands` (functions of the soldier, each making what it suspends for on a command), `health` and `ammo` (each `{ when, action }`: `when (me)` whether the soldier is hurt, or low on ammo; `action (me, where)` the action it suspends for to fetch it from `where`, the place the host's `NearestHealth` or `NearestAmmo` answered). It looks to health, then ammo, about every 0.4 s and not while its actions say it is in a hurry, as TF2's CTFBotTacticalMonitor does; a config with neither seeks neither |
 | `nextsoldier.engine.ScenarioMonitor (config)` | Runs the behaviour of the scenario a soldier plays. `config`: `choose (me)` → the place chosen (a whole number) or `nil`; `monitors` (place → the name of the behaviour it runs); `behaviors` (name → a function of the soldier making it); `sides (me)` (what it runs for a place naming none); `interrupts` (a list, in order, of `{ when (me), action (me), reason }`); `rechoose` (seconds between its choices) |
 | `nextsoldier.engine.NextLegs (config)` | The root of the legs tree, for `nextbot2.engine.InsertGroup`. `config`: `initial`, the action it runs first |
 

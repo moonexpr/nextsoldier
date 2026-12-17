@@ -236,8 +236,31 @@ function BOT:GetResponder (me) end
 -- Its first behaviour, an engine action contained under its root; none by default.
 function BOT:GetInitialAction (me) end
 
+-- Its vision, for a class that declares its sight (BOT.Sight): made the first time through
+-- nextbot2.senses.sight.Vision, as base_nextbot2's is (hostile by its own relations, liking whoever
+-- shares a faction, else its default; the class's keys over these), and joined to the factions it
+-- is in; afterwards reset, so a new life forgets what the last one knew. The class looks with it
+-- (vision:Look ()) and hears its events (vision:Events ()) as it chooses, as the AI war's soldiers do.
+local function Sees (self, me)
+	if self.vision then
+		self.vision:Reset ()
+		return
+	end
+	local settings =
+	{
+		track = nextbot2.host.current:Marksmanship ().track,
+		hostility = "relations",
+		defaultDisposition = self.NextBotDefaults.DefaultRelationship or D_NU,
+		allyDisposition = D_LI
+	}
+	for key, value in pairs (self.Sight) do settings [key] = value end
+	local vision = nextbot2.senses.sight.Vision (me, settings)
+	for _, faction in ipairs (self:GetFactions (me)) do vision:Join (faction) end
+	self.vision = vision
+end
+
 -- Begins again (TF2's INextBot::Reset): a new life, what its components mean to do and its
--- input afresh.
+-- input afresh, and its vision, where its class declares its sight.
 function BOT:Reset (me)
 	local state = self.state
 	state.life = { alive = true }
@@ -245,6 +268,7 @@ function BOT:Reset (me)
 	state.body = {}
 	state.vision = {}
 	state.input = { held = 0 }
+	if self.Sight then Sees (self, me) end
 	if state.moving then Undrive (self, me) end
 	local function Tell (event, move, reason) Player.current.Engine.Event (me, event, move, reason) end
 	state.mover = Move.Mover (Tell, self.Routes)
@@ -309,11 +333,9 @@ end
 
 -------------------------------------------------------------------------------
 -- The update: no coroutine. Its root (BOT.Behavior) is its own each update; the game's Think
--- hook runs Think and BodyUpdate each tick. BehaveStart and BehaveUpdate, which GMod's
--- CLuaBehaviour calls on an entity, are kept as base_nextbot2 keeps them: nothing calls them here.
+-- hook runs Think and BodyUpdate each tick. GMod's CLuaBehaviour, which calls BehaveStart and
+-- BehaveUpdate on an entity, never runs on a bot player, so it has neither.
 
-function BOT:BehaveStart (me) end
-function BOT:BehaveUpdate (me, interval) end
 function BOT:Think (me) end
 function BOT:BodyUpdate (me) end
 
@@ -458,7 +480,15 @@ BOT.Routes = { [Move.DEFAULT_ROUTE] = true }
 local CHASE_REPLAN, CHASE_DRIFT = 0.5, 64
 BOT.CHASE_REPLAN, BOT.CHASE_DRIFT = CHASE_REPLAN, CHASE_DRIFT
 
--- How the follower let a path go (engine.PathOutcome), and what each settles.
+--- How its drive pans its eyes along its way (engine.Drive's `pan`, which the binary requires):
+--- the rate its eyes turn at, in hertz, their damping (1: critically) and the share of the way's
+--- own turn they pursue. Its moves aim at nothing.
+---@type table
+BOT.DrivePan = { frequency = 2, damping = 1, pursuit = 1 }
+
+-- How the follower let a path go (engine.PathOutcome), and what each settles: the engine says only
+-- arrived or failed, and its follower fails a path only where its body cannot go on along it, so a
+-- failure is stuck. No way there is the search's to say (FAIL_NO_PATH_EXISTS, UpdateMove).
 local OUTCOMES = { arrived = { "reached" }, failed = { "failed", Move.FAIL_STUCK } }
 
 -- A path follower for its moves: NextBot2's, calibrated to follow.
@@ -480,12 +510,37 @@ function BOT:GetPathSpec (me, route)
 	}
 end
 
+--- Keeps a move to a goal that stands, or nearly, as an entity's `FollowPath` does (the core
+--- contract, nextbot2.contract): searched and driven by its tick (`UpdateMove`), its behaviours told
+--- how it ended. Asked again for the same goal and route, the move under way.
+---@param me Player The bot player.
+---@param goal Vector|Entity A point, or an entity where it stands.
+---@param how? table `{ tolerance?, route? }`: how near counts, and a route in `BOT.Routes`.
+---@return table move The move kept (nextbot2.locomotion.move's).
 function BOT:FollowPath (me, goal, how) return self.state.mover:Start (Move.FOLLOW, goal, how) end
+
+--- Keeps a chase of a moving target, laid again once it has moved on.
+---@param me Player The bot player.
+---@param target Entity The body chased.
+---@param how? table `{ tolerance?, route? }`, as `FollowPath` takes it.
+---@return table move The move kept.
 function BOT:ChasePath (me, target, how) return self.state.mover:Start (Move.CHASE, target, how) end
+
+--- Keeps a move to a spot to stand on exactly, its path laid to the precise mode.
+---@param me Player The bot player.
+---@param goal Vector The spot.
+---@param how? table `{ tolerance?, route? }`, as `FollowPath` takes it.
+---@return table move The move kept.
 function BOT:PrecisePath (me, goal, how) return self.state.mover:Start (Move.PRECISE, goal, how) end
+
+--- The move it keeps.
+---@param me Player The bot player.
+---@return table? move The move under way, or nil.
 function BOT:GetMove (me) return self.state.mover:Current () end
 
--- Its move ended quietly, its drive let go.
+--- Ends the move it keeps quietly, and lets its drive go.
+---@param me Player The bot player.
+---@return nil
 function BOT:StopMoving (me)
 	self.state.mover:Stop ()
 	Undrive (self, me)
@@ -542,10 +597,152 @@ function BOT:UpdateMove (me)
 			now = now,
 			interval = engine.TickInterval (),
 			speed = state.loco.pace or self:GetDesiredSpeed (me),
+			pan = self.DrivePan,
 			path = moving.path
 		}
 	)
 	moving.driven, moving.laidAt, moving.laidFor = true, now, { x = goal.x, y = goal.y, z = goal.z }
+end
+
+--- Whether it is moving across the ground (a fall straight down is not).
+---@param me Player The bot player.
+---@return boolean moving True while it crosses the ground.
+function BOT:IsMoving (me) return me:GetVelocity ():Length2DSqr () > 1 end
+
+--- Whether it has come to its goal, by the rule both bodies arrive by (nextbot2.locomotion.move's
+--- Arrived), its hull's height the most the goal may lie under its feet.
+---@param me Player The bot player.
+---@param goal Vector The goal.
+---@param within number How near counts across the ground, in units.
+---@return boolean arrived True once it has come to the goal.
+function BOT:HasArrivedAt (me, goal, within)
+	local mins, maxs = me:GetCollisionBounds ()
+	return Move.Arrived (me:GetPos (), goal, within, maxs.z - mins.z)
+end
+
+--- Its distance to a point, or to a body where it stands.
+---@param me Player The bot player.
+---@param target Vector|Entity What it measures to.
+---@return number distance In units.
+function BOT:DistanceTo (me, target)
+	if isentity (target) then target = target:GetPos () end
+	return me:GetPos ():Distance (target)
+end
+
+--- Turns it toward a point, or a body where it stands: its body faces it at its next command,
+--- where it aims at nothing (GetLookTarget).
+---@param me Player The bot player.
+---@param target Vector|Entity What it turns to.
+---@return nil
+function BOT:FaceTowards (me, target)
+	if isentity (target) then target = target:GetPos () end
+	self.state.body.face = target
+end
+
+-------------------------------------------------------------------------------
+-- Enemies, sight and relations: the core contract's (nextbot2.contract), base_nextbot2's with the
+-- player as me. A bot player's vision is its class's choice: a class that declares its sight
+-- (BOT.Sight) is given one at spawn (Sees, above), kept as the input controller's `vision`; one
+-- that declares none has none and pays nothing for it, and the getters answer as a body that sees
+-- nothing. Its relations are its own: the factions it is in, which every vision reads of it
+-- (nextbot2.senses.sight's Factions), and how it regards another by them.
+
+--- A class's own sight, as base_nextbot2's `ENT.Sight`: nil, so a bot player has no vision. A class
+--- that sets it (the keys of `nextbot2.senses.sight.Vision`: reaction, memory, range, fieldOfView,
+--- noticeNear...) is given a vision at spawn by them.
+---@type table?
+BOT.Sight = nil
+
+--- The enemy its vision has settled on, while it is there.
+---@param me Player The bot player.
+---@return Entity? enemy Nil without a vision, or with no enemy.
+function BOT:GetEnemy (me)
+	local vision = self.vision
+	if not vision then return nil end
+	local enemy = vision:Enemy ()
+	return IsValid (enemy) and enemy or nil
+end
+
+--- Whether it has an enemy.
+---@param me Player The bot player.
+---@return boolean has True while GetEnemy answers one.
+function BOT:HasEnemy (me) return self:GetEnemy (me) ~= nil end
+
+--- Whether an entity is in sight, as of its vision's last look.
+---@param me Player The bot player.
+---@param ent Entity The entity asked of.
+---@return boolean visible False without a vision.
+function BOT:CanSeeEntity (me, ent)
+	local vision = self.vision
+	return vision ~= nil and vision:Visible (ent)
+end
+
+-- The factions it joined itself, kept on its input controller across its lives.
+local function Joined (self)
+	self.joinedFactions = rawget (self, "joinedFactions") or {}
+	return self.joinedFactions
+end
+
+--- Puts it in a faction, and its vision too where it has one. Bots sharing a faction like each other.
+---@param me Player The bot player.
+---@param faction string The faction's name.
+---@return nil
+function BOT:JoinFaction (me, faction)
+	local joined = Joined (self)
+	for _, held in ipairs (joined) do
+		if held == faction then return end
+	end
+	joined [#joined + 1] = faction
+	if self.vision then self.vision:Join (faction) end
+end
+
+--- Takes it out of a faction it joined, and its vision too where it has one.
+---@param me Player The bot player.
+---@param faction string The faction's name.
+---@return nil
+function BOT:LeaveFaction (me, faction)
+	local joined = Joined (self)
+	for i, held in ipairs (joined) do
+		if held == faction then
+			table.remove (joined, i)
+			if self.vision then self.vision:Leave (faction) end
+			return
+		end
+	end
+end
+
+--- The factions it is in: its mode's for a player (the host's PlayerFactions, where it has one),
+--- then those it joined, each once.
+---@param me Player The bot player.
+---@return table factions A list of faction names.
+function BOT:GetFactions (me)
+	local host, factions, seen = nextbot2.host.current, {}, {}
+	local function Add (faction)
+		if seen [faction] then return end
+		seen [faction] = true
+		factions [#factions + 1] = faction
+	end
+	if host and host.PlayerFactions then
+		for _, faction in ipairs (host:PlayerFactions (me) or {}) do Add (faction) end
+	end
+	for _, faction in ipairs (Joined (self)) do Add (faction) end
+	return factions
+end
+
+--- How it regards another, as a vision's relations do with none set of its own: liking whoever
+--- shares a faction (D_LI), else its default (`NextBotDefaults.DefaultRelationship`, D_NU where
+--- none).
+---@param me Player The bot player.
+---@param other Entity The body regarded.
+---@return number disposition GMod's `D_*`.
+---@return number priority 0: a bot player sets no priorities.
+function BOT:GetDisposition (me, other)
+	local theirs = {}
+	for _, faction in ipairs (nextbot2.senses.sight.Factions (other) or {}) do theirs [faction] = true end
+	for _, faction in ipairs (self:GetFactions (me)) do
+		if theirs [faction] then return D_LI, 0 end
+	end
+	return self.NextBotDefaults.DefaultRelationship or D_NU, 0
 end
 
 -------------------------------------------------------------------------------
@@ -698,7 +895,6 @@ function BOT:OnEnemyChange (me, old, new) end
 function BOT:OnLastEnemy (me, enemy) end
 function BOT:OnSpotted (me, ent) end
 function BOT:OnLost (me, ent) end
-function BOT:GetLinkCost (me, from, to, ladder) return nil end
 function BOT:GetAnimation (me) return nil end
 function BOT:OnDeath (me, dmg) end
 -- After the game has done it (PlayerHurt, PlayerDeath), where OnInjured (EntityTakeDamage) and

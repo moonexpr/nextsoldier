@@ -17,6 +17,12 @@
 //! by, over `spec.rooms` and `spec.uncrossable`, read raw.
 //! `spec.fit` (a bot player's measures, `engine.Body`'s) has the computed path laid where that
 //! body fits before anything follows it (`path_fit_bind`).
+//! `spec.parts` (the props' parts, docs/navgenplus-obstacles-plan.md §3) is refused, here and
+//! by `engine.Travel`: their rule judges a move out of an area by the link it was entered by, its
+//! parent in the search, which path_cost reads through the area's Lua methods, and here no area
+//! is a Lua value. Read as fields (`m_parent`, `m_parentHow`) it would need their offsets found
+//! in server.dll and held live against `GetParent`/`GetParentHow`; until then a compute with
+//! parts is path_cost's (base_nextbot2's GetNativePathSpec gives none).
 //! As GMod's own method does, it refuses a path already computing, marks it computing, calls the
 //! path's method after, and deletes it then where Lua deleted it meanwhile.
 //!
@@ -787,6 +793,14 @@ unsafe fn next_bot(l: L, index: c_int) -> *mut u8 {
 unsafe fn read_cost(l: L, engine: &Engine, direct: &'static Direct, who: &str) -> NativeCost {
     let api = api();
     let layout = engine.layout;
+    if spec_kind(l, 4, c"parts") != TNIL {
+        raise_where(
+            l,
+            format!(
+                "{who}: spec.parts reads each area's parent: price it with path_cost or its twin"
+            ),
+        );
+    }
     for name in [c"cost", c"extra"] {
         if spec_kind(l, 4, name) != TNIL {
             raise_where(

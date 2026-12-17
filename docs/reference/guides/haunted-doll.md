@@ -231,12 +231,13 @@ function ENT:HidingPlace (enemy)
 end
 ```
 
-Stopping dead removes its momentum and holds its path:
+Stopping dead ends the move it keeps, removes its momentum and holds its path:
 
 <!-- reference: quote examples/nextbot2_haunted_doll/lua/entities/npc_haunted_doll/init.lua -->
 
 ```lua
 function ENT:Halt ()
+	self:StopMoving ()
 	self.loco:SetVelocity (vector_origin)
 	self:HoldStill (0.1)
 end
@@ -428,18 +429,30 @@ function Approaching:Update (me, interval)
 		return self:Continue ()
 	end
 	if distance <= me.ATTACK_RANGE then return self:ChangeTo (Attacking:New (), "Reached them unnoticed") end
-	if me:ChasePath (enemy) == "unreachable" then return self:ChangeTo (Retreating:New (), "No way to them") end
+	me:ChasePath (enemy)
 	if now >= self.nextStep then
 		me:StepSound ()
 		self.nextStep = now + math.Rand (me.WALK_SOUND_MIN, me.WALK_SOUND_MAX)
 	end
 	return self:Continue ()
 end
+
+-- Its locomotion found no way to its enemy.
+function Approaching:OnMoveToFailure (me, move, reason)
+	return self:TryChangeTo (Retreating:New (), Action.RESULT_IMPORTANT, "No way to them")
+end
+
+function Approaching:OnEnd (me)
+	me:StopMoving ()
+end
 ```
 
-`me:ChasePath (enemy)` is [`base_nextbot2`'s movement tool](../nextbot2/base-nextbot2.md#movement)
-for a moving target: called every update, it plans, replans and walks. The doll's speed is
-its profile's (`WalkSpeed` and `RunSpeed` are both `APPROACH_SPEED`).
+`me:ChasePath (enemy)` is [`base_nextbot2`'s intent](../nextbot2/base-nextbot2.md#movement) for
+a moving target: its locomotion keeps the chase, planning, replanning and walking it every tick.
+Asked again on the next update for the same enemy, it answers the chase under way. Where the
+locomotion finds no way there, the approach hears it as `OnMoveToFailure` and turns to a
+retreat. Watched, `Halt` stops the chase; ended, the approach lets it go. The doll's speed is its
+profile's (`WalkSpeed` and `RunSpeed` are both `APPROACH_SPEED`).
 
 ### Stalking
 
