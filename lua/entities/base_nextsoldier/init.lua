@@ -52,8 +52,8 @@ function ENT:NeededComponents() return nextbot2.components.NAMES end
 
 -- Its looks' factors (base_nextbot2's), with its squad's adherence to its director: a squad whose
 -- commander fails the director's commands looks the harder, every member of it.
-function ENT:ScanFactors(now)
-	local hurry, violence = BaseClass.ScanFactors(self, now)
+function ENT:ShouldWorry(now)
+	local hurry, violence = BaseClass.ShouldWorry(self, now)
 	local order = self.LegsOrder and self:LegsOrder()
 	return hurry, violence, Director.Adherence(order, now)
 end

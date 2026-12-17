@@ -101,10 +101,10 @@ local function Hostile(disposition) return disposition == D_HT or disposition ==
 -- What it sets on its vision and hears from it: the vision never calls into Lua. The bodies it
 -- looks at are every bot's (nextbot2.senses.sight's roster).
 
--- Its looks' urgency (ScanFactors: its hurry, its mode's violence and its adherence), and
+-- Its looks' urgency (ShouldWorry: its hurry, its mode's violence and its adherence), and
 -- whether its battery leaves it the means to look often.
 local function Urgency(bot, now)
-	local hurry, violence, adherence = bot:ScanFactors(now)
+	local hurry, violence, adherence = bot:ShouldWorry(now)
 	return { hurry = hurry, violence = violence, adherence = adherence, exhausted = bot:IsExhausted() }
 end
 
@@ -369,16 +369,16 @@ function ENT:GetFactions() return self.vision:Factions() end
 function ENT:Disposition(other) return self.vision:Disposition(other) end
 
 -- What its looks' interval is of, each from 0 to 1: hurry, its behaviour's ShouldHurry
--- answer; violence, its mode's (ScenarioViolence; its own fighting its vision adds); adherence,
+-- answer; violence, its mode's (OnShock; its own fighting its vision adds); adherence,
 -- full here (a class in a squad has its director's: base_nextsoldier).
-function ENT:ScanFactors(now)
+function ENT:ShouldWorry(now)
 	local engine, hurry = nextbot2.engine, 0
 	if self.state.debug and engine and engine.ShouldHurry(self) == ANSWER_YES then hurry = 1 end
-	return hurry, self:ScenarioViolence(now), 1
+	return hurry, self:OnShock(now), 1
 end
 
 -- How violent its mode reckons the fight about it, from 0 to 1: none here.
-function ENT:ScenarioViolence(now) return 0 end
+function ENT:OnShock(now) return 0 end
 
 function ENT:IsDeaf() return false end
 function ENT:GetHearingCoefficient() return self:IsDeaf() and 0 or 1 end

@@ -324,8 +324,8 @@ Empty by default unless noted.
 | `ENT:OnEnemyChange (old, new)` | Its enemy changed |
 | `ENT:OnLastEnemy (enemy)` | It lost its last enemy |
 | `ENT:OnSound (ent, sound)` | It heard a noise: `sound` is `{ Entity, Pos, SoundLevel, Volume }`. The default makes a hostile source known where it was heard, and turns a bot with no enemy toward it |
-| `ENT:ScenarioViolence (now)` | **Return** how violent the gamemode reckons the fight about it, 0 to 1. `0` by default |
-| `ENT:ScanFactors (now)` | **Returns** `hurry`, `violence`, `adherence`, each 0 to 1: what sets how often it looks |
+| `ENT:OnShock (now)` | **Return** how violent the gamemode reckons the fight about it, 0 to 1. `0` by default |
+| `ENT:ShouldWorry (now)` | **Returns** `hurry`, `violence`, `adherence`, each 0 to 1: what sets how often it looks |
 
 ### Attention: where its head looks
 

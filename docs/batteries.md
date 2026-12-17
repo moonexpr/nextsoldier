@@ -41,7 +41,7 @@ battery per team:
 - **Recharged by** objectives taken and held, ambushes sprung on sight, and
   time.
 - **Spent, it forces** what a mission can: a more defensive stance, fewer
-  squads sent at once, a scenario's `ScenarioViolence` raised so its soldiers
+  squads sent at once, a scenario's `OnShock` raised so its soldiers
   look the harder, or a regroup of the whole team.
 
 ## What is not settled

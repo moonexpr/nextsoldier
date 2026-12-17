@@ -163,7 +163,7 @@ ENT.Sight =
 
 -- It looks as often as its vision can, calm or not: HL2's looks every think, and a calm vision's
 -- once a second lets an enemy glimpsed between two looks go by unfought.
-function ENT:ScanFactors (now) return 1, 0, 1 end
+function ENT:ShouldWorry (now) return 1, 0, 1 end
 
 -- Its vision (CLuaNextBotVision) never calls into Lua: whom it hates is its relations', so HL2's
 -- classes are set on it, each player's and NPC's, every RELATE_INTERVAL as it paces its looks.

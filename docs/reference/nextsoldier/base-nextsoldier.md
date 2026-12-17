@@ -80,7 +80,7 @@ base acts only when the hook returns `false` or `nil`.
 | `ENT:NeededComponents ()` | All four: a soldier has every component, and a class on it that turns one off is refused at its spawn |
 | `ENT:NetworkedFields ()` | The base's fields, and `fighting` and `enemy` |
 | `ENT:SetupCache ()` | The base's, and each gun's muzzle attachment |
-| `ENT:ScanFactors (now)` | The base's factors, with its squad's adherence to its director |
+| `ENT:ShouldWorry (now)` | The base's factors, with its squad's adherence to its director |
 | `ENT:Team ()` | The team it fights for: its NW2 integer `ws_team`, set by the gamemode; `TEAM_UNASSIGNED` when unset |
 | `ENT:MayAct ()` | Whether an action may steer its body: alive, not climbing, AI not switched off |
 | `ENT:IntentionUpdate (interval)` | One update of its intention. Its root calls it |

@@ -383,7 +383,7 @@ logic:
   bot (`Snapshot`: the players, NPCs and NextBots that are alive and targetable, as a flat array
   of ten numbers each) and says whether looks use the PVS; `NativeOpinion` is the class's say
   (`Disposition`, cached a second in Rust, `IsMoreDangerous`, the urgency of its looks from
-  `ScanFactors`, what a look costs its battery). The traces and the PVS are the engine's own
+  `ShouldWorry`, what a look costs its battery). The traces and the PVS are the engine's own
   (*Native trace and PVS* below). `DrainVision` tells the class's `OnSpotted`, `OnLost`,
   `OnNewEnemy`, `OnEnemyChange` and `OnLastEnemy` what `Events()` says, each tick and after each
   look its intention makes (`VisionLook`).
@@ -450,7 +450,7 @@ fakes, the binding compiles for win64 and the Lua parses.
 `OnDeath`, `OnNewEnemy`, `OnEnemyChange`, `OnLastEnemy`,
 `OnSpotted`, `OnLost`, `OnUpdateAnimation`, `OnComputePath`, `OnStartClimbing`,
 `CustomClimbing`, `OnSound`; with defaults of use: `CalcDesiredSpeed`,
-`AttentionStrategy`, `Disposition`, `ScenarioViolence`, `HoldType`,
+`AttentionStrategy`, `Disposition`, `OnShock`, `HoldType`,
 `BodyAim`, `PlaysJump`, `NetworkedFields`, `InitialAction`,
 `RootAction`, `GetPathGenerator`, `PathCostSpec`.
 
