@@ -4,6 +4,7 @@
 local Geometry = math.geometry
 local Noise = nextbot2.body.noise
 local Walkable = graph.meshsearch.IsWalkable
+local MeshSearch = graph.meshsearch
 local error, ipairs, sqrt, huge = error, ipairs, math.sqrt, math.huge
 local type = type
 local _M = {}
@@ -241,6 +242,182 @@ local function PriceLink (twin, spec, soFar, area, fromArea, ladder, length)
 	return price
 end
 
+-------------------------------------------------------------------------------
+-- The props' parts (docs/navgenplus-obstacles-plan.md §3): a route enters and leaves a judged
+-- area by links of one component; in its start's area it leaves by its start's component, in
+-- its goal's area it enters by its goal's. A path cost's spec carries them as plain data the
+-- host hands each compute, and the rule gates every move before anything prices it (a mode's
+-- strategy too):
+--   parts         area id -> { links = { [Link] = { component, ... } } } (graph.meshsearch's
+--                 told.parts: a link out by Link (to, how), the way in by the way back)
+--   start, from   the start's area id and its component (nil or ANY: it leaves by any link)
+--   goal, to      the goal's area id and its component (nil or ANY: the judged goal's area is
+--                 entered by no link)
+--   refused       { [fromId] = { [toId] = true } }: steps a check on a finished route refused
+-- A link a judgement leaves unnamed has no component: covered. The engine keeps one parent an
+-- area, so a move out of a judged area X is judged by the link X was entered by as the search
+-- stands when the move is priced (X's GetParent and GetParentHow), and a later, cheaper parent
+-- of X (a prefer_pass divides a step's cost) can break a route already built through it: the
+-- finished route is checked (RouteBreak) and searched again (Checked).
+
+local Link, ANY = MeshSearch.Link, MeshSearch.ANY
+local GO_NORTH, GO_WEST = MeshSearch.GO_NORTH, MeshSearch.GO_WEST
+local GO_LADDER_UP, GO_LADDER_DOWN = MeshSearch.GO_LADDER_UP, MeshSearch.GO_LADDER_DOWN
+-- Source's NavTraverseType the other way
+local REVERSE = { [0] = 2, 3, 0, 1, 5, 4, 6, 8, 7 }
+local NONE = {}
+
+--- How many times a finished route found broken is searched again before it is refused.
+RECHECKS = 3
+
+-- How a move from fromArea into area crosses: a ladder up or down, else each side of fromArea
+-- joined to area (a pair joined at two sides passes by either); an elevator, which GMod's meshes
+-- lay none of, by none, so a judged area refuses it.
+local function Hows (area, fromArea, ladder, elevator)
+	if Valid (ladder) then
+		local bottom = ladder:GetBottomArea ()
+		local up = Valid (bottom) and bottom:GetID () == fromArea:GetID ()
+		return { up and GO_LADDER_UP or GO_LADDER_DOWN }
+	end
+	local hows = {}
+	if Valid (elevator) then return hows end
+	for how = GO_NORTH, GO_WEST do
+		if fromArea:IsConnectedAtSide (area, how) then hows [#hows + 1] = how end
+	end
+	return hows
+end
+
+-- The components a judged area's link has (none where its side is covered).
+local function Components (judged, link) return judged.links [link] or NONE end
+
+-- Whether two lists of components share one; entered nil: any, so whether there is one.
+local function Shares (entered, list)
+	if entered == nil then return #list > 0 end
+	for _, a in ipairs (entered) do
+		for _, b in ipairs (list) do
+			if a == b then return true end
+		end
+	end
+	return false
+end
+
+local function Holds (list, component)
+	for _, c in ipairs (list) do
+		if c == component then return true end
+	end
+	return false
+end
+
+-- The start's component as a list, or nil for any.
+local function Start (spec)
+	local from = spec.from
+	if from == nil or from == ANY then return nil end
+	return { from }
+end
+
+-- The components a judged fromArea was entered by: its parent's link, named by the way back;
+-- with no parent it is the search's start, left by the start's component where it is the
+-- start's area (nil: any).
+local function Entered (spec, judged, fromArea)
+	local parent = fromArea:GetParent ()
+	if not Valid (parent) then
+		if fromArea:GetID () ~= spec.start then return nil end
+		return Start (spec)
+	end
+	return Components (judged, Link (parent:GetID (), REVERSE [fromArea:GetParentHow ()]))
+end
+
+-- Whether the parts let a move from fromArea into area: not refused, and by some way it
+-- crosses, out of a judged fromArea by a component it was entered by, into the judged goal's
+-- area by the goal's component.
+local function Admits (spec, area, fromArea, ladder, elevator)
+	local parts = spec.parts
+	local fromId, toId = fromArea:GetID (), area:GetID ()
+	local refused = spec.refused and spec.refused [fromId]
+	if refused and refused [toId] then return false end
+	local out = parts [fromId]
+	local into = toId == spec.goal and parts [toId] or nil
+	if not (out or into) then return true end
+	local entered = out and Entered (spec, out, fromArea)
+	for _, how in ipairs (Hows (area, fromArea, ladder, elevator)) do
+		local leaves = not out or Shares (entered, Components (out, Link (toId, how)))
+		local arrives = not into or Holds (Components (into, Link (fromId, REVERSE [how])), spec.to)
+		if leaves and arrives then return true end
+	end
+	return false
+end
+
+--- A finished path's route as the parts read it: its segments' areas in order, one an area
+--- where segments follow in one (a drop's or a climb's).
+---@param segments table The path's segments, as `PathFollower:GetAllSegments` gives them.
+---@return table route `{ id, how }`s: each area's id and how it was entered.
+function PartsRoute (segments)
+	local route = {}
+	for _, segment in ipairs (segments) do
+		local area = segment.area
+		if Valid (area) then
+			local id = area:GetID ()
+			local last = route [#route]
+			if not (last and last.id == id) then route [#route + 1] = { id = id, how = segment.how } end
+		end
+	end
+	return route
+end
+
+--- The first move of a route the parts refuse. Only the move's first area is given where no
+--- search can mend the break: the route is the start's area alone and its start and goal lie
+--- apart in it.
+---@param spec table A path cost's spec with `parts`, `start`, `from`, `goal` and `to`.
+---@param route table `{ id, how }`s, as `PartsRoute` gives them.
+---@return number? fromId The area the refused move leaves, or nil where the parts refuse none.
+---@return number? toId The area it enters, or nil where the break stands.
+function RouteBreak (spec, route)
+	local parts = spec.parts
+	for i, step in ipairs (route) do
+		local judged = parts [step.id]
+		if judged then
+			local before, after = route [i - 1], route [i + 1]
+			local entered
+			if before then
+				entered = Components (judged, Link (before.id, REVERSE [step.how]))
+			elseif step.id == spec.start then
+				entered = Start (spec)
+			end
+			if after then
+				local leaves = Components (judged, Link (after.id, after.how))
+				if not Shares (entered, leaves) then return step.id, after.id end
+			elseif step.id == spec.goal then
+				if before and not Holds (entered, spec.to) then return before.id, step.id end
+				if not before and entered and not Holds (entered, spec.to) then return step.id end
+			end
+		end
+	end
+	return nil
+end
+
+--- Runs a compute under the parts and checks its route. A break is searched again with its move
+--- refused in `spec.refused`, at most `RECHECKS` times.
+---@param spec table A path cost's spec with parts; its `refused` is filled in place.
+---@param compute function `compute ()`: one search, which answers whether it found the goal.
+---@param routeOf function `routeOf ()`: the route the last search laid, as `PartsRoute` gives it.
+---@return boolean found Whether the goal was found, false where a break stands.
+---@return number rechecks How many times it searched again.
+---@return boolean? broken True where a break stands, so the route is no path.
+function Checked (spec, compute, routeOf)
+	if type (spec.refused) ~= "table" then spec.refused = {} end
+	local recheck = 0
+	while true do
+		local found = compute ()
+		local fromId, toId = RouteBreak (spec, routeOf ())
+		if fromId == nil then return found, recheck end
+		if toId == nil or recheck == RECHECKS then return false, recheck, true end
+		local refused = spec.refused [fromId] or {}
+		spec.refused [fromId] = refused
+		refused [toId] = true
+		recheck = recheck + 1
+	end
+end
+
 -- A NextBot's path cost, a spec priced in Lua (base_nextbot2's GetPathCostSpec): the twin of
 -- nextbot2.locomotion.path_cost.New, which the binary publishes, and its oracle in the
 -- tests. Path:Compute's generator: (area, fromArea, ladder, elevator, length) -> the cost of the
@@ -273,6 +450,9 @@ function PricedInLua (spec)
 			error ("path_cost: spec.pricerTwin is a pricer's Lua twin: its Price (step) and whether it reads attributes", 2)
 		end
 	end
+	-- the props' parts (above): every move gated by them, whatever prices it
+	local parted = spec.parts ~= nil
+	if parted and type (spec.parts) ~= "table" then error ("path_cost: spec.parts is a table", 2) end
 	-- the links this search may still price (spec.links): past them each is refused
 	local links = spec.links or huge
 	-- whether the bot makes the laid jump: told before (sprintTold, kept across its searches),
@@ -296,6 +476,7 @@ function PricedInLua (spec)
 		links = links - 1
 		local soFar = fromArea:GetCostSoFar ()
 		if bound and soFar > bound then return -1 end
+		if parted and not Admits (spec, area, fromArea, ladder, elevator) then return -1 end
 		if twin then return PriceLink (twin, spec, soFar, area, fromArea, ladder, length) end
 		local climbs = Valid (ladder)
 		local fits

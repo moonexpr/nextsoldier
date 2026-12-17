@@ -308,8 +308,9 @@ How these compare with annotations dropped on the map, and when to use which:
 | Name | |
 |---|---|
 | `ENT:GetLinkCost (from, to, ladder, route)` | A hook, asked for each link of a path being searched, `route` the name of the move's route (`"default"` where it names none): **return** a cost to add, or a number below 0 to refuse the link. `nil` by default; a class that keeps the default is priced with no call to it |
-| `ENT:GetPathGenerator (cost, bound, links, route)` | **Returns** the cost function its path search takes (`Path:Compute`'s generator) |
-| `ENT:GetPathCostSpec (cost, bound, links, route)` | **Returns** its path's cost as data: the spec `nextbot2.locomotion.path_cost.New` takes |
+| `ENT:GetPathGenerator (cost, bound, links, route, parted)` | **Returns** the cost function its path search takes (`Path:Compute`'s generator) |
+| `ENT:GetPathCostSpec (cost, bound, links, route, parted)` | **Returns** its path's cost as data: the spec `nextbot2.locomotion.path_cost.New` takes. `parted` (`GetPathParts`'s) adds the props' parts, which gate every move whatever prices it |
+| `ENT:GetPathParts (goal)` | **Returns** the props' parts its annotations tell it, as a compute to `goal` takes them (`nav_notes.Parted`), or `nil` where none are told. A compute under parts is priced in Lua, and its finished route is checked and searched again |
 | `ENT:GetNativePathSpec (bound, links, route)` | **Returns** its path's cost as a spec the engine's own search prices without calling Lua, or `nil` where pricing needs Lua (a class that defines `GetLinkCost`) |
 | `ENT:GetAnnotations ()` | **Returns** what the map's `info_annotator` annotations binding this bot say, or `nil` |
 | `ENT:GetPricedAnnotations ()` | **Returns** those annotations as a path's cost reads them, or `nil` |

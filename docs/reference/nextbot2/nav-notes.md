@@ -51,6 +51,7 @@ end
 | `AVOID_FACTOR` | `8`: an `avoid_pass`'s factor when it gives none |
 | `PREFER_FACTOR` | `8`: a `prefer_pass`'s factor when it gives none |
 | `FIND_RADIUS` | `32`: how far round a point `FindAt` looks when it is given no radius |
+| `Parted (told, start, startPos, goal, goalPos)` | What a compute's path cost takes of a told's parts: `{ parts, start, from, goal, to, refused }`, the components `graph.meshsearch.ANY` where an area is not judged; `nil` where the told has none |
 | `New (ports)` | Makes an empty, enabled set. `ports` is `{ areasNear (pos, radius) → area ids, audienceOf (bot) → audience?, defaults = { avoid, prefer } }`; `audienceOf` reads what `Filter` is handed, and with none `Filter` is handed an audience |
 
 | Method of the set | What |
@@ -61,10 +62,11 @@ end
 | `set:RemoveAll ()` | Removes every annotation |
 | `set:Expire (now)` | Removes those whose life is over |
 | `set:SetEnabled (enabled)` | Turns the whole set on or off |
+| `set:SetParts (parts, component)` | Tells every bot the props' parts its host judges, enabled or not: `parts` as `graph.meshsearch`'s `told.parts`, `component (id, pos)` the component a position in a judged area takes. `nil, nil` clears them |
 | `set:Count ()` | How many annotations it holds |
 | `set:Version ()` | A number that changes whenever the set does |
 | `set:Notes ()` | Its annotations, a list |
-| `set:BriefBot (who)` | What binds a bot: `{ version, closed, factors, must }` |
+| `set:BriefBot (who)` | What binds a bot: `{ version, closed, factors, must, parts, component }` |
 | `set:FindAt (origin, radius)` | The annotations whose sphere (`pos`, `radius`) comes within `radius` (`FIND_RADIUS`) of `origin`, in three dimensions, nearest first: every one held, as found notes |
 
 | Found notes | What |

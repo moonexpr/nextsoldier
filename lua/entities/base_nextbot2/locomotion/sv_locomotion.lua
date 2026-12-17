@@ -329,6 +329,8 @@ end
 
 -- The path computed, and when a debugger watches (DebugPathWatch), its
 -- report raised as OnPathComputed: the route, its cost, and how long it took.
+-- Under the props' parts (GetPathParts) the finished route is checked and searched again
+-- (Model.Checked), and a route the check still breaks is no path.
 local function ComputePath(bot, path, goal, route)
 	-- its cost bounded (Path.SearchBound): a route already dearer than the bound is no
 	-- route, so a search for a goal it cannot reach stops there rather than draining the mesh
@@ -338,34 +340,45 @@ local function ComputePath(bot, path, goal, route)
 	local links = PATH_LINKS:GetInt()
 	links = links > 0 and links or nil
 	local watch = bot.DebugPathWatch
+	local parted = bot:GetPathParts(goal)
 	-- priced by the engine's own search with no Lua a link (engine.ComputePath), where its cost
-	-- needs none and no debugger records each link's cost, nor nb2_routes the search
+	-- needs none, no debugger records each link's cost, nor nb2_routes the search, and no parts
+	-- are told (their rule reads each area's parent, which the engine's search hands no Lua)
 	local engine = nextbot2.engine
 	local recorded = bot.RouteRecorder ~= nil
-	local spec = engine.ComputePath and not (watch and watch.costs) and not recorded and bot:GetNativePathSpec(bound, links, route)
-	local generator = not spec and bot:GetPathGenerator(nil, bound, links, route) or nil
-	local recording = recorded and generator and RouteRecording(bot, goal) or nil
-	if recording then generator = recording.Wrap(generator) end
-	local function Compute()
+	local spec = engine.ComputePath and not parted and not (watch and watch.costs) and not recorded
+		and bot:GetNativePathSpec(bound, links, route)
+	local recorder = watch and watch.costs and not spec and Host.current:PathDebug().NewCostRecorder() or nil
+	-- one search: its generator made afresh (its links counted from the start)
+	local function Once()
 		if spec then return engine.ComputePath(path, bot, goal, spec) end
+		local generator = bot:GetPathGenerator(nil, bound, links, route, parted)
+		local recording = recorded and RouteRecording(bot, goal) or nil
+		if recording then generator = recording.Wrap(generator) end
+		if recorder then
+			local cost = generator
+			generator = function(area, fromArea, ...)
+				local result = cost(area, fromArea, ...)
+				recorder:Record(area:GetID(), IsValid(fromArea) and fromArea:GetID() or nil, result)
+				return result
+			end
+		end
 		local found = path:Compute(bot, goal, generator)
 		if recording then recording.Finish(path, found) end
+		return found
+	end
+	local function Compute()
+		if not parted then return Once() end
+		local found, _, broken = Model.Checked(parted, Once, function()
+			return Model.PartsRoute(path:GetAllSegments() or {})
+		end)
+		if broken then path:Invalidate() end
 		return found
 	end
 	if not watch then return Compute() end
 
 	local Debug = Host.current:PathDebug()
 	local start = bot:GetPos()
-	local recorder = watch.costs and generator and Debug.NewCostRecorder() or nil
-	if recorder then
-		local cost = generator
-		generator = function(area, fromArea, ...)
-			local result = cost(area, fromArea, ...)
-			recorder:Record(area:GetID(), IsValid(fromArea) and fromArea:GetID() or nil, result)
-			return result
-		end
-	end
-
 	local began = SysTime()
 	local found = Compute()
 	local segments, points, areaIds, lastArea = path:GetAllSegments() or {}, {}, {}, nil
@@ -381,8 +394,7 @@ local function ComputePath(bot, path, goal, route)
 	end
 	hook.Run("OnPathComputed", bot, Debug.NewPathReport({
 		source = Debug.SOURCE_ENGINE,
-		strategy = spec and bot:GetClass() .. ":engine.ComputePath"
-			or generator and bot:GetClass() .. ":GetPathGenerator()" or "engine default",
+		strategy = spec and bot:GetClass() .. ":engine.ComputePath" or bot:GetClass() .. ":GetPathGenerator()",
 		start = start,
 		goal = goal,
 		found = found,
@@ -725,12 +737,20 @@ local DEFAULT_LINK_COST = ENT.GetLinkCost
 -- hull, the verdict kept); the mode's strategy (cost), else the base rule: the length of each
 -- link or the ladder it climbs, plus GetLinkCost, a link rising past its jump or falling
 -- past its death drop refused (the mesh links a slope up to a deck no body climbs), and a
--- sprint jump the mesh lays refused to a bot that cannot make it; and the search's bound, on
+-- sprint jump the mesh lays refused to a bot that cannot make it; the search's bound, on
 -- its cost and on the links it prices (nil: none); route, the one its move names (the default
--- where it names none), for a class that prices its routes apart.
-function ENT:GetPathCostSpec(cost, bound, links, route)
+-- where it names none), for a class that prices its routes apart; and the props' parts told
+-- it, as a compute takes them (parted: GetPathParts, nil: none), gating every move whatever
+-- prices it.
+function ENT:GetPathCostSpec(cost, bound, links, route, parted)
 	local sprintJumps = self.LocomotionDefaults.SprintJumps
 	return {
+		parts = parted and parted.parts,
+		start = parted and parted.start,
+		from = parted and parted.from,
+		goal = parted and parted.goal,
+		to = parted and parted.to,
+		refused = parted and parted.refused,
 		bound = bound,
 		links = links,
 		clearance = Host.current:PathClearance(self),
@@ -755,8 +775,25 @@ function ENT:GetAnnotations()
 	local Annotator = nav_notes.Annotator
 	if not Annotator then return nil end
 	local told = Annotator():BriefBot(self)
-	if next(told.closed) == nil and next(told.factors) == nil and #told.must == 0 then return nil end
+	if next(told.closed) == nil and next(told.factors) == nil and #told.must == 0 and told.parts == nil then
+		return nil
+	end
 	return told
+end
+
+--- The props' parts its annotations tell it, as a compute to `goal` takes them (`nav_notes.Parted`).
+--- Its start's area is its last known area, and its goal's the nearest within 200 units, as the
+--- engine's `Path::Compute` finds it.
+---@param goal Vector Where the compute goes.
+---@return table? parted What `GetPathCostSpec` takes as `parted`, or nil where no parts are told.
+-- docs/navgenplus-obstacles-plan.md §3; GOAL_AREA_REACH is the 200
+function ENT:GetPathParts(goal)
+	local told = self:GetAnnotations()
+	if not told or told.parts == nil then return nil end
+	local start = self:GetLastKnownArea()
+	local goalArea = navmesh.GetNearestNavArea(goal, true, GOAL_AREA_REACH, true)
+	return nav_notes.Parted(told, IsValid(start) and start:GetID() or nil, self:GetPos(),
+		IsValid(goalArea) and goalArea:GetID() or nil, goal)
 end
 
 -- Its annotations as its path's cost reads them (closed, factors), or nil where none prices.
@@ -784,8 +821,8 @@ end
 -- twin stays the default until the native beats it.
 ENT.NativePathCost = false
 
-function ENT:GetPathGenerator(cost, bound, links, route)
-	local spec = self:GetPathCostSpec(cost, bound, links, route)
+function ENT:GetPathGenerator(cost, bound, links, route, parted)
+	local spec = self:GetPathCostSpec(cost, bound, links, route, parted)
 	local native = nextbot2.locomotion.path_cost
 	if self.NativePathCost and native and native.Direct then return native.New(spec) end
 	return Model.PricedInLua(spec)
