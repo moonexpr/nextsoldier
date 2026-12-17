@@ -196,10 +196,10 @@ renames above with these changes.
 | `NextBotVision` | `SetupVision` | It is one of three installers of the same shape: each replaces one component of a CLuaNextBot (IVision, IBody, ILocomotion) with the binary's own and returns its handle (`nextbot_bind.rs` 410, 506, 548). The three are decided together with `SetupFlight` and `SetupNextBot2`. `CLuaNextBotVision` is the binary's own metatable name, not an SDK term, so criterion 1 does not keep it. It also agrees with B13's `vision`. |
 | `NextBotBody` | `SetupBody` | The same family. |
 | `Pace` | `SetManualUpdate` | It makes the main tree skip the engine's own turn and run only when `engine.Update` says, one way (`binding.rs` 1933). `TakeOverUpdate` would give `Take` a second meaning on a table where `TakePanics` and `TakePathTimers` mean "drain on read". `SetManualUpdate` joins the `Set` family (`SetDefaultHooks`, `SetActionObserver`). The intention handle's own `Pace` (`actor_bind.rs` 865) takes the same name. |
-| `Live` | `CountAllActions` | It takes no bot and counts every Lua-backed action across all bots (`binding.rs` 1651). `CountActions` with no subject invites a per-bot call that does not exist. |
+| `Live` | `GetActionCount` | The PROMPTER's name. It takes no bot and returns how many Lua-backed actions the engine holds across all bots (`binding.rs` 1651); its reference page says the count is the whole engine's. |
 | `SightKeep` | `AddVisibleBody` | It adds an entity, or brings one already added up to date. `SetVisibleBody` could be read as setting a body's visibility. |
 | `SightLeave` | `RemoveVisibleBody` | Unchanged, and now an even pair with `AddVisibleBody`. |
 | `Panics` | `DrainPanicPool` | The PROMPTER's name. These are program faults, the Rust panics the binary caught in the hooks it runs for Lua, kept in a pool and emptied on read (`binding.rs` 1635). They are not the AI's panic, NextLegs' `MODE.PANIC` (`group_identity.lua` 29). The reference page says which panic it means. |
 | `PathTimers` | `FreePathClocks` | The PROMPTER's name. It returns the path searches' timings and empties them on read (`timers_bind.rs` 24). Its reference page says that the call returns the readings it frees. |
 
-The B15 decisions of the PROMPTER are `SetupNextBot2`, `IsNextBot2`, `SetupFlight`, `StopDriving`, `DrainPanicPool` and `FreePathClocks`.
+The B15 decisions of the PROMPTER are `SetupNextBot2`, `IsNextBot2`, `SetupFlight`, `StopDriving`, `DrainPanicPool`, `FreePathClocks` and `GetActionCount`.
