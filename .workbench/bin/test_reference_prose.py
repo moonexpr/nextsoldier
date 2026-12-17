@@ -89,6 +89,17 @@ class Code(unittest.TestCase):
                 "<!--\nwhy? because!\n-->\n")
         self.assertEqual(rp.lint_page("page.md", page), [])
 
+    def test_quoted_text_is_not_the_authors_prose(self):
+        self.assertEqual(_lint_line('`func_door`\'s spawnflag "NPCs Can\'t".'), [])
+        self.assertEqual(_lint_line("The spawnflag \u201cNPCs Can\u2019t\u201d, and the call \"Why?\"."), [])
+
+    def test_prose_beside_a_quotation_is_still_linted(self):
+        self.assertEqual(_lint_line('It isn\'t "Use Opens".'), [rp.Pattern.CONTRACTION])
+
+    def test_a_quotation_wrapped_across_lines_is_not_prose(self):
+        self.assertEqual(rp.lint_page("page.md", 'The flag "NPCs\nCan\'t" is kept.\nIt isn\'t.\n'),
+                         [rp.Finding("page.md", 3, rp.Pattern.CONTRACTION, "isn't")])
+
 class Wrapped(unittest.TestCase):
     def _found(self, page):
         return [(f.line, f.pattern) for f in rp.lint_page("page.md", page)]
@@ -196,6 +207,21 @@ class Main(unittest.TestCase):
         files["docs/reference/doors.md"] = files["docs/reference/doors.md"].replace("It's", "It is")
         code, out = self._run(files)
         self.assertEqual(code, 0, out)
+
+    def test_a_console_help_string_is_not_linted(self):
+        # Section 2.7 names no help string among the prose it governs: a convar's or a command's help
+        # is the console's text. A COMMANDS key's `---` block is a source description, and is linted.
+        files = dict(FILES)
+        files["lua/fix/console.lua"] = (
+            'CreateConVar ("fix_draw", "0", FCVAR_NONE, "Draws it")\n'
+            'concommand.Add ("fix_dump", function () end, nil, "Dumps what isn\'t drawn")\n\n'
+            "COMMANDS = {}\n\n--- Selects it\nfunction COMMANDS.fix_select (ply) end\n"
+        )
+        files["docs/reference/console.md"] = "# Console\n\n<!-- reference: console lua -->\n"
+        code, out = self._run(files)
+        self.assertNotIn("fix_draw", out)
+        self.assertNotIn("fix_dump", out)
+        self.assertIn("lua/fix/console.lua:7: no-full-stop: fix_select", out)
 
     def test_counts_alone(self):
         code, out = self._run(FILES, "--counts")
