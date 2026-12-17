@@ -25,7 +25,7 @@ AddCSLuaFile("sh_helpers.lua")
 AddCSLuaFile("body/cl_smooth.lua")
 include("shared.lua")
 local Loco = include("locomotion/sv_locomotion.lua")
-local Jumps = include("locomotion/sv_jumps.lua")
+local Jumps = Loco.Jumps
 local Body = include("body/sv_body.lua")
 local Vision = include("vision/sv_vision.lua")
 local Speech = include("body/sv_speech.lua")

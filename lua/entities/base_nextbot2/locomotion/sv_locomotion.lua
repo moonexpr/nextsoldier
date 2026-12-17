@@ -11,6 +11,7 @@
 --   PrecisePath(goal)    a spot to stand on exactly: through a doorway, a
 --                        small gap, a window, over complex geometry
 
+local Jumps = include("sv_jumps.lua")
 local Ladder = include("sv_ladder.lua")
 local Model = include("sv_model.lua")
 local Motion = include("sv_motion.lua")
@@ -97,8 +98,8 @@ end
 -- faced, the path walked sideways or backing (BodyMoveXY), as a player fights: the path's own
 -- turn comes first.
 function Loco:Update(now)
-	-- a vault's push across, once it has risen past the top (sv_jumps' VaultPush)
-	self.bot:VaultPush()
+	-- a vault's push across, once it has risen past the top (sv_jumps' PushVault)
+	Jumps.PushVault(self.bot)
 	self.motion.path = self.path
 	Motion.Tick(self.motion, self.engine, now)
 end
@@ -401,7 +402,7 @@ function Loco:Move(mode, goal, tolerance, now)
 	end
 	local traits = self:Traits(path)
 	if traits.beside and bot:PassBesidePathGoal(path) then return "moving" end
-	if traits.sprint and bot:SprintPathGoal(path) or traits.climb and bot:ClimbPathGoal(path) then
+	if traits.sprint and Jumps.SprintPathGoal(bot, path) or traits.climb and bot:ClimbPathGoal(path) then
 		return "moving"
 	end
 	-- a taunt is played standing still (HoldStill)
@@ -409,7 +410,7 @@ function Loco:Move(mode, goal, tolerance, now)
 	motion.followedAt = now
 	if traits.ladder and bot:ClimbPathLadder(path) then return "moving" end
 	-- stuck a moment ago against what its mesh does not know: a way over it, looked for ahead
-	if Model.LooksAhead(bot.LocomotionDefaults.ClimbLedges, self.stuckAt, now) and bot:Vault() then
+	if Model.LooksAhead(bot.LocomotionDefaults.ClimbLedges, self.stuckAt, now) and Jumps.VaultPath(bot) then
 		self.stuckAt = nil
 		return "moving"
 	end
@@ -633,8 +634,8 @@ function ENT:PathCostSpec(cost, bound, links)
 		jumpHeight = self.loco:GetJumpHeight(),
 		deathDropHeight = self.loco:GetDeathDropHeight(),
 		sprints = navmesh.GetSprintLinks(),
-		sprintJump = sprintJumps and function(fromId, toId) return self:SprintJumpOf(fromId, toId) ~= nil end or nil,
-		sprintTold = sprintJumps and self:SprintTold() or nil,
+		sprintJump = sprintJumps and function(fromId, toId) return Jumps.SprintJumpOf(self, fromId, toId) ~= nil end or nil,
+		sprintTold = sprintJumps and Jumps.SprintTold(self) or nil,
 		-- the small tops it goes round, not over (PassBeside)
 		passBeside = self:BesideTops(),
 		extra = self.OnComputePath ~= DEFAULT_ON_COMPUTE_PATH
@@ -685,5 +686,8 @@ function ENT:GetPathGenerator(cost, bound, links)
 	if self.NativePathCost and native and native.Direct then return native.New(spec) end
 	return Model.PricedInLua(spec)
 end
+
+-- Its jumps (sv_jumps), which it alone includes: a life's jump state is made from them (init.lua).
+Loco.Jumps = Jumps
 
 return Loco

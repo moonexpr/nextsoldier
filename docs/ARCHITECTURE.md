@@ -103,7 +103,7 @@ with one mechanism: a class registered with `nextbot2.player`, made by
 | Classes | `Register(name, class)`, `IsRegistered(name)` (what a class's file asks as it loads, to find what its last load left on the class), `Get(name)`: a class reads through to its `Base`, profile tables included. `Attach` copies the class into the player's entity table, where a player's own reads find it, then runs `Initialize` | [player.lua L50-L116](../lua/nextbot2/player.lua#L50-L116) |
 | Making one | `Create(class, botName)` asks the installed services' `CreateBot`: `player.CreateNextSoldier` where the binary is bound, else `player.CreateNextBot`, as the modes did | [player.lua L121-L127](../lua/nextbot2/player.lua#L121-L127), [sh_init.lua L100-L110](../lua/nextsoldier/sh_init.lua#L100-L110) |
 | A regular player | Its team, spawns, health, model, loadout and death stay the gamemode's. The module's hooks only tell the class (`OnSpawn`, `OnInjured`, `OnKilled`, `OnRemove`) and return nothing, so the gamemode's own run as for any player | [player.lua L136-L181](../lua/nextbot2/player.lua#L136-L181) |
-| `base_nextbot2`'s interface | As `base_nextbot2` now has it: its behaviour is the action `BOT.Behavior` names in `action_registry` (`NextBotPlayer`, which sets its pace each update and contains `InitialAction`, or a class's deriving from it), its legs `BOT.Legs`, a battery (`BatteryDefaults`, `IsExhausted`, `SpendBattery`, `RewardBattery`: exhausted, it walks and would rather retreat), the profile, its life, `Think`/`BodyUpdate`, `DebugStack`. Bound, its behaviour is the main tree's top; unbound, `Think` starts and updates it (`UpdateUnbound`), and `state.unbound` says why | [base_nextbot_player.lua](../lua/nextbots/base_nextbot_player.lua) |
+| `base_nextbot2`'s interface | As `base_nextbot2` now has it: its behaviour is the action `BOT.Behavior` names in `action_registry` (`NextBotPlayer`, which sets its pace each update and contains `InitialAction`, or a class's deriving from it), the responder its class equips (`BOT:GetResponder`, none by default), a battery (`BatteryDefaults`, `IsExhausted`, `SpendBattery`, `RewardBattery`: exhausted, it walks and would rather retreat), the profile, its life, `Think`/`BodyUpdate`, `DebugStack`. Bound, its behaviour is the main tree's top; unbound, `Think` starts and updates it (`UpdateUnbound`), and `state.unbound` says why | [base_nextbot_player.lua](../lua/nextbots/base_nextbot_player.lua) |
 | Console commands | `RunCommand(text)`: the class's `OnCommand`, then `+`/`-` keys held, a player's own (`say`, `say_team`, `kill`, `use`, `impulse`), then `concommand.Run`. `nb_command` reaches it through its root | [base_nextbot_player.lua](../lua/nextbots/base_nextbot_player.lua), [commands.lua](../lua/nextbot2/player/commands.lua) |
 | User commands | `SetUserCmd(fields)` parses a `usercmd` (refused whole when any field is not one) for the next tick. Otherwise `ComposeUserCmd` builds one from what its components were asked, at its root's pace. Held keys are added and `OnUserCmd` has the last word | [base_nextbot_player.lua](../lua/nextbots/base_nextbot_player.lua), [usercmd.lua](../lua/nextbot2/player/usercmd.lua) |
 | Actors | `engine.Actor(ply, kind, table)` gives the bot player's `IBody` or `IVision` a copy of its vtable. The component is written to a pure trait (`component::{Locomotion, Body, Vision}`, a typed method per slot, made from the same table as `actors::SLOTS`); the Lua table is one implementation of it (`LuaActor`, answering every slot by name). Each slot the actor answers gets a hook that turns the engine's arguments into a `Call` and dispatches it, under `hook::guard`; `None` (nil from Lua), a Lua error or a panic leaves the call to the component's own slot. The default actors keep what the engine asks on `state.{loco, body, vision}`, which `ComposeUserCmd` reads. `actor.body` and `actor.vision` call through the same vtables, so they reach an actor too | [component.rs L172-L283](../native/src/nb_player/component.rs#L172-L283), [actors.rs L165-L189](../native/src/nb_player/actors.rs#L165-L189), [actors_bind.rs L123-L285, L690-L750](../native/src/nb_player/actors_bind.rs#L123-L285), [actors.lua](../lua/nextbot2/player/actors.lua) |
@@ -348,14 +348,16 @@ rather retreat ([init.lua L145-L162](../lua/entities/base_nextbot2/init.lua#L145
 a climb:
 - *Sprint jumps* the mesh lays (`nav_gaps`), made from within 48 units of the
   take-off when its run, jump and gravity carry the flight, with the verdict
-  per laid link kept across searches (`SprintTold`); spent, it holds 0.5 s
+  per laid link kept across searches; spent, it holds 0.5 s
   and recharges rather than leap short.
 - *Ledges and gaps* its path asks for, when the class sets `ClimbLedges` and
   `OnStartClimbing` agrees: a jump along `leap`'s arc after checking the way
   up, across and the landing, not tried again for a second after finding no
   way (`CustomClimbing`).
 - *Vaults* over what it cannot stand on (a railing), planned by tracing the
-  obstacle's top and the floor beyond (`VaultPlan`, `Leap.VaultFits`).
+  obstacle's top and the floor beyond (`Leap.VaultFits`). A class asks for one with
+  `PerformVault (dir | plan)` and for a sprint jump with `PerformSprintJump (point | area)`;
+  the rest of both is the locomotion's, in `sv_jumps`' own table.
 - *Hops* on a command (`Hop`): a vault if one fits, else a plain hop at
   `HOP_SPEED`, run at its next step (`TakeHop`), with why no vault fitted.
 

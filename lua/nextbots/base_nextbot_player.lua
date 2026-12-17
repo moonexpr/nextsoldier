@@ -9,8 +9,8 @@
 --   its behaviour the engine's Behavior that engine.CreateBotPlayer gave its intention holds
 --                 its root at its top: the action BOT.Behavior names in action_registry
 --                 (NextBotPlayer, here, or a class's deriving from it), which sets its pace each
---                 update and contains InitialAction, as base_nextbot2's root does; its legs
---                 (BOT.Legs) beside it
+--                 update and contains InitialAction, as base_nextbot2's root does; the
+--                 responder its class equips (GetResponder) beside it, or none
 --   its battery   its fatigue and the budget of its costly work (BatteryDefaults), as
 --                 base_nextbot2's
 --   a player      a regular one in the game: its team, spawns, health, model and loadout are the
@@ -92,9 +92,8 @@ BOT.BatteryDefaults =
 BOT.ProfileTables = { "NextBotDefaults", "LocomotionDefaults", "BodyDefaults", "VisionDefaults", "BatteryDefaults" }
 
 -- What it runs, by name in action_registry: its behaviour, the action at its Behavior's root
--- (NextBotPlayer, or a class's deriving from it), and its legs', the tree beside it, or none.
+-- (NextBotPlayer, or a class's deriving from it).
 BOT.Behavior = "NextBotPlayer"
-BOT.Legs = nil
 
 -------------------------------------------------------------------------------
 -- Its root: NextBotPlayer, the action at its Behavior's top, as base_nextbot2's NextBot2, handed
@@ -172,8 +171,8 @@ function BOT:Initialize (me)
 	self:ActorComponents (me, engine)
 	local root = self:RootAction (me)
 	if root then engine.Insert (me, root, me) end
-	local legs = self:LegsAction (me)
-	if legs then engine.InsertGroup (me, legs, me) end
+	local responder = self:GetResponder (me)
+	if responder then engine.InsertGroup (me, responder, me) end
 	self.state.debug = Action.DebugNpc (me, engine.Stack, engine.GroupStack)
 end
 
@@ -209,11 +208,11 @@ function BOT:ActorOf (me, kind) return self.state.actors.of [kind] end
 -- engine.Insert: the AI war's soldiers) returns none, so none is in the way.
 function BOT:RootAction (me) return Registry.New (self.Behavior) end
 
--- Its legs' first action (BOT.Legs), or none: a class whose legs take more than a name (a
--- native kind's config, made by the binary that registered the kind) returns its own.
-function BOT:LegsAction (me)
-	if self.Legs then return Registry.New (self.Legs) end
-end
+-- The responder it equips, or none: an optional second tree beside its behaviour, which its
+-- intention runs after it and tells the engine's events after it (legs, as L4D2's survivors
+-- have). No bot has one by default; a class that wants one returns its first action (a
+-- registered action's instance, or a native kind's root made by the binary that registered it).
+function BOT:GetResponder (me) end
 
 -- Its first behaviour, an engine action contained under its root; none by default.
 function BOT:InitialAction (me) end

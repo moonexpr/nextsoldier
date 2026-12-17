@@ -229,14 +229,8 @@ gap, up a ladder). While one is under way nothing else moves the bot.
 | `ENT:Hop (p)` | Asks for a hop toward `p` at its next step: a vault if one fits, else a plain hop. For a stuck bot. **Returns** whether it hops |
 | `ENT:HopPlain (dir)` | A plain hop the way `dir` points |
 | `ENT:TakeHop ()` | Runs the hop asked for. **Returns** what became of it, or `nil` when none was asked |
-| `ENT:Vault ()` | Vaults an obstacle its path is held up by (a railing), toward its path's next goal. **Returns** whether it vaulted |
-| `ENT:VaultPlan (dir)` | Plans a vault over what stands toward `dir`. **Returns** `{ from, top, land }`, or `nil` and why not |
-| `ENT:VaultRun (plan)` | Carries out a planned vault |
-| `ENT:VaultPush ()` | Each tick: gives a vault under way its push across once it has risen past the top |
-| `ENT:SprintLimits ()` | **Returns** its limits for a sprint jump: its run, its jump, its gravity |
-| `ENT:SprintTold ()` | **Returns** its verdicts on the nav mesh's laid sprint jumps: `told [fromId] [toId]` is whether it can make the jump |
-| `ENT:SprintJumpOf (fromId, toId)` | **Returns** the sprint jump laid between two nav areas when the bot can make it, else `nil` |
-| `ENT:SprintPathGoal (path)` | Begins a sprint jump its path crosses next. **Returns** whether it did |
+| `ENT:PerformVault (way)` | Vaults now. `way` is a direction (a `Vector`, read flat), over what stands that way, or a plan already made (`{ from, top, land }`). **Returns** `true` when it vaulted, else `false` and why there is no way over. Planning, the push across and the vault of what holds up its path are its locomotion's own |
+| `ENT:PerformSprintJump (goal)` | Sprint jumps now. `goal` is a point (a `Vector`), or a nav area, reached by the jump the mesh laid into it from the area the bot stands on. **Returns** `true` when it took the jump, else `false` and why: its run and jump fall short of it, no jump is laid, its take-off is too far, or its battery is spent. Its path's own sprint jumps are its locomotion's |
 | `ENT:BesideTops ()` | **Returns** the obstacle tops its path goes round, or `nil` when the class goes round none (`PassBeside`) |
 | `ENT:GoesRound (area)` | **Returns** whether a nav area is a top it goes round |
 | `ENT:PassBesidePathGoal (path)` | Goes round a top its path's next goal climbs onto. **Returns** whether it began |
