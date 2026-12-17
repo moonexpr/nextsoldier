@@ -346,6 +346,7 @@ priced by `GetPathSpec` for the route and the annotations binding the bot.
 | `BOT:GetReachableAreas (me, range[, route])` | **Returns** area id → cost, of every area within `range` |
 | `BOT:GetNearestReachableArea (me, goal[, range[, route]])` | **Returns** the area it reaches nearest `goal`, its cost and how far; or `nil` |
 | `BOT:GetTravelSpec (me[, route])` | **Returns** the spec its queries are priced by: `GetPathSpec`'s, with `annotations` |
+| `BOT:GetPaths (me)` | **Returns** every path it follows, `{ path, owner }`s: its kept move's (`"locomotion"`), then each action's `self.path` on its stacks ([the convention](action.md#the-paths-a-bot-follows)) |
 
 ## Paths
 

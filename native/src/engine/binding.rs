@@ -1519,7 +1519,7 @@ unsafe fn push_frames(l: L, action: *mut Action, depth: f64, frames: c_int, coun
     let api = api();
     let mut at = action;
     while !at.is_null() {
-        (api.createtable)(l, 0, 5);
+        (api.createtable)(l, 0, 6);
         if ours(at) {
             let get: unsafe extern "C" fn(*mut LuaAction) -> *const c_char = get_name;
             push_str(l, &CStr::from_ptr(get(at.cast())).to_string_lossy());
@@ -1533,6 +1533,8 @@ unsafe fn push_frames(l: L, action: *mut Action, depth: f64, frames: c_int, coun
         (api.setfield)(l, -2, c"started".as_ptr());
         (api.pushboolean)(l, suspended_of(at) as c_int);
         (api.setfield)(l, -2, c"suspended".as_ptr());
+        push_table(l, at);
+        (api.setfield)(l, -2, c"action".as_ptr());
         *count += 1;
         (api.rawseti)(l, frames, *count);
         push_frames(l, child_of(at), depth + 1.0, frames, count);
@@ -1540,7 +1542,8 @@ unsafe fn push_frames(l: L, action: *mut Action, depth: f64, frames: c_int, coun
     }
 }
 
-/// engine.Stack(bot) -> the actions the engine holds, read from its own objects.
+/// engine.Stack(bot) -> the actions the engine holds, read from its own objects: each frame's
+/// `name`, `depth`, `started`, `suspended`, and `action`, its Lua table (nil for the engine's own).
 pub(crate) unsafe extern "C-unwind" fn stack(l: L) -> c_int {
     let api = api();
     (api.settop)(l, 1);

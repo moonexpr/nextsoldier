@@ -10,6 +10,10 @@
 --     cost, and how far goal is from its floor; nil where it reaches none
 --   ENT:GetTravelSpec([route]) -> the spec they are priced by
 -- A class that prices its links in Lua (GetLinkCost) has no native spec: its queries are refused.
+--
+--   ENT:GetPaths() -> every path it follows, { path, owner }s: its locomotion's, then each action's
+--     own kept as self.path (the convention), found on the engine's stacks
+--     (nextbot2.behavior.action's PathsOf)
 local Travel = nextbot2.world.travel
 local Move = nextbot2.locomotion.move
 local G = _G
@@ -34,4 +38,8 @@ function ENT:GetReachableAreas(range, route) return Queries():Areas(self, self:G
 
 function ENT:GetNearestReachableArea(goal, range, route)
 	return Queries():Nearest(self, self:GetTravelSpec(route), goal, range)
+end
+
+function ENT:GetPaths()
+	return nextbot2.behavior.action.PathsOf(self, self:GetPath())
 end

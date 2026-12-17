@@ -310,6 +310,30 @@ Makes the object the debug layer reads a bot's running actions through.
 `Watch (log)` (has `log:Event (text)` told each time the stack's shape changes; the engine
 announces nothing, so a change is noticed when `Stack` is next called).
 
+### The paths a bot follows
+
+By convention an action that follows a path of its own, apart from its locomotion's move, keeps it
+in `self.path`. Nothing enforces it; it is how the bodies' `GetPaths` and the debug layer find
+it: each frame of `nextbot2.engine.Stack` carries its action's Lua table.
+
+```lua
+function Flank:OnStart (me)
+	self.path = Path ("Follow")
+	self.path:Compute (me, self.spot)
+end
+```
+
+### `nextbot2.behavior.action.Paths (frames[, own])`
+
+**Returns** the paths over `frames` (as `nextbot2.engine.Stack` gives them), each
+`{ path, owner }`: `own` first, as `"locomotion"`, then each frame's `action.path` under its
+frame's name, outermost first. A path not valid, not a table, or already listed is left out.
+
+### `nextbot2.behavior.action.PathsOf (bot[, own])`
+
+`Paths` over the bot's main stack and its legs' (`Stack`, `GroupStack`); with no engine bound,
+`own` alone. What `ENT:GetPaths` and `BOT:GetPaths` return.
+
 ### `nextbot2.behavior.action.EngineBehavior (ent, initial, me, kind, engine, paced)`
 
 Makes an object that runs `initial` on the engine for `ent` and answers the methods

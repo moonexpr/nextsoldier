@@ -345,8 +345,7 @@ function ENT:GetDesiredSpeed() return self.LocomotionDefaults.WalkSpeed end
 function ENT:Think()
 	if not self.state then return end
 	if self.DebugDrawPath then
-		local path = self:GetPath()
-		if path and path:IsValid() then path:Draw() end
+		for _, held in ipairs(self:GetPaths()) do held.path:Draw() end
 	end
 	if self:IsAlive() then
 		local now = CurTime()

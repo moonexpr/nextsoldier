@@ -47,7 +47,7 @@ In the tables below `engine` is `nextbot2.engine`.
 | `engine.Pace (bot)` | Takes the bot's main tree off the engine's schedule: it runs when `Update` says. Its legs stay on the engine's |
 | `engine.Update (bot, interval)` | Runs a paced bot's main tree now, as the engine's own update would |
 | `engine.Defaults (hooks)` | Tells the engine the default hooks every action inherits, so a class that defines none of its own costs no call into Lua. Called once by `nextbot2.behavior.action`. Undocumented in the source |
-| `engine.Stack (bot)` | The actions the engine holds for the bot, read from its own objects |
+| `engine.Stack (bot)` | The actions the engine holds for the bot, read from its own objects, outermost first: frames `{ name, depth, started, suspended, action }`, `action` the action's own Lua table (`nil` for the engine's) |
 | `engine.GroupStack (bot)` | The actions of its legs tree; none on a bot without one |
 | `engine.ShouldHurry (bot)` | The engine's own answer to `ShouldHurry`, walked from the innermost action out |
 | `engine.Live ()` | How many Lua-backed actions the engine holds |

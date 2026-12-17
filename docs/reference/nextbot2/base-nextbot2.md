@@ -267,6 +267,7 @@ prices its links in Lua (`GetLinkCost`) has no native spec, and its queries are 
 | `ENT:GetReachableAreas (range[, route])` | **Returns** area id → cost, of every area it reaches within `range` |
 | `ENT:GetNearestReachableArea (goal[, range[, route]])` | **Returns** the nav area it reaches nearest `goal`, its cost, and how far `goal` is from that area's floor; `nil` where it reaches none |
 | `ENT:GetTravelSpec ([route])` | **Returns** the spec its queries are priced by: `GetNativePathSpec` for the route |
+| `ENT:GetPaths ()` | **Returns** every path it follows, `{ path, owner }`s: its locomotion's (`"locomotion"`), then each action's `self.path` on its stacks ([the convention](action.md#the-paths-a-bot-follows)). `DebugDrawPath` draws them all, `nb2_probe path` walks them all |
 
 ```lua
 function Hunt:Update (me, interval)

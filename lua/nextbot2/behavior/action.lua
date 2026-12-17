@@ -205,6 +205,37 @@ function DebugNpc (ent, stack, groupStack)
 	return npc
 end
 
+-- The paths a bot follows, by convention: its locomotion's (own), then each action's kept as
+-- self.path, read from the engine's frames (each carries its action's Lua table), outermost
+-- first. Each is { path, owner }, owner "locomotion" or the action's name; a path not valid, or
+-- one already listed, is left out.
+function Paths (frames, own)
+	local paths, seen = {}, {}
+	local function Add (path, owner)
+		if type (path) ~= "table" or seen [path] or not path.IsValid or not path:IsValid () then return end
+		seen [path] = true
+		paths [#paths + 1] = { path = path, owner = owner }
+	end
+	Add (own, "locomotion")
+	for _, frame in ipairs (frames) do
+		if type (frame.action) == "table" then Add (frame.action.path, frame.name) end
+	end
+	return paths
+end
+
+-- Paths over a bot's frames as the engine holds them, its main stack's and its legs' (Stack,
+-- GroupStack); with no engine bound, its own alone.
+function PathsOf (bot, own)
+	local engine, frames = Engine (), {}
+	if engine and engine.Stack then
+		frames = engine.Stack (bot)
+		if engine.GroupStack then
+			for _, frame in ipairs (engine.GroupStack (bot)) do frames [#frames + 1] = frame end
+		end
+	end
+	return Paths (frames, own)
+end
+
 -- A behaviour the engine runs, answering what generator.state_chart's root does, so what
 -- was written for the chart runs on it: me is told to its actions, and the bot's start
 -- (Start) is the first moment a link under its CLuaBehaviour holds.

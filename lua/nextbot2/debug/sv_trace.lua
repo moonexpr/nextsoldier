@@ -368,15 +368,17 @@ local function SendProbe (points)
 	return follower
 end
 
--- Each selected bot's path, from where it stands: the points a probe walks.
+-- Each selected bot's paths, its locomotion's and its actions' (ENT:GetPaths), from where it
+-- stands: the points a probe walks.
 local function SelectedPaths (session)
 	local walks = {}
 	for _, ent in ipairs (LiveBots ()) do
-		local path = session:Selects (BotOf (ent)) and ent.GetPath and ent:GetPath ()
-		if path and path:IsValid () then
-			local points = { ent:GetPos () }
-			for _, segment in ipairs (path:GetAllSegments () or {}) do points [#points + 1] = segment.pos end
-			walks [#walks + 1] = points
+		if session:Selects (BotOf (ent)) then
+			for _, held in ipairs (ent:GetPaths ()) do
+				local points = { ent:GetPos () }
+				for _, segment in ipairs (held.path:GetAllSegments () or {}) do points [#points + 1] = segment.pos end
+				walks [#walks + 1] = points
+			end
 		end
 	end
 	return walks

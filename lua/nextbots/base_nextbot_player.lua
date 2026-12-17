@@ -555,6 +555,13 @@ local Travel = nextbot2.world.travel
 
 local function Queries () return Travel.Default (navmesh, nextbot2.engine, Vector) end
 
+-- Every path it follows, { path, owner }s: its kept move's, then each action's own kept as
+-- self.path, found on the engine's stacks (nextbot2.behavior.action's PathsOf).
+function BOT:GetPaths (me)
+	local moving = self.state.moving
+	return nextbot2.behavior.action.PathsOf (me, moving and moving.path)
+end
+
 -- The spec its queries are priced by, for route.
 function BOT:GetTravelSpec (me, route)
 	route = route or Move.DEFAULT_ROUTE
