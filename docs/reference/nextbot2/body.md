@@ -146,7 +146,7 @@ its interval has passed.
 | `interval:Lands (range, facing, clear)` | Whether a blow lands |
 
 `base_nextbot2` measures the three inputs:
-[`ENT:MeleeLands`](base-nextbot2.md#melee).
+[`ENT:CanMeleeLand`](base-nextbot2.md#melee).
 
 ## nextbot2.body.watching
 

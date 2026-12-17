@@ -35,7 +35,7 @@ function Locomotion:IsRunning (ply) return self.inputController.state.loco.runni
 function Locomotion:SetDesiredSpeed (ply, speed) self.inputController.state.loco.speed = speed return true end
 function Locomotion:GetDesiredSpeed (ply)
 	local inputController = self.inputController
-	return inputController.state.loco.speed or inputController:CalcDesiredSpeed (ply)
+	return inputController.state.loco.speed or inputController:GetDesiredSpeed (ply)
 end
 function Locomotion:IsAttemptingToMove (ply) return self.inputController.state.loco.goal ~= nil end
 function Locomotion:IsOnGround (ply) return ply:IsOnGround () end

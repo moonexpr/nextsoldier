@@ -1,5 +1,5 @@
 -- The soldier's aim: where its gun points and the hold its acts are chosen for (base_nextbot2's
--- BodyAim and HoldType), its state the body's aim and hand (Initialize). What it holds is
+-- OnBodyAim and GetHoldType), its state the body's aim and hand (Initialize). What it holds is
 -- sv_weapons'.
 
 local PlayerBody = nextbot2.body.player_body
@@ -24,7 +24,7 @@ local CALM_HOLDS = {
 }
 
 -- The hold type it carries its weapon in, as its acts are chosen: calm with no enemy.
-function ENT:HoldType()
+function ENT:GetHoldType()
 	local weapon = self:GetActiveWeapon()
 	local hold = IsValid(weapon) and weapon:GetHoldType() or HOLD_DEFAULT
 	if not self:HasEnemy() then hold = CALM_HOLDS[hold] or hold end
@@ -37,7 +37,7 @@ end
 -- legs by the model's aim_yaw and aim_pitch (held to their ranges); with none, straight
 -- ahead, its hand at rest. Its gun fires along it (RangeAttack). The clients turn its head to
 -- the enemy where it really is (the networked enemy).
-function ENT:BodyAim(now)
+function ENT:OnBodyAim(now)
 	local body = self.state.body
 	local enemy = self:GetEnemy()
 	local fighting = enemy ~= nil and self:CanSeeEntity(enemy)

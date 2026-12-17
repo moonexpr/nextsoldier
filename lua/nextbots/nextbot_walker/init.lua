@@ -58,7 +58,7 @@ end
 -- way there. Its measures are given the binary as it sets out (its hull is its life's).
 function BOT:FollowTo (me, goal)
 	local state, engine, profile = self.state, Player.current.Engine, self.LocomotionDefaults
-	local measures = self:BodyMeasures (me)
+	local measures = self:GetBodyMeasures (me)
 	local path = state.followPath or self:NewPath (me)
 	state.followPath, state.loco.goal = path, nil
 	engine.Body (me, measures)
@@ -68,7 +68,7 @@ function BOT:FollowTo (me, goal)
 		G.Vector (goal.x, goal.y, goal.z),
 		{
 			clearance = self:PathClearance (me),
-			annotations = self:PricedAnnotations (me),
+			annotations = self:GetPricedAnnotations (me),
 			jumpHeight = profile.MaxJumpHeight,
 			deathDropHeight = profile.DeathDropHeight,
 			fit = measures

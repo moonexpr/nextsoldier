@@ -118,9 +118,9 @@ function ENT:RangeAttack(enemy, weapon)
 	end
 	weapon:EmitSound(Weapons.Stat(stats, "sound"))
 	weapon:MuzzleFlash()
-	self:AddGesture(self:HoldAct("ACT_HL2MP_GESTURE_RANGE_ATTACK_"), true)
+	self:AddGesture(self:GetHoldAct("ACT_HL2MP_GESTURE_RANGE_ATTACK_"), true)
 	-- the last round: it reloads, the hold type's reload played
-	if magazine:Reloading(now) then self:AddGesture(self:HoldAct("ACT_HL2MP_GESTURE_RELOAD_"), true) end
+	if magazine:Reloading(now) then self:AddGesture(self:GetHoldAct("ACT_HL2MP_GESTURE_RELOAD_"), true) end
 	return true
 end
 

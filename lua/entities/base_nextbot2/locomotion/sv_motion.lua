@@ -2,7 +2,7 @@
 -- state machine (foundation's generator.state_machine) that reaches the engine
 -- only through its port, so it runs under LuaJIT against a fake:
 --   idle         nothing asked of it lately: it stands
---   climbing     a climb under way (StartClimb): moved along its curve, its
+--   climbing     a climb under way (PerformClimb): moved along its curve, its
 --                momentum stopped, until its duration is out; nothing else
 --                moves it
 --   approaching  a target approached straight on, off its path (Chase)

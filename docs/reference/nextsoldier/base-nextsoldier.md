@@ -70,7 +70,7 @@ base acts only when the hook returns `false` or `nil`.
 | `ENT:OnTakeDamage (dmg, hitgroup)` | Returns `nil` by default. What calls it was not determined |
 | `ENT:OnTraceAttack (dmg, dir, trace)` | A default hook; what calls it was not determined |
 | `ENT:OnDealtDamage (victim, dmg)` | A default hook; what calls it was not determined |
-| `ENT:CalcDesiredSpeed ()` | How fast it wants to go: its run while closing in on its enemy, else its walk. A class weighs its own state |
+| `ENT:GetDesiredSpeed ()` | How fast it wants to go: its run while closing in on its enemy, else its walk. A class weighs its own state |
 
 ## Setup and update
 
@@ -105,8 +105,8 @@ base acts only when the hook returns `false` or `nil`.
 | `ENT:LineOfFire (src, enemy, weapon)` | Whether a shot from `src` reaches the enemy before anything else; a wall or a teammate in the way holds the shot |
 | `ENT:Shoot (stats, src, enemy, weapon)` | Fires a gun's bullets along its aim, within its spread |
 | `ENT:Throw (stats, src, enemy)` | Fires a gun's projectile along its aim, leading the enemy |
-| `ENT:HoldType ()` | The hold type it carries its weapon in; calm with no enemy |
-| `ENT:BodyAim (now)` | Aims its upper body at the enemy in sight, panned as a hand pans (the host's `Marksmanship ()`); with none, straight ahead |
+| `ENT:GetHoldType ()` | The hold type it carries its weapon in; calm with no enemy |
+| `ENT:OnBodyAim (now)` | Aims its upper body at the enemy in sight, panned as a hand pans (the host's `Marksmanship ()`); with none, straight ahead |
 | `ENT:AimedFrom (src)` | Where its gun, at `src`, points |
 
 ## Notes

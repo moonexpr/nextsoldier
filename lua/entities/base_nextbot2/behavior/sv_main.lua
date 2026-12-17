@@ -2,7 +2,7 @@
 -- action_registry), which the bot adopts in place of GMod's CLuaBehaviour
 -- (nextbot2.engine.Adopt). The root is the entity's own behaviour, not a way into Lua
 -- hooks: each update it does what a NextBot does every update (its pace), and it contains
--- the class's first behaviour (ENT:InitialAction), which the engine starts before it. The
+-- the class's first behaviour (ENT:GetInitialAction), which the engine starts before it. The
 -- NEXTBOT hooks (ENT:OnInjured, OnKilled, OnContact, ...) still fire: the binary keeps
 -- CLuaBehaviour's handlers on the root.
 --
@@ -28,7 +28,7 @@ local Root = action_registry.Register("NextBot2", {})
 function Root:Update(me, interval)
 	if me:IsAlive() and not me:IsClimbing() then
 		local walk = me.LocomotionDefaults.WalkSpeed
-		local speed = me:CalcDesiredSpeed()
+		local speed = me:GetDesiredSpeed()
 		if me:IsExhausted() then speed = math.min(speed, walk) end
 		if speed > walk then me:SpendBattery("SprintCost", interval) end
 		me:Pace(speed)
@@ -42,4 +42,4 @@ function Root:ShouldRetreat(me)
 	if me:IsExhausted() then return Action.ANSWER_YES end
 end
 
-function Root:InitialContainedAction(me) return me:InitialAction() end
+function Root:InitialContainedAction(me) return me:GetInitialAction() end

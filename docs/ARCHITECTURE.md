@@ -103,7 +103,7 @@ with one mechanism: a class registered with `nextbot2.player`, made by
 | Classes | `Register(name, class)`, `IsRegistered(name)` (what a class's file asks as it loads, to find what its last load left on the class), `Get(name)`: a class reads through to its `Base`, profile tables included. `Attach` copies the class into the player's entity table, where a player's own reads find it, then runs `Initialize` | [player.lua L50-L116](../lua/nextbot2/player.lua#L50-L116) |
 | Making one | `Create(class, botName)` asks the installed services' `CreateBot`: `player.CreateNextSoldier` where the binary is bound, else `player.CreateNextBot`, as the modes did | [player.lua L121-L127](../lua/nextbot2/player.lua#L121-L127), [sh_init.lua L100-L110](../lua/nextsoldier/sh_init.lua#L100-L110) |
 | A regular player | Its team, spawns, health, model, loadout and death stay the gamemode's. The module's hooks only tell the class (`OnSpawn`, `OnInjured`, `OnKilled`, `OnRemove`) and return nothing, so the gamemode's own run as for any player | [player.lua L136-L181](../lua/nextbot2/player.lua#L136-L181) |
-| `base_nextbot2`'s interface | As `base_nextbot2` now has it: its behaviour is the action `BOT.Behavior` names in `action_registry` (`NextBotPlayer`, which sets its pace each update and contains `InitialAction`, or a class's deriving from it), the responder its class equips (`BOT:GetResponder`, none by default), a battery (`BatteryDefaults`, `IsExhausted`, `SpendBattery`, `RewardBattery`: exhausted, it walks and would rather retreat), the profile, its life, `Think`/`BodyUpdate`, `DebugStack`. Bound, its behaviour is the main tree's top; unbound, `Think` starts and updates it (`UpdateUnbound`), and `state.unbound` says why | [base_nextbot_player.lua](../lua/nextbots/base_nextbot_player.lua) |
+| `base_nextbot2`'s interface | As `base_nextbot2` now has it: its behaviour is the action `BOT.Behavior` names in `action_registry` (`NextBotPlayer`, which sets its pace each update and contains `GetInitialAction`, or a class's deriving from it), the responder its class equips (`BOT:GetResponder`, none by default), a battery (`BatteryDefaults`, `IsExhausted`, `SpendBattery`, `RewardBattery`: exhausted, it walks and would rather retreat), the profile, its life, `Think`/`BodyUpdate`, `DebugStack`. Bound, its behaviour is the main tree's top; unbound, `Think` starts and updates it (`UpdateUnbound`), and `state.unbound` says why | [base_nextbot_player.lua](../lua/nextbots/base_nextbot_player.lua) |
 | Console commands | `RunCommand(text)`: the class's `OnCommand`, then `+`/`-` keys held, a player's own (`say`, `say_team`, `kill`, `use`, `impulse`), then `concommand.Run`. `nb_command` reaches it through its root | [base_nextbot_player.lua](../lua/nextbots/base_nextbot_player.lua), [commands.lua](../lua/nextbot2/player/commands.lua) |
 | User commands | `SetUserCmd(fields)` parses a `usercmd` (refused whole when any field is not one) for the next tick. Otherwise `ComposeUserCmd` builds one from what its components were asked, at its root's pace. Held keys are added and `OnUserCmd` has the last word | [base_nextbot_player.lua](../lua/nextbots/base_nextbot_player.lua), [usercmd.lua](../lua/nextbot2/player/usercmd.lua) |
 | Actors | `engine.Actor(ply, kind, table)` gives the bot player's `IBody` or `IVision` a copy of its vtable. The component is written to a pure trait (`component::{Locomotion, Body, Vision}`, a typed method per slot, made from the same table as `actors::SLOTS`); the Lua table is one implementation of it (`LuaActor`, answering every slot by name). Each slot the actor answers gets a hook that turns the engine's arguments into a `Call` and dispatches it, under `hook::guard`; `None` (nil from Lua), a Lua error or a panic leaves the call to the component's own slot. The default actors keep what the engine asks on `state.{loco, body, vision}`, which `ComposeUserCmd` reads. `actor.body` and `actor.vision` call through the same vtables, so they reach an actor too | [component.rs L172-L283](../native/src/nb_player/component.rs#L172-L283), [actors.rs L165-L189](../native/src/nb_player/actors.rs#L165-L189), [actors_bind.rs L123-L285, L690-L750](../native/src/nb_player/actors_bind.rs#L123-L285), [actors.lua](../lua/nextbot2/player/actors.lua) |
@@ -146,7 +146,7 @@ CLuaNextBotPlayer has run on a live server. The Lua is tested over fakes
 Three constraints apply to every consumer that adopts it:
 - **Its tree goes in under the class's root.** The root is the main tree's
   top, and a second `engine.Insert` on a NextSoldier is refused ("the bot
-  already runs an action"). So the consumer's tree is its `InitialAction`, or
+  already runs an action"). So the consumer's tree is its `GetInitialAction`, or
   a root of its own deriving from `NextBotPlayer` and named in `Behavior`.
 - **One driver for the head.** `engine.Look` turns the head in `Upkeep`, while
   `ComposeUserCmd` sets the view angles from the body actor's aim. A class
@@ -188,7 +188,7 @@ state and update are its own file's.
 | [sv_jumps.lua](../lua/entities/base_nextbot2/locomotion/sv_jumps.lua) | `loco`'s jumps | Sprint jumps, ledges, gaps, vaults, hops |
 | [sv_vision.lua](../lua/entities/base_nextbot2/vision/sv_vision.lua) | `self.vision`, `attention` | What its vision asks of the world and the class, the class's hooks it tells, and its attention |
 | [sv_body.lua](../lua/entities/base_nextbot2/body/sv_body.lua) | `self.body` | What its body asks of the bot and the class, its hull from the profile, eyes and acts |
-| [cl_init.lua](../lua/entities/base_nextbot2/cl_init.lua) | client | Reads the networked look (`LookPoint`), draws the model |
+| [cl_init.lua](../lua/entities/base_nextbot2/cl_init.lua) | client | Reads the networked look (`GetLookPoint`), draws the model |
 
 **A class's profile.** Four tables of defaults: `NextBotDefaults`
 (`SpawnHealth`, `RagdollOnDeath`), `LocomotionDefaults` (`WalkSpeed` 90,
@@ -211,7 +211,7 @@ order: its body (its model and blood, its hull, and `self.body`, the
 `CLuaNextBotBody`), the model cache, `life`, `loco` (the engine's locomotion
 set once from the profile and the host), `battery`, its vision (`self.vision`,
 the `CLuaNextBotVision`) and its attention. A refusal by either component
-removes the bot. It then adopts its root (`engine.Adopt`, from `RootAction`, which names
+removes the bot. It then adopts its root (`engine.Adopt`, from `GetRootAction`, which names
 `ENT.Behavior` in `action_registry`). A refusal of it removes the bot too. Legs are not the
 base's: a class that wants them equips them after this, with `engine.InsertGroup`
 ([init.lua L73-L117](../lua/entities/base_nextbot2/init.lua#L73-L117)).
@@ -222,7 +222,7 @@ are each an object behind an interface declared once
 ([components.lua](../lua/nextbot2/components.lua), `INTERFACES`): the methods
 the bot asks of it, and nothing else. No component touches another: locomotion
 asks the bot whether it `CanSeeEntity` its enemy, the body asks it for the
-`CurrentClimb`, and attention, which is the vision's own (`Attend`, `Unattend`, its
+`GetClimb`, and attention, which is the vision's own (`Attend`, `Unattend`, its
 focus told among its events), lives beside it. Only `init.lua` and a component's own
 folder (`locomotion/`, `body/`, `vision/`) may touch its object, and only through its
 interface. The jumps keep their own state
@@ -264,11 +264,11 @@ Two tests hold this, under plain LuaJIT:
   asks it for anything outside its interface.
 
 **Its root and legs.** `NextBot2` is what the intention runs each update:
-alive and not climbing, it sets the pace (the class's `CalcDesiredSpeed`,
+alive and not climbing, it sets the pace (the class's `GetDesiredSpeed`,
 held to the walk while the battery is exhausted, with a sprint above the walk
 paid for by the second, and held down for `IMPACT_RECOVERY` (0.45 s) after a
 hard landing). It answers `ShouldRetreat` yes while exhausted, asked last so
-what the bot runs answers first, and contains the class's `InitialAction`
+what the bot runs answers first, and contains the class's `GetInitialAction`
 ([sv_main.lua L21-L46](../lua/entities/base_nextbot2/behavior/sv_main.lua#L21-L46)).
 A class with more to do each update derives from it and names it in
 `ENT.Behavior`. `BehaveStart` and `BehaveUpdate` are empty: only
@@ -319,11 +319,11 @@ rather retreat ([init.lua L145-L162](../lua/entities/base_nextbot2/init.lua#L145
   default 2 ms: the rest wait a tick) and, failing, holds its goal for
   `0.005 × distance` seconds, at most 2 s
   ([L247-L289](../lua/entities/base_nextbot2/locomotion/sv_locomotion.lua#L247-L289)).
-- *Pricing.* `PathCostSpec` is the path's cost as data: the host's hull
+- *Pricing.* `GetPathCostSpec` is the path's cost as data: the host's hull
   clearance, the mode's strategy, a link rising past its jump or falling past
   its death drop refused, a sprint jump the bot cannot make refused, the
-  class's `OnComputePath` on each link, and the bounds. A class with no
-  `OnComputePath` is priced by the engine's own search with no Lua a link
+  class's `GetLinkCost` on each link, and the bounds. A class with no
+  `GetLinkCost` is priced by the engine's own search with no Lua a link
   (`engine.ComputePath`); otherwise by `GetPathGenerator`, which is the Lua
   twin unless the class sets `NativePathCost` and the binary reads the
   engine's areas directly. The twin stays the default until the native beats
@@ -352,7 +352,7 @@ a climb:
   per laid link kept across searches; spent, it holds 0.5 s
   and recharges rather than leap short.
 - *Ledges and gaps* its path asks for, when the class sets `ClimbLedges` and
-  `OnStartClimbing` agrees: a jump along `leap`'s arc after checking the way
+  `ShouldClimb` agrees: a jump along `leap`'s arc after checking the way
   up, across and the landing, not tried again for a second after finding no
   way (`CustomClimbing`).
 - *Vaults* over what it cannot stand on (a railing), planned by tracing the
@@ -389,8 +389,8 @@ logic:
   `OnNewEnemy`, `OnEnemyChange` and `OnLastEnemy` what `Events()` says, each tick and after each
   look its intention makes (`VisionLook`).
 - *Body's host.* `BodyHost` gives the body the bot's ground, motion and activity, the climb
-  under way, the jump acts its model has, the class's `BodyAim`, `OnUpdateAnimation` and
-  `DefaultAnimation`, and a model's cache refreshed. The engine's update of the body and the
+  under way, the jump acts its model has, the class's `OnBodyAim`, `GetAnimation` and
+  `GetDefaultAnimation`, and a model's cache refreshed. The engine's update of the body and the
   entity's `BodyUpdate` both tick it, once a game time.
 - *Attention.* What its head looks at is the body's (`Attend`, `Focus`); `sv_vision.lua` keeps
   the class's attention strategy (`interval`, `urgent`, `requests`, `Notice`) and tells the
@@ -449,11 +449,11 @@ fakes, the binding compiles for win64 and the Lua parses.
 
 **Hooks a class overrides**, all with empty defaults here: `OnProfile`,
 `OnDeath`, `OnNewEnemy`, `OnEnemyChange`, `OnLastEnemy`,
-`OnSpotted`, `OnLost`, `OnUpdateAnimation`, `OnComputePath`, `OnStartClimbing`,
-`CustomClimbing`, `OnSound`; with defaults of use: `CalcDesiredSpeed`,
-`AttentionStrategy`, `Disposition`, `GetShock`, `HoldType`,
-`BodyAim`, `PlaysJump`, `NetworkedFields`, `InitialAction`,
-`RootAction`, `GetPathGenerator`, `PathCostSpec`.
+`OnSpotted`, `OnLost`, `GetAnimation`, `GetLinkCost`, `ShouldClimb`,
+`CustomClimbing`, `OnSound`; with defaults of use: `GetDesiredSpeed`,
+`GetAttentionStrategy`, `GetDisposition`, `GetShock`, `GetHoldType`,
+`OnBodyAim`, `ShouldPlayJump`, `NetworkedFields`, `GetInitialAction`,
+`GetRootAction`, `GetPathGenerator`, `GetPathCostSpec`.
 
 **Not here.** No coroutine; no `Run` or `Walk` (the root sets the speed);
 `IsPotentiallyTraversable` is answered through the path cost's clearance
@@ -1010,7 +1010,7 @@ chooses, for example the AI war while it has a field
 | Queries | `ShouldHurry`, `ShouldRetreat` wired. Any name via `engine.Query` (innermost out) ([engine.rs L1246-L1257](../native/src/engine/binding.rs#L1246-L1257)) | none exposed | the full `IContextualQuery` ([SDK NextBotContextualQueryInterface.h](https://github.com/ValveSoftware/source-sdk-2013/blob/e1f1fd42271805072f052051c26c21caa2c87b04/src/game/server/NextBot/NextBotContextualQueryInterface.h)) | `SelectMoreDangerousThreat`, `ShouldPickUp`, `ShouldHurry`, `IsHindrance` ([Booth p45](https://cdn.fastly.steamstatic.com/apps/valve/2009/ai_systems_of_l4d_mike_booth.pdf#page=45)); "Allows concurrent Behaviors to coordinate" ([Booth p44](https://cdn.fastly.steamstatic.com/apps/valve/2009/ai_systems_of_l4d_mike_booth.pdf#page=44)) |
 | Parallel trees | yes: NextLegs beside the main tree, L4D2-style, with events forwarded ([JM … L182-L200](https://github.com/moonexpr/jaycemod/blob/e68ff5fd8128463b0f61543972d2b1dd021bb76e/docs/nextsoldier-engine-behaviors.md#L182-L200)) | no | no (one `Behavior` per intention) | **yes**, its origin: "Two concurrent Behavior systems: Main and Legs … Legs: Slaved to Main, responsible for staying near team" ([Booth p50](https://cdn.fastly.steamstatic.com/apps/valve/2009/ai_systems_of_l4d_mike_booth.pdf#page=50)); the legs a stack of Behaviors (§5.2) |
 | Locomotion | GMod's `NextBotGroundLocomotion` (`self.loco`) for NPCs. Bot players get keys from `player_body` through `StartCommand`, because GMod has no `PlayerLocomotion` ([JM … L93-L97](https://github.com/moonexpr/jaycemod/blob/e68ff5fd8128463b0f61543972d2b1dd021bb76e/docs/nextsoldier-engine-behaviors.md#L93-L97)). Ladders, ledges, vaults and rappels are scripted motions | `NextBotGroundLocomotion` (`self.loco`), which has ladder climbing in the SDK ([NextBotGroundLocomotion.h L57-L60](https://github.com/ValveSoftware/source-sdk-2013/blob/e1f1fd42271805072f052051c26c21caa2c87b04/src/game/server/NextBot/NextBotGroundLocomotion.h#L57-L60)); NextSoldier climbs ladders itself rather than leave them to it ([ladder.lua L1-L5](../lua/nextbot2/locomotion/ladder.lua#L1-L5)) | `CTFBotLocomotion` on `PlayerLocomotion`, driven by player input ([SDK NextBotPlayerLocomotion.h](https://github.com/ValveSoftware/source-sdk-2013/blob/e1f1fd42271805072f052051c26c21caa2c87b04/src/game/server/NextBot/Player/NextBotPlayerLocomotion.h)) | "Reactive Path Following" for all actors: a look-ahead point and local obstacle avoidance; algorithmic climbing by a series of hull traces, picking from dozens of motion-captured climbs ([Booth p14, p28, p29, p36](https://cdn.fastly.steamstatic.com/apps/valve/2009/ai_systems_of_l4d_mike_booth.pdf#page=14)) |
-| Path search | engine A* (`PathFollower:Compute`), synchronous, priced natively by a spec (`engine.ComputePath`), the hull's clearance measured and kept in the binary; a class with its own `OnComputePath` has a **Lua cost callback per expanded edge** | the same API; the cost callback is optional ([Wiki](https://wiki.facepunch.com/gmod/PathFollower:Compute)) | the same `NavAreaBuildPath`, synchronous, with a **C++** `CTFBotPathCost` ([SDK tf_bot.h L905](https://github.com/ValveSoftware/source-sdk-2013/blob/e1f1fd42271805072f052051c26c21caa2c87b04/src/game/server/tf/bot/tf_bot.h#L905)); path stored inline, at most 256 segments ([NextBotPath.h L591-L592](https://github.com/ValveSoftware/source-sdk-2013/blob/e1f1fd42271805072f052051c26c21caa2c87b04/src/game/server/NextBot/Path/NextBotPath.h#L591-L592)) | A* through the nav mesh; no path optimization, since it has a "Nontrivial CPU cost at path build time" and "Paths are recomputed often" ([Booth p12, p13](https://cdn.fastly.steamstatic.com/apps/valve/2009/ai_systems_of_l4d_mike_booth.pdf#page=12)) |
+| Path search | engine A* (`PathFollower:Compute`), synchronous, priced natively by a spec (`engine.ComputePath`), the hull's clearance measured and kept in the binary; a class with its own `GetLinkCost` has a **Lua cost callback per expanded edge** | the same API; the cost callback is optional ([Wiki](https://wiki.facepunch.com/gmod/PathFollower:Compute)) | the same `NavAreaBuildPath`, synchronous, with a **C++** `CTFBotPathCost` ([SDK tf_bot.h L905](https://github.com/ValveSoftware/source-sdk-2013/blob/e1f1fd42271805072f052051c26c21caa2c87b04/src/game/server/tf/bot/tf_bot.h#L905)); path stored inline, at most 256 segments ([NextBotPath.h L591-L592](https://github.com/ValveSoftware/source-sdk-2013/blob/e1f1fd42271805072f052051c26c21caa2c87b04/src/game/server/NextBot/Path/NextBotPath.h#L591-L592)) | A* through the nav mesh; no path optimization, since it has a "Nontrivial CPU cost at path build time" and "Paths are recomputed often" ([Booth p12, p13](https://cdn.fastly.steamstatic.com/apps/valve/2009/ai_systems_of_l4d_mike_booth.pdf#page=12)) |
 | Repath policy | three modes (chase 32 u or a third of the distance / 0.5 s, follow 64 u / 2 s, precise 8 u / never), each bot's age limit scaled 1 to 1.25; a chase's minimum interval of 0.5 s, a failure back-off of `0.005 × distance` (at most 2 s), a path retuned when only the mode changes (PERFORMANCE §1.3) | whatever the script does | `ChasePath`: 0.5 s minimum, tolerance `0.33 × distance`, failure back-off `0.005 × range` ([SDK NextBotChasePath.h L115-L250](https://github.com/ValveSoftware/source-sdk-2013/blob/e1f1fd42271805072f052051c26c21caa2c87b04/src/game/server/NextBot/Path/NextBotChasePath.h#L115-L250)) | "(Re)pathing is cheap" under reactive following, at the price that it "Can avoid off path too much, requiring repath" ([Booth p14](https://cdn.fastly.steamstatic.com/apps/valve/2009/ai_systems_of_l4d_mike_booth.pdf#page=14)); its intervals are not public |
 | Group movement | boids separation in Rust (`GroupPush`), squad orders and rooms in NextLegs ([locomotion.rs](../native/src/nb_locomotion/group.rs#L13-L41)) | — | squads and formation waits in the tactical monitor ([SDK … L364](https://github.com/ValveSoftware/source-sdk-2013/blob/e1f1fd42271805072f052051c26c21caa2c87b04/src/game/server/tf/bot/behavior/tf_bot_tactical_monitor.cpp#L364)) | local avoidance "Superposes well with mob flocking behavior" ([Booth p14](https://cdn.fastly.steamstatic.com/apps/valve/2009/ai_systems_of_l4d_mike_booth.pdf#page=14)); the survivors' Legs keep them near the team ([Booth p50](https://cdn.fastly.steamstatic.com/apps/valve/2009/ai_systems_of_l4d_mike_booth.pdf#page=50)); a survivor far out of place "is teleported near the team when no human is looking at it" ([Booth p49](https://cdn.fastly.steamstatic.com/apps/valve/2009/ai_systems_of_l4d_mike_booth.pdf#page=49)) |
 | Vision | Lua, every 0.2 s, over all combatants with up to 2 traces each. Recognition 0.1 s, memory 30 s ([sv_vision.lua L53-L66](../lua/entities/base_nextbot2/vision/sv_vision.lua#L53-L66)) | no Lua object. Four `NextBot` methods (`IsAbleToSee`, `Get`/`SetFOV`, `Get`/`SetMaxVisionRange`) and two hooks (`OnEntitySight`, `OnEntitySightLost`); the first vision call creates the vision interface, which the wiki warns is a significant performance hit (§5.1) | `IVision::Update` every `0.5 × MinRecognizeTime`; `CTFBotVision` rescans every 0.9 to 1.1 s and refreshes its NPC list every 3 to 4 s ([SDK NextBotVisionInterface.cpp L547-L561](https://github.com/ValveSoftware/source-sdk-2013/blob/e1f1fd42271805072f052051c26c21caa2c87b04/src/game/server/NextBot/NextBotVisionInterface.cpp#L547-L561), [tf_bot_vision.cpp L26-L31, L104-L108](https://github.com/ValveSoftware/source-sdk-2013/blob/e1f1fd42271805072f052051c26c21caa2c87b04/src/game/server/tf/bot/tf_bot_vision.cpp#L26-L31)) | the Vision component "Maintains recognized set of entities" ([Booth p38](https://cdn.fastly.steamstatic.com/apps/valve/2009/ai_systems_of_l4d_mike_booth.pdf#page=38)); the nav mesh answers "Is area X potentially visible by area Y?" ([Booth p57](https://cdn.fastly.steamstatic.com/apps/valve/2009/ai_systems_of_l4d_mike_booth.pdf#page=57)), which the Director uses for the areas any survivor might see ([Booth p60](https://cdn.fastly.steamstatic.com/apps/valve/2009/ai_systems_of_l4d_mike_booth.pdf#page=60)) |
@@ -1121,7 +1121,7 @@ NextSoldier fills these gaps in Lua:
 - **Traversability and gaps.** It answers these through the hull's clearance
   (`engine.HullClearance`) in the path cost, not through `IsPotentiallyTraversable`
   ([sv_locomotion.lua L486-L508](../lua/entities/base_nextbot2/locomotion/sv_locomotion.lua#L486-L508)).
-- **Run and walk.** It sets the speed itself each update (`CalcDesiredSpeed`,
+- **Run and walk.** It sets the speed itself each update (`GetDesiredSpeed`,
   with the slowdown after a hard landing) rather than calling `Run` / `Walk`
   ([sv_main.lua L26-L38](../lua/entities/base_nextbot2/behavior/sv_main.lua#L26-L38)).
 - **Bot players** get no `CLuaLocomotion` at all, because GMod has no

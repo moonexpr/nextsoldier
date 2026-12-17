@@ -12,7 +12,7 @@ function ENT:Draw()
 	self:SmoothRender()
 	self:RefreshCache()
 	local net = self.state.net
-	local hint = self:LookPoint()
+	local hint = self:GetLookPoint()
 	local fighting = net.fighting
 	local urgent = fighting or (hint ~= nil and net.urgent)
 	local enemy = fighting and net.enemy or NULL

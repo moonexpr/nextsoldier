@@ -9,7 +9,7 @@
 --   its behaviour the engine's Behavior that engine.CreateBotPlayer gave its intention holds
 --                 its root at its top: the action BOT.Behavior names in action_registry
 --                 (NextBotPlayer, here, or a class's deriving from it), which sets its pace each
---                 update and contains InitialAction, as base_nextbot2's root does; the
+--                 update and contains GetInitialAction, as base_nextbot2's root does; the
 --                 responder its class equips (GetResponder) beside it, or none
 --   its battery   its fatigue and the budget of its costly work (BatteryDefaults), as
 --                 base_nextbot2's
@@ -53,7 +53,7 @@ local KINDS = { "locomotion", "body", "vision" }
 BOT.NextBotDefaults = {}
 BOT.LocomotionDefaults =
 {
-	-- its paces: CalcDesiredSpeed chooses between them
+	-- its paces: GetDesiredSpeed chooses between them
 	WalkSpeed = 200,
 	RunSpeed = 400,
 	-- what a path is planned by
@@ -119,7 +119,7 @@ function Root:Update (me, interval)
 	local inputController = InputController (me)
 	if inputController:IsAlive (me) then
 		local walk = inputController.LocomotionDefaults.WalkSpeed
-		local speed = inputController:CalcDesiredSpeed (me)
+		local speed = inputController:GetDesiredSpeed (me)
 		if inputController:IsExhausted (me) then speed = math_min (speed, walk) end
 		if speed > walk then inputController:SpendBattery (me, "SprintCost", interval) end
 		inputController.state.loco.pace = speed
@@ -133,7 +133,7 @@ function Root:ShouldRetreat (me)
 	if InputController (me):IsExhausted (me) then return Action.ANSWER_YES end
 end
 
-function Root:InitialContainedAction (me) return InputController (me):InitialAction (me) end
+function Root:InitialContainedAction (me) return InputController (me):GetInitialAction (me) end
 
 -- nb_command: the command is one it runs.
 function Root:OnCommandString (me, command)
@@ -169,7 +169,7 @@ function BOT:Initialize (me)
 	self.state = { actors = {} }
 	self:Reset (me)
 	self:ActorComponents (me, engine)
-	local root = self:RootAction (me)
+	local root = self:GetRootAction (me)
 	if root then engine.Insert (me, root, me) end
 	local responder = self:GetResponder (me)
 	if responder then engine.InsertGroup (me, responder, me) end
@@ -206,7 +206,7 @@ function BOT:ActorOf (me, kind) return self.state.actors.of [kind] end
 -- Its behaviour (BOT.Behavior), one per bot: a class whose root takes more than its name
 -- returns its own, and one whose mode inserts each life's tree itself (engine.End, then
 -- engine.Insert: the AI war's soldiers) returns none, so none is in the way.
-function BOT:RootAction (me) return Registry.New (self.Behavior) end
+function BOT:GetRootAction (me) return Registry.New (self.Behavior) end
 
 -- The responder it equips, or none: an optional second tree beside its behaviour, which its
 -- intention runs after it and tells the engine's events after it (legs, as L4D2's survivors
@@ -215,7 +215,7 @@ function BOT:RootAction (me) return Registry.New (self.Behavior) end
 function BOT:GetResponder (me) end
 
 -- Its first behaviour, an engine action contained under its root; none by default.
-function BOT:InitialAction (me) end
+function BOT:GetInitialAction (me) end
 
 -- Begins again (TF2's INextBot::Reset): a new life, what its components mean to do and its
 -- input afresh.
@@ -239,7 +239,7 @@ end
 
 -- Its battery, and whether it is spent and not yet recovered: then it walks and would rather
 -- retreat (its root's ShouldRetreat).
-function BOT:Battery (me) return self.state.battery end
+function BOT:GetBattery (me) return self.state.battery end
 function BOT:IsExhausted (me) return self.state.battery:Exhausted (Player.current.Now ()) end
 
 -- An action's cost drawn from its battery: a BatteryDefaults name (SprintCost) or an amount,
@@ -295,7 +295,7 @@ function BOT:Think (me) end
 function BOT:BodyUpdate (me) end
 
 -- How fast it wants to go now: its run, or its walk while it walks.
-function BOT:CalcDesiredSpeed (me)
+function BOT:GetDesiredSpeed (me)
 	local defaults = self.LocomotionDefaults
 	return self.state.loco.running and defaults.RunSpeed or defaults.WalkSpeed
 end
@@ -351,7 +351,7 @@ function BOT:SetUserCmd (me, fields) self.state.input.given = Usercmd.New (field
 
 -- Where it looks this tick: what it aims at (unexpired), else the way its body was turned.
 -- A point, and whether to look level.
-function BOT:LookTarget (me, now)
+function BOT:GetLookTarget (me, now)
 	local body = self.state.body
 	local aim = body.aim
 	if aim and now > aim.expires then
@@ -383,7 +383,7 @@ function BOT:ComposeUserCmd (me)
 			loco.goal = nil
 		end
 	end
-	local look, level = self:LookTarget (me, now)
+	local look, level = self:GetLookTarget (me, now)
 	if look then
 		fields.pitch, fields.yaw = Usercmd.AnglesTo (me:EyePos (), look)
 		if level then fields.pitch = 0 end
@@ -393,7 +393,7 @@ function BOT:ComposeUserCmd (me)
 	body.onTarget = look ~= nil and not level
 	if moveYaw then
 		local eyeYaw = fields.yaw or me:EyeAngles ().y
-		fields.forward, fields.side = Usercmd.Steer (eyeYaw, moveYaw, loco.speed or loco.pace or self:CalcDesiredSpeed (me))
+		fields.forward, fields.side = Usercmd.Steer (eyeYaw, moveYaw, loco.speed or loco.pace or self:GetDesiredSpeed (me))
 	end
 	local buttons = 0
 	if loco.jump then
@@ -425,7 +425,7 @@ end
 
 -- Its annotations as its path's cost reads them (info_annotator's closed areas and factors for
 -- its class, its team, a player), or nil where none prices.
-function BOT:PricedAnnotations (me)
+function BOT:GetPricedAnnotations (me)
 	local Annotator = nextbot2.world.Annotator
 	return Annotator and Annotator ():BriefPathCost (me) or nil
 end
@@ -434,7 +434,7 @@ end
 -- read from the player and its profile: the step its movement takes, the jump and the drop its
 -- paths are planned by, its hulls standing and crouched, what stops a player. Given the binary
 -- once a life (its hull is the gamemode's to set as it spawns), never asked for.
-function BOT:BodyMeasures (me)
+function BOT:GetBodyMeasures (me)
 	local profile = self.LocomotionDefaults
 	local mins, maxs = me:GetHull ()
 	local _, duckMaxs = me:GetHullDuck ()
@@ -458,7 +458,7 @@ end
 -- whether it found the goal, or nil where the tick's budget is spent, to ask again next tick. A
 -- search a debugger watches (DebugPathWatch, on it or on the player) is reported as OnPathComputed.
 function BOT:ComputePath (me, path, goal, spec)
-	spec.annotations = self:PricedAnnotations (me)
+	spec.annotations = self:GetPricedAnnotations (me)
 	local watch = self.DebugPathWatch or me.DebugPathWatch
 	local began = watch and SysTime ()
 	local found = Path.ComputeBudgeted (path, me, goal, spec)
@@ -530,8 +530,8 @@ function BOT:OnEnemyChange (me, old, new) end
 function BOT:OnLastEnemy (me, enemy) end
 function BOT:OnSpotted (me, ent) end
 function BOT:OnLost (me, ent) end
-function BOT:OnComputePath (me, from, to, ladder) return nil end
-function BOT:OnUpdateAnimation (me) return nil end
+function BOT:GetLinkCost (me, from, to, ladder) return nil end
+function BOT:GetAnimation (me) return nil end
 function BOT:OnDeath (me, dmg) end
 -- After the game has done it (PlayerHurt, PlayerDeath), where OnInjured (EntityTakeDamage) and
 -- OnKilled (DoPlayerDeath) come before: hurt, only by damage the game let through; dead, among the

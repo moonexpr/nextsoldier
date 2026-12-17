@@ -38,7 +38,7 @@ gets its own copy of every table (`self.LocomotionDefaults`), which only it chan
 | Name | Defaults | |
 |---|---|---|
 | `BOT.NextBotDefaults` | `{}` | Empty for a player: its health is the gamemode's to set as it spawns |
-| `BOT.LocomotionDefaults` | `WalkSpeed = 200`, `RunSpeed = 400`, `StepHeight = 18`, `MaxJumpHeight = 58`, `DeathDropHeight = 200` | Its two paces (`CalcDesiredSpeed` chooses between them) and what a path is planned by |
+| `BOT.LocomotionDefaults` | `WalkSpeed = 200`, `RunSpeed = 400`, `StepHeight = 18`, `MaxJumpHeight = 58`, `DeathDropHeight = 200` | Its two paces (`GetDesiredSpeed` chooses between them) and what a path is planned by |
 | `BOT.BodyDefaults` | `HullWidth = 32`, `HullHeight = 72`, `CrouchHullHeight = 36` | Its hull, standing and crouched |
 | `BOT.VisionDefaults` | `FieldOfView = 90`, `MaxVisionRange = 2000`, `MinRecognizeTime = 0.2` | What its vision component answers the engine |
 | `BOT.BatteryDefaults` | `Capacity = 100`, `Recharge = 8`, `Empty = 5`, `Recovered = 50`, `SprintCost = 10`, `ManeuverReward = 12`, `AmbushReward = 25` | Its [battery](behavior.md#nextbot2behaviorbattery): capacity, recharge a second, the charge it is spent at and the one it recovers at, what a second of sprint costs, and what clever play gives back |
@@ -68,9 +68,9 @@ end
 | `BOT.ROOT` | the `"NextBotPlayer"` class | The root action class itself, for a class that wants to call its hooks through |
 
 The root action `"NextBotPlayer"` does three things: each update it sets the bot's pace
-(`CalcDesiredSpeed`, held to its walk while its battery is exhausted, a sprint drawing
+(`GetDesiredSpeed`, held to its walk while its battery is exhausted, a sprint drawing
 `SprintCost` a second); it answers the `ShouldRetreat` query with yes while exhausted; and
-it contains whatever `InitialAction` returns. It also passes the engine's `nb_command` text
+it contains whatever `GetInitialAction` returns. It also passes the engine's `nb_command` text
 to `RunCommand` and its stuck event to `OnStuck`.
 
 To do more each update, register an action deriving from it and name it:
@@ -88,16 +88,16 @@ end
 BOT.Behavior = "GuardRoot"
 ```
 
-### `BOT:InitialAction (me)`
+### `BOT:GetInitialAction (me)`
 
 A hook. **Returns** the first action the bot runs, contained under its root, or `nil` for
 none (the default).
 
 ```lua
-function BOT:InitialAction (me) return Action ("GuardPatrol"):New () end
+function BOT:GetInitialAction (me) return Action ("GuardPatrol"):New () end
 ```
 
-### `BOT:RootAction (me)`
+### `BOT:GetRootAction (me)`
 
 **Returns** a new instance of the bot's root action (`action_registry.New (self.Behavior)`).
 Override it when the root takes more than a name to make, or return `nil` when the
@@ -110,13 +110,13 @@ action of an optional second tree that runs beside the main one, after it, each 
 hears the engine's events after it (legs, as Left 4 Dead 2's survivors have). `Initialize`
 gives it to the engine with [`engine.InsertGroup`](engine.md).
 
-### `BOT:CalcDesiredSpeed (me)`
+### `BOT:GetDesiredSpeed (me)`
 
 **Returns** how fast the bot wants to go now, in units a second. The default is `RunSpeed`
 while `self.state.loco.running` is true (it is from each spawn), else `WalkSpeed`.
 
 ```lua
-function BOT:CalcDesiredSpeed (me)
+function BOT:GetDesiredSpeed (me)
 	local profile = self.LocomotionDefaults
 	return me:Health () < 30 and profile.RunSpeed or profile.WalkSpeed
 end
@@ -178,7 +178,7 @@ full battery made from `BatteryDefaults`. Called by `Initialize` and by `OnSpawn
 
 | Name | |
 |---|---|
-| `BOT:Battery (me)` | **Returns** its battery ([nextbot2.behavior.battery](behavior.md#nextbot2behaviorbattery)) |
+| `BOT:GetBattery (me)` | **Returns** its battery ([nextbot2.behavior.battery](behavior.md#nextbot2behaviorbattery)) |
 | `BOT:IsExhausted (me)` | **Returns** whether its battery is spent and not yet recovered. While it is, the root holds the bot to its walk and answers `ShouldRetreat` with yes |
 | `BOT:SpendBattery (me, cost, scale)` | Draws a cost from its battery: `cost` is a `BatteryDefaults` name (`"SprintCost"`) or an amount, multiplied by `scale` (default 1). **Returns** what it spent |
 | `BOT:RewardBattery (me, reward)` | Gives charge back: `reward` is a `BatteryDefaults` name (`"ManeuverReward"`) or an amount |
@@ -273,7 +273,7 @@ function BOT:OnUserCmd (me, command)
 end
 ```
 
-### `BOT:LookTarget (me, now)`
+### `BOT:GetLookTarget (me, now)`
 
 **Returns** the point the bot looks at this tick and whether to look level, or `nil`: what
 its body aims at while that has not expired, else the way its body was last turned.
@@ -298,9 +298,9 @@ called *actors* ([nextbot2.player.actors](player-actors.md)).
 | Name | |
 |---|---|
 | `BOT:ComputePath (me, path, goal, spec)` | Computes `path` (a `PathFollower`) to `goal` with the engine's search, priced by `spec`, under the budget every bot's searches share in a tick (`Path.ComputeBudgeted`). **Returns** whether it found the goal, or `nil` when the tick's budget is spent (ask again next tick). A search being watched by the debug layer is reported through the `OnPathComputed` hook |
-| `BOT:BodyMeasures (me)` | **Returns** what the engine is told of the bot's legs and hull: `stepHeight`, `maxJumpHeight`, `deathDropHeight`, `hullWidth`, `standHeight`, `crouchHeight`, `solidMask`, `climbs`, `jumpsGaps`, read from the player and its profile. Given to `nextbot2.engine.Body` |
-| `BOT:PricedAnnotations (me)` | **Returns** the map's path annotations that apply to this bot, as a path's cost reads them, or `nil` where there are none |
-| `BOT:OnComputePath (me, from, to, ladder)` | A hook kept for parity with `base_nextbot2`; returns `nil` by default. Whether anything calls it for a bot player was not determined from the source |
+| `BOT:GetBodyMeasures (me)` | **Returns** what the engine is told of the bot's legs and hull: `stepHeight`, `maxJumpHeight`, `deathDropHeight`, `hullWidth`, `standHeight`, `crouchHeight`, `solidMask`, `climbs`, `jumpsGaps`, read from the player and its profile. Given to `nextbot2.engine.Body` |
+| `BOT:GetPricedAnnotations (me)` | **Returns** the map's path annotations that apply to this bot, as a path's cost reads them, or `nil` where there are none |
+| `BOT:GetLinkCost (me, from, to, ladder)` | A hook kept for parity with `base_nextbot2`; returns `nil` by default. Whether anything calls it for a bot player was not determined from the source |
 
 See [nextbot2.locomotion](locomotion.md#walking-a-bot-player-with-the-engines-follower)
 for how a bot player is walked along a path.
@@ -318,7 +318,7 @@ there for a class, or the code driving its vision, to call.
 | `BOT:OnLastEnemy (me, enemy)` | It lost its last enemy |
 | `BOT:OnSpotted (me, ent)` | It caught sight of `ent` |
 | `BOT:OnLost (me, ent)` | It lost sight of `ent` |
-| `BOT:OnUpdateAnimation (me)` | Returns `nil` by default |
+| `BOT:GetAnimation (me)` | Returns `nil` by default |
 | `BOT:IsIgnoring (me, ent)` | Whether its vision pays `ent` no heed. `nil` leaves it to the component |
 
 ## Debugging

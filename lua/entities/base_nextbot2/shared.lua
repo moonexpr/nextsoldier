@@ -26,7 +26,7 @@
 -- a path is priced by, and what it collides with.
 --
 -- A class sets ENT.Base = "base_nextbot2", the profile values it changes (the *Defaults
--- tables below), its first behaviour (InitialAction: an engine action, contained under its
+-- tables below), its first behaviour (GetInitialAction: an engine action, contained under its
 -- root) and the hooks it wants. base_nextsoldier is the soldier on it.
 
 ENT.Base = "base_entity"
@@ -44,7 +44,7 @@ ENT.NextBotDefaults = {
 	RagdollOnDeath = true,
 }
 ENT.LocomotionDefaults = {
-	-- its paces: CalcDesiredSpeed chooses between them
+	-- its paces: GetDesiredSpeed chooses between them
 	WalkSpeed = 90,
 	RunSpeed = 220,
 	-- it climbs what its path prices as a climb, and what stands across its way no higher
@@ -197,7 +197,7 @@ function ENT:SetupCache()
 		-- its eyes attachment, or nil for a model without one
 		eyes = eyes and eyes > 0 and eyes or nil,
 		aimYaw = AimYawRange(self),
-		-- the act it plays for each hold and jump phase, or false for none (JumpAct), found
+		-- the act it plays for each hold and jump phase, or false for none (GetJumpAct), found
 		-- as each is first asked for
 		jumpActs = {},
 	}

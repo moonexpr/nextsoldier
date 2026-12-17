@@ -1,6 +1,6 @@
 -- Locomotion's jumps: onto a ledge, across a gap, over a rail and a plain
 -- hop, on its path's asking or on a command (Hop). Each is a climb
--- (sv_locomotion, asked through the bot: StartClimb, Repath, CanClimb); the
+-- (sv_locomotion, asked through the bot: PerformClimb, Repath, CanClimb); the
 -- retry, the hop asked for and the sprint verdicts are self.state.jumps
 -- (Jumps.New, a life's).
 
@@ -99,7 +99,7 @@ local function Sprint(bot, from, to, flight, gravity)
 	bot:SpendBattery("SprintJumpCost")
 	bot:FaceTowards(V(to))
 	local arc = Leap.SprintPath(from, to, flight, gravity)
-	bot:StartClimb({
+	bot:PerformClimb({
 		duration = flight.duration,
 		at = function(t) return V(arc:At(t)) end,
 		jumps = true,
@@ -180,7 +180,7 @@ end
 -- it lands.
 local function Move(bot, duration, at, toward)
 	bot:FaceTowards(toward)
-	bot:StartClimb({
+	bot:PerformClimb({
 		duration = duration,
 		at = at,
 		jumps = true,
@@ -189,7 +189,7 @@ local function Move(bot, duration, at, toward)
 end
 
 -- A jump its path's next goal asks for, when the class jumps ledges (ClimbLedges),
--- asks to (OnStartClimbing) and begins one (CustomClimbing): up a ledge, or over a
+-- asks to (ShouldClimb) and begins one (CustomClimbing): up a ledge, or over a
 -- gap to the goal after, as the engine's follower jumps it (JumpOverGaps). Whether
 -- it did.
 function ENT:ClimbPathGoal(path)
@@ -203,7 +203,7 @@ function ENT:ClimbPathGoal(path)
 	if not after then return false end
 	local onto = Leap.Landing(after, pos, goal.type == CLIMB_UP)
 	local height = onto.z - pos.z
-	if height > locomotion.ClimbLedgesMaxHeight or not self:OnStartClimbing(onto, height, false) then return false end
+	if height > locomotion.ClimbLedgesMaxHeight or not self:ShouldClimb(onto, height, false) then return false end
 	self:CustomClimbing(onto)
 	return self:IsClimbing()
 end
@@ -253,7 +253,7 @@ end
 
 -- The tops its path goes round (its path cost's spec.passBeside): the mesh's, less those it
 -- found no way round; nil when its class goes round none (PassBeside).
-function ENT:BesideTops()
+function ENT:GetBesideTops()
 	if not self.LocomotionDefaults.PassBeside then return nil end
 	local jumps = self.state.jumps
 	local all = MeshTops(Radius(self), self.loco:GetJumpHeight())
@@ -288,8 +288,8 @@ local function TopBeyond(segments, climb)
 end
 
 -- Whether the area is a top it goes round.
-function ENT:GoesRound(area)
-	local tops = self:BesideTops()
+function ENT:IsBesideTop(area)
+	local tops = self:GetBesideTops()
 	return tops ~= nil and IsValid(area) and tops[area:GetID()] ~= nil
 end
 
@@ -305,7 +305,7 @@ function ENT:PassBesidePathGoal(path)
 	local pos = self:GetPos()
 	if (pos - goal.pos):Length2D() > CLIMB_REACH then return false end
 	local top, beyond = TopBeyond(path:GetAllSegments() or {}, goal)
-	if not (top and self:GoesRound(top) and beyond) then return false end
+	if not (top and self:IsBesideTop(top) and beyond) then return false end
 	local center = top:GetCenter()
 	local land = beyond:GetClosestPointOnArea(center)
 	local hull, swept = InsetHull(self), self.DebugTraced and {} or nil
@@ -332,7 +332,7 @@ function ENT:PassBesidePathGoal(path)
 	local length = line:Length()
 	self:DebugStep("locomotion", "beside", "round a top")
 	self:FaceTowards(V(route[2]))
-	self:StartClimb({
+	self:PerformClimb({
 		duration = length / self.LocomotionDefaults.WalkSpeed,
 		at = function(t) return V(line:PointAt(t * length)) end,
 		jumps = false,
@@ -343,7 +343,7 @@ end
 
 -- A ledge it jumps: CustomClimbing; not again for LEAP_RETRY after a jump
 -- with no way up.
-function ENT:OnStartClimbing(ledge, height, down)
+function ENT:ShouldClimb(ledge, height, down)
 	return isvector(ledge) and not down and self:CanClimb() and not self.state.jumps.cooldowns:Active(LEAP)
 end
 
@@ -550,10 +550,13 @@ function ENT:Hop(p)
 end
 
 -- A plain hop the way dir points: up as high as it climbs, HOP_SPEED across.
-function ENT:HopPlain(dir)
+-- True, or false and why where dir points no way.
+function ENT:PerformHop(dir)
+	if dir:LengthSqr() < 1e-6 then return false, "no direction to hop in" end
 	local up = math.sqrt(2 * self.loco:GetGravity() * self.LocomotionDefaults.ClimbLedgesMaxHeight)
 	self.loco:Jump()
 	self.loco:SetVelocity(dir * HOP_SPEED + Vector(0, 0, up))
+	return true
 end
 
 -- The hop asked for (Hop), run at its next step: what became of it, or nil for
@@ -564,7 +567,7 @@ function ENT:TakeHop()
 	if not plan then return nil end
 	jumps.hop = nil
 	if plan.dir then
-		self:HopPlain(plan.dir)
+		self:PerformHop(plan.dir)
 		self:DebugStep("locomotion", "hop")
 		return "hopped"
 	end

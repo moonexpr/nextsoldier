@@ -14,7 +14,7 @@ end
 
 -- Where its attention's focus is (sv_vision), or nil: an entity's eyes as they are now on this
 -- client, else the point the server last saw.
-function ENT:LookPoint()
+function ENT:GetLookPoint()
 	local net = self.state.net
 	if not net.looking then return nil end
 	local look = net.look

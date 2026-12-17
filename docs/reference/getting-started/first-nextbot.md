@@ -75,7 +75,7 @@ function Wander:Update (me, interval)
 end
 
 -- The first action the bot runs, under its root.
-function ENT:InitialAction () return Wander:New () end
+function ENT:GetInitialAction () return Wander:New () end
 ```
 
 Spawn it from the spawn menu, or with `ents.Create ("npc_wanderer")` followed by `Spawn ()`.
@@ -92,7 +92,7 @@ covers every hook and result.
 
 **The root.** You did not write the top of the behaviour. `base_nextbot2` puts a root action
 named `"NextBot2"` there, which sets the bot's pace each update and contains whatever
-`ENT:InitialAction ()` returns. To do more at the root, register an action deriving from
+`ENT:GetInitialAction ()` returns. To do more at the root, register an action deriving from
 `"NextBot2"` and name it in `ENT.Behavior`
 ([base_nextbot2](../nextbot2/base-nextbot2.md#behaviour)).
 
@@ -142,7 +142,7 @@ info, before the damage is taken.
 The root asks the class how fast it wants to go each update. The default is its walk:
 
 ```lua
-function ENT:CalcDesiredSpeed ()
+function ENT:GetDesiredSpeed ()
 	local profile = self.LocomotionDefaults
 	return self:HasEnemy () and profile.RunSpeed or profile.WalkSpeed
 end

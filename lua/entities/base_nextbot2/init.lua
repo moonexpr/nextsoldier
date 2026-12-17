@@ -156,7 +156,7 @@ function ENT:Initialize()
 	-- an NPC to the map: a trigger flagged for NPCs (a spawn door's) sees it only so
 	self:AddFlags(FL_NPC)
 	self.state = {}
-	-- whether a player could see it, and when that is asked again (BodyShown)
+	-- whether a player could see it, and when that is asked again (IsBodyShown)
 	self.state.shown = { seen = false, next = 0 }
 	self:SetupNWProps()
 	local state = self.state
@@ -188,7 +188,7 @@ function ENT:Initialize()
 	if not parts:Kept(Components.BEHAVIOR) then return end
 	-- its behaviour, in CLuaBehaviour's place: CLuaNextBot::Spawn resets the intention before
 	-- it calls this, so the root holds for the bot's life
-	local adopted, why = pcall(engine.Adopt, self, self:RootAction(), self)
+	local adopted, why = pcall(engine.Adopt, self, self:GetRootAction(), self)
 	if not adopted then
 		Refuse(self, "its behaviour was refused: " .. tostring(why))
 		return
@@ -198,11 +198,11 @@ end
 
 -- Its behaviour (ENT.Behavior), one per bot: a class whose root takes more than its name
 -- returns its own.
-function ENT:RootAction() return action_registry.New(self.Behavior) end
+function ENT:GetRootAction() return action_registry.New(self.Behavior) end
 
 -- Its first behaviour, an engine action contained under its root, started by the engine
 -- before the root; none by default.
-function ENT:InitialAction() end
+function ENT:GetInitialAction() end
 
 -- The components its class cannot run without (nextbot2.components' names), its spawn
 -- refused where its class turned one off: none of the base's own. A class that needs one
@@ -228,7 +228,7 @@ end
 -- Its battery (nextbot2.behavior.battery), and whether it is spent and not yet recovered:
 -- then it walks, looks at its slowest, would rather retreat (its root's ShouldRetreat), and a
 -- class backs off (base_nextsoldier's intention).
-function ENT:Battery() return self.state.battery end
+function ENT:GetBattery() return self.state.battery end
 function ENT:IsExhausted() return self.state.battery:Exhausted(CurTime()) end
 
 -- An action's cost drawn from its battery: a BatteryDefaults name (SprintCost) or an amount,
@@ -288,7 +288,7 @@ end
 local SHOWN_EVERY = 0.25
 
 -- Whether a player could see it: it is in a player's PVS, asked again every SHOWN_EVERY.
-function ENT:BodyShown(now)
+function ENT:IsBodyShown(now)
 	local shown = self.state.shown
 	if now >= shown.next then
 		shown.next, shown.seen = now + SHOWN_EVERY, false
@@ -339,7 +339,7 @@ function ENT:BehaveStart() end
 function ENT:BehaveUpdate(interval) end
 
 -- How fast it wants to go now: its walk (a class weighs its own state).
-function ENT:CalcDesiredSpeed() return self.LocomotionDefaults.WalkSpeed end
+function ENT:GetDesiredSpeed() return self.LocomotionDefaults.WalkSpeed end
 
 function ENT:Think()
 	if not self.state then return end
@@ -355,11 +355,11 @@ function ENT:Think()
 		self:DrainVision()
 		self.state.attention:Update(now)
 	end
-	-- its body every tick, as a player's animates, while a player could see it (BodyShown):
+	-- its body every tick, as a player's animates, while a player could see it (IsBodyShown):
 	-- its animation, its aim's pan (a tick's worth each) and its pose. Out of every view,
 	-- the engine's BodyUpdate ticks it at the NextBot update's pace (nb_update_frequency, a
 	-- tenth of a second); a tick at a game time it already ticked at does nothing.
-	if self.body and self:BodyShown(CurTime()) then self.body:Tick() end
+	if self.body and self:IsBodyShown(CurTime()) then self.body:Tick() end
 	self:NextThink(CurTime())
 	return true
 end
@@ -414,8 +414,8 @@ function ENT:IsAdopted() return nextbot2.engine.Adopted(self) end
 
 -------------------------------------------------------------------------------
 -- The hooks' defaults, for a class that does not define one or calls this one through. The
--- ones with work of their own are their component's: OnStartClimbing and CustomClimbing
--- (sv_jumps), OnSound (sv_vision), GetPathGenerator and OnComputePath (sv_locomotion).
+-- ones with work of their own are their component's: ShouldClimb and CustomClimbing
+-- (sv_jumps), OnSound (sv_vision), GetPathGenerator and GetLinkCost (sv_locomotion).
 
 -- Its own copy of its profile (self.BodyDefaults and the rest), before anything is built from
 -- it: a class changes this bot's (a model drawn at random, a pace varied).
@@ -425,5 +425,5 @@ function ENT:OnEnemyChange(old, new) end
 function ENT:OnLastEnemy(enemy) end
 function ENT:OnSpotted(ent) end
 function ENT:OnLost(ent) end
-function ENT:OnUpdateAnimation() return nil end
+function ENT:GetAnimation() return nil end
 function ENT:OnDeath(dmg) end

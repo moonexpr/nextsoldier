@@ -71,7 +71,7 @@ generator, and that generator:
    measured ahead of any search a budget a tick (`nextbot2_clearance_ms`);
    until then they were hull traces in the gamemode, cached across repaths since jaycemod `59af16ac`
    ([JM combat-repath-optimization.md L5-L20](https://github.com/moonexpr/jaycemod/blob/e68ff5fd8128463b0f61543972d2b1dd021bb76e/docs/combat-repath-optimization.md#L5-L20))
-2. calls `ComputeAdjacentConnectionHeightChange` and `OnComputePath`, the
+2. calls `ComputeAdjacentConnectionHeightChange` and `GetLinkCost`, the
    class hook
 3. returns `costSoFar + length + extra`
 
@@ -258,7 +258,7 @@ follows what it showed.
    memo); 0.82 ms with the Lua twin, its sprint-jump verdicts kept too (2.0 ms before); 0.27 ms
    with `engine.ComputePath`, the engine's own search priced by an `IPathCost` of ours that
    reads the areas as fields and calls no Lua a link. The same routes on all 20 goals. The engine's default cost, which prices nothing of ours,
-   takes 0.12 ms. A class that adds to a link (`OnComputePath`) or a mode's strategy (the AI
+   takes 0.12 ms. A class that adds to a link (`GetLinkCost`) or a mode's strategy (the AI
    war's) still prices in Lua.
 9. **The war's door sweep** (sandcastle): a held soldier looks for a door every 0.25 s and
    within 96 u of it, not every tick to its goal: 15 ms ticks with 32 soldiers to 0.1 to 0.3 ms.
@@ -273,7 +273,7 @@ a tick (15 ms at 66 Hz) a player feels is one that runs over, so a single search
 takes a tick whole matters more than the steady cost.
 
 The workload is a horde's, the case the reference is for: 32 plain `base_nextbot2` agents, no
-class cost (`OnComputePath` the default, so `engine.ComputePath` prices every search with no Lua
+class cost (`GetLinkCost` the default, so `engine.ComputePath` prices every search with no Lua
 a link), each chasing one of four targets that move every 2 s (`ChasePath`), on gm_construct
 (2271 areas), measured on win64 srcds under Wine over 20 s windows. Wine inflates every
 engine call; read the numbers relative to each other and to the idle server.

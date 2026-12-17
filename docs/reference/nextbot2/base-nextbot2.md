@@ -14,7 +14,7 @@ removed. It reads [the host](host.md) for how a body steps and jumps, the cleara
 is priced by, and what it collides with.
 
 To make a bot, set `ENT.Base = "base_nextbot2"`, change the profile values you want, return
-a first action from `ENT:InitialAction ()`, and define the hooks you need.
+a first action from `ENT:GetInitialAction ()`, and define the hooks you need.
 [A first bot on base_nextbot2](../getting-started/first-nextbot.md) walks through it.
 
 ```lua
@@ -46,7 +46,7 @@ commanded:
 - **`Perform*`** commands the bot to act now. It returns `true` when the bot took the action,
   else `false` and why (`PerformVault`, `PerformSprintJump`).
 
-Methods that predate this are being renamed to it as they are reviewed.
+Its behaviour, locomotion, vision and body methods are named this way. What is left as it was: the engine's and GMod's own hooks (`Initialize`, `Think`, `OnInjured`, `OnKilled`, `BodyUpdate`), setters and requests that are carried out later (`SetCrouching`, `Pace`, `Hop`, `Attend`, `FollowPath`), and the life, networking and debug methods, not yet reviewed.
 
 ## Class fields
 
@@ -101,9 +101,9 @@ class's to its base class's. `Initialize` calls it.
 | `ENT.Behavior` | `"NextBot2"` | The name, in [`action_registry`](action-registry.md), of the action at the root of the bot's behaviour |
 
 The root action `"NextBot2"` sets the bot's pace each update while it is alive and not
-climbing (`CalcDesiredSpeed`; held to its walk while its battery is exhausted; a sprint
+climbing (`GetDesiredSpeed`; held to its walk while its battery is exhausted; a sprint
 draws `SprintCost` a second), answers the `ShouldRetreat` query with yes while exhausted,
-and contains what `InitialAction` returns. A class with more to do every update registers
+and contains what `GetInitialAction` returns. A class with more to do every update registers
 an action deriving from it:
 
 ```lua
@@ -119,16 +119,16 @@ end
 ENT.Behavior = "GuardRoot"
 ```
 
-### `ENT:InitialAction ()`
+### `ENT:GetInitialAction ()`
 
 A hook. **Returns** the bot's first action, which the engine starts under its root, or
 `nil` for none (the default).
 
 ```lua
-function ENT:InitialAction () return Action ("GuardPatrol"):New () end
+function ENT:GetInitialAction () return Action ("GuardPatrol"):New () end
 ```
 
-### `ENT:RootAction ()`
+### `ENT:GetRootAction ()`
 
 **Returns** a new instance of the root action (`action_registry.New (self.Behavior)`).
 Override it when the root takes more than a name to make.
@@ -148,13 +148,13 @@ end
 See [`engine.InsertGroup`](engine.md). Legs run beside the behaviour, so such a class keeps
 its behaviour component on.
 
-### `ENT:CalcDesiredSpeed ()`
+### `ENT:GetDesiredSpeed ()`
 
 A hook. **Returns** how fast the bot wants to go now, in units a second. The default is
 `WalkSpeed`.
 
 ```lua
-function ENT:CalcDesiredSpeed ()
+function ENT:GetDesiredSpeed ()
 	local profile = self.LocomotionDefaults
 	return self:HasEnemy () and profile.RunSpeed or profile.WalkSpeed
 end
@@ -218,13 +218,13 @@ within a few units, cutting no corners.
 | `ENT:GetPath ()` | **Returns** the path it is following |
 | `ENT:PlanPath (goal, tolerance)` | Plans a path to `goal` as `FollowPath` would. What it returns was not determined from the source |
 | `ENT:Repath ()` | Has its path planned again from where it stands |
-| `ENT:Pace (gait)` | Sets its pace for this update, in units a second. Its root calls this; a class changes `CalcDesiredSpeed` instead |
-| `ENT:ArrivedAt (goal, within)` | **Returns** whether it has come within `within` units of `goal` across the ground |
+| `ENT:Pace (gait)` | Sets its pace for this update, in units a second. Its root calls this; a class changes `GetDesiredSpeed` instead |
+| `ENT:HasArrivedAt (goal, within)` | **Returns** whether it has come within `within` units of `goal` across the ground |
 | `ENT:HoldStill (seconds)` | Has it stand still for `seconds`, its path waiting |
 | `ENT:OnFallImpact (fallSpeed)` | A hook: it has landed hard, at `fallSpeed` units a second. Its locomotion noticed the fall itself and has already slowed it while it recovers; nothing by default |
 | `ENT:FaceTowards (target)` | Turns it toward a Vector or an entity |
 | `ENT:IsMoving ()` | **Returns** whether it is moving across the ground |
-| `ENT:Jump ()` | Has its locomotion jump |
+| `ENT:PerformJump ()` | Has its locomotion jump now. **Returns** `true` |
 | `ENT:GetStepHeight ()` | **Returns** its locomotion's step height |
 | `ENT:GetDeathDropHeight ()` | **Returns** its locomotion's death drop height |
 | `ENT:IsOnGround ()` | **Returns** whether it stands on the ground |
@@ -236,37 +236,37 @@ gap, up a ladder). While one is under way nothing else moves the bot.
 
 | Name | |
 |---|---|
-| `ENT:StartClimb (motion)` | Begins a climb: `motion` is `{ duration, curve or at (t) → position, done (), act, rate, jumps }`. It draws `ClimbCost` from the battery |
-| `ENT:CurrentClimb ()` | **Returns** the climb under way, or `nil` |
+| `ENT:PerformClimb (motion)` | Begins a climb: `motion` is `{ duration, curve or at (t) → position, done (), act, rate, jumps }`. It draws `ClimbCost` from the battery. **Returns** `true` when the climb began, else `false` and why (its locomotion climbs nothing: a stand-in's, a flyer's) |
+| `ENT:GetClimb ()` | **Returns** the climb under way, or `nil` |
 | `ENT:IsClimbing ()` | **Returns** whether it is in a climb |
 | `ENT:CanClimb ()` | **Returns** whether a climb may begin (not where its locomotion component is a stand-in) |
 | `ENT:ClimbPathGoal (path)` | Begins the jump its path's next goal asks for (up a ledge, over a gap), when the class climbs ledges. **Returns** whether it did |
 | `ENT:ClimbPathLadder (path)` | Begins a climb of the ladder its path has brought it to. **Returns** whether it began one |
-| `ENT:OnStartClimbing (ledge, height, down)` | A hook: a ledge it could jump. The default begins the jump (`CustomClimbing`), and does not try again for a while after a jump with no way up |
+| `ENT:ShouldClimb (ledge, height, down)` | A hook: whether to jump a ledge it could. **Return** `true` and the base jumps it (`CustomClimbing`). The default agrees to a ledge above it while it can climb, and not for a while after a jump with no way up |
 | `ENT:CustomClimbing (ledge)` | Jumps onto the ledge if the way up and across is clear and its body fits where it lands |
 | `ENT:Hop (p)` | Asks for a hop toward `p` at its next step: a vault if one fits, else a plain hop. For a stuck bot. **Returns** whether it hops |
-| `ENT:HopPlain (dir)` | A plain hop the way `dir` points |
+| `ENT:PerformHop (dir)` | Hops now the way `dir` points, as high as it climbs. **Returns** `true`, else `false` and why (`dir` points no way) |
 | `ENT:TakeHop ()` | Runs the hop asked for. **Returns** what became of it, or `nil` when none was asked |
 | `ENT:PerformVault (way)` | Vaults now. `way` is a direction (a `Vector`, read flat), over what stands that way, or a plan already made (`{ from, top, land }`). **Returns** `true` when it vaulted, else `false` and why there is no way over. Planning, the push across and the vault of what holds up its path are its locomotion's own |
 | `ENT:PerformSprintJump (goal)` | Sprint jumps now. `goal` is a point (a `Vector`), or a nav area, reached by the jump the mesh laid into it from the area the bot stands on. **Returns** `true` when it took the jump, else `false` and why: its run and jump fall short of it, no jump is laid, its take-off is too far, or its battery is spent. Its path's own sprint jumps are its locomotion's |
-| `ENT:BesideTops ()` | **Returns** the obstacle tops its path goes round, or `nil` when the class goes round none (`PassBeside`) |
-| `ENT:GoesRound (area)` | **Returns** whether a nav area is a top it goes round |
+| `ENT:GetBesideTops ()` | **Returns** the obstacle tops its path goes round, or `nil` when the class goes round none (`PassBeside`) |
+| `ENT:IsBesideTop (area)` | **Returns** whether a nav area is a top it goes round |
 | `ENT:PassBesidePathGoal (path)` | Goes round a top its path's next goal climbs onto. **Returns** whether it began |
 
 ### Path cost
 
 | Name | |
 |---|---|
-| `ENT:OnComputePath (from, to, ladder)` | A hook, asked for each link of a path being searched: **return** a cost to add, or a number below 0 to refuse the link. `nil` by default; a class that keeps the default is priced with no call to it |
+| `ENT:GetLinkCost (from, to, ladder)` | A hook, asked for each link of a path being searched: **return** a cost to add, or a number below 0 to refuse the link. `nil` by default; a class that keeps the default is priced with no call to it |
 | `ENT:GetPathGenerator (cost, bound, links)` | **Returns** the cost function its path search takes (`Path:Compute`'s generator) |
-| `ENT:PathCostSpec (cost, bound, links)` | **Returns** its path's cost as data: the spec `nextbot2.locomotion.path_cost.New` takes |
-| `ENT:NativePathSpec (bound, links)` | **Returns** its path's cost as a spec the engine's own search prices without calling Lua, or `nil` where pricing needs Lua (a class that defines `OnComputePath`) |
-| `ENT:Annotations ()` | **Returns** what the map's `info_annotator` annotations binding this bot say, or `nil` |
-| `ENT:PricedAnnotations ()` | **Returns** those annotations as a path's cost reads them, or `nil` |
+| `ENT:GetPathCostSpec (cost, bound, links)` | **Returns** its path's cost as data: the spec `nextbot2.locomotion.path_cost.New` takes |
+| `ENT:GetNativePathSpec (bound, links)` | **Returns** its path's cost as a spec the engine's own search prices without calling Lua, or `nil` where pricing needs Lua (a class that defines `GetLinkCost`) |
+| `ENT:GetAnnotations ()` | **Returns** what the map's `info_annotator` annotations binding this bot say, or `nil` |
+| `ENT:GetPricedAnnotations ()` | **Returns** those annotations as a path's cost reads them, or `nil` |
 
 ```lua
 -- this bot avoids water
-function ENT:OnComputePath (from, to, ladder)
+function ENT:GetLinkCost (from, to, ladder)
 	if to:IsUnderwater () then return -1 end
 end
 ```
@@ -313,7 +313,7 @@ end
 | `ENT:JoinFaction (faction)` | Puts it in a faction. Bots sharing a faction like each other |
 | `ENT:LeaveFaction (faction)` | Takes it out of a faction |
 | `ENT:GetFactions ()` | **Returns** the factions it is in |
-| `ENT:Disposition (other)` | **Returns** how it regards `other` |
+| `ENT:GetDisposition (other)` | **Returns** how it regards `other` |
 | `ENT:SetNoTarget (none)` | Sets or clears `FL_NOTARGET` on it |
 
 ### What it sees
@@ -323,7 +323,7 @@ end
 | `ENT:CanSeeEntity (ent)` | **Returns** whether `ent` is in sight, as of its last look |
 | `ENT:CanRecallEntity (ent, now)` | **Returns** whether `ent` has been in sight for its reaction time, or was |
 | `ENT:PredictEntityMotion (ent, at)` | **Returns** where it believes `ent` is at time `at`, and how fast it goes (two `{ x, y, z }`), or `nil` |
-| `ENT:Violence (now)` | **Returns** how violent things are about it now, from 0 to 1 |
+| `ENT:GetViolence (now)` | **Returns** how violent things are about it now, from 0 to 1 |
 | `ENT:DistanceTo (target)` | **Returns** its distance to a Vector or an entity |
 | `ENT:GetEyePosition ()` | **Returns** where it looks from: its model's eyes, else a player's eye height |
 | `ENT:GetEyePoint ()` | **Returns** where its eyes are for other bots' looks, computed cheaply |
@@ -353,10 +353,10 @@ Empty by default unless noted.
 | `ENT:AttendTo (pos, priority, seconds)` | Asks its head to look at a place |
 | `ENT:AttendAs (kind, target)` | Makes one of the base's own named requests (such as `"hurt"`) to look at an entity or a place |
 | `ENT:Refocus ()` | Has its attention reconsider at the next tick instead of its next look round |
-| `ENT:AttentionStrategy ()` | **Returns** its attention strategy; a class with its own returns it |
-| `ENT:ExposedArea ()` | **Returns** how much ground it is exposed to and has not looked at yet, in square units |
-| `ENT:ExposedAreas ()` | **Returns** those areas, newest last |
-| `ENT:LookPoint ()` | *Client.* **Returns** the point its attention is on, or `nil` |
+| `ENT:GetAttentionStrategy ()` | **Returns** its attention strategy; a class with its own returns it |
+| `ENT:GetExposedArea ()` | **Returns** how much ground it is exposed to and has not looked at yet, in square units |
+| `ENT:GetExposedAreas ()` | **Returns** those areas, newest last |
+| `ENT:GetLookPoint ()` | *Client.* **Returns** the point its attention is on, or `nil` |
 
 ### Vision internals
 
@@ -410,7 +410,7 @@ profile, the networked properties and the model cache.
 
 | Name | |
 |---|---|
-| `ENT:Battery ()` | **Returns** its battery ([nextbot2.behavior.battery](behavior.md#nextbot2behaviorbattery)) |
+| `ENT:GetBattery ()` | **Returns** its battery ([nextbot2.behavior.battery](behavior.md#nextbot2behaviorbattery)) |
 | `ENT:IsExhausted ()` | **Returns** whether its battery is spent and not yet recovered |
 | `ENT:SpendBattery (cost, scale)` | Draws a cost: a `BatteryDefaults` name (`"SprintCost"`) or an amount, times `scale` (default 1). **Returns** what it spent |
 | `ENT:RewardBattery (reward)` | Gives charge back: a `BatteryDefaults` name (`"ManeuverReward"`) or an amount |
@@ -422,15 +422,15 @@ profile, the networked properties and the model cache.
 | `ENT:IsCrouching ()` | **Returns** whether it is crouched |
 | `ENT:SetCrouching (crouching)` | Crouches it or stands it up; its hull changes with it |
 | `ENT:SetScale (scale)` | Sets its model scale (`SetModelScale`) |
-| `ENT:BodyShown (now)` | **Returns** whether a player could see it (it is in some player's PVS), asked again a few times a second |
-| `ENT:BodyAim (now)` | A hook: where its upper body aims, each tick. Nothing by default; a class holding a gun aims it |
-| `ENT:HoldType ()` | A hook: the hold type its animations are chosen for. The base's default hold; a class holding a weapon says which |
-| `ENT:HoldAct (prefix)` | **Returns** its hold type's activity named with `prefix` |
-| `ENT:DefaultAnimation ()` | **Returns** its animation now: the profile's `IdleAnimation`, `WalkAnimation`, `RunAnimation` when set, else a player model's activities |
-| `ENT:OnUpdateAnimation ()` | A hook. `nil` by default |
-| `ENT:JumpAct (phase)` | **Returns** the activity its model plays for a phase of a jump, or `nil` |
-| `ENT:JumpSequence (phase)` | **Returns** that activity's sequence, or `nil` |
-| `ENT:PlaysJump ()` | A hook: whether being off the ground counts as a jump |
+| `ENT:IsBodyShown (now)` | **Returns** whether a player could see it (it is in some player's PVS), asked again a few times a second |
+| `ENT:OnBodyAim (now)` | A hook: its body is being aimed, each tick. Nothing by default; a class holding a gun aims it here |
+| `ENT:GetHoldType ()` | A hook: the hold type its animations are chosen for. The base's default hold; a class holding a weapon says which |
+| `ENT:GetHoldAct (prefix)` | **Returns** its hold type's activity named with `prefix` |
+| `ENT:GetDefaultAnimation ()` | **Returns** its animation now: the profile's `IdleAnimation`, `WalkAnimation`, `RunAnimation` when set, else a player model's activities |
+| `ENT:GetAnimation ()` | A hook: **return** the activity it plays now and its rate, in place of `GetDefaultAnimation`'s. `nil` by default |
+| `ENT:GetJumpAct (phase)` | **Returns** the activity its model plays for a phase of a jump, or `nil` |
+| `ENT:GetJumpSequence (phase)` | **Returns** that activity's sequence, or `nil` |
+| `ENT:ShouldPlayJump ()` | A hook: whether being off the ground counts as a jump |
 | `ENT:Draw ()` | *Client.* Draws it |
 | `ENT:SmoothRender ()` | *Client.* Draws it where its recent positions say, smoothing the engine's coarser NextBot updates (the client convar `nextbot2_smooth`) |
 
@@ -441,17 +441,17 @@ For a class that swings at things. `interval` is a
 
 | Name | |
 |---|---|
-| `ENT:MeleeRange (target)` | **Returns** the distance from its feet to the nearest point of `target`'s bounds |
-| `ENT:MeleeFacing (target)` | **Returns** the dot product of its forward and the way to `target`'s centre |
-| `ENT:MeleeClear (target)` | **Returns** whether nothing that blocks sight lies between their centres |
-| `ENT:MeleeLands (target, interval)` | **Returns** whether `interval`'s blow lands on `target` now |
+| `ENT:GetMeleeRange (target)` | **Returns** the distance from its feet to the nearest point of `target`'s bounds |
+| `ENT:GetMeleeFacing (target)` | **Returns** the dot product of its forward and the way to `target`'s centre |
+| `ENT:IsMeleeClear (target)` | **Returns** whether nothing that blocks sight lies between their centres |
+| `ENT:CanMeleeLand (target, interval)` | **Returns** whether `interval`'s blow lands on `target` now |
 
 ### Speech
 
 | Name | |
 |---|---|
 | `ENT:Speak (concept, criteria)` | Says a line chosen by the response rules for `concept`, with `criteria` (a table) added to its own. **Returns** what it said (`{ rule, response, delay, soundLevel }`) or `nil` |
-| `ENT:SpeechCriteria ()` | **Returns** its criteria: `healthfrac` and `randomnum`. A class adds its own and calls this through |
+| `ENT:GetSpeechCriteria ()` | **Returns** its criteria: `healthfrac` and `randomnum`. A class adds its own and calls this through |
 
 ## Networked properties
 

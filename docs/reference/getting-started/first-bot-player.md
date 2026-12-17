@@ -72,7 +72,7 @@ function Jumping:Update (me, interval)
 end
 
 -- The first action the bot runs, under its root.
-function BOT:InitialAction (me) return Jumping:New () end
+function BOT:GetInitialAction (me) return Jumping:New () end
 
 -- A console command run as the bot: true when the class handled it.
 function BOT:OnCommand (me, name, args, argStr)

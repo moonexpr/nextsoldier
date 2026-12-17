@@ -2,7 +2,7 @@
 -- bot's CLuaNextBotBody, in Rust (engine.NextBotBody: nextsoldier's native/src/nb_body/nextbot_body.rs):
 -- it keeps its posture and hull, picks what its animation plays each tick and keeps what its
 -- head is asked to look at; this file is what that body asks of a bot and its class
--- (BodyHost), and the class's own hooks for it (BodyAim, HoldType: base_nextsoldier's sv_aim
+-- (BodyHost), and the class's own hooks for it (OnBodyAim, GetHoldType: base_nextsoldier's sv_aim
 -- and sv_weapons).
 --
 -- What self.body answers (a handle, never a table of Lua's):
@@ -33,8 +33,8 @@ local HOLD_ACT_NAMES = {
 }
 local HOLD_DEFAULT = "normal"
 
--- The hold type its acts are chosen for (the class's HoldType).
-local function HoldOf(bot) return bot:HoldType() end
+-- The hold type its acts are chosen for (the class's GetHoldType).
+local function HoldOf(bot) return bot:GetHoldType() end
 
 -- What CLuaNextBotBody asks of its bot and class (engine.NextBotBody's host): each method is
 -- called with its table and the bot, then its own arguments.
@@ -71,29 +71,29 @@ function BodyHost.SetCollisionBounds(_, bot, mins, maxs) bot:SetCollisionBounds(
 
 -- The climb under way: what it plays (act, rate), whether it plays its jump, and when it began.
 function BodyHost.Climb(_, bot)
-	local climb = bot:CurrentClimb()
+	local climb = bot:GetClimb()
 	if not climb then return nil end
 	return { act = climb.act, rate = climb.rate, jumps = climb.jumps, began = climb.began }
 end
 
 function BodyHost.Dying(_, bot) return bot.state.life.deathSequence ~= nil end
 function BodyHost.Refresh(_, bot) bot:RefreshCache() end
-function BodyHost.Aim(_, bot, now) bot:BodyAim(now) end
-function BodyHost.PlaysJump(_, bot) return bot:PlaysJump() end
+function BodyHost.Aim(_, bot, now) bot:OnBodyAim(now) end
+function BodyHost.PlaysJump(_, bot) return bot:ShouldPlayJump() end
 
 -- The act its model plays for a phase of a jump: 0 its start, 1 the fall.
 function BodyHost.JumpAct(_, bot, phase)
-	return bot:JumpAct(phase == 0 and JumpActs.START or JumpActs.FLOAT)
+	return bot:GetJumpAct(phase == 0 and JumpActs.START or JumpActs.FLOAT)
 end
 
 function BodyHost.ClassAnimation(_, bot)
-	local act, rate = bot:OnUpdateAnimation()
+	local act, rate = bot:GetAnimation()
 	if act == nil then return nil end
 	return { act = act, rate = rate }
 end
 
 function BodyHost.DefaultAnimation(_, bot)
-	local act, rate = bot:DefaultAnimation()
+	local act, rate = bot:GetDefaultAnimation()
 	return { act = act, rate = rate }
 end
 
@@ -160,11 +160,11 @@ function ENT:SetScale(scale) self:SetModelScale(scale) end
 
 -- Where its upper body aims, each tick before its animation: nowhere of its own (a class
 -- that holds a gun aims it: base_nextsoldier's sv_aim).
-function ENT:BodyAim(now) end
+function ENT:OnBodyAim(now) end
 
 -- The hold type its acts are chosen for: none of its own (a class that holds a weapon says
 -- which: base_nextsoldier's sv_aim).
-function ENT:HoldType() return HOLD_DEFAULT end
+function ENT:GetHoldType() return HOLD_DEFAULT end
 
 -- Posture (IBody's): crouched, the hull a crouching player's.
 function ENT:IsCrouching() return self.body:IsCrouching() end
@@ -205,7 +205,7 @@ end
 -- The act its model plays for this phase of a jump (sv_jump), holding
 -- what it holds; nil for a model with none. Found once for each hold and
 -- phase: its model does not change.
-function ENT:JumpAct(phase)
+function ENT:GetJumpAct(phase)
 	local hold = HoldOf(self)
 	local known = self.state.cache.jumpActs
 	local key = hold .. "/" .. phase
@@ -222,13 +222,13 @@ function ENT:JumpAct(phase)
 end
 
 -- The sequence of that act, or nil.
-function ENT:JumpSequence(phase)
-	local act = self:JumpAct(phase)
+function ENT:GetJumpSequence(phase)
+	local act = self:GetJumpAct(phase)
 	return act and self:SelectWeightedSequence(act)
 end
 
 -- Whether its feet off the ground are a jump: a class says when they are not.
-function ENT:PlaysJump() return true end
+function ENT:ShouldPlayJump() return true end
 
 -- The act named prefix .. HOLD (ACT_HL2MP_RUN_AR2), or, for the plain hold
 -- or one with no such act, the plain hold's (prefix without its last _:
@@ -243,8 +243,8 @@ end
 -- Each prefix's act for each hold, found once: the ACT_ constants never change.
 local holdActs = {}
 
--- Its hold type's act named prefix .. HOLD (its HoldType's: NamedHoldAct).
-function ENT:HoldAct(prefix)
+-- Its hold type's act named prefix .. HOLD (its GetHoldType's: NamedHoldAct).
+function ENT:GetHoldAct(prefix)
 	local hold = HoldOf(self)
 	local acts = holdActs[prefix]
 	if not acts then
@@ -262,7 +262,7 @@ end
 -- Its own animation: a profile's IdleAnimation, WalkAnimation and
 -- RunAnimation when it has them (a vortigaunt), else a player model's acts
 -- for its hold type, crouched or standing, idle, walking or running.
-function ENT:DefaultAnimation()
+function ENT:GetDefaultAnimation()
 	local body = self.BodyDefaults
 	local speed = self.loco:GetVelocity():Length2D()
 	local running, moving = speed > self.LocomotionDefaults.WalkSpeed + RUN_OVER_WALK, speed > 1
@@ -272,11 +272,11 @@ function ENT:DefaultAnimation()
 		return body.IdleAnimation, 1
 	end
 	if self:IsCrouching() then
-		return self:HoldAct(moving and "ACT_HL2MP_WALK_CROUCH_" or "ACT_HL2MP_IDLE_CROUCH_"), 1
+		return self:GetHoldAct(moving and "ACT_HL2MP_WALK_CROUCH_" or "ACT_HL2MP_IDLE_CROUCH_"), 1
 	end
-	if running then return self:HoldAct("ACT_HL2MP_RUN_"), 1 end
-	if moving then return self:HoldAct("ACT_HL2MP_WALK_"), 1 end
-	return self:HoldAct("ACT_HL2MP_IDLE_"), 1
+	if running then return self:GetHoldAct("ACT_HL2MP_RUN_"), 1 end
+	if moving then return self:GetHoldAct("ACT_HL2MP_WALK_"), 1 end
+	return self:GetHoldAct("ACT_HL2MP_IDLE_"), 1
 end
 
 return Body

@@ -84,7 +84,7 @@ function ENT:IsAIDisabled() return self.state.intention.disabled end
 -- How fast it wants to go now (the class's hook, which replaces DrGBase's
 -- ShouldRun): it runs while closing in on its enemy, else walks. A class
 -- weighs its own state: panic, falling behind, straying off its path.
-function ENT:CalcDesiredSpeed()
+function ENT:GetDesiredSpeed()
 	local locomotion = self.LocomotionDefaults
 	if self.state.intention.stage == Ranges.CHASE then return locomotion.RunSpeed end
 	return locomotion.WalkSpeed

@@ -49,7 +49,7 @@ function BOT:Initialize (me)
 	}
 end
 
-function BOT:InitialAction (me)
+function BOT:GetInitialAction (me)
 	return Action ("TroubleBotWander"):New ()
 end
 
@@ -120,7 +120,7 @@ end
 -- way; nil where this tick's searches have spent their budget, to ask again next tick.
 function BOT:WalkTo (me, goal)
 	local nb2, ttt, profile = Player.current.Engine, self.state.ttt, self.LocomotionDefaults
-	local measures = self:BodyMeasures (me)
+	local measures = self:GetBodyMeasures (me)
 	nb2.Body (me, measures)
 	local found = self:ComputePath (
 		me,

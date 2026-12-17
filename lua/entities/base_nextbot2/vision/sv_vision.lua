@@ -3,7 +3,7 @@
 -- nextsoldier's native/src/nb_vision/nextbot_vision.rs), which looks, remembers, ranks and tells; a
 -- stand-in; or a class's own. This file is what that vision asks of a bot and its class, the
 -- class's hooks it tells in turn, and the ENT methods through which the rest of the bot asks it
--- (CanSeeEntity, CanRecallEntity, PredictEntityMotion, Violence, GetEnemy).
+-- (CanSeeEntity, CanRecallEntity, PredictEntityMotion, GetViolence, GetEnemy).
 --
 -- What self.vision answers (a handle, never a table of Lua's):
 --   :Look()                  a look now, if it is time (the engine's own updates look too)
@@ -12,7 +12,7 @@
 --   :Visible(ent)            ent is in sight as of its last look
 --   :Recognized(ent, now)    ent has been in sight for its reaction time, or was
 --   :Estimate(ent, at)       where it believes ent is at, and how fast it goes: { x, y, z } x 2
---   :Violence(now)           how violent it is about it, from 0 to 1
+--   :GetViolence(now)           how violent it is about it, from 0 to 1
 --   :Hurt(ent)  :Hear(ent, pos[, chanceDraw, delayDraw])  :Forget(ent)  :Reset()
 --
 -- The bodies it may look at are the engine's roster, kept by nextbot2.senses.sight once a
@@ -27,7 +27,7 @@
 -- the clients told, who turn the head. A request to look at an entity is a run
 -- (nextbot2.body.watching): a coroutine that follows the entity's eyes for its lifetime,
 -- resumed once a look round. What asks, and how pressing each is, is its attention strategy,
--- which a class swaps for its own (AttentionStrategy):
+-- which a class swaps for its own (GetAttentionStrategy):
 --   interval            seconds between its looks round
 --   urgent              the priority from which its head snaps to its focus
 --   requests[kind]      { priority, seconds } of the base's own requests, by
@@ -201,7 +201,7 @@ local function VisibleAreasFrom(area)
 end
 
 function Attending.New(bot)
-	local strategy = bot:AttentionStrategy()
+	local strategy = bot:GetAttentionStrategy()
 	local now = CurTime()
 	local attending = setmetatable({
 		bot = bot,
@@ -302,7 +302,7 @@ end
 
 -- Its attention strategy (see the top of this file): the base's, unless the
 -- class has its own.
-function ENT:AttentionStrategy() return DefaultAttention end
+function ENT:GetAttentionStrategy() return DefaultAttention end
 
 -- Asks its head to look at ent's eyes, following them, at priority, for at least seconds.
 function ENT:Attend(ent, priority, seconds)
@@ -331,8 +331,8 @@ function ENT:Refocus() self.state.attention.runs:Wake() end
 
 -- How much ground it is exposed to and has not yet looked at, in square units (its pace reads
 -- it: a leader exposed to much walks), and the areas themselves, newest last.
-function ENT:ExposedArea() return self.state.attention.areaExposure:ExposedArea() end
-function ENT:ExposedAreas() return self.state.attention.areaExposure.areas end
+function ENT:GetExposedArea() return self.state.attention.areaExposure:ExposedArea() end
+function ENT:GetExposedAreas() return self.state.attention.areaExposure.areas end
 
 -- What its vision says of ent, as of its last look: in sight; in sight for its reaction time,
 -- or was; where it believes ent is at time at, and how fast it goes ({ x, y, z } x 2), or nil.
@@ -340,7 +340,7 @@ function ENT:ExposedAreas() return self.state.attention.areaExposure.areas end
 function ENT:CanSeeEntity(ent) return self.vision:Visible(ent) end
 function ENT:CanRecallEntity(ent, now) return self.vision:Recognized(ent, now) end
 function ENT:PredictEntityMotion(ent, at) return self.vision:Estimate(ent, at) end
-function ENT:Violence(now) return self.vision:Violence(now) end
+function ENT:GetViolence(now) return self.vision:Violence(now) end
 
 -- The enemy it settled on (its vision's contact), while it is there.
 function ENT:GetEnemy()
@@ -366,7 +366,7 @@ end
 function ENT:JoinFaction(faction) self.vision:Join(faction) end
 function ENT:LeaveFaction(faction) self.vision:Leave(faction) end
 function ENT:GetFactions() return self.vision:Factions() end
-function ENT:Disposition(other) return self.vision:Disposition(other) end
+function ENT:GetDisposition(other) return self.vision:Disposition(other) end
 
 -- What its looks' interval is of, each from 0 to 1: hurry, its behaviour's ShouldHurry
 -- answer; violence, its mode's (GetShock; its own fighting its vision adds); adherence,
@@ -463,7 +463,7 @@ end
 -- it is heard at its range, and how long it takes to be recognized, are the
 -- vision's rules (L4D2's) over two draws made here, the one place chance enters.
 function ENT:OnSound(ent, sound)
-	if not IsValid(ent) or not Hostile(self:Disposition(ent)) then return end
+	if not IsValid(ent) or not Hostile(self:GetDisposition(ent)) then return end
 	if not self:HasEnemy() then self:FaceTowards(sound.Pos) end
 	self.vision:Hear(ent, sound.Pos, math.random(), math.random())
 end

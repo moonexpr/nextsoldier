@@ -29,7 +29,7 @@ end
 function Patrol:OnEnd (me, nextAction) end
 
 -- made with its fields, and handed to the bot as its first behaviour
-function ENT:InitialAction ()
+function ENT:GetInitialAction ()
 	return Patrol:New ({ points = { Vector (0, 0, 0), Vector (512, 0, 0) } })
 end
 ```
@@ -180,7 +180,7 @@ itself: `Action.ANSWER_YES` is `nextbot2.behavior.action.ANSWER_YES`.
 local Patrol = Action ("GuardPatrol", "Action")        -- a new action
 local Night  = Action ("GuardNightPatrol", "GuardPatrol") -- one deriving from it
 
-function ENT:InitialAction ()
+function ENT:GetInitialAction ()
 	return Action ("GuardPatrol"):New ()               -- the one registered by that name
 end
 ```
@@ -240,7 +240,7 @@ local Watch = Action.Monitor ("GuardWatch", function (state)
 end)
 
 -- state is whatever the monitor watches; here a table the entity keeps
-function ENT:InitialAction () return Watch:New (self.GuardState) end
+function ENT:GetInitialAction () return Watch:New (self.GuardState) end
 ```
 
 ### `nextbot2.behavior.action.Passthrough (name, contains)`

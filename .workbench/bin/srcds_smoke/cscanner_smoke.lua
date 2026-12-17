@@ -171,7 +171,7 @@ function VARIANTS.nophys (class)
 	class.GetPhysicsObject = function () return { IsValid = function () return true end, Wake = function () end } end
 end
 
-function VARIANTS.noaction (class) class.InitialAction = function () end end
+function VARIANTS.noaction (class) class.GetInitialAction = function () end end
 
 -------------------------------------------------------------------------------
 -- The run
@@ -261,7 +261,7 @@ end
 
 function SCENES.takeoff (class, at)
 	-- ours with nothing to do but its locomotion's own hold, as HL2's has no target
-	class.InitialAction = function () end
+	class.GetInitialAction = function () end
 	local bodies = { ours = Spawn ("nextbot_cscanner", at), hl2 = Spawn ("npc_cscanner", at + Vector (0, 160, 0)) }
 	local peak, peakAt = {}, {}
 	Every (0.1, TAKEOFF * 10, function (t)
@@ -357,7 +357,7 @@ function SCENES.hostile (class, at)
 end
 
 function SCENES.routes (class)
-	class.InitialAction = function () end
+	class.GetInitialAction = function () end
 	local graph = nodegraph.Decode (file.Read ("maps/graphs/" .. game.GetMap () .. ".ain", "GAME"))
 	local air = {}
 	for _, node in ipairs (graph.nodes) do

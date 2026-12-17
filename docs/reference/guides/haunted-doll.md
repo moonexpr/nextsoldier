@@ -312,7 +312,7 @@ engine starts it:
 <!-- reference: quote examples/nextbot2_haunted_doll/lua/entities/npc_haunted_doll/init.lua -->
 
 ```lua
-function ENT:InitialAction ()
+function ENT:GetInitialAction ()
 	return Action ("HauntedDollStalking"):New ()
 end
 ```

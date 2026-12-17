@@ -93,7 +93,7 @@ In the tables below `engine` is `nextbot2.engine`.
 | `engine.Actor (ply, kind, table)` | Has the bot player's component of `kind` (`"locomotion"`, `"body"`, `"vision"`) answer from `table`, whose methods are called `(table, ply, ...)`. Returns the names it took. Only the methods the table defines now are taken |
 | `engine.Unactor (ply, kind)` | The component answers for itself again. Returns whether it had an actor |
 | `engine.Actors (ply)` | `{ locomotion = { names }, ... }`: what each component with an actor answers from Lua |
-| `engine.Body (ply, measures)` | Tells the binary the bot player's legs and hull ([`BOT:BodyMeasures`](base-nextbot-player.md#paths)). Given once a life |
+| `engine.Body (ply, measures)` | Tells the binary the bot player's legs and hull ([`BOT:GetBodyMeasures`](base-nextbot-player.md#paths)). Given once a life |
 | `engine.Drive (ply, orders)` | Has the bot player drive itself every tick by these orders until the next: `now`, `interval`, `speed`, `target`, `look`, `pan`, `path` and more. With `path`, it follows that path with the engine's follower |
 | `engine.Undrive (ply)` | Its keys are its own again. Returns whether it was driven |
 | `engine.DriveReport (ply)` | `{ following, updates, counts }`, or `nil` for a bot not driven |

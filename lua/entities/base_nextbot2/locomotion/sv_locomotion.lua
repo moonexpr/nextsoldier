@@ -163,7 +163,7 @@ function Loco:Traits(path)
 		if IsValid(segment.ladder) then traits.ladder = true end
 		if segment.type == CLIMB_UP or segment.type == JUMP_OVER_GAP then traits.climb = true end
 		-- a climb's segment names the area climbed from; the one after it, the top
-		if climbed and bot:GoesRound(segment.area) then traits.beside = true end
+		if climbed and bot:IsBesideTop(segment.area) then traits.beside = true end
 		climbed = segment.type == CLIMB_UP
 		local area = segment.area
 		if IsValid(area) then
@@ -267,7 +267,7 @@ local function ComputePath(bot, path, goal)
 	-- needs none and no debugger records each link's cost, nor nb2_routes the search
 	local engine = nextbot2.engine
 	local recorded = bot.RouteRecorder ~= nil
-	local spec = engine.ComputePath and not (watch and watch.costs) and not recorded and bot:NativePathSpec(bound, links)
+	local spec = engine.ComputePath and not (watch and watch.costs) and not recorded and bot:GetNativePathSpec(bound, links)
 	local generator = not spec and bot:GetPathGenerator(nil, bound, links) or nil
 	local recording = recorded and generator and RouteRecording(bot, goal) or nil
 	if recording then generator = recording.Wrap(generator) end
@@ -450,7 +450,7 @@ end
 -- Where it walks to on its way to goal: its next must_pass annotation's position (sv_model's
 -- NextWaypoint over those binding it, each visited once it stands in its radius), else goal.
 function Loco:Leg(goal)
-	local told = self.bot:Annotations()
+	local told = self.bot:GetAnnotations()
 	local must = told and told.must
 	if not must or #must == 0 then return goal end
 	self.visited = self.visited or setmetatable({}, { __mode = "k" })
@@ -516,7 +516,8 @@ function ENT:PrecisePath(goal) return self.state.loco:Precise(goal, CurTime()) e
 -- animation), jumps (it plays its jump) }, its momentum stopped each step
 -- (sv_motion's climbing); nothing else moves it, and its intention waits,
 -- until it ends. Refused where its locomotion cannot climb (CanClimb: a stand-in's).
-function ENT:StartClimb(motion)
+function ENT:PerformClimb(motion)
+	if not self:CanClimb() then return false, "its locomotion cannot climb" end
 	local done = motion.done
 	self.state.loco:Begin({
 		duration = motion.duration,
@@ -524,7 +525,7 @@ function ENT:StartClimb(motion)
 		curve = Motion.ClimbCurve(motion),
 		-- made with no violence about it (unseen, unhurt, fighting no one): clever, rewarded
 		done = function()
-			if self:Violence(CurTime()) == 0 then self:RewardBattery("ManeuverReward") end
+			if self:GetViolence(CurTime()) == 0 then self:RewardBattery("ManeuverReward") end
 			if done then done() end
 		end,
 		act = motion.act,
@@ -533,11 +534,12 @@ function ENT:StartClimb(motion)
 		began = CurTime(),
 	})
 	self:SpendBattery("ClimbCost")
+	return true
 end
 
 -- The climb under way ({ act, rate, jumps, began, ... }), or nil; whether it is in one;
 -- whether one may begin (not where its locomotion cannot climb: a stand-in's).
-function ENT:CurrentClimb() return self.state.loco:Climb() end
+function ENT:GetClimb() return self.state.loco:Climb() end
 function ENT:IsClimbing() return self.state.loco:Climb() ~= nil end
 function ENT:CanClimb() return self.state.loco:CanClimb() end
 
@@ -548,7 +550,7 @@ function ENT:Repath() self.state.loco:Repath() end
 function ENT:Pace(gait) self.state.loco:Pace(gait, CurTime()) end
 
 -- Whether it has come to goal, within `within` of it (its locomotion's Arrived).
-function ENT:ArrivedAt(goal, within) return self.state.loco:Arrived(goal, within) end
+function ENT:HasArrivedAt(goal, within) return self.state.loco:Arrived(goal, within) end
 
 -- The pace it moves at now in a gait this fast: held down while it recovers from a hard
 -- landing (sv_model's Recovering).
@@ -595,7 +597,7 @@ function ENT:ClimbPathLadder(path)
 	local act, rate = self.state.body:LadderAnimation(down)
 	self:DebugStep("locomotion", "ladder", down and "down" or "up")
 	self:SetAngles(Angle(0, (-ladder:GetNormal()):Angle().y, 0))
-	self:StartClimb({
+	self:PerformClimb({
 		duration = duration,
 		curve = climb,
 		act = act,
@@ -614,7 +616,10 @@ function ENT:FaceTowards(target)
 end
 
 function ENT:IsMoving() return self.loco:GetVelocity():Length2DSqr() > 1 end
-function ENT:Jump() self.loco:Jump() end
+function ENT:PerformJump()
+	self.loco:Jump()
+	return true
+end
 function ENT:GetStepHeight() return self.loco:GetStepHeight() end
 function ENT:GetDeathDropHeight() return self.loco:GetDeathDropHeight() end
 function ENT:IsOnGround() return self.loco:IsOnGround() end
@@ -622,17 +627,17 @@ function ENT:IsOnGround() return self.loco:IsOnGround() end
 -- What a class adds to each link of its path, or below 0 to refuse it (DrGBase's contract;
 -- ladder, a third argument, when it climbs one): nothing by default, and a class that keeps
 -- the default is priced with no call to it.
-function ENT:OnComputePath(from, to, ladder) return nil end
-local DEFAULT_ON_COMPUTE_PATH = ENT.OnComputePath
+function ENT:GetLinkCost(from, to, ladder) return nil end
+local DEFAULT_LINK_COST = ENT.GetLinkCost
 
 -- Its path's cost, as data: the spec nextbot2.locomotion.path_cost.New takes, and the
 -- Lua twin below reads. Its hull's clearance (each destination and opening traced once a
 -- hull, the verdict kept); the mode's strategy (cost), else the base rule: the length of each
--- link or the ladder it climbs, plus OnComputePath, a link rising past its jump or falling
+-- link or the ladder it climbs, plus GetLinkCost, a link rising past its jump or falling
 -- past its death drop refused (the mesh links a slope up to a deck no body climbs), and a
 -- sprint jump the mesh lays refused to a bot that cannot make it; and the search's bound, on
 -- its cost and on the links it prices (nil: none).
-function ENT:PathCostSpec(cost, bound, links)
+function ENT:GetPathCostSpec(cost, bound, links)
 	local sprintJumps = self.LocomotionDefaults.SprintJumps
 	return {
 		bound = bound,
@@ -645,17 +650,17 @@ function ENT:PathCostSpec(cost, bound, links)
 		sprintJump = sprintJumps and function(fromId, toId) return Jumps.SprintJumpOf(self, fromId, toId) ~= nil end or nil,
 		sprintTold = sprintJumps and Jumps.SprintTold(self) or nil,
 		-- the small tops it goes round, not over (PassBeside)
-		passBeside = self:BesideTops(),
-		extra = self.OnComputePath ~= DEFAULT_ON_COMPUTE_PATH
-			and function(from, to, ladder) return self:OnComputePath(from, to, ladder) end or nil,
+		passBeside = self:GetBesideTops(),
+		extra = self.GetLinkCost ~= DEFAULT_LINK_COST
+			and function(from, to, ladder) return self:GetLinkCost(from, to, ladder) end or nil,
 		-- the base rule's alone: a mode's strategy prices its own steps
-		annotations = not cost and self:PricedAnnotations() or nil,
+		annotations = not cost and self:GetPricedAnnotations() or nil,
 	}
 end
 
 -- What the annotations binding it say (info_annotator's For: closed, factors, must), or nil
 -- where none binds it or there is no annotator.
-function ENT:Annotations()
+function ENT:GetAnnotations()
 	local Annotator = nextbot2.world.Annotator
 	if not Annotator then return nil end
 	local told = Annotator():BriefBot(self)
@@ -664,17 +669,17 @@ function ENT:Annotations()
 end
 
 -- Its annotations as its path's cost reads them (closed, factors), or nil where none prices.
-function ENT:PricedAnnotations()
-	local told = self:Annotations()
+function ENT:GetPricedAnnotations()
+	local told = self:GetAnnotations()
 	if not told or (next(told.closed) == nil and next(told.factors) == nil) then return nil end
 	return told
 end
 
 -- Its path's cost as a spec the engine's own search prices with no Lua a link
 -- (engine.ComputePath), or nil where pricing it calls Lua a link: a class that adds to a link
--- (OnComputePath), or a mode's strategy (the AI war's, WS.WarSoldier's own NativePathSpec).
-function ENT:NativePathSpec(bound, links)
-	local spec = self:PathCostSpec(nil, bound, links)
+-- (GetLinkCost), or a mode's strategy (the AI war's, WS.WarSoldier's own GetNativePathSpec).
+function ENT:GetNativePathSpec(bound, links)
+	local spec = self:GetPathCostSpec(nil, bound, links)
 	if spec.extra then return nil end
 	return spec
 end
@@ -684,12 +689,12 @@ end
 -- (ENT.NativePathCost) and the binary reads the engine's areas directly
 -- (nextbot2.locomotion.path_cost.Direct). Live, the two price a full-mesh search alike
 -- (2.0 against 2.1 ms warm, the same routes), the native's first runs slower, and what a link
--- still costs is the Lua each calls (the class's OnComputePath, a ladder's IsValid): so the
+-- still costs is the Lua each calls (the class's GetLinkCost, a ladder's IsValid): so the
 -- twin stays the default until the native beats it.
 ENT.NativePathCost = false
 
 function ENT:GetPathGenerator(cost, bound, links)
-	local spec = self:PathCostSpec(cost, bound, links)
+	local spec = self:GetPathCostSpec(cost, bound, links)
 	local native = nextbot2.locomotion.path_cost
 	if self.NativePathCost and native and native.Direct then return native.New(spec) end
 	return Model.PricedInLua(spec)

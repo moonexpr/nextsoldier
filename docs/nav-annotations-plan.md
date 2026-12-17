@@ -92,7 +92,7 @@ bots alike share one, rebuilt only when an annotation changes, never per search.
 `Told`), named by the spec's new `told` field. `path_cost.rs`'s price becomes: closed →
 IMPASSABLE; else `so_far + (link + extra) * factor`. `PricedInLua` prices the same (the Lua twin,
 the oracle), and `engine.ComputePath` takes `told` too, so an annotated bot stays on the native
-path, no Lua a link. base_nextbot2's `PathCostSpec` sets `told = annotations.For(self)` when
+path, no Lua a link. base_nextbot2's `GetPathCostSpec` sets `told = annotations.For(self)` when
 one binds it.
 
 **The war's soldiers** price through navsearch, whose told has no factors. Phase 3 adds
@@ -140,7 +140,7 @@ passes, and the live map (§4).
    (`ws_door:<entindex>`, `ws_brush:<entindex>`, `ws_hazard`, `ws_engine:<team>`, and the doors
    the war notes shut, `ws_shut:<entindex>`); `sv_blockers` reads no `func_nav_*` entity, so
    there was none of those to fold. A bot player is briefed as itself (`BriefPathCost`, its
-   base's `PricedAnnotations`). The marks' `AVOID` stays the war's own. Navsearch stays for the
+   base's `GetPricedAnnotations`). The marks' `AVOID` stays the war's own. Navsearch stays for the
    whole-mesh analyses (lanes, setup gates, rooms), which read `ClosedFor`, not annotations.
 4. **nb2_debug** draws live annotations, their radius, kind and whom they bind.
 
@@ -165,8 +165,8 @@ checks which route a bot takes.
   (`path_cost`, `engine.ComputePath`) and `PricedInLua` price alike
   (`nextsoldier_path_cost_test.lua`, both passes). A spec with both `cost` and `annotations` is
   refused in both twins: the war's strategy prices its own (phase 3).
-- base_nextbot2: `ENT:Annotations()` (its told, or nil where none binds it),
-  `ENT:PricedAnnotations()` into `PathCostSpec`, and `Loco:Leg(goal)`: `Loco:Move` walks to the
+- base_nextbot2: `ENT:GetAnnotations()` (its told, or nil where none binds it),
+  `ENT:GetPricedAnnotations()` into `GetPathCostSpec`, and `Loco:Leg(goal)`: `Loco:Move` walks to the
   next `must_pass` (`sv_model`'s `NextWaypoint`), and reaching a leg is no arrival.
 - **must_pass's legs are priced by distance.** GMod's `Path:Compute` searches only from the bot,
   so the leg from a waypoint to the goal cannot be searched; `NextWaypoint` takes the legs' cost

@@ -30,7 +30,7 @@ local controller = nextbot2.player.InputController (bot)
 local profile = controller.LocomotionDefaults
 
 -- 1. Tell the binary the body's measures (once a life: its hull is set as it spawns).
-local measures = controller:BodyMeasures (bot)
+local measures = controller:GetBodyMeasures (bot)
 nb2.Body (bot, measures)
 
 -- 2. Search for the path. Path ("follow") is a PathFollower calibrated to follow.
@@ -41,7 +41,7 @@ local found = nb2.ComputePath (
 	goal,
 	{
 		clearance = nextbot2.host.current:PathClearance (bot),
-		annotations = controller:PricedAnnotations (bot),
+		annotations = controller:GetPricedAnnotations (bot),
 		jumpHeight = profile.MaxJumpHeight,
 		deathDropHeight = profile.DeathDropHeight,
 		fit = measures
@@ -174,5 +174,5 @@ installed.
 
 | Function | What |
 |---|---|
-| `nextbot2.locomotion.path_cost.New (spec)` | Makes a path cost function from a spec ([`ENT:PathCostSpec`](base-nextbot2.md#path-cost)), for `Path:Compute` |
+| `nextbot2.locomotion.path_cost.New (spec)` | Makes a path cost function from a spec ([`ENT:GetPathCostSpec`](base-nextbot2.md#path-cost)), for `Path:Compute` |
 | `nextbot2.locomotion.path_cost.Direct` | Present where the binary reads the engine's nav areas directly. `base_nextbot2` uses the native cost only when this is set and the class asks (`ENT.NativePathCost`). What it is beyond a flag was not determined |

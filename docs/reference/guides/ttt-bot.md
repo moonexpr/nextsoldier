@@ -102,12 +102,12 @@ function BOT:Initialize (me)
 	}
 end
 
-function BOT:InitialAction (me)
+function BOT:GetInitialAction (me)
 	return Action ("TroubleBotWander"):New ()
 end
 ```
 
-`InitialAction` names the first action the bot runs. Actions are below.
+`GetInitialAction` names the first action the bot runs. Actions are below.
 
 ## Step 2: making one
 
@@ -273,7 +273,7 @@ lets the engine drive it: the engine's own path follower presses its movement ke
 ```lua
 function BOT:WalkTo (me, goal)
 	local nb2, ttt, profile = Player.current.Engine, self.state.ttt, self.LocomotionDefaults
-	local measures = self:BodyMeasures (me)
+	local measures = self:GetBodyMeasures (me)
 	nb2.Body (me, measures)
 	local found = self:ComputePath (
 		me,
@@ -315,7 +315,7 @@ Step by step:
 
 1. `nb2.Body (me, measures)` tells the engine the body's measures: its hull, how high it
    steps and jumps, how far it will drop
-   ([`BOT:BodyMeasures`](../nextbot2/base-nextbot-player.md#paths)).
+   ([`BOT:GetBodyMeasures`](../nextbot2/base-nextbot-player.md#paths)).
 2. [`BOT:ComputePath`](../nextbot2/base-nextbot-player.md#paths) searches for the path with
    the engine's search. It shares one per-tick budget with every other bot, so it can
    answer `nil`: "not this tick, ask again".

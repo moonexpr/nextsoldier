@@ -51,7 +51,7 @@ them of what is running and suspends for the first answered yes.
 |---|---|
 | `ENT:OnProfile ()` | Sets this scanner's profile before it is built |
 | `ENT:Initialize ()` | The base's, then the scanner's own state |
-| `ENT:InitialAction ()` | Its first action: its monitor over a patrol |
+| `ENT:GetInitialAction ()` | Its first action: its monitor over a patrol |
 | `ENT:ShouldWorry (now)` | Has it look as often as its vision can, calm or not |
 | `ENT:VisionPace (now)` | Sets HL2's class relationships on its vision at intervals, as it paces its looks |
 | `ENT:OnInjured (dmg)` | The base's, and remembers when and where from it was hurt |

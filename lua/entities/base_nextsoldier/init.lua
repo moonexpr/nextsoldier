@@ -66,7 +66,7 @@ function ENT:Team() return self:GetNW2Int("ws_team", TEAM_UNASSIGNED) end
 -- The update: NextSoldier, its behaviour at its Behavior's root (action_registry; derives
 -- from base_nextbot2's NextBot2). Each update, alive and not climbing or switched off, the
 -- class's own (CustomThink), its pace and its intention (which looks, through its senses).
--- It contains the class's first engine action (base_nextbot2's InitialAction).
+-- It contains the class's first engine action (base_nextbot2's GetInitialAction).
 
 -- its base read as it runs: entity folders load in no promised order
 local Soldier = action_registry.Register("NextSoldier", {}, "NextBot2")
@@ -91,7 +91,7 @@ end
 -------------------------------------------------------------------------------
 -- The soldier's hooks' defaults (the soldier's own; the rest are base_nextbot2's), for
 -- a class that does not define one or calls this one through. The ones with work of their own
--- are their component's: CalcDesiredSpeed (sv_intention), and base_nextbot2's OnStartClimbing
+-- are their component's: GetDesiredSpeed (sv_intention), and base_nextbot2's ShouldClimb
 -- and CustomClimbing (sv_jumps), OnSound (sv_vision), GetPathGenerator (sv_locomotion).
 
 function ENT:CustomInitialize() end

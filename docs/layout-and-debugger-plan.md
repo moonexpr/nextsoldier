@@ -104,7 +104,7 @@ Steps:
 
    | Now | Becomes |
    |---|---|
-   | `ENT:Scramble (spec)`, `bot:Scramble`, `BodyHost.Scramble` | `ENT:StartClimb (spec)` |
+   | `ENT:Scramble (spec)`, `bot:Scramble`, `BodyHost.Scramble` | `ENT:PerformClimb (spec)` |
    | `ENT:IsScrambling ()`, `me:IsScrambling ()` | `ENT:IsClimbing ()` |
    | `ENT:ScrambleUpdate ()`, `Loco:ScrambleUpdate (now)` | `ENT:ClimbUpdate ()`, `Loco:ClimbUpdate (now)` |
    | `self.state.loco.scramble` | `self.state.loco.climb` |

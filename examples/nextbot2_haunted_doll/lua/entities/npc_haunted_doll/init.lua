@@ -54,7 +54,7 @@ function ENT:Initialize ()
 	}
 end
 
-function ENT:InitialAction ()
+function ENT:GetInitialAction ()
 	return Action ("HauntedDollStalking"):New ()
 end
 

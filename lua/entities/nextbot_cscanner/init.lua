@@ -99,7 +99,7 @@ function ENT:Initialize ()
 	Scanner.PORT:Check (self)
 end
 
-function ENT:InitialAction () return Scanner.ScannerMonitor:New () end
+function ENT:GetInitialAction () return Scanner.ScannerMonitor:New () end
 
 -------------------------------------------------------------------------------
 -- Whom it inspects and whom it fights
@@ -167,7 +167,7 @@ function ENT:ShouldWorry (now) return 1, 0, 1 end
 
 -- Its vision (CLuaNextBotVision) never calls into Lua: whom it hates is its relations', so HL2's
 -- classes are set on it, each player's and NPC's, every RELATE_INTERVAL as it paces its looks.
--- Its Disposition is its base's, the vision's answer.
+-- Its GetDisposition is its base's, the vision's answer.
 function ENT:VisionPace (now)
 	BaseClass.VisionPace (self, now)
 	if self.relatedAt and now < self.relatedAt + RELATE_INTERVAL then return end

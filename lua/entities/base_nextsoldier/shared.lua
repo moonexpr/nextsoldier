@@ -35,7 +35,7 @@ ENT.NextBotDefaults = {
 	DefaultRelationship = D_NU,
 }
 ENT.LocomotionDefaults = {
-	-- its paces: CalcDesiredSpeed chooses between them
+	-- its paces: GetDesiredSpeed chooses between them
 	WalkSpeed = 90,
 	RunSpeed = 220,
 	DeathDropHeight = 200,

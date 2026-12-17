@@ -29,11 +29,11 @@ entity with networked fields and three actions (`PathIdle`, `PathTravel`, `PathT
 | `ENT:NetworkedFields ()` | The base's fields and its own: overlay, behaviour, goal, heading, and each query's answer |
 | `ENT:OnProfile ()` | A tool's follower takes the tool's model and hull |
 | `ENT:Initialize ()` | The base's, then its own state |
-| `ENT:InitialAction ()` | Its first action: a tool's waits idle, a probe's walks its points, a console's runs its task |
+| `ENT:GetInitialAction ()` | Its first action: a tool's waits idle, a probe's walks its points, a console's runs its task |
 | `ENT:MayAct ()` | Whether its actions may steer it: alive, and no climb under way |
 | `ENT:WantedBehavior ()` | `"Idle"` or `"Travel"`: what a tool's follower should be doing |
-| `ENT:CalcDesiredSpeed ()` | It runs; a tool's only while it answers `ShouldHurry` yes |
-| `ENT:OnUpdateAnimation ()` | Its animation |
+| `ENT:GetDesiredSpeed ()` | It runs; a tool's only while it answers `ShouldHurry` yes |
+| `ENT:GetAnimation ()` | Its animation |
 | `ENT:Respond (name, yes)` | Sets what it answers a query, and shows it |
 | `ENT:SetGoal (goal)` | Sends it to `goal` |
 | `ENT:Stop ()` | Stops it where it is |

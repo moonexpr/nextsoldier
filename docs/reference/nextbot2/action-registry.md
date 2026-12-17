@@ -84,7 +84,7 @@ Makes an instance of the class `name`.
 unanswered (see `Responders`).
 
 ```lua
-function ENT:InitialAction () return action_registry.New ("GuardFight", { target = self:GetEnemy () }) end
+function ENT:GetInitialAction () return action_registry.New ("GuardFight", { target = self:GetEnemy () }) end
 ```
 
 `New` uses `fields` itself as the instance and does not call the class's `Init`. The

@@ -63,7 +63,7 @@ function ENT:Initialize ()
 end
 
 -- Its first action: a tool's waits idle, a probe's walks its points, a console's runs its task.
-function ENT:InitialAction ()
+function ENT:GetInitialAction ()
 	local purpose = self.ToolManaged and "tool" or self.ProbeManaged and "probe" or "task"
 	return PathFollower.InitialAction (purpose)
 end
@@ -74,13 +74,13 @@ function ENT:MayAct () return self:IsAlive () and not self:IsClimbing () end
 function ENT:WantedBehavior () return self.state.follower.behavior end
 
 -- It runs: a tool's only while it answers ShouldHurry yes.
-function ENT:CalcDesiredSpeed ()
+function ENT:GetDesiredSpeed ()
 	local locomotion = self.LocomotionDefaults
 	local hurries = not self.ToolManaged or self.state.follower.responder:Answers ("ShouldHurry")
 	return hurries and locomotion.RunSpeed or locomotion.WalkSpeed
 end
 
-function ENT:OnUpdateAnimation ()
+function ENT:GetAnimation ()
 	if not RUN_ACTIVITY_MODELS [self:GetModel ()] then return nil end
 	if self.loco:GetVelocity ():Length2D () > 1 then return ACT_MP_RUN_PRIMARY, 1 end
 	return ACT_MP_STAND_PRIMARY, 1
@@ -172,7 +172,7 @@ function ENT:UpdateToolBehavior ()
 	end
 	self:FollowPath (follower.goal)
 	self:ShowPath (CurTime ())
-	if self:ArrivedAt (follower.goal, Task.ARRIVE) then self:Stop () end
+	if self:HasArrivedAt (follower.goal, Task.ARRIVE) then self:Stop () end
 end
 
 -------------------------------------------------------------------------------
@@ -195,7 +195,7 @@ function ENT:UpdateTask ()
 	local status, asks = Task.Step (task,
 		{
 			pos = self:GetPos (),
-			arrived = self:ArrivedAt (task.goal, Task.ARRIVE),
+			arrived = self:HasArrivedAt (task.goal, Task.ARRIVE),
 			path = valid and path or nil,
 			segments = function () return path:GetAllSegments () or {} end,
 			result = result,
