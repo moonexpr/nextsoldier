@@ -40,7 +40,6 @@ jobs:
       - name: The examples' rules
         run: |
           sudo apt-get install -y luajit
-          luajit tests/lua/haunted_doll_rules_test.lua
           luajit tests/lua/ttt_bot_targets_test.lua
       - name: The reference against the source
         run: python .workbench/bin/reference_check.py

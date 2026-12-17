@@ -13,7 +13,7 @@
 #   <!-- reference: console lua -->
 #       the console commands and convars made under a folder: those named by a literal, and
 #       the keys of a COMMANDS table a file registers in a loop
-#   <!-- reference: quote examples/nextbot2_haunted_doll/lua/haunted_doll/rules.lua -->
+#   <!-- reference: quote examples/nextbot2_haunted_doll/lua/entities/npc_haunted_doll/init.lua -->
 #       the fenced code block that follows is quoted from that file: whole lines, as they are
 #       written there, in one run. It opens and closes no section
 #   <!-- reference: none -->

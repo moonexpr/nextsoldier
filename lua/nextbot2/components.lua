@@ -8,10 +8,10 @@
 -- in any bot. A component has three kinds of implementation, each a spec { make = function(bot)
 -- -> the object, needs = { names of the components it cannot run without } }:
 --   native    the base's own (CLuaNextBotVision, CLuaNextBotBody, the Lua locomotion)
---   stand-in  what a cut component is built as (nextbot2.components.standins): answers every
+--   stand-in  what one turned off is built as (nextbot2.components.standins): answers every
 --             method and does nothing
 --   given     a class's own (ENT.Components = { vision = { make = MyVision } })
--- Behaviour has none: it is the root the bot adopts, or not (cut), and a class swaps it by name
+-- Behaviour has none: it is the root the bot adopts, or not (off), and a class swaps it by name
 -- (ENT.Behavior).
 --
 -- Parts is the one parse of what a class declares: a parts value comes back only when every
@@ -121,20 +121,25 @@ local function Implementation(name, spec, where)
 	}
 end
 
--- The cut (ENT.Cut: nil, or name -> true to cut it, false to keep it): the names cut, or nil and
--- why not.
-local function CutFrom(cut)
-	if cut == nil then return {} end
-	if type(cut) ~= "table" then return nil, "ENT.Cut is a " .. type(cut) .. ", not a table of components to cut" end
-	local names = {}
-	for name, value in pairs(cut) do
-		if not KNOWN[name] then return nil, "ENT.Cut names " .. tostring(name) .. ", no component (" .. Listed() .. ")" end
-		if type(value) ~= "boolean" then
-			return nil, "ENT.Cut." .. name .. " is a " .. type(value) .. ", not true (cut) or false (kept)"
-		end
-		names[name] = value or nil
+-- The features (ENT.NextBotFeatures: nil, or name -> true for one it has, false for one it has
+-- not; one not named it has): name -> whether it has it, for every component, or nil and why not.
+local function FeaturesFrom(features)
+	local has = {}
+	for _, name in ipairs(NAMES) do has[name] = true end
+	if features == nil then return has end
+	if type(features) ~= "table" then
+		return nil, "ENT.NextBotFeatures is a " .. type(features) .. ", not a table of components"
 	end
-	return names
+	for name, value in pairs(features) do
+		if not KNOWN[name] then
+			return nil, "ENT.NextBotFeatures names " .. tostring(name) .. ", no component (" .. Listed() .. ")"
+		end
+		if type(value) ~= "boolean" then
+			return nil, "ENT.NextBotFeatures." .. name .. " is a " .. type(value) .. ", not true (on) or false (off)"
+		end
+		has[name] = value
+	end
+	return has
 end
 
 -- What a class gives (ENT.Components: nil, or name -> spec): each implementation, or nil and why.
@@ -154,7 +159,7 @@ end
 
 local PartsMethods = {}
 
--- Whether name is kept (not cut).
+-- Whether name is kept (not turned off).
 function PartsMethods:Kept(name)
 	if not KNOWN[name] then error("no component " .. tostring(name) .. " (" .. Listed() .. ")", 2) end
 	return self.kept[name]
@@ -172,27 +177,28 @@ function PartsMethods:Make(name, bot)
 end
 
 -- What a bot is built of, from declared:
---   cut      ENT.Cut
+--   features ENT.NextBotFeatures
 --   given    ENT.Components
 --   needed   the class's list of components it cannot run without (NeededComponents)
 --   native   the base's implementations, by name
 --   standin  the stand-ins, by name
 -- The parts (Kept, Make), or nil and why they are refused.
 function Parts(declared)
-	local cut, why = CutFrom(declared.cut)
-	if not cut then return nil, why end
+	local kept, why = FeaturesFrom(declared.features)
+	if not kept then return nil, why end
 	local given
 	given, why = GivenFrom(declared.given)
 	if not given then return nil, why end
-	local kept, chosen = {}, {}
+	local chosen = {}
 	for _, name in ipairs(NAMES) do
-		kept[name] = not cut[name]
-		if cut[name] and given[name] then return nil, name .. " is both cut (ENT.Cut) and given (ENT.Components)" end
+		if given[name] and not kept[name] then
+			return nil, name .. " is both off (ENT.NextBotFeatures) and given (ENT.Components)"
+		end
 		if MADE[name] and given[name] then
 			chosen[name] = given[name]
 		elseif MADE[name] then
 			-- the base's own: malformed, it is our bug, raised, never a class's refusal
-			local own = cut[name] and "standin" or "native"
+			local own = kept[name] and "native" or "standin"
 			local implementation, wrong = Implementation(name, declared[own][name], own .. "." .. name)
 			if not implementation then error(wrong, 2) end
 			chosen[name] = implementation
@@ -202,7 +208,7 @@ function Parts(declared)
 		local implementation = chosen[name]
 		if kept[name] and implementation then
 			for _, need in ipairs(implementation.needs) do
-				if not kept[need] then return nil, name .. " needs " .. need .. ", which is cut" end
+				if not kept[need] then return nil, name .. " needs " .. need .. ", which is off" end
 			end
 		end
 	end
@@ -210,7 +216,7 @@ function Parts(declared)
 	needed, why = NamesFrom(declared.needed, "its class's NeededComponents")
 	if not needed then return nil, why end
 	for _, need in ipairs(needed) do
-		if not kept[need] then return nil, "its class needs " .. need .. ", which is cut" end
+		if not kept[need] then return nil, "its class needs " .. need .. ", which is off" end
 	end
 	return Frozen({
 		kept = kept,

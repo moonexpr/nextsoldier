@@ -1,5 +1,5 @@
 -- nextbot2.components and its stand-ins under plain LuaJIT: which implementation of each of
--- a bot's components its base builds, from what its class cuts (ENT.Cut), gives (ENT.Components)
+-- a bot's components its base builds, from the features its class has (ENT.NextBotFeatures), gives (ENT.Components)
 -- and needs. Run from the repository root:
 --   luajit tests/lua/components_test.lua
 local function Load(path, name)
@@ -44,7 +44,7 @@ local NATIVE = {
 
 local function Declared(fields)
 	return {
-		cut = fields.cut,
+		features = fields.features,
 		given = fields.given,
 		needed = fields.needed or {},
 		native = NATIVE,
@@ -78,42 +78,49 @@ local ALL = {
 	[VISION] = true,
 }
 
+local NONE = {
+	[BEHAVIOR] = false,
+	[LOCOMOTION] = false,
+	[BODY] = false,
+	[VISION] = false,
+}
+
 local FAKE_BOT = {}
 
 -------------------------------------------------------------------------------
--- The cut
+-- The features
 
-Test("test_parts_no_cut_keeps_all", function()
+Test("test_parts_no_features_keeps_all", function()
 	KeepsOnly(Kept(), ALL)
 end)
 
-Test("test_parts_empty_cut_keeps_all", function()
-	KeepsOnly(Kept({ cut = {} }), ALL)
+Test("test_parts_empty_features_keeps_all", function()
+	KeepsOnly(Kept({ features = {} }), ALL)
 end)
 
-Test("test_parts_no_cut_makes_native", function()
+Test("test_parts_no_features_makes_native", function()
 	local parts = Kept()
 	assert(parts:Make(LOCOMOTION, FAKE_BOT) == NATIVE_LOCO, "locomotion is not the native one")
 	assert(parts:Make(BODY, FAKE_BOT) == NATIVE_BODY, "body is not the native one")
 	assert(parts:Make(VISION, FAKE_BOT) == NATIVE_VISION, "vision is not the native one")
 end)
 
-Test("test_parts_cut_vision_makes_its_standin", function()
-	local parts = Kept({ cut = { [VISION] = true } })
+Test("test_parts_off_vision_makes_its_standin", function()
+	local parts = Kept({ features = { [VISION] = false } })
 	KeepsOnly(parts, {
 		[BEHAVIOR] = true,
 		[LOCOMOTION] = true,
 		[BODY] = true,
 	})
-	assert(parts:Make(VISION, FAKE_BOT) == Standins.BLIND, "a cut vision is not the blind stand-in")
+	assert(parts:Make(VISION, FAKE_BOT) == Standins.BLIND, "a vision turned off is not the blind stand-in")
 end)
 
-Test("test_parts_cut_false_keeps_it", function()
-	KeepsOnly(Kept({ cut = { [VISION] = false } }), ALL)
+Test("test_parts_on_keeps_it", function()
+	KeepsOnly(Kept({ features = { [VISION] = true } }), ALL)
 end)
 
-Test("test_parts_cut_behavior_alone", function()
-	local parts = Kept({ cut = { [BEHAVIOR] = true } })
+Test("test_parts_off_behavior_alone", function()
+	local parts = Kept({ features = { [BEHAVIOR] = false } })
 	KeepsOnly(parts, {
 		[LOCOMOTION] = true,
 		[BODY] = true,
@@ -126,36 +133,36 @@ Test("test_parts_make_behavior_errors", function()
 	assert(not pcall(function() return Kept():Make(BEHAVIOR, FAKE_BOT) end), "behavior was made")
 end)
 
-Test("test_parts_cut_body_and_locomotion_together", function()
-	KeepsOnly(Kept({ cut = { [BODY] = true, [LOCOMOTION] = true } }), {
+Test("test_parts_off_body_and_locomotion_together", function()
+	KeepsOnly(Kept({ features = { [BODY] = false, [LOCOMOTION] = false } }), {
 		[BEHAVIOR] = true,
 		[VISION] = true,
 	})
 end)
 
-Test("test_parts_cut_all_four", function()
-	KeepsOnly(Kept({ cut = ALL }), {})
+Test("test_parts_off_all_four", function()
+	KeepsOnly(Kept({ features = NONE }), {})
 end)
 
-Test("test_parts_cut_body_under_native_locomotion_refused", function()
-	Refused({ cut = { [BODY] = true } }, "locomotion needs body")
+Test("test_parts_off_body_under_native_locomotion_refused", function()
+	Refused({ features = { [BODY] = false } }, "locomotion needs body")
 end)
 
-Test("test_parts_cut_unknown_name_refused", function()
-	Refused({ cut = { visoin = true } }, "visoin")
+Test("test_parts_features_unknown_name_refused", function()
+	Refused({ features = { visoin = false } }, "visoin")
 end)
 
-Test("test_parts_cut_not_boolean_refused", function()
-	Refused({ cut = { [VISION] = "yes" } }, VISION)
+Test("test_parts_features_not_boolean_refused", function()
+	Refused({ features = { [VISION] = "yes" } }, VISION)
 end)
 
-Test("test_parts_cut_list_refused", function()
+Test("test_parts_features_list_refused", function()
 	-- { "vision" } reads as a list; its key is 1, no component's name
-	Refused({ cut = { VISION } }, "1")
+	Refused({ features = { VISION } }, "1")
 end)
 
-Test("test_parts_cut_not_table_refused", function()
-	Refused({ cut = VISION }, "ENT.Cut")
+Test("test_parts_features_not_table_refused", function()
+	Refused({ features = VISION }, "ENT.NextBotFeatures")
 end)
 
 -------------------------------------------------------------------------------
@@ -187,7 +194,7 @@ end)
 Test("test_parts_given_locomotion_without_body_accepted", function()
 	-- a locomotion that crouches no hull needs no body: its needs are its own, not its name's
 	local parts = Kept({
-		cut = { [BODY] = true },
+		features = { [BODY] = false },
 		given = { [LOCOMOTION] = { make = function() return Conforming(LOCOMOTION) end } },
 	})
 	KeepsOnly(parts, {
@@ -197,9 +204,9 @@ Test("test_parts_given_locomotion_without_body_accepted", function()
 	})
 end)
 
-Test("test_parts_given_needs_cut_refused", function()
+Test("test_parts_given_needs_off_refused", function()
 	Refused({
-		cut = { [VISION] = true },
+		features = { [VISION] = false },
 		given = {
 			[LOCOMOTION] = {
 				make = function() return Conforming(LOCOMOTION) end,
@@ -262,9 +269,9 @@ Test("test_parts_given_needs_itself_refused", function()
 	}, "itself")
 end)
 
-Test("test_parts_cut_and_given_refused", function()
+Test("test_parts_off_and_given_refused", function()
 	Refused({
-		cut = { [VISION] = true },
+		features = { [VISION] = false },
 		given = { [VISION] = { make = function() return Conforming(VISION) end } },
 	}, "both")
 end)
@@ -293,16 +300,16 @@ end)
 -------------------------------------------------------------------------------
 -- What the class needs
 
-Test("test_parts_needed_cut_refused", function()
+Test("test_parts_needed_off_refused", function()
 	Refused({
-		cut = { [VISION] = true },
+		features = { [VISION] = false },
 		needed = { VISION },
 	}, "its class needs vision")
 end)
 
 Test("test_parts_needed_kept_accepted", function()
 	KeepsOnly(Kept({
-		cut = { [VISION] = true },
+		features = { [VISION] = false },
 		needed = { BEHAVIOR, LOCOMOTION, BODY },
 	}), {
 		[BEHAVIOR] = true,
@@ -335,10 +342,10 @@ Test("test_parts_kept_unknown_errors", function()
 	assert(not pcall(function() return Kept():Kept("visoin") end), "a name no component has answered")
 end)
 
-Test("test_parts_cut_not_changed_by_later_edit", function()
-	local cut = { [VISION] = true }
-	local parts = Kept({ cut = cut })
-	cut[VISION] = false
+Test("test_parts_features_not_changed_by_later_edit", function()
+	local features = { [VISION] = false }
+	local parts = Kept({ features = features })
+	features[VISION] = true
 	assert(parts:Kept(VISION) == false, "the parts read through to the class's table")
 end)
 
@@ -387,7 +394,7 @@ end)
 
 Test("test_headless_crouch_errors", function()
 	local ok, why = pcall(function() Standins.HEADLESS:SetCrouching(true) end)
-	assert(not ok and tostring(why):find("body is cut", 1, true), "a headless body crouched: " .. tostring(why))
+	assert(not ok and tostring(why):find("body is off", 1, true), "a headless body crouched: " .. tostring(why))
 	assert(Standins.HEADLESS:IsCrouching() == false, "a headless body crouches")
 end)
 
@@ -399,7 +406,7 @@ Test("test_still_follows_nothing", function()
 	assert(still:Arrived({ x = 0, y = 0, z = 0 }, 1) == false, "a still locomotion arrived")
 	for _, verb in ipairs({ "Chase", "Follow", "Precise", "PlanFollow", "Begin" }) do
 		local ok, why = pcall(function() still[verb](still, FAKE_BOT, 0) end)
-		assert(not ok and tostring(why):find("locomotion is cut", 1, true), verb .. ": " .. tostring(why))
+		assert(not ok and tostring(why):find("locomotion is off", 1, true), verb .. ": " .. tostring(why))
 	end
 end)
 

@@ -22,7 +22,7 @@ The doll does four things. Each is one [action](../nextbot2/action.md).
 The last 100 units are the *critical step*: from there in, being noticed sends the doll
 away, and only getting from 100 to 50 unnoticed lets it strike.
 
-Three things the specification left open were decided this way; change them in the rules
+Three things the specification left open were decided this way; change them in `shared.lua`
 if you want otherwise:
 
 - **"Noticed"** means a player looked at the doll (below) within `NOTICE_WINDOW` seconds of
@@ -35,18 +35,15 @@ if you want otherwise:
 ```
 examples/nextbot2_haunted_doll/
     addon.json
-    lua/haunted_doll/rules.lua               the rules: plain Lua, no GMod in it
-    lua/entities/npc_haunted_doll/shared.lua what it is
-    lua/entities/npc_haunted_doll/init.lua   the server: what its actions ask of it, and who looks at it
+    lua/entities/npc_haunted_doll/shared.lua   what it is, its tunables, and the "looked at" test
+    lua/entities/npc_haunted_doll/init.lua     the server: what its actions ask of it, and who looks at it
     lua/entities/npc_haunted_doll/behavior.lua the server: its four actions
-    lua/entities/npc_haunted_doll/cl_init.lua the client: seeing it, and drawing it frozen
-tests/lua/haunted_doll_rules_test.lua        the rules' tests
+    lua/entities/npc_haunted_doll/cl_init.lua  the client: seeing it, and drawing it frozen
 ```
 
-The split matters. Arithmetic lives in `rules.lua`, which touches no GMod function, so it can be
-tested without the game and is the same code on the server and on clients. What the doll
-does, and what follows what, lives in its actions (`behavior.lua`), which the engine runs.
-`init.lua` is what those actions can ask of the doll.
+The doll is one entity folder. What both realms need is in `shared.lua`. What the doll does,
+and what follows what, lives in its actions (`behavior.lua`), which the engine runs. `init.lua`
+is what those actions can ask of the doll.
 
 ## Step 1: the entity
 
@@ -61,15 +58,17 @@ ENT.Type = "nextbot"
 ENT.PrintName = "Haunted Doll"
 ENT.Category = "NextBot2 examples"
 ENT.Spawnable = true
+```
 
-ENT.Rules = include ("haunted_doll/rules.lua")
+<!-- reference: quote examples/nextbot2_haunted_doll/lua/entities/npc_haunted_doll/shared.lua -->
 
+```lua
 -- The profile: only what the doll changes of base_nextbot2's.
 ENT.NextBotDefaults = { SpawnHealth = 1000, RagdollOnDeath = false }
 ENT.LocomotionDefaults =
 {
-	WalkSpeed = ENT.Rules.APPROACH_SPEED,
-	RunSpeed = ENT.Rules.APPROACH_SPEED,
+	WalkSpeed = ENT.APPROACH_SPEED,
+	RunSpeed = ENT.APPROACH_SPEED,
 	ClimbLedges = false,
 	SprintJumps = false,
 	PassBeside = false
@@ -81,7 +80,7 @@ ENT.BodyDefaults =
 }
 
 -- It needs no eyes of its own: who looks at it is asked of the players, not of a vision.
-ENT.Cut = { vision = true }
+ENT.NextBotFeatures = { vision = false }
 
 -- The net message a client says "I see it" or "I no longer see it" in: the doll, and a boolean.
 ENT.SeenMessage = "haunted_doll.seen"
@@ -89,61 +88,61 @@ ENT.SeenMessage = "haunted_doll.seen"
 
 Two lines deserve a word:
 
-- `ENT.Cut = { vision = true }` [cuts a component](../nextbot2/components.md). The doll
-  never looks for enemies itself: the question is who looks at *it*. Cutting its vision
+- `ENT.NextBotFeatures = { vision = false }` [turns a component off](../nextbot2/components.md). The doll
+  never looks for enemies itself: the question is who looks at *it*. Turning its vision off
   leaves a stand-in that does nothing.
 - `CollisionBounds` is half the hull's width and its height. The doll is small; a small
   hull also lets the path search take it through gaps a player-sized bot could not use.
 
 ## Step 2: the tunables
 
-Every number is a named constant at the top of `rules.lua`:
+Every number you might tune is a named constant at the top of `shared.lua`:
 
-<!-- reference: quote examples/nextbot2_haunted_doll/lua/haunted_doll/rules.lua -->
+<!-- reference: quote examples/nextbot2_haunted_doll/lua/entities/npc_haunted_doll/shared.lua -->
 
 ```lua
 -- Stalking: how far from its prey it hides, and how long a new hiding place has to be noticed.
-Rules.STALK_MIN, Rules.STALK_MAX = 1000, 2500
-Rules.NOTICE_WINDOW = 8
+ENT.STALK_MIN, ENT.STALK_MAX = 1000, 2500
+ENT.NOTICE_WINDOW = 8
 
 -- Watched, it holds still this long (drawn between the two) before it vanishes.
-Rules.WATCHED_COOLDOWN_MIN, Rules.WATCHED_COOLDOWN_MAX = 4, 9
+ENT.WATCHED_COOLDOWN_MIN, ENT.WATCHED_COOLDOWN_MAX = 4, 9
 
 -- Approaching: how fast its bursts are, in units a second, and how often it is heard.
-Rules.APPROACH_SPEED = 420
-Rules.WALK_SOUND_MIN, Rules.WALK_SOUND_MAX = 2, 4
+ENT.APPROACH_SPEED = 420
+ENT.WALK_SOUND_MIN, ENT.WALK_SOUND_MAX = 2, 4
 
 -- The critical step: from CRITICAL_RANGE in it must not be noticed; at ATTACK_RANGE it strikes.
-Rules.CRITICAL_RANGE, Rules.ATTACK_RANGE = 100, 50
+ENT.CRITICAL_RANGE, ENT.ATTACK_RANGE = 100, 50
 
 -- Its blow takes this share of the health its prey has, and it gloats this long after.
-Rules.ATTACK_SHARE = 0.5
-Rules.ATTACK_PAUSE = 1
+ENT.ATTACK_SHARE = 0.5
+ENT.ATTACK_PAUSE = 1
 
 -- Retreating: how long it stays away before it stalks again.
-Rules.RETREAT_COOLDOWN_MIN, Rules.RETREAT_COOLDOWN_MAX = 6, 12
+ENT.RETREAT_COOLDOWN_MIN, ENT.RETREAT_COOLDOWN_MAX = 6, 12
 
 -- Looked at: degrees added round a view, so the doll stops just before it comes on screen.
-Rules.VIEW_MARGIN = 8
+ENT.VIEW_MARGIN = 8
 -- The server does not know a player's screen: it takes the widest common one.
-Rules.SERVER_ASPECT = 16 / 9
+ENT.SERVER_ASPECT = 16 / 9
 
 -- Latency. The server keeps HISTORY_SPAN seconds of where the doll was; a player sees the
 -- doll DRAW_DELAY behind what its client last heard (base_nextbot2's smoothing: DELAY in its
 -- body/cl_smooth.lua); a doll found to have moved more than REWIND_TOLERANCE since a player
 -- began seeing it is put back; and a player's claim to see it is believed when the server's own
 -- test agrees within CLAIM_MARGIN degrees more.
-Rules.HISTORY_SPAN = 1
-Rules.DRAW_DELAY = 0.15
-Rules.REWIND_TOLERANCE = 16
-Rules.CLAIM_MARGIN = 15
+ENT.HISTORY_SPAN = 1
+ENT.DRAW_DELAY = 0.15
+ENT.REWIND_TOLERANCE = 16
+ENT.CLAIM_MARGIN = 15
 
 -- Reports: a client sends two at least REPORT_SPACING apart, and says "I see it" again every
 -- REPORT_REPEAT while it does, so one refused or lost is made good; the server hears up to
 -- REPORTS_A_SECOND from one player, more than that sends, since a network bunches them.
-Rules.REPORT_SPACING = 0.05
-Rules.REPORT_REPEAT = 0.25
-Rules.REPORTS_A_SECOND = 40
+ENT.REPORT_SPACING = 0.05
+ENT.REPORT_REPEAT = 0.25
+ENT.REPORTS_A_SECOND = 40
 ```
 
 ## Step 3: "looked at"
@@ -159,28 +158,31 @@ from the centre of the view than its sides, so the cone's half angle is taken ou
 corners, and `VIEW_MARGIN` degrees are added so that the doll stops just *before* it
 comes on screen:
 
-<!-- reference: quote examples/nextbot2_haunted_doll/lua/haunted_doll/rules.lua -->
+<!-- reference: quote examples/nextbot2_haunted_doll/lua/entities/npc_haunted_doll/shared.lua -->
 
 ```lua
-function Rules.InView (eye, forward, point, halfAngle)
-	local dx, dy, dz = point.x - eye.x, point.y - eye.y, point.z - eye.z
-	local length = math.sqrt (dx * dx + dy * dy + dz * dz)
-	if length == 0 then return true end
-	local dot = (dx * forward.x + dy * forward.y + dz * forward.z) / length
-	return dot >= math.cos (math.rad (halfAngle))
+function ENT:ViewHalfAngle (fov, aspect)
+	local across = math.tan (math.rad (fov) / 2)
+	local up = across / aspect
+	return math.deg (math.atan (math.sqrt (across * across + up * up))) + self.VIEW_MARGIN
 end
 
--- The half angle of the cone round a whole view: out to its corners, which lie farther from
--- its centre than its sides, plus a margin. horizontalFov is the view's true width in degrees
--- and aspect its width over its height.
-function Rules.ViewHalfAngle (horizontalFov, aspect, margin)
-	local across = math.tan (math.rad (horizontalFov) / 2)
-	local up = across / aspect
-	return math.deg (math.atan (math.sqrt (across * across + up * up))) + margin
+-- Whether nothing that blocks sight lies between viewer's eye and a point.
+function ENT:ClearLine (eye, point, viewer)
+	local trace = util.TraceLine ({ start = eye, endpos = point, filter = { viewer, self }, mask = MASK_VISIBLE })
+	return not trace.Hit
+end
+
+-- Whether viewer, looking from eye along forward, has a point in sight: within halfAngle degrees
+-- of the way it looks, and with a clear line to it.
+function ENT:InSight (eye, forward, halfAngle, point, viewer)
+	local way = point - eye
+	if not way:IsZero () and way:GetNormalized ():Dot (forward) < math.cos (math.rad (halfAngle)) then return false end
+	return self:ClearLine (eye, point, viewer)
 end
 ```
 
-The server and the client use the same two functions with different inputs. A client knows
+The server and the client use the same functions with different inputs. A client knows
 its real view (`render.GetViewSetup ()`: origin, angles, field of view, aspect). The server
 knows only the player's eye position, aim vector and `GetFOV ()`, which is a 4:3 figure, so
 it assumes the widest common screen (`SERVER_ASPECT`, 16:9) to err on the side of "seen".
@@ -190,57 +192,14 @@ On the server:
 <!-- reference: quote examples/nextbot2_haunted_doll/lua/entities/npc_haunted_doll/init.lua -->
 
 ```lua
-local function ViewHalfAngle (ply)
-	local fov = Rules.WidescreenFov (ply:GetFOV (), Rules.SERVER_ASPECT)
-	return Rules.ViewHalfAngle (fov, Rules.SERVER_ASPECT, Rules.VIEW_MARGIN)
-end
-
--- Whether nothing that blocks sight lies between an eye and a point.
-function ENT:ClearLine (eye, point, ply)
-	local trace = util.TraceLine ({ start = eye, endpos = point, filter = { ply, self }, mask = MASK_VISIBLE })
-	return not trace.Hit
-end
-
--- The server's own test: whether ply looks at the doll, its view widened by margin degrees.
-function ENT:SeenBy (ply, margin)
-	local eye, centre = ply:EyePos (), self:WorldSpaceCenter ()
-	if not Rules.InView (eye, ply:GetAimVector (), centre, ViewHalfAngle (ply) + margin) then return false end
-	return self:ClearLine (eye, centre, ply)
+function ENT:SeenBy (ply, margin, point)
+	local aspect = self.SERVER_ASPECT
+	local fov = math.deg (2 * math.atan (math.tan (math.rad (ply:GetFOV ()) / 2) * aspect / (4 / 3)))
+	return self:InSight (ply:EyePos (), ply:GetAimVector (), self:ViewHalfAngle (fov, aspect) + margin, point, ply)
 end
 ```
 
-## Step 4: what its actions ask of the rules
-
-The questions the doll's actions put to distances and clocks are pure functions:
-
-<!-- reference: quote examples/nextbot2_haunted_doll/lua/haunted_doll/rules.lua -->
-
-```lua
--- In the critical step it must not be noticed; within reach it strikes.
-function Rules.InCriticalStep (distance) return distance <= Rules.CRITICAL_RANGE end
-function Rules.InReach (distance) return distance <= Rules.ATTACK_RANGE end
-
--- It teleports unwatched, or once it has been watched for its cooldown (now at vanishAt).
-function Rules.MayTeleport (watched, now, vanishAt)
-	return not watched or now >= vanishAt
-end
-```
-
-Because they touch nothing of the game, each is a test, written before the code:
-
-<!-- reference: quote tests/lua/haunted_doll_rules_test.lua -->
-
-```lua
-Test ("test_the_critical_step_holds_its_edge_and_ends_at_reach", function ()
-	assert (Rules.InCriticalStep (Rules.CRITICAL_RANGE) and not Rules.InCriticalStep (Rules.CRITICAL_RANGE + 1))
-	assert (Rules.InReach (Rules.ATTACK_RANGE) and not Rules.InReach (Rules.ATTACK_RANGE + 1))
-	assert (Rules.ATTACK_RANGE < Rules.CRITICAL_RANGE, "there is a step to cross unnoticed")
-end)
-```
-
-What the rules do **not** hold is which behaviour follows which. That is the actions' own.
-
-## Step 5: the behaviour, as actions
+## Step 4: the behaviour, as actions
 
 `behavior.lua` has one action for each thing the doll does. [`Action (name, derived)`](../nextbot2/action.md#action-name-derived)
 makes each a class deriving from the root, `"Action"`, registered by its name:
@@ -308,17 +267,17 @@ function Approaching:Update (me, interval)
 	if not prey then return self:ChangeTo (Retreating:New (), "Nobody to haunt") end
 	local distance = me:GetRangeTo (prey)
 	if me:IsWatched () then
-		if Rules.InCriticalStep (distance) then
+		if distance <= me.CRITICAL_RANGE then
 			return self:ChangeTo (Retreating:New (), "Noticed in the last step")
 		end
 		me:Halt ()
 		return self:Continue ()
 	end
-	if Rules.InReach (distance) then return self:ChangeTo (Attacking:New (), "Reached them unnoticed") end
+	if distance <= me.ATTACK_RANGE then return self:ChangeTo (Attacking:New (), "Reached them unnoticed") end
 	if me:ChasePath (prey) == "unreachable" then return self:ChangeTo (Retreating:New (), "No way to them") end
 	if now >= self.nextStep then
 		me:StepSound ()
-		self.nextStep = now + Rules.Cooldown (Rules.WALK_SOUND_MIN, Rules.WALK_SOUND_MAX, math.random ())
+		self.nextStep = now + math.Rand (me.WALK_SOUND_MIN, me.WALK_SOUND_MAX)
 	end
 	return self:Continue ()
 end
@@ -349,9 +308,9 @@ doll comes back, whatever happened up there, `OnResume` has it look for a new hi
 
 ```lua
 -- It has no hiding place yet, and looks for one.
-function Stalking:Unsettle ()
+function Stalking:Unsettle (me)
 	self.settled = false
-	self.vanishAt = CurTime () + WatchedCooldown ()
+	self.vanishAt = CurTime () + WatchedCooldown (me)
 end
 
 -- To a new hiding place, where it has NOTICE_WINDOW to be noticed.
@@ -359,17 +318,17 @@ function Stalking:Settle (me, prey, now, watched)
 	if not me:Hide (prey, watched) then return end
 	me:StartStalkSound ()
 	self.settled, self.noticed, self.vanishAt = true, false, nil
-	self.noticeBy = now + Rules.NOTICE_WINDOW
+	self.noticeBy = now + me.NOTICE_WINDOW
 end
 
 function Stalking:OnStart (me)
-	self:Unsettle ()
+	self:Unsettle (me)
 	return self:Continue ()
 end
 
 -- Back from an approach, however it ended: it starts over.
 function Stalking:OnResume (me, interruptingAction)
-	self:Unsettle ()
+	self:Unsettle (me)
 	return self:Continue ()
 end
 
@@ -378,15 +337,15 @@ function Stalking:Update (me, interval)
 	if not prey then return self:Continue () end
 	local watched = me:IsWatched ()
 	if not self.settled then
-		if Rules.MayTeleport (watched, now, self.vanishAt) then self:Settle (me, prey, now, watched) end
+		if not watched or now >= self.vanishAt then self:Settle (me, prey, now, watched) end
 		return self:Continue ()
 	end
 	if watched then
 		-- noticed: its sound fades, it holds, and it vanishes only once its cooldown is out
 		me:FadeStalkSound ()
 		self.noticed = true
-		self.vanishAt = self.vanishAt or now + WatchedCooldown ()
-		if Rules.MayTeleport (true, now, self.vanishAt) then self:Settle (me, prey, now, true) end
+		self.vanishAt = self.vanishAt or now + WatchedCooldown (me)
+		if now >= self.vanishAt then self:Settle (me, prey, now, true) end
 		return self:Continue ()
 	end
 	if self.noticed then
@@ -416,7 +375,7 @@ it does not say what comes next, because what comes next is whatever was waiting
 function Attacking:OnStart (me)
 	local prey = me:Prey ()
 	if prey then me:Strike (prey) end
-	self.doneAt = CurTime () + Rules.ATTACK_PAUSE
+	self.doneAt = CurTime () + me.ATTACK_PAUSE
 	return self:Continue ()
 end
 
@@ -432,7 +391,7 @@ end
 ```lua
 function Retreating:OnStart (me)
 	me:Halt ()
-	self.vanishAt = CurTime () + WatchedCooldown ()
+	self.vanishAt = CurTime () + WatchedCooldown (me)
 	return self:Continue ()
 end
 
@@ -444,14 +403,14 @@ function Retreating:Update (me, interval)
 	end
 	me:Halt ()
 	local prey, watched = me:Prey (), me:IsWatched ()
-	if prey and Rules.MayTeleport (watched, now, self.vanishAt) and me:Hide (prey, watched) then
-		self.restUntil = now + Rules.Cooldown (Rules.RETREAT_COOLDOWN_MIN, Rules.RETREAT_COOLDOWN_MAX, math.random ())
+	if prey and (not watched or now >= self.vanishAt) and me:Hide (prey, watched) then
+		self.restUntil = now + math.Rand (me.RETREAT_COOLDOWN_MIN, me.RETREAT_COOLDOWN_MAX)
 	end
 	return self:Continue ()
 end
 ```
 
-## Step 6: hiding places
+## Step 5: hiding places
 
 A hiding place is a spot of the nav mesh that is in the stalking band (1000 to 2500 units
 from the prey) and **out of the prey's line of sight**: a trace from the prey's eyes to
@@ -467,11 +426,12 @@ none. Up to `HIDE_TRIES` of them are traced, in random order:
 function ENT:HidingPlace (prey)
 	local from, eye = prey:GetPos (), prey:EyePos ()
 	local spots = {}
-	for _, area in ipairs (navmesh.Find (from, Rules.STALK_MAX, HIDE_STEP, HIDE_STEP)) do
+	for _, area in ipairs (navmesh.Find (from, self.STALK_MAX, HIDE_STEP, HIDE_STEP)) do
 		local places = area:GetHidingSpots ()
 		if #places == 0 then places = { area:GetCenter () } end
 		for _, spot in ipairs (places) do
-			if Rules.InStalkBand (spot:Distance (from)) then spots [#spots + 1] = spot end
+			local distance = spot:Distance (from)
+			if distance >= self.STALK_MIN and distance <= self.STALK_MAX then spots [#spots + 1] = spot end
 		end
 	end
 	for _ = 1, math.min (HIDE_TRIES, #spots) do
@@ -508,7 +468,9 @@ last drawn and keeps drawing it there:
 function ENT:UpdateSeen ()
 	local vanished, current = self:GetNW2Int (self.VanishedKey, 0), self:GetNetworkOrigin ()
 	local frozen = self.DollFrozen
-	if frozen and Rules.HasVanished (frozen.vanished, vanished, frozen.origin, current) then
+	-- vanished while watched: the count of its vanishings has changed, and its new place has
+	-- arrived too (the two may come apart)
+	if frozen and frozen.vanished ~= vanished and frozen.origin:Distance (current) > self.REWIND_TOLERANCE then
 		self:Unfreeze ()
 		frozen = nil
 	end
@@ -590,7 +552,7 @@ function ENT:ReportSeen (seen)
 	local changed = seen ~= (self.DollReported or false)
 	if not (changed or seen) then return end
 	local now = RealTime ()
-	local spacing = changed and Rules.REPORT_SPACING or Rules.REPORT_REPEAT
+	local spacing = changed and self.REPORT_SPACING or self.REPORT_REPEAT
 	if now - (self.DollReportedAt or 0) < spacing then return end
 	self.DollReported, self.DollReportedAt = seen, now
 	net.Start (MESSAGE)
@@ -611,10 +573,24 @@ The server records where the doll is every tick, keeping the last second:
 <!-- reference: quote examples/nextbot2_haunted_doll/lua/entities/npc_haunted_doll/init.lua -->
 
 ```lua
-function ENT:Think ()
-	local doll = self.state and self.state.doll
-	if doll then doll.history:Record (CurTime (), self:GetPos ()) end
-	return Base.Think (self)
+function ENT:RecordPlace (now)
+	local places = self.state.doll.places
+	places [#places + 1] = { time = now, pos = self:GetPos () }
+	while places [1].time < now - self.HISTORY_SPAN do table.remove (places, 1) end
+end
+
+-- Where it was at a time: on the line between the two places round it, or the oldest one held
+-- for a time before that. nil while none is held.
+function ENT:PlaceAt (time)
+	local places = self.state.doll.places
+	for i = #places, 1, -1 do
+		local place, after = places [i], places [i + 1]
+		if place.time <= time then
+			if not after then return place.pos end
+			return LerpVector ((time - place.time) / (after.time - place.time), place.pos, after.pos)
+		end
+	end
+	return places [1] and places [1].pos
 end
 ```
 
@@ -623,29 +599,11 @@ doll roughly its latency ago, plus `DRAW_DELAY`, the delay its client draws behi
 the reckoning lag compensation uses. It then looks up where the doll was at that moment in
 its own history:
 
-<!-- reference: quote examples/nextbot2_haunted_doll/lua/haunted_doll/rules.lua -->
+<!-- reference: quote examples/nextbot2_haunted_doll/lua/entities/npc_haunted_doll/init.lua -->
 
 ```lua
-function Rules.SeenSince (now, latency, delay) return now - latency - delay end
-
--- Where the doll must be put back to, for a player seeing it since `since`: where it was then,
--- when it has moved more than tolerance from there to current; nil when it has not (it only
--- stops), or nothing is held.
-function Rules.Rewind (history, since, current, tolerance)
-	local held = history:At (since)
-	if not held then return nil end
-	if Rules.Distance (held, current) <= tolerance then return nil end
-	return held
-end
-
--- With several watchers, the one seeing it longest decides: every later one saw it there too.
-function Rules.Earliest (sinces)
-	local earliest
-	for _, since in ipairs (sinces) do
-		if not earliest or since < earliest then earliest = since end
-	end
-	return earliest
-end
+	-- it began to a trip over the network ago, and its client draws the doll DRAW_DELAY behind
+	local since = now - ply:Ping () / 1000 - self.DRAW_DELAY
 ```
 
 If the doll has moved more than `REWIND_TOLERANCE` since then, it is put back where it was
@@ -656,14 +614,11 @@ several watchers, the one who has been seeing it longest decides, so that everyo
 
 ```lua
 function ENT:Rewind ()
-	local doll = self.state.doll
-	local sinces = {}
-	for _, since in pairs (doll.watchers) do sinces [#sinces + 1] = since end
-	local earliest = Rules.Earliest (sinces)
-	if not earliest then return end
-	local held = Rules.Rewind (doll.history, earliest, self:GetPos (), Rules.REWIND_TOLERANCE)
-	if held then
-		self:SetPos (Vector (held.x, held.y, held.z))
+	local earliest = math.huge
+	for _, since in pairs (self.state.doll.watchers) do earliest = math.min (earliest, since) end
+	local held = self:PlaceAt (earliest)
+	if held and held:Distance (self:GetPos ()) > self.REWIND_TOLERANCE then
+		self:SetPos (held)
 		self:Repath ()
 	end
 	self:Halt ()
@@ -686,30 +641,33 @@ each player: more than an honest client sends, because a network can deliver sev
 <!-- reference: quote examples/nextbot2_haunted_doll/lua/entities/npc_haunted_doll/init.lua -->
 
 ```lua
+function ENT:ClaimHolds (ply, since)
+	local centre, first = self:OBBCenter (), self:PlaceAt (since)
+	if not first then return false end
+	if self:SeenBy (ply, self.CLAIM_MARGIN, first + centre) then return true end
+	for _, place in ipairs (self.state.doll.places) do
+		if place.time > since and self:SeenBy (ply, self.CLAIM_MARGIN, place.pos + centre) then return true end
+	end
+	return false
+end
+
+-- A player's report, heard at `now`. It says only whether that player sees the doll: when it
+-- began to, and where the doll was then, are the server's to work out.
 function ENT:HearReport (ply, seeing, now)
+	if not self:AdmitReport (ply, now) then return end
 	local doll = self.state.doll
-	doll.reports [ply] = doll.reports [ply] or Rules.NewReportCount (now)
-	if not doll.reports [ply]:Admit (now) then return end
 	if not seeing or not ply:Alive () then
 		doll.watchers [ply] = nil
 		return
 	end
-	local since = Rules.SeenSince (now, ply:Ping () / 1000, Rules.DRAW_DELAY)
-	local positions = doll.history:Between (since, now)
-	local centre = self:OBBCenter ()
-	for i, position in ipairs (positions) do
-		positions [i] = { x = position.x + centre.x, y = position.y + centre.y, z = position.z + centre.z }
-	end
-	local eye, forward, half = ply:EyePos (), ply:GetAimVector (), ViewHalfAngle (ply)
-	local function Clear (position)
-		return self:ClearLine (eye, Vector (position.x, position.y, position.z), ply)
-	end
-	if not Rules.ClaimHolds (eye, forward, half, Rules.CLAIM_MARGIN, positions, Clear) then
+	-- it began to a trip over the network ago, and its client draws the doll DRAW_DELAY behind
+	local since = now - ply:Ping () / 1000 - self.DRAW_DELAY
+	if not self:ClaimHolds (ply, since) then
 		doll.refused = doll.refused + 1
 		return
 	end
 	-- said again, it still began when it first did
-	doll.watchers [ply] = Rules.Earliest ({ since, doll.watchers [ply] })
+	doll.watchers [ply] = math.min (since, doll.watchers [ply] or since)
 	self:Rewind ()
 end
 ```
@@ -722,12 +680,12 @@ player's standing claim counts only while the widened server test still supports
 
 ```lua
 function ENT:IsWatched ()
-	local watchers = self.state.doll.watchers
+	local watchers, centre = self.state.doll.watchers, self:WorldSpaceCenter ()
 	for _, ply in player.Iterator () do
 		if ply:Alive () then
-			if self:SeenBy (ply, 0) then return true end
+			if self:SeenBy (ply, 0, centre) then return true end
 			if watchers [ply] then
-				if self:SeenBy (ply, Rules.CLAIM_MARGIN) then return true end
+				if self:SeenBy (ply, self.CLAIM_MARGIN, centre) then return true end
 				watchers [ply] = nil
 			end
 		end
@@ -749,8 +707,8 @@ What a dishonest client can and cannot do:
 ### 5. Teleports
 
 A teleport is the one change of place that is not movement along a path. The doll teleports
-only when the rules allow it: when nobody watches it (by the server's test and the
-standing claims together), or when it has been watched for its whole cooldown. That second
+only when nobody watches it (by the server's test and the
+standing claims together), or once it has been watched for its whole cooldown. That second
 case is the single allowed visible change: **it vanishes in plain view**, and the server
 tells the clients so (`VanishedKey`). Nothing in this
 example tries to time the vanishing for a moment the watcher's view is broken.
@@ -762,7 +720,7 @@ lookup ever lands between the old place and the new.
 
 | Constant | What it trades | How to choose it |
 |---|---|---|
-| `REWIND_TOLERANCE` (16 units) | Below it the doll just stops; above it the doll is put back | Small enough that stopping short of a rewind makes no difference to the rules. The engine moves a NextBot in steps (`nb_update_frequency`, 0.1 s by default), about 42 units each at 420 units a second, so a rewind lands within a step of what the watcher saw; the watcher, whose drawing is frozen, does not see the difference |
+| `REWIND_TOLERANCE` (16 units) | Below it the doll just stops; above it the doll is put back | Small enough that stopping short of a rewind makes no difference to the doll. The engine moves a NextBot in steps (`nb_update_frequency`, 0.1 s by default), about 42 units each at 420 units a second, so a rewind lands within a step of what the watcher saw; the watcher, whose drawing is frozen, does not see the difference |
 | `DRAW_DELAY` (0.15 s) | How far behind what it last heard a client is assumed to draw the doll | `DELAY` in `base_nextbot2/body/cl_smooth.lua`. A client with `nextbot2_smooth 0` draws by the engine's interpolation instead (`cl_interp`, 0.1 s by default) |
 | `HISTORY_SPAN` (1 s) | The oldest moment the doll can be put back to | At least the worst latency you want to cover plus `DRAW_DELAY`. A player with more latency than this is treated as having this much |
 | `CLAIM_MARGIN` (15 degrees) | How far past the server's cone a client's claim is still believed | How far a head can turn in the latency you cover. It also bounds what a lying client can do |

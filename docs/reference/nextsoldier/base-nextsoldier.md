@@ -77,7 +77,7 @@ base acts only when the hook returns `false` or `nil`.
 | Name | What |
 |---|---|
 | `ENT:Initialize ()` | The bot (`base_nextbot2`'s), then the soldier: its weapons' and aim's state, its intention and ranges, a weapon from its profile, and `CustomInitialize` |
-| `ENT:NeededComponents ()` | All four: a soldier cuts none of its components, and a class on it that cuts one is refused at its spawn |
+| `ENT:NeededComponents ()` | All four: a soldier has every component, and a class on it that turns one off is refused at its spawn |
 | `ENT:NetworkedFields ()` | The base's fields, and `fighting` and `enemy` |
 | `ENT:SetupCache ()` | The base's, and each gun's muzzle attachment |
 | `ENT:ScanFactors (now)` | The base's factors, with its squad's adherence to its director |

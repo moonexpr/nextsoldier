@@ -1,4 +1,4 @@
--- What a cut component is built as (base_nextbot2's ENT.Cut): each answers its component's
+-- What a component turned off is built as (base_nextbot2's ENT.NextBotFeatures): each answers its component's
 -- whole interface (nextbot2.components.INTERFACES) and does nothing, so the bot asks it as it
 -- asks any other and never checks whether it is there.
 --   BLIND     vision: sees and hears no one, so it has no enemy and tells its class nothing;
@@ -51,7 +51,7 @@ function HEADLESS:Tick() end
 function HEADLESS:Reset() end
 function HEADLESS:IsCrouching() return false end
 function HEADLESS:SetCrouching(crouching)
-	error("its body is cut (ENT.Cut.body): it has no posture to crouch", 2)
+	error("its body is off (ENT.NextBotFeatures.body): it has no posture to crouch", 2)
 end
 
 Still = {}
@@ -59,7 +59,7 @@ Still.__index = Still
 
 -- Level 3: the bot's method that asked, past the stand-in's own.
 local function Refused(what)
-	error("its locomotion is cut (ENT.Cut.locomotion): it cannot " .. what, 3)
+	error("its locomotion is off (ENT.NextBotFeatures.locomotion): it cannot " .. what, 3)
 end
 
 function Still.New(bot) return setmetatable({ bot = bot }, Still) end

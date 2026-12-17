@@ -137,8 +137,8 @@ end
 | Name | |
 |---|---|
 | `ENT:IsAdopted ()` | **Returns** whether its root is still its behaviour. `false` once something reset its intention, which puts GMod's own behaviour back |
-| `ENT:BehaveStart ()` | Empty. Called only on a bot whose behaviour was refused, or whose class cut its behaviour component |
-| `ENT:BehaveUpdate (interval)` | Empty. As `BehaveStart`: a class that cuts its behaviour component drives the bot from here |
+| `ENT:BehaveStart ()` | Empty. Called only on a bot whose behaviour was refused, or whose class turned its behaviour component off |
+| `ENT:BehaveUpdate (interval)` | Empty. As `BehaveStart`: a class that turned its behaviour component off drives the bot from here |
 | `ENT:Think ()` | Updates its locomotion, vision and attention each tick while alive, and its body while a player could see it. A class that overrides it calls it through |
 | `ENT:BodyUpdate ()` | The engine's body update: ticks its body |
 
@@ -465,7 +465,7 @@ end
 
 | Name | |
 |---|---|
-| `ENT.Cut` | `nil`. A table cutting components: `{ vision = true }`. Any of `behavior`, `locomotion`, `body`, `vision`; each cut one is replaced by a stand-in that does nothing |
+| `ENT.NextBotFeatures` | `{ behavior = true, locomotion = true, body = true, vision = true }`. Which components the bot has. Name only the ones you change: `{ vision = false }`. Each one turned off is replaced by a [stand-in](components.md) that does nothing |
 | `ENT.Components` | `nil`. A class's own implementation of `locomotion`, `body` or `vision`: each `{ make = function (bot) → component, needs = { names } }` |
 
 See [nextbot2.components](components.md) for what each component's interface is and what

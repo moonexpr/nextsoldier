@@ -3,7 +3,6 @@
 -- only "I see it" and "I no longer see it".
 include ("shared.lua")
 
-local Rules = ENT.Rules
 local Base = baseclass.Get ("base_nextbot2")
 
 local CLASS = "npc_haunted_doll"
@@ -14,18 +13,8 @@ local MESSAGE = ENT.SeenMessage
 local function ViewHas (doll, at)
 	local view = render.GetViewSetup ()
 	local aspect = view.aspect or ScrW () / ScrH ()
-	local centre = at + doll:OBBCenter ()
-	local half = Rules.ViewHalfAngle (view.fov, aspect, Rules.VIEW_MARGIN)
-	if not Rules.InView (view.origin, view.angles:Forward (), centre, half) then return false end
-	local trace = util.TraceLine (
-		{
-			start = view.origin,
-			endpos = centre,
-			filter = { LocalPlayer (), doll },
-			mask = MASK_VISIBLE
-		}
-	)
-	return not trace.Hit
+	local half = doll:ViewHalfAngle (view.fov, aspect)
+	return doll:InSight (view.origin, view.angles:Forward (), half, at + doll:OBBCenter (), LocalPlayer ())
 end
 
 -- Tells the server when what this player sees of the doll changes, and again now and then
@@ -34,7 +23,7 @@ function ENT:ReportSeen (seen)
 	local changed = seen ~= (self.DollReported or false)
 	if not (changed or seen) then return end
 	local now = RealTime ()
-	local spacing = changed and Rules.REPORT_SPACING or Rules.REPORT_REPEAT
+	local spacing = changed and self.REPORT_SPACING or self.REPORT_REPEAT
 	if now - (self.DollReportedAt or 0) < spacing then return end
 	self.DollReported, self.DollReportedAt = seen, now
 	net.Start (MESSAGE)
@@ -65,7 +54,9 @@ end
 function ENT:UpdateSeen ()
 	local vanished, current = self:GetNW2Int (self.VanishedKey, 0), self:GetNetworkOrigin ()
 	local frozen = self.DollFrozen
-	if frozen and Rules.HasVanished (frozen.vanished, vanished, frozen.origin, current) then
+	-- vanished while watched: the count of its vanishings has changed, and its new place has
+	-- arrived too (the two may come apart)
+	if frozen and frozen.vanished ~= vanished and frozen.origin:Distance (current) > self.REWIND_TOLERANCE then
 		self:Unfreeze ()
 		frozen = nil
 	end

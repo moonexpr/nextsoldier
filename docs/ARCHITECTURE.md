@@ -235,21 +235,21 @@ Each component has three kinds of implementation, each a spec
 | Kind | Where | What |
 |---|---|---|
 | native | `Loco.NATIVE`, `Body.NATIVE`, `Vision.NATIVE` | The base's own. The native locomotion needs a body: its paths are priced for a hull that crouches |
-| stand-in | [standins.lua](../lua/nextbot2/components/standins.lua) | What `ENT.Cut = { vision = true }` builds. It answers every method and does nothing |
+| stand-in | [standins.lua](../lua/nextbot2/components/standins.lua) | What `ENT.NextBotFeatures = { vision = false }` builds. It answers every method and does nothing |
 | given | `ENT.Components = { vision = { make = ..., needs = {...} } }` | A class's own |
 
-`nextbot2.components.Parts` parses `ENT.Cut`, `ENT.Components` and the class's
+`nextbot2.components.Parts` parses `ENT.NextBotFeatures`, `ENT.Components` and the class's
 `NeededComponents()` before anything is built. It refuses the spawn for:
 - an unknown name or a malformed spec;
-- a component that is both cut and given;
-- a kept implementation that needs a cut component;
-- a class that needs a cut one (`base_nextsoldier` needs all four; the base needs
+- a component that is both off and given;
+- a kept implementation that needs one turned off;
+- a class that needs one turned off (`base_nextsoldier` needs all four; the base needs
   behaviour when it has `Legs`).
 
 `parts:Make` checks what each implementation makes against its interface as it is
 made, so a missing method fails at the spawn, not at its first call.
 
-| Cut | Its stand-in | What the engine keeps |
+| Off | Its stand-in | What the engine keeps |
 |---|---|---|
 | `behavior` | no root adopted, no legs | GMod's `CLuaBehaviour`, which calls `BehaveStart` and `BehaveUpdate`: the class drives the bot there, or from `Think` |
 | `locomotion` | `Still`: no update. `Chase`, `Follow`, `Precise`, `PlanFollow` and `Begin` raise an error, and `CanClimb` is false, so ledge climbs are declined | `self.loco`, configured from the profile and paced as before: the bot still falls and turns |

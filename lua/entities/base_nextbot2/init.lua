@@ -18,8 +18,8 @@
 -- The bot is their mediator: each component is an object behind its interface
 -- (nextbot2.components.INTERFACES), reached only by this file and its own folder's, and asks
 -- the bot for anything of another (tests/lua/architecture_test.lua holds every file to it). So
--- any implementation can stand in: the native one, a stand-in for one cut (ENT.Cut), or a
--- class's own (ENT.Components).
+-- any implementation can stand in: the native one, a stand-in for one turned off
+-- (ENT.NextBotFeatures), or a class's own (ENT.Components).
 AddCSLuaFile("cl_init.lua")
 AddCSLuaFile("shared.lua")
 AddCSLuaFile("sh_helpers.lua")
@@ -61,8 +61,10 @@ ENT.Behavior = "NextBot2"
 ENT.Legs = nil
 
 -- What it is built of (nextbot2.components): the native implementations by default.
--- ENT.Cut cuts any of behavior, locomotion, body and vision (ENT.Cut = { vision = true }),
--- each built as its stand-in (nextbot2.components.standins):
+-- ENT.NextBotFeatures says which of the four a class has. A class names the ones it changes
+-- (ENT.NextBotFeatures = { vision = false }) and has the rest as its base does: GMod merges a
+-- class's tables with its base's. One turned off is built as its stand-in
+-- (nextbot2.components.standins):
 --   behavior    no root adopted: GMod's CLuaBehaviour stays, calling BehaveStart and
 --               BehaveUpdate, where the class drives it (or from Think); no legs
 --   locomotion  no path or climb (asking for one is an error); GMod's own self.loco is set
@@ -74,10 +76,15 @@ ENT.Legs = nil
 -- ENT.Components gives a class's own implementation of locomotion, body or vision, each
 -- { make = function(bot) -> an object answering its interface, needs = { names } }
 -- (ENT.Components = { vision = { make = MyVision.New } }); its behaviour it names in
--- ENT.Behavior. A spawn is refused where a kept implementation needs a cut component (the
--- native locomotion needs a body), the class needs a cut one (NeededComponents), or one is both
--- cut and given; and where what an implementation makes does not answer its interface.
-ENT.Cut = nil
+-- ENT.Behavior. A spawn is refused where a kept implementation needs one turned off (the
+-- native locomotion needs a body), the class needs one (NeededComponents), or one is both
+-- off and given; and where what an implementation makes does not answer its interface.
+ENT.NextBotFeatures = {
+	behavior = true,
+	locomotion = true,
+	body = true,
+	vision = true,
+}
 ENT.Components = nil
 
 -- The base's own implementations, by component.
@@ -122,10 +129,10 @@ function ENT:Initialize()
 			.. (refused and ": " .. refused or ", not loaded") .. ")")
 		return
 	end
-	-- what it is built of: its class's cut and its own, refused where what it keeps needs
-	-- what it cuts
+	-- what it is built of: its class's features and its own, refused where what it keeps
+	-- needs what it turned off
 	local parts, refusal = Components.Parts({
-		cut = self.Cut,
+		features = self.NextBotFeatures,
 		given = self.Components,
 		needed = self:NeededComponents(),
 		native = NATIVE,
@@ -178,7 +185,7 @@ function ENT:Initialize()
 		return
 	end
 	Bots[self] = true
-	-- cut, GMod's CLuaBehaviour stays its root
+	-- turned off, GMod's CLuaBehaviour stays its root
 	if not parts:Kept(Components.BEHAVIOR) then return end
 	-- its behaviour, in CLuaBehaviour's place: CLuaNextBot::Spawn resets the intention before
 	-- it calls this, so the root holds for the bot's life; then its legs
@@ -209,7 +216,7 @@ end
 function ENT:InitialAction() end
 
 -- The components its class cannot run without (nextbot2.components' names), its spawn
--- refused where its cut cuts one: its behaviour, where it has legs, which run beside it. A
+-- refused where its class turned one off: its behaviour, where it has legs, which run beside it. A
 -- class that needs more answers them all.
 function ENT:NeededComponents()
 	if self.Legs then return { Components.BEHAVIOR } end
@@ -341,7 +348,7 @@ end
 -- intention its behaviour (the root, sv_main) and then its legs.
 
 -- Only CLuaBehaviour calls these: on a bot whose behaviour was refused and is about to go, and
--- each update on one whose class cut its behaviour (ENT.Cut), which drives it here: nothing.
+-- each update on one whose class turned its behaviour off (ENT.NextBotFeatures), which drives it here: nothing.
 function ENT:BehaveStart() end
 function ENT:BehaveUpdate(interval) end
 

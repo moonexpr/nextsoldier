@@ -2,24 +2,24 @@
 -- of the stack. It suspends for an approach; the approach becomes an attack or a retreat, an
 -- attack becomes a retreat, and a retreat that is done gives the doll back to its stalking.
 -- Each action decides for itself when it is over and what comes of it.
-local Rules = ENT.Rules
 
 local Stalking = Action ("HauntedDollStalking", "Action")
 local Approaching = Action ("HauntedDollApproaching", "Action")
 local Attacking = Action ("HauntedDollAttacking", "Action")
 local Retreating = Action ("HauntedDollRetreating", "Action")
 
-local function WatchedCooldown ()
-	return Rules.Cooldown (Rules.WATCHED_COOLDOWN_MIN, Rules.WATCHED_COOLDOWN_MAX, math.random ())
+-- How long it holds still, watched, before it vanishes.
+local function WatchedCooldown (me)
+	return math.Rand (me.WATCHED_COOLDOWN_MIN, me.WATCHED_COOLDOWN_MAX)
 end
 
 -------------------------------------------------------------------------------
 -- Stalking: from hiding place to hiding place, making sounds, until one goes unnoticed.
 
 -- It has no hiding place yet, and looks for one.
-function Stalking:Unsettle ()
+function Stalking:Unsettle (me)
 	self.settled = false
-	self.vanishAt = CurTime () + WatchedCooldown ()
+	self.vanishAt = CurTime () + WatchedCooldown (me)
 end
 
 -- To a new hiding place, where it has NOTICE_WINDOW to be noticed.
@@ -27,17 +27,17 @@ function Stalking:Settle (me, prey, now, watched)
 	if not me:Hide (prey, watched) then return end
 	me:StartStalkSound ()
 	self.settled, self.noticed, self.vanishAt = true, false, nil
-	self.noticeBy = now + Rules.NOTICE_WINDOW
+	self.noticeBy = now + me.NOTICE_WINDOW
 end
 
 function Stalking:OnStart (me)
-	self:Unsettle ()
+	self:Unsettle (me)
 	return self:Continue ()
 end
 
 -- Back from an approach, however it ended: it starts over.
 function Stalking:OnResume (me, interruptingAction)
-	self:Unsettle ()
+	self:Unsettle (me)
 	return self:Continue ()
 end
 
@@ -46,15 +46,15 @@ function Stalking:Update (me, interval)
 	if not prey then return self:Continue () end
 	local watched = me:IsWatched ()
 	if not self.settled then
-		if Rules.MayTeleport (watched, now, self.vanishAt) then self:Settle (me, prey, now, watched) end
+		if not watched or now >= self.vanishAt then self:Settle (me, prey, now, watched) end
 		return self:Continue ()
 	end
 	if watched then
 		-- noticed: its sound fades, it holds, and it vanishes only once its cooldown is out
 		me:FadeStalkSound ()
 		self.noticed = true
-		self.vanishAt = self.vanishAt or now + WatchedCooldown ()
-		if Rules.MayTeleport (true, now, self.vanishAt) then self:Settle (me, prey, now, true) end
+		self.vanishAt = self.vanishAt or now + WatchedCooldown (me)
+		if now >= self.vanishAt then self:Settle (me, prey, now, true) end
 		return self:Continue ()
 	end
 	if self.noticed then
@@ -82,17 +82,17 @@ function Approaching:Update (me, interval)
 	if not prey then return self:ChangeTo (Retreating:New (), "Nobody to haunt") end
 	local distance = me:GetRangeTo (prey)
 	if me:IsWatched () then
-		if Rules.InCriticalStep (distance) then
+		if distance <= me.CRITICAL_RANGE then
 			return self:ChangeTo (Retreating:New (), "Noticed in the last step")
 		end
 		me:Halt ()
 		return self:Continue ()
 	end
-	if Rules.InReach (distance) then return self:ChangeTo (Attacking:New (), "Reached them unnoticed") end
+	if distance <= me.ATTACK_RANGE then return self:ChangeTo (Attacking:New (), "Reached them unnoticed") end
 	if me:ChasePath (prey) == "unreachable" then return self:ChangeTo (Retreating:New (), "No way to them") end
 	if now >= self.nextStep then
 		me:StepSound ()
-		self.nextStep = now + Rules.Cooldown (Rules.WALK_SOUND_MIN, Rules.WALK_SOUND_MAX, math.random ())
+		self.nextStep = now + math.Rand (me.WALK_SOUND_MIN, me.WALK_SOUND_MAX)
 	end
 	return self:Continue ()
 end
@@ -103,7 +103,7 @@ end
 function Attacking:OnStart (me)
 	local prey = me:Prey ()
 	if prey then me:Strike (prey) end
-	self.doneAt = CurTime () + Rules.ATTACK_PAUSE
+	self.doneAt = CurTime () + me.ATTACK_PAUSE
 	return self:Continue ()
 end
 
@@ -118,7 +118,7 @@ end
 
 function Retreating:OnStart (me)
 	me:Halt ()
-	self.vanishAt = CurTime () + WatchedCooldown ()
+	self.vanishAt = CurTime () + WatchedCooldown (me)
 	return self:Continue ()
 end
 
@@ -130,8 +130,8 @@ function Retreating:Update (me, interval)
 	end
 	me:Halt ()
 	local prey, watched = me:Prey (), me:IsWatched ()
-	if prey and Rules.MayTeleport (watched, now, self.vanishAt) and me:Hide (prey, watched) then
-		self.restUntil = now + Rules.Cooldown (Rules.RETREAT_COOLDOWN_MIN, Rules.RETREAT_COOLDOWN_MAX, math.random ())
+	if prey and (not watched or now >= self.vanishAt) and me:Hide (prey, watched) then
+		self.restUntil = now + math.Rand (me.RETREAT_COOLDOWN_MIN, me.RETREAT_COOLDOWN_MAX)
 	end
 	return self:Continue ()
 end

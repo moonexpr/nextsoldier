@@ -45,9 +45,9 @@ function ENT:Initialize()
 	self:CustomInitialize()
 end
 
--- A soldier cuts none of its components (base_nextbot2's ENT.Cut): its intention runs from its
+-- A soldier has every component (base_nextbot2's ENT.NextBotFeatures): its intention runs from its
 -- root, looks through its vision and paths through its locomotion, and its aim and weapons are
--- its body's. A class on it that cuts one is refused at its spawn.
+-- its body's. A class on it that turns one off is refused at its spawn.
 function ENT:NeededComponents() return nextbot2.components.NAMES end
 
 -- Its looks' factors (base_nextbot2's), with its squad's adherence to its director: a squad whose

@@ -2,11 +2,9 @@
 -- reports that they see it.
 AddCSLuaFile ("shared.lua")
 AddCSLuaFile ("cl_init.lua")
-AddCSLuaFile ("haunted_doll/rules.lua")
 include ("shared.lua")
 include ("behavior.lua")
 
-local Rules = ENT.Rules
 local Base = baseclass.Get ("base_nextbot2")
 
 local CLASS = "npc_haunted_doll"
@@ -45,11 +43,11 @@ function ENT:Initialize ()
 	if not (self.state and self.state.debug) then return end
 	self.state.doll =
 	{
-		-- where it was, by the server's time, for the last HISTORY_SPAN seconds
-		history = Rules.NewHistory (Rules.HISTORY_SPAN),
+		-- where it was for the last HISTORY_SPAN seconds, oldest first: { time, pos }s
+		places = {},
 		-- the players who say they see it: player -> the time each began to
 		watchers = {},
-		-- how many reports each player has sent of late, and how many claims were refused
+		-- the reports each player has sent this second: { from, heard }; and how many claims were refused
 		reports = {},
 		refused = 0,
 		hideRetryAt = 0
@@ -62,8 +60,7 @@ end
 
 -- Each tick: where it is goes into its history.
 function ENT:Think ()
-	local doll = self.state and self.state.doll
-	if doll then doll.history:Record (CurTime (), self:GetPos ()) end
+	if self.state and self.state.doll then self:RecordPlace (CurTime ()) end
 	return Base.Think (self)
 end
 
@@ -73,36 +70,48 @@ function ENT:OnRemove ()
 end
 
 -------------------------------------------------------------------------------
+-- Where it was, by the server's own time
+
+function ENT:RecordPlace (now)
+	local places = self.state.doll.places
+	places [#places + 1] = { time = now, pos = self:GetPos () }
+	while places [1].time < now - self.HISTORY_SPAN do table.remove (places, 1) end
+end
+
+-- Where it was at a time: on the line between the two places round it, or the oldest one held
+-- for a time before that. nil while none is held.
+function ENT:PlaceAt (time)
+	local places = self.state.doll.places
+	for i = #places, 1, -1 do
+		local place, after = places [i], places [i + 1]
+		if place.time <= time then
+			if not after then return place.pos end
+			return LerpVector ((time - place.time) / (after.time - place.time), place.pos, after.pos)
+		end
+	end
+	return places [1] and places [1].pos
+end
+
+-------------------------------------------------------------------------------
 -- Who looks at it
 
--- The half angle of the cone round a player's view, as near as the server knows it.
-local function ViewHalfAngle (ply)
-	local fov = Rules.WidescreenFov (ply:GetFOV (), Rules.SERVER_ASPECT)
-	return Rules.ViewHalfAngle (fov, Rules.SERVER_ASPECT, Rules.VIEW_MARGIN)
-end
-
--- Whether nothing that blocks sight lies between an eye and a point.
-function ENT:ClearLine (eye, point, ply)
-	local trace = util.TraceLine ({ start = eye, endpos = point, filter = { ply, self }, mask = MASK_VISIBLE })
-	return not trace.Hit
-end
-
--- The server's own test: whether ply looks at the doll, its view widened by margin degrees.
-function ENT:SeenBy (ply, margin)
-	local eye, centre = ply:EyePos (), self:WorldSpaceCenter ()
-	if not Rules.InView (eye, ply:GetAimVector (), centre, ViewHalfAngle (ply) + margin) then return false end
-	return self:ClearLine (eye, centre, ply)
+-- The server's own test: whether ply has a point of the doll in sight, its view widened by
+-- margin degrees. GetFOV is for a 4:3 screen, so it is widened to the screen the server assumes.
+function ENT:SeenBy (ply, margin, point)
+	local aspect = self.SERVER_ASPECT
+	local fov = math.deg (2 * math.atan (math.tan (math.rad (ply:GetFOV ()) / 2) * aspect / (4 / 3)))
+	return self:InSight (ply:EyePos (), ply:GetAimVector (), self:ViewHalfAngle (fov, aspect) + margin, point, ply)
 end
 
 -- Whether anyone looks at it: a player the server's own test finds looking, or one who says it
 -- sees the doll and whom the server's test, widened by CLAIM_MARGIN, still supports.
 function ENT:IsWatched ()
-	local watchers = self.state.doll.watchers
+	local watchers, centre = self.state.doll.watchers, self:WorldSpaceCenter ()
 	for _, ply in player.Iterator () do
 		if ply:Alive () then
-			if self:SeenBy (ply, 0) then return true end
+			if self:SeenBy (ply, 0, centre) then return true end
 			if watchers [ply] then
-				if self:SeenBy (ply, Rules.CLAIM_MARGIN) then return true end
+				if self:SeenBy (ply, self.CLAIM_MARGIN, centre) then return true end
 				watchers [ply] = nil
 			end
 		end
@@ -110,46 +119,59 @@ function ENT:IsWatched ()
 	return false
 end
 
+-- Whether a player's report is one of the first REPORTS_A_SECOND it sent this second: more than
+-- an honest client sends, and the rest go unheard.
+function ENT:AdmitReport (ply, now)
+	local reports = self.state.doll.reports
+	local count = reports [ply]
+	if not count or now - count.from >= 1 then
+		count = { from = now, heard = 0 }
+		reports [ply] = count
+	end
+	count.heard = count.heard + 1
+	return count.heard <= self.REPORTS_A_SECOND
+end
+
+-- Whether the server's own test supports a player's claim to have seen the doll since a time: it
+-- was in that player's sight, widened by CLAIM_MARGIN, at one of the places it has been since.
+function ENT:ClaimHolds (ply, since)
+	local centre, first = self:OBBCenter (), self:PlaceAt (since)
+	if not first then return false end
+	if self:SeenBy (ply, self.CLAIM_MARGIN, first + centre) then return true end
+	for _, place in ipairs (self.state.doll.places) do
+		if place.time > since and self:SeenBy (ply, self.CLAIM_MARGIN, place.pos + centre) then return true end
+	end
+	return false
+end
+
 -- A player's report, heard at `now`. It says only whether that player sees the doll: when it
 -- began to, and where the doll was then, are the server's to work out.
 function ENT:HearReport (ply, seeing, now)
+	if not self:AdmitReport (ply, now) then return end
 	local doll = self.state.doll
-	doll.reports [ply] = doll.reports [ply] or Rules.NewReportCount (now)
-	if not doll.reports [ply]:Admit (now) then return end
 	if not seeing or not ply:Alive () then
 		doll.watchers [ply] = nil
 		return
 	end
-	local since = Rules.SeenSince (now, ply:Ping () / 1000, Rules.DRAW_DELAY)
-	local positions = doll.history:Between (since, now)
-	local centre = self:OBBCenter ()
-	for i, position in ipairs (positions) do
-		positions [i] = { x = position.x + centre.x, y = position.y + centre.y, z = position.z + centre.z }
-	end
-	local eye, forward, half = ply:EyePos (), ply:GetAimVector (), ViewHalfAngle (ply)
-	local function Clear (position)
-		return self:ClearLine (eye, Vector (position.x, position.y, position.z), ply)
-	end
-	if not Rules.ClaimHolds (eye, forward, half, Rules.CLAIM_MARGIN, positions, Clear) then
+	-- it began to a trip over the network ago, and its client draws the doll DRAW_DELAY behind
+	local since = now - ply:Ping () / 1000 - self.DRAW_DELAY
+	if not self:ClaimHolds (ply, since) then
 		doll.refused = doll.refused + 1
 		return
 	end
 	-- said again, it still began when it first did
-	doll.watchers [ply] = Rules.Earliest ({ since, doll.watchers [ply] })
+	doll.watchers [ply] = math.min (since, doll.watchers [ply] or since)
 	self:Rewind ()
 end
 
 -- Seen from before the server knew: the doll goes back to where it was when the watcher
 -- seeing it longest began to, if it has moved more than REWIND_TOLERANCE since; and it stops.
 function ENT:Rewind ()
-	local doll = self.state.doll
-	local sinces = {}
-	for _, since in pairs (doll.watchers) do sinces [#sinces + 1] = since end
-	local earliest = Rules.Earliest (sinces)
-	if not earliest then return end
-	local held = Rules.Rewind (doll.history, earliest, self:GetPos (), Rules.REWIND_TOLERANCE)
-	if held then
-		self:SetPos (Vector (held.x, held.y, held.z))
+	local earliest = math.huge
+	for _, since in pairs (self.state.doll.watchers) do earliest = math.min (earliest, since) end
+	local held = self:PlaceAt (earliest)
+	if held and held:Distance (self:GetPos ()) > self.REWIND_TOLERANCE then
+		self:SetPos (held)
 		self:Repath ()
 	end
 	self:Halt ()
@@ -188,11 +210,12 @@ end
 function ENT:HidingPlace (prey)
 	local from, eye = prey:GetPos (), prey:EyePos ()
 	local spots = {}
-	for _, area in ipairs (navmesh.Find (from, Rules.STALK_MAX, HIDE_STEP, HIDE_STEP)) do
+	for _, area in ipairs (navmesh.Find (from, self.STALK_MAX, HIDE_STEP, HIDE_STEP)) do
 		local places = area:GetHidingSpots ()
 		if #places == 0 then places = { area:GetCenter () } end
 		for _, spot in ipairs (places) do
-			if Rules.InStalkBand (spot:Distance (from)) then spots [#spots + 1] = spot end
+			local distance = spot:Distance (from)
+			if distance >= self.STALK_MIN and distance <= self.STALK_MAX then spots [#spots + 1] = spot end
 		end
 	end
 	for _ = 1, math.min (HIDE_TRIES, #spots) do
@@ -217,8 +240,8 @@ function ENT:Hide (prey, watched)
 	self:Halt ()
 	if watched then self:SetNW2Int (self.VanishedKey, self:GetNW2Int (self.VanishedKey, 0) + 1) end
 	-- a new track: nothing joins where it was to where it is
-	doll.history = Rules.NewHistory (Rules.HISTORY_SPAN)
-	doll.history:Record (now, spot)
+	doll.places = {}
+	self:RecordPlace (now)
 	doll.watchers = {}
 	return true
 end
@@ -250,7 +273,7 @@ function ENT:StepSound () self:EmitSound (WALK_SOUND) end
 -- Its blow: a share of the health prey has, and the sounds of it.
 function ENT:Strike (prey)
 	local damage = DamageInfo ()
-	damage:SetDamage (Rules.AttackDamage (prey:Health ()))
+	damage:SetDamage (math.max (1, prey:Health () * self.ATTACK_SHARE))
 	damage:SetAttacker (self)
 	damage:SetInflictor (self)
 	damage:SetDamageType (DMG_SLASH)

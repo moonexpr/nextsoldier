@@ -8,11 +8,12 @@ object the bot holds and asks through a fixed interface, so any implementation t
 the interface can stand in:
 
 - **native**: the base's own;
-- **stand-in**: what a component the class *cut* is built as (`ENT.Cut = { vision = true }`):
+- **stand-in**: what a component the class turned off is built as
+  (`ENT.NextBotFeatures = { vision = false }`):
   it answers every method and does nothing;
 - **given**: a class's own (`ENT.Components = { vision = { make = MyVision.New } }`).
 
-Behaviour has no object: it is the root action the bot adopts, or not when cut, and a class
+Behaviour has no object: it is the root action the bot adopts, or not when that is off, and a class
 swaps it by name (`ENT.Behavior`).
 
 !!! warning "Stub"
@@ -32,20 +33,33 @@ swaps it by name (`ENT.Behavior`).
 | `NAMES` | Every component's name, in the order a refusal lists them |
 | `INTERFACES` | By component, the methods the bot asks of it (`self.state.loco`, `self.body`, `self.vision`), and the only ones |
 | `Conforms (name, object)` | Whether `object` answers every method of `name`'s interface: `true`, or `nil` and the first method it lacks |
-| `Parts (declared)` | Works out what a bot is built of from `{ cut, given, needed, native, standin }`. Returns the parts (with `Kept (name)` and `Make (name, bot)`), or `nil` and why they are refused |
+| `Parts (declared)` | Works out what a bot is built of from `{ features, given, needed, native, standin }`. Returns the parts (with `Kept (name)` and `Make (name, bot)`), or `nil` and why they are refused |
 
-## What cutting a component means
+## Turning a component off
 
-| Cut | The bot then |
+`ENT.NextBotFeatures` says which components a class has. `base_nextbot2` has all four:
+
+```lua
+ENT.NextBotFeatures = { behavior = true, locomotion = true, body = true, vision = true }
+```
+
+Name only the ones you change. The rest stay as the base class has them, since GMod merges a
+class's tables with its base's:
+
+```lua
+ENT.NextBotFeatures = { vision = false }
+```
+
+| Off | The bot then |
 |---|---|
 | `behavior` | Adopts no root: GMod's own behaviour stays and calls `BehaveStart` and `BehaveUpdate`, where the class drives it. No legs |
 | `locomotion` | Follows no path and makes no climb; asking for one is an error. GMod's own `self.loco` is still set from the profile and paced |
 | `body` | Keeps its model, blood and hull, but the engine's own body calls `BodyUpdate`, where the class animates it. It never crouches |
 | `vision` | Sees and hears no one, so it has no enemy and its class is told of none; its head turns to nothing |
 
-A spawn is refused where a kept implementation needs a cut component (the native locomotion
-needs a body), where the class needs a cut one (`ENT:NeededComponents`), where one is both
-cut and given, or where what an implementation makes does not answer its interface.
+A spawn is refused where a kept implementation needs one that is off (the native locomotion
+needs a body), where the class needs one that is off (`ENT:NeededComponents`), where one is both
+off and given, or where what an implementation makes does not answer its interface.
 
 ## nextbot2.components.standins
 
