@@ -31,37 +31,32 @@ word, and takes any killer for a suspect, guilty or not.
 ```
 examples/nextbot2_ttt_bot/
     addon.json
-    lua/ttt_bot/targets.lua               whom to fight: plain Lua, no GMod in it
-    lua/nextbots/nextbot_ttt_player.lua   the bot's class and its actions
-    lua/autorun/server/ttt_bot.lua        a console command, and two game hooks
-tests/lua/ttt_bot_targets_test.lua        the choice's tests
+    lua/nextbots/nextbot_ttt_player/init.lua     the class: its life, walking, keys and actions
+    lua/nextbots/nextbot_ttt_player/vision.lua   what it sees, and the enemy it chooses
+    lua/autorun/server/ttt_bot.lua               a console command, and two game hooks
 ```
 
-A bot player's class is a file in a `nextbots/` folder. NextBot2 loads every such file on
-the server once the gamemode is up, with the global `BOT` set to the class's table, and
-registers the class under the file's name with
+A bot player's class is a file in a `nextbots/` folder, or, as here, a folder whose `init.lua`
+includes the rest. NextBot2 loads every class on the server once the gamemode is up, with the
+global `BOT` set to the class's table, and registers it under the name of its file or folder with
 [`nextbot2.player.Register`](../nextbot2/player.md#nextbot2playerregister-name-class). You
 do not call `Register` yourself.
 
 ## Step 1: the class
 
-<!-- reference: quote examples/nextbot2_ttt_bot/lua/nextbots/nextbot_ttt_player.lua -->
+<!-- reference: quote examples/nextbot2_ttt_bot/lua/nextbots/nextbot_ttt_player/init.lua -->
 
 ```lua
 local Player = nextbot2.player
 local Usercmd = nextbot2.player.usercmd
-local Targets = include ("ttt_bot/targets.lua")
-local ROLE = Targets.ROLE
 
 -- How often it looks about for someone to fight or a gun to fetch, in seconds.
 local THINK_EVERY = 0.5
--- Half its field of view, as a cosine: what lies within 60 degrees of where it looks.
-local VIEW_DOT = 0.5
 -- How far away it notices a gun lying about.
 local GUN_RANGE = 1500
--- Nearer its target than this it stands and shoots; farther, it closes in.
+-- Nearer its enemy than this it stands and shoots; farther, it closes in.
 local FIGHT_RANGE = 400
--- How long it keeps after a target it no longer sees.
+-- How long it keeps after an enemy it no longer sees.
 local LOSE_AFTER = 3
 -- How its eyes pan along its way while the engine walks it: it aims at nothing.
 local WALK_PAN = { frequency = 2, damping = 1, pursuit = 1 }
@@ -69,6 +64,8 @@ local WALK_PAN = { frequency = 2, damping = 1, pursuit = 1 }
 BOT.Base = Player.ROOT_CLASS
 -- The profile: only what it changes of base_nextbot_player's. A TTT player runs at 220.
 BOT.LocomotionDefaults = { RunSpeed = 220 }
+
+include ("vision.lua")
 
 -- The class it derives from, read as it is used: classes load in no promised order.
 local function Base () return Player.Get (Player.ROOT_CLASS) end
@@ -86,7 +83,7 @@ Three things to notice:
 `Initialize` runs once for each bot. It calls the base's through, then makes the state this
 class keeps beside the base's:
 
-<!-- reference: quote examples/nextbot2_ttt_bot/lua/nextbots/nextbot_ttt_player.lua -->
+<!-- reference: quote examples/nextbot2_ttt_bot/lua/nextbots/nextbot_ttt_player/init.lua -->
 
 ```lua
 function BOT:Initialize (me)
@@ -94,7 +91,8 @@ function BOT:Initialize (me)
 	-- what this class keeps, beside the base's state
 	self.state.ttt =
 	{
-		memory = Targets.NewMemory (),
+		-- whom it saw kill, and who attacked it, this round: player -> true
+		suspects = {},
 		-- the path it walks, where to, and whether the engine is walking it now
 		path = Path ("follow"),
 		goal = nil,
@@ -136,19 +134,97 @@ end, nil, "Adds a TTT example bot: ttt_bot_add [name]")
 The bot is a regular player from then on. TTT gives it a role, spawns it and scores it as it
 does anyone.
 
-## Step 3: hearing about the game
+## Step 3: seeing, and choosing an enemy
+
+`vision.lua` is the bot's eyes. It sees with GMod's own tests: an entity is seen when it is
+within 60 degrees of where the bot looks and `Player:Visible` finds a clear line to it.
+
+<!-- reference: quote examples/nextbot2_ttt_bot/lua/nextbots/nextbot_ttt_player/vision.lua -->
+
+```lua
+-- Half its field of view, as a cosine: what lies within 60 degrees of where it looks.
+local VIEW_DOT = 0.5
+-- How near another player must be, with a clear line, to witness what happens to someone.
+local WITNESS_RANGE = 800
+
+-- Whether a player is in the round: alive, and no spectator.
+function BOT:IsInRound (me, ply)
+	return ply:Alive () and (not ply.IsTerror or ply:IsTerror ())
+end
+
+-- Whether it sees an entity: within its field of view, with a clear line to it.
+function BOT:CanSee (me, ent)
+	local toward = (ent:WorldSpaceCenter () - me:EyePos ()):GetNormalized ()
+	return me:GetAimVector ():Dot (toward) >= VIEW_DOT and me:Visible (ent)
+end
+
+-- It saw this player kill, or was attacked by them: an enemy until the round is over.
+function BOT:Suspect (me, ply) self.state.ttt.suspects [ply] = true end
+```
+
+!!! note "Not NextBot2's vision component"
+    NextBot2 has a native vision component for bots
+    ([nextbot2.senses.sight](../nextbot2/senses.md#nextbot2sensessight)) that remembers and
+    ranks what it sees. This guide does not use it: its methods are not yet documented in
+    this reference, and a plain test is enough for a bot this simple.
+
+`GetEnemy` is the choice. A suspect comes first, whatever the bot's role. Only a traitor looks
+further, for someone nobody else would see die:
+
+<!-- reference: quote examples/nextbot2_ttt_bot/lua/nextbots/nextbot_ttt_player/vision.lua -->
+
+```lua
+local function IsTraitor (ply)
+	return ply.GetRole ~= nil and ply:GetRole () == ROLE_TRAITOR
+end
+
+-- Whether anyone but the bot would see what happens to ply.
+function BOT:HasWitness (me, ply)
+	for _, other in player.Iterator () do
+		if other ~= me and other ~= ply and self:IsInRound (me, other)
+			and other:GetPos ():Distance (ply:GetPos ()) <= WITNESS_RANGE and other:Visible (ply) then
+			return true
+		end
+	end
+	return false
+end
+
+-- The player it should fight now, or nil: the nearest suspect it sees, or, to a traitor, the
+-- nearest player it sees whom nobody else would see die. Traitors leave each other alone, and
+-- nobody is fought outside a round under way.
+function BOT:GetEnemy (me)
+	if GetRoundState and GetRoundState () ~= ROUND_ACTIVE then return nil end
+	local traitor, suspects = IsTraitor (me), self.state.ttt.suspects
+	local suspect, loner
+	local suspectRange, lonerRange = math.huge, math.huge
+	for _, ply in player.Iterator () do
+		local ally = traitor and IsTraitor (ply)
+		if ply ~= me and not ally and self:IsInRound (me, ply) and self:CanSee (me, ply) then
+			local range = me:GetPos ():Distance (ply:GetPos ())
+			if suspects [ply] then
+				if range < suspectRange then suspect, suspectRange = ply, range end
+			elseif traitor and range < lonerRange and not self:HasWitness (me, ply) then
+				loner, lonerRange = ply, range
+			end
+		end
+	end
+	return suspect or loner
+end
+```
+
+## Step 4: hearing about the game
 
 NextBot2 passes a bot the game's hooks about *itself*: `BOT:OnSpawn`, `BOT:OnInjured`,
 `BOT:OnKilled`, `BOT:OnHurt`, `BOT:OnDied`. This bot remembers whoever hurts it:
 
-<!-- reference: quote examples/nextbot2_ttt_bot/lua/nextbots/nextbot_ttt_player.lua -->
+<!-- reference: quote examples/nextbot2_ttt_bot/lua/nextbots/nextbot_ttt_player/init.lua -->
 
 ```lua
 function BOT:OnInjured (me, dmg)
 	Base ().OnInjured (self, me, dmg)
 	local attacker = dmg:GetAttacker ()
 	if IsValid (attacker) and attacker:IsPlayer () and attacker ~= me then
-		self.state.ttt.memory:AttackedBy (attacker)
+		self:Suspect (me, attacker)
 	end
 end
 
@@ -156,7 +232,7 @@ end
 -- remembered. It asks nothing of why: at this level whoever kills is a suspect.
 function BOT:OnPlayerKilled (me, victim, attacker)
 	if not (IsValid (attacker) and attacker:IsPlayer ()) or attacker == me or attacker == victim then return end
-	if self:CanSee (me, attacker) then self.state.ttt.memory:Witnessed (attacker) end
+	if self:CanSee (me, attacker) then self:Suspect (me, attacker) end
 end
 ```
 
@@ -187,133 +263,12 @@ hook.Add ("TTTBeginRound", "ttt_bot", function ()
 end)
 ```
 
-## Step 4: seeing, and choosing whom to fight
-
-This bot sees with GMod's own tests: an entity is seen when it is within 60 degrees of
-where the bot looks and `Player:Visible` finds a clear line to it.
-
-<!-- reference: quote examples/nextbot2_ttt_bot/lua/nextbots/nextbot_ttt_player.lua -->
-
-```lua
-function BOT:CanSee (me, ent)
-	local toward = (ent:WorldSpaceCenter () - me:EyePos ()):GetNormalized ()
-	return me:GetAimVector ():Dot (toward) >= VIEW_DOT and me:Visible (ent)
-end
-```
-
-!!! note "Not NextBot2's vision component"
-    NextBot2 has a native vision component for bots
-    ([nextbot2.senses.sight](../nextbot2/senses.md#nextbot2sensessight)) that remembers and
-    ranks what it sees. This guide does not use it: its methods are not yet documented in
-    this reference, and a plain test is enough for a bot this simple.
-
-The choice itself is a pure function in `ttt_bot/targets.lua`. The class describes each
-player it sees as a *candidate*, and is given back the one to fight, or none:
-
-<!-- reference: quote examples/nextbot2_ttt_bot/lua/ttt_bot/targets.lua -->
-
-```lua
-local function Nearest (candidates, wanted)
-	local nearest
-	for _, candidate in ipairs (candidates) do
-		if candidate.alive and not candidate.ally and wanted (candidate) then
-			if not nearest or candidate.distance < nearest.distance then nearest = candidate end
-		end
-	end
-	return nearest
-end
-
-local function IsSuspect (candidate) return candidate.suspect end
-local function IsIsolated (candidate) return candidate.witnesses == 0 end
-
--- By role: what a bot with no suspect to fight does.
-local OTHERWISE =
-{
-	-- an innocent, and a detective, leave alone whoever has done nothing
-	[ROLE.INNOCENT] = function () return nil end,
-	[ROLE.DETECTIVE] = function () return nil end,
-	-- a traitor takes the nearest player nobody else would see die
-	[ROLE.TRAITOR] = function (candidates) return Nearest (candidates, IsIsolated) end
-}
-
--- Whom a bot of this role fights: the nearest living suspect (one it saw kill, or who attacked
--- it), else what its role says. A candidate is { who, alive, distance, suspect, ally (a fellow
--- traitor, to a traitor), witnesses (how many others would see it attacked) }.
-function Targets.Choose (role, candidates)
-	local otherwise = OTHERWISE [role]
-	if not otherwise then error ("no TTT role " .. tostring (role), 2) end
-	return Nearest (candidates, IsSuspect) or otherwise (candidates)
-end
-```
-
-Keeping the choice free of GMod means each rule is a test, written before the code:
-
-<!-- reference: quote tests/lua/ttt_bot_targets_test.lua -->
-
-```lua
-Test ("test_a_traitor_attacks_the_nearest_isolated_player", function ()
-	local candidates =
-	{
-		Candidate ("ann", 100, { witnesses = 2 }),
-		Candidate ("bob", 400),
-		Candidate ("cat", 250)
-	}
-	assert (Chosen (ROLE.TRAITOR, candidates) == "cat")
-end)
-
-Test ("test_a_traitor_leaves_a_watched_player_alone", function ()
-	assert (Chosen (ROLE.TRAITOR, { Candidate ("ann", 100, { witnesses = 1 }) }) == nil)
-end)
-```
-
-The class's side is gathering the candidates from the game:
-
-<!-- reference: quote examples/nextbot2_ttt_bot/lua/nextbots/nextbot_ttt_player.lua -->
-
-```lua
-function BOT:Candidates (me)
-	local role, memory = self:Role (me), self.state.ttt.memory
-	local others = {}
-	for _, ply in player.Iterator () do
-		if ply ~= me and InRound (ply) then others [#others + 1] = ply end
-	end
-	local candidates = {}
-	for _, ply in ipairs (others) do
-		if self:CanSee (me, ply) then
-			local witnesses = 0
-			for _, other in ipairs (others) do
-				if other ~= ply and Targets.IsWitness (other:GetPos ():Distance (ply:GetPos ()), other:Visible (ply)) then
-					witnesses = witnesses + 1
-				end
-			end
-			candidates [#candidates + 1] =
-			{
-				who = ply,
-				alive = true,
-				distance = me:GetPos ():Distance (ply:GetPos ()),
-				suspect = memory:IsSuspect (ply),
-				ally = role == ROLE.TRAITOR and RoleOf (ply) == ROLE.TRAITOR,
-				witnesses = witnesses
-			}
-		end
-	end
-	return candidates
-end
-
--- The player it should fight now, or nil: nobody outside a round under way.
-function BOT:Target (me)
-	if GetRoundState and GetRoundState () ~= ROUND_ACTIVE then return nil end
-	local choice = Targets.Choose (self:Role (me), self:Candidates (me))
-	return choice and choice.who
-end
-```
-
 ## Step 5: walking, by the engine's follower
 
 A bot player does not steer itself along a path. It asks the engine for a path and then
 lets the engine drive it: the engine's own path follower presses its movement keys.
 
-<!-- reference: quote examples/nextbot2_ttt_bot/lua/nextbots/nextbot_ttt_player.lua -->
+<!-- reference: quote examples/nextbot2_ttt_bot/lua/nextbots/nextbot_ttt_player/init.lua -->
 
 ```lua
 function BOT:WalkTo (me, goal)
@@ -373,7 +328,7 @@ in reach.
 While it is driven, the class must not write a user command of its own, so `StartCommand`
 steps aside:
 
-<!-- reference: quote examples/nextbot2_ttt_bot/lua/nextbots/nextbot_ttt_player.lua -->
+<!-- reference: quote examples/nextbot2_ttt_bot/lua/nextbots/nextbot_ttt_player/init.lua -->
 
 ```lua
 function BOT:StartCommand (me, cmd)
@@ -386,7 +341,7 @@ end
 `"moving"`, `"arrived"` or `"failed"`; how a walk ended comes from
 `nextbot2.engine.PathOutcome`:
 
-<!-- reference: quote examples/nextbot2_ttt_bot/lua/nextbots/nextbot_ttt_player.lua -->
+<!-- reference: quote examples/nextbot2_ttt_bot/lua/nextbots/nextbot_ttt_player/init.lua -->
 
 ```lua
 function BOT:Travel (me, goal)
@@ -416,18 +371,18 @@ To fight, the bot lets go of the engine's drive and presses its own keys. Each t
 gives itself one **user command**: where its eyes point, how it moves, which buttons are
 down ([nextbot2.player.usercmd](../nextbot2/usercmd.md)).
 
-<!-- reference: quote examples/nextbot2_ttt_bot/lua/nextbots/nextbot_ttt_player.lua -->
+<!-- reference: quote examples/nextbot2_ttt_bot/lua/nextbots/nextbot_ttt_player/init.lua -->
 
 ```lua
-function BOT:FightKeys (me, target)
+function BOT:FightKeys (me, enemy)
 	local ttt = self.state.ttt
-	local eye, at = me:EyePos (), target:WorldSpaceCenter ()
+	local eye, at = me:EyePos (), enemy:WorldSpaceCenter ()
 	local pitch, yaw = Usercmd.AnglesTo (eye, at)
 	local buttons = {}
 	local gun = me:GetActiveWeapon ()
 	if IsValid (gun) and gun:Clip1 () == 0 then
 		buttons [1] = "reload"
-	elseif not ttt.pulled and self:CanSee (me, target) then
+	elseif not ttt.pulled and self:CanSee (me, enemy) then
 		buttons [1] = "attack"
 	end
 	ttt.pulled = buttons [1] == "attack"
@@ -448,11 +403,37 @@ trigger is pulled every other tick because a gun that is not automatic fires on 
 not while held.
 
 Console commands are the other way to give input. A bot runs them as a client would, and
-`use <class>` switches weapon:
+`use <class>` switches weapon. `Gun` is the one it carries, and `NearestGun` one it could fetch:
 
-<!-- reference: quote examples/nextbot2_ttt_bot/lua/nextbots/nextbot_ttt_player.lua -->
+<!-- reference: quote examples/nextbot2_ttt_bot/lua/nextbots/nextbot_ttt_player/init.lua -->
 
 ```lua
+-- Whether a weapon is a gun worth carrying: TTT's primary and secondary kinds.
+local function IsGun (weapon)
+	return weapon.Kind == WEAPON_HEAVY or weapon.Kind == WEAPON_PISTOL
+end
+
+-- The gun it carries, or nil.
+function BOT:Gun (me)
+	for _, weapon in ipairs (me:GetWeapons ()) do
+		if IsGun (weapon) then return weapon end
+	end
+	return nil
+end
+
+-- The nearest gun lying about within GUN_RANGE, or nil.
+function BOT:NearestGun (me)
+	local nearest, range
+	for _, ent in ipairs (ents.FindInSphere (me:GetPos (), GUN_RANGE)) do
+		if ent:IsWeapon () and not IsValid (ent:GetOwner ()) and IsGun (ent) then
+			local distance = me:GetPos ():Distance (ent:GetPos ())
+			if not range or distance < range then nearest, range = ent, distance end
+		end
+	end
+	return nearest
+end
+
+-- Takes its gun in hand, as a player would: by a console command run as it.
 function BOT:DrawGun (me)
 	local gun = self:Gun (me)
 	if gun then self:RunCommand (me, "use " .. gun:GetClass ()) end
@@ -467,9 +448,21 @@ the player, and the input controller is one call away:
 
 **Wander** is what it does by default. Twice a second it looks about; when there is someone
 to fight or a gun to fetch it *suspends for* another action, which puts that action on top
-and resumes Wander when it is done:
+and resumes Wander when it is done. With neither, it walks to a random spot of the nav mesh:
 
-<!-- reference: quote examples/nextbot2_ttt_bot/lua/nextbots/nextbot_ttt_player.lua -->
+<!-- reference: quote examples/nextbot2_ttt_bot/lua/nextbots/nextbot_ttt_player/init.lua -->
+
+```lua
+local areas
+
+function BOT:WanderSpot (me)
+	areas = areas or navmesh.GetAllNavAreas ()
+	if #areas == 0 then return nil end
+	return areas [math.random (#areas)]:GetRandomPoint ()
+end
+```
+
+<!-- reference: quote examples/nextbot2_ttt_bot/lua/nextbots/nextbot_ttt_player/init.lua -->
 
 ```lua
 local Wander = Action ("TttBotWander", "Action")
@@ -488,8 +481,8 @@ function Wander:Update (me, interval)
 	if not bot:IsAlive (me) then return self:Continue () end
 	if now >= self.thinkAt then
 		self.thinkAt = now + THINK_EVERY
-		local target = bot:Target (me)
-		if target then return self:SuspendFor (Fight:New ({ target = target }), "Someone to fight") end
+		local enemy = bot:GetEnemy (me)
+		if enemy then return self:SuspendFor (Fight:New ({ enemy = enemy }), "Someone to fight") end
 		local gun = not bot:Gun (me) and bot:NearestGun (me)
 		if gun then return self:SuspendFor (FetchGun:New ({ gun = gun }), "A gun lying about") end
 	end
@@ -524,7 +517,7 @@ end
 
 **FetchGun** and **Fight** each run until they are `Done`, with a reason:
 
-<!-- reference: quote examples/nextbot2_ttt_bot/lua/nextbots/nextbot_ttt_player.lua -->
+<!-- reference: quote examples/nextbot2_ttt_bot/lua/nextbots/nextbot_ttt_player/init.lua -->
 
 ```lua
 function FetchGun:Update (me, interval)
@@ -541,7 +534,7 @@ function FetchGun:OnEnd (me)
 	bot:DrawGun (me)
 end
 
--- Fight: until its target is dead, gone, or out of its sight too long.
+-- Fight: until its enemy is dead, gone, or out of its sight too long.
 
 function Fight:OnStart (me)
 	local bot = Player.InputController (me)
@@ -552,15 +545,15 @@ function Fight:OnStart (me)
 end
 
 function Fight:Update (me, interval)
-	local bot, target, now = Player.InputController (me), self.target, CurTime ()
+	local bot, enemy, now = Player.InputController (me), self.enemy, CurTime ()
 	if not bot:IsAlive (me) then return self:Done ("Dead") end
-	if not (IsValid (target) and InRound (target)) then return self:Done ("Nobody left to fight") end
-	if bot:CanSee (me, target) then
+	if not (IsValid (enemy) and bot:IsInRound (me, enemy)) then return self:Done ("Nobody left to fight") end
+	if bot:CanSee (me, enemy) then
 		self.lastSeen = now
 	elseif now - self.lastSeen > LOSE_AFTER then
 		return self:Done ("Lost them")
 	end
-	bot:FightKeys (me, target)
+	bot:FightKeys (me, enemy)
 	return self:Continue ()
 end
 ```

@@ -37,10 +37,6 @@ jobs:
         run: |
           python .workbench/bin/test_reference_check.py
           python .workbench/bin/test_reference_site.py
-      - name: The examples' rules
-        run: |
-          sudo apt-get install -y luajit
-          luajit tests/lua/ttt_bot_targets_test.lua
       - name: The reference against the source
         run: python .workbench/bin/reference_check.py
       - name: Install MkDocs Material

@@ -1,25 +1,22 @@
 -- nextbot_ttt_player: a bot player that plays Trouble in Terrorist Town at a simple level. An
 -- example of a bot player class on NextBot2 (nextbot2.player), which needs its binary module:
 -- it wanders the map, picks up a gun, fights whoever it saw kill or who attacks it, and as a
--- traitor attacks a player nobody else would see die. Whom it fights is ttt_bot/targets.lua's:
--- plain Lua, tested without the game.
+-- traitor attacks a player nobody else would see die.
+--   init.lua    the class: its life, its walking, its keys and its actions
+--   vision.lua  what it sees, and the enemy it chooses
 --
 -- A bot player's class is this file's global BOT. Every method is (self, me, ...): self the
 -- bot's input controller, an instance of the class, and me the player.
 local Player = nextbot2.player
 local Usercmd = nextbot2.player.usercmd
-local Targets = include ("ttt_bot/targets.lua")
-local ROLE = Targets.ROLE
 
 -- How often it looks about for someone to fight or a gun to fetch, in seconds.
 local THINK_EVERY = 0.5
--- Half its field of view, as a cosine: what lies within 60 degrees of where it looks.
-local VIEW_DOT = 0.5
 -- How far away it notices a gun lying about.
 local GUN_RANGE = 1500
--- Nearer its target than this it stands and shoots; farther, it closes in.
+-- Nearer its enemy than this it stands and shoots; farther, it closes in.
 local FIGHT_RANGE = 400
--- How long it keeps after a target it no longer sees.
+-- How long it keeps after an enemy it no longer sees.
 local LOSE_AFTER = 3
 -- How its eyes pan along its way while the engine walks it: it aims at nothing.
 local WALK_PAN = { frequency = 2, damping = 1, pursuit = 1 }
@@ -27,6 +24,8 @@ local WALK_PAN = { frequency = 2, damping = 1, pursuit = 1 }
 BOT.Base = Player.ROOT_CLASS
 -- The profile: only what it changes of base_nextbot_player's. A TTT player runs at 220.
 BOT.LocomotionDefaults = { RunSpeed = 220 }
+
+include ("vision.lua")
 
 -- The class it derives from, read as it is used: classes load in no promised order.
 local function Base () return Player.Get (Player.ROOT_CLASS) end
@@ -39,7 +38,8 @@ function BOT:Initialize (me)
 	-- what this class keeps, beside the base's state
 	self.state.ttt =
 	{
-		memory = Targets.NewMemory (),
+		-- whom it saw kill, and who attacked it, this round: player -> true
+		suspects = {},
 		-- the path it walks, where to, and whether the engine is walking it now
 		path = Path ("follow"),
 		goal = nil,
@@ -65,7 +65,7 @@ function BOT:OnInjured (me, dmg)
 	Base ().OnInjured (self, me, dmg)
 	local attacker = dmg:GetAttacker ()
 	if IsValid (attacker) and attacker:IsPlayer () and attacker ~= me then
-		self.state.ttt.memory:AttackedBy (attacker)
+		self:Suspect (me, attacker)
 	end
 end
 
@@ -73,73 +73,11 @@ end
 -- remembered. It asks nothing of why: at this level whoever kills is a suspect.
 function BOT:OnPlayerKilled (me, victim, attacker)
 	if not (IsValid (attacker) and attacker:IsPlayer ()) or attacker == me or attacker == victim then return end
-	if self:CanSee (me, attacker) then self.state.ttt.memory:Witnessed (attacker) end
+	if self:CanSee (me, attacker) then self:Suspect (me, attacker) end
 end
 
 -- A new round: nobody is a suspect.
-function BOT:OnRoundBegin (me) self.state.ttt.memory:Clear () end
-
--------------------------------------------------------------------------------
--- What it sees, and whom it fights
-
--- Whether a player is in the round: alive, and no spectator.
-local function InRound (ply)
-	return ply:Alive () and (not ply.IsTerror or ply:IsTerror ())
-end
-
--- A player's role as the rules name it. TTT's own roles, read from the player.
-local function RoleOf (ply)
-	if not ply.GetRole then return ROLE.INNOCENT end
-	local role = ply:GetRole ()
-	if role == ROLE_TRAITOR then return ROLE.TRAITOR end
-	if role == ROLE_DETECTIVE then return ROLE.DETECTIVE end
-	return ROLE.INNOCENT
-end
-
-function BOT:Role (me) return RoleOf (me) end
-
--- Whether it sees an entity: within its field of view, with a clear line to it.
-function BOT:CanSee (me, ent)
-	local toward = (ent:WorldSpaceCenter () - me:EyePos ()):GetNormalized ()
-	return me:GetAimVector ():Dot (toward) >= VIEW_DOT and me:Visible (ent)
-end
-
--- The players it sees, each as the rules take a candidate.
-function BOT:Candidates (me)
-	local role, memory = self:Role (me), self.state.ttt.memory
-	local others = {}
-	for _, ply in player.Iterator () do
-		if ply ~= me and InRound (ply) then others [#others + 1] = ply end
-	end
-	local candidates = {}
-	for _, ply in ipairs (others) do
-		if self:CanSee (me, ply) then
-			local witnesses = 0
-			for _, other in ipairs (others) do
-				if other ~= ply and Targets.IsWitness (other:GetPos ():Distance (ply:GetPos ()), other:Visible (ply)) then
-					witnesses = witnesses + 1
-				end
-			end
-			candidates [#candidates + 1] =
-			{
-				who = ply,
-				alive = true,
-				distance = me:GetPos ():Distance (ply:GetPos ()),
-				suspect = memory:IsSuspect (ply),
-				ally = role == ROLE.TRAITOR and RoleOf (ply) == ROLE.TRAITOR,
-				witnesses = witnesses
-			}
-		end
-	end
-	return candidates
-end
-
--- The player it should fight now, or nil: nobody outside a round under way.
-function BOT:Target (me)
-	if GetRoundState and GetRoundState () ~= ROUND_ACTIVE then return nil end
-	local choice = Targets.Choose (self:Role (me), self:Candidates (me))
-	return choice and choice.who
-end
+function BOT:OnRoundBegin (me) self.state.ttt.suspects = {} end
 
 -------------------------------------------------------------------------------
 -- Guns
@@ -258,17 +196,17 @@ end
 -------------------------------------------------------------------------------
 -- Fighting: its own keys, a user command each tick
 
--- This tick's keys against target: eyes on it, closing in while far, a pull of the trigger
+-- This tick's keys against enemy: eyes on it, closing in while far, a pull of the trigger
 -- every other tick while it sees it, a reload on an empty clip.
-function BOT:FightKeys (me, target)
+function BOT:FightKeys (me, enemy)
 	local ttt = self.state.ttt
-	local eye, at = me:EyePos (), target:WorldSpaceCenter ()
+	local eye, at = me:EyePos (), enemy:WorldSpaceCenter ()
 	local pitch, yaw = Usercmd.AnglesTo (eye, at)
 	local buttons = {}
 	local gun = me:GetActiveWeapon ()
 	if IsValid (gun) and gun:Clip1 () == 0 then
 		buttons [1] = "reload"
-	elseif not ttt.pulled and self:CanSee (me, target) then
+	elseif not ttt.pulled and self:CanSee (me, enemy) then
 		buttons [1] = "attack"
 	end
 	ttt.pulled = buttons [1] == "attack"
@@ -302,8 +240,8 @@ function Wander:Update (me, interval)
 	if not bot:IsAlive (me) then return self:Continue () end
 	if now >= self.thinkAt then
 		self.thinkAt = now + THINK_EVERY
-		local target = bot:Target (me)
-		if target then return self:SuspendFor (Fight:New ({ target = target }), "Someone to fight") end
+		local enemy = bot:GetEnemy (me)
+		if enemy then return self:SuspendFor (Fight:New ({ enemy = enemy }), "Someone to fight") end
 		local gun = not bot:Gun (me) and bot:NearestGun (me)
 		if gun then return self:SuspendFor (FetchGun:New ({ gun = gun }), "A gun lying about") end
 	end
@@ -345,7 +283,7 @@ function FetchGun:OnEnd (me)
 	bot:DrawGun (me)
 end
 
--- Fight: until its target is dead, gone, or out of its sight too long.
+-- Fight: until its enemy is dead, gone, or out of its sight too long.
 
 function Fight:OnStart (me)
 	local bot = Player.InputController (me)
@@ -356,14 +294,14 @@ function Fight:OnStart (me)
 end
 
 function Fight:Update (me, interval)
-	local bot, target, now = Player.InputController (me), self.target, CurTime ()
+	local bot, enemy, now = Player.InputController (me), self.enemy, CurTime ()
 	if not bot:IsAlive (me) then return self:Done ("Dead") end
-	if not (IsValid (target) and InRound (target)) then return self:Done ("Nobody left to fight") end
-	if bot:CanSee (me, target) then
+	if not (IsValid (enemy) and bot:IsInRound (me, enemy)) then return self:Done ("Nobody left to fight") end
+	if bot:CanSee (me, enemy) then
 		self.lastSeen = now
 	elseif now - self.lastSeen > LOSE_AFTER then
 		return self:Done ("Lost them")
 	end
-	bot:FightKeys (me, target)
+	bot:FightKeys (me, enemy)
 	return self:Continue ()
 end
