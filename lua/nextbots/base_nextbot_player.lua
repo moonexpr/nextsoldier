@@ -458,6 +458,12 @@ BOT.Routes = { [Move.DEFAULT_ROUTE] = true }
 local CHASE_REPLAN, CHASE_DRIFT = 0.5, 64
 BOT.CHASE_REPLAN, BOT.CHASE_DRIFT = CHASE_REPLAN, CHASE_DRIFT
 
+--- How its drive pans its eyes along its way (engine.Drive's `pan`, which the binary requires):
+--- the rate its eyes turn at, in hertz, their damping (1: critically) and the share of the way's
+--- own turn they pursue. Its moves aim at nothing.
+---@type table
+BOT.DrivePan = { frequency = 2, damping = 1, pursuit = 1 }
+
 -- How the follower let a path go (engine.PathOutcome), and what each settles.
 local OUTCOMES = { arrived = { "reached" }, failed = { "failed", Move.FAIL_STUCK } }
 
@@ -567,6 +573,7 @@ function BOT:UpdateMove (me)
 			now = now,
 			interval = engine.TickInterval (),
 			speed = state.loco.pace or self:GetDesiredSpeed (me),
+			pan = self.DrivePan,
 			path = moving.path
 		}
 	)
