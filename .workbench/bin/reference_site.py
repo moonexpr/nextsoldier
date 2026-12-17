@@ -6,19 +6,31 @@
 # it. A source file whose realm cannot be told fails the build. Only a name on a page that no
 # section holds to a source (a binary's functions) takes the realm its page states at its top.
 #
-# mkdocs.yml names this file under `hooks`. Two steps: mark_page writes what is known of each
-# entry (reference_check.py says what an entry is) beside its code span as attributes, and
-# draw_page turns the code spans so marked into signatures, once the page is HTML.
+# mkdocs.yml names this file under `hooks`. Three steps: fill_page replaces each `entry` and
+# `rest` marker with what reference_render.py makes of the section's contracts (nothing generated
+# is written to docs/reference), mark_page writes what is known of each entry (reference_check.py
+# says what an entry is) beside its code span as attributes, and draw_page turns the code spans
+# so marked into signatures, once the page is HTML.
+#
+#   <!-- reference: entry nextbot2.world.doors.BlockedTeam -->
+#       under the page's own heading: the export's description, parameters and returns
+#   <!-- reference: rest nextbot2.world.doors -->
+#       every export of the section with no entry marker, functions under headings a level
+#       below the heading that opens the section, then a table of the values
 import html as html_text
 import re
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Dict, Tuple
+from typing import Dict, List, Tuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import reference_check as rc  # noqa: E402
+import reference_render  # noqa: E402
 from reference_check import ReferenceFault  # noqa: E402
+from reference_source import (  # noqa: E402
+    Contract, Visibility, read_console_contracts, read_lua_source, read_rust_table,
+)
 
 SERVER, CLIENT, SHARED = "server", "client", "shared"
 TITLES = {SERVER: "Server", CLIENT: "Client", SHARED: "Shared (server and client)"}
@@ -30,7 +42,8 @@ SERVER_GUARD = re.compile(r"\bif\s+(?:not\s+CLIENT|SERVER)\b")
 SERVER_ENTITY = re.compile(r'^ENT\.Type\s*=\s*"(?:point|brush)"', re.MULTILINE)
 
 CODE_SPAN = re.compile(r"`([^`]+)`")
-HEADING = re.compile(r"^#{1,6}\s")
+HEADING = re.compile(r"^(#{1,6})\s")
+FILL_MARKERS = ("entry", "rest")
 PAGE_TITLE = re.compile(r"^# ([\w.]+)$", re.MULTILINE)
 TABLE_OF_FUNCTIONS = re.compile(r"^\|\s*Function\s*\|")
 TABLE_OF_METHODS = re.compile(r"^\|\s*Method of ")
@@ -211,6 +224,143 @@ def mark_page(page, text, realms):
     return "\n".join(out) + ("\n" if text.endswith("\n") else "")
 
 
+# Filling a page from the source.
+
+def _name_contracts(contracts, name_of):
+    return tuple(replace(contract, name=name_of(contract)) for contract in contracts)
+
+
+def _keep_first_described(contracts):
+    """Each name once: the first definition with a description, else the first."""
+    found: Dict[str, Contract] = {}
+    for contract in contracts:
+        if contract.name not in found or (contract.description and not found[contract.name].description):
+            found[contract.name] = contract
+    return tuple(found.values())
+
+
+@dataclass(frozen=True)
+class SourceTree:
+    """A repository's source, read into the contracts of a page's sections."""
+    root: Path
+
+    def _read_files(self, path):
+        return [(file.relative_to(self.root).as_posix(), file.read_text(encoding="utf-8"))
+                for file in rc._list_lua_files(self.root / path)]
+
+    def read_definitions(self, kind, args):
+        """Every definition a section reads, named as the page shows it: a member defined in
+        several files (an entity's `Think` on both realms) once for each."""
+        if not (self.root / args[-1]).exists():
+            raise ReferenceFault("no such source: %s" % args[-1])
+        if kind == "module":
+            source = read_lua_source(args[-1], (self.root / args[-1]).read_text(encoding="utf-8"))
+            if source.module != args[0]:
+                raise ReferenceFault("%s is module %s, not %s" % (args[-1], source.module or "nothing", args[0]))
+            return _name_contracts(
+                (c for c in source.contracts if not c.owner and c.visibility is Visibility.PUBLIC),
+                lambda contract: "%s.%s" % (args[0], contract.name))
+        if kind == "methods":
+            prefix, _, shown = args[0].partition("=")
+            members = [c for file, text in self._read_files(args[-1]) for c in read_lua_source(file, text).contracts
+                       if c.owner == prefix and c.visibility is Visibility.PUBLIC]
+            return _name_contracts(members, lambda contract: (shown or prefix) + contract.name[len(prefix):])
+        if kind == "rust":
+            return _name_contracts(read_rust_table(self.root, args[-1], args[1]),
+                                   lambda contract: "%s.%s" % (args[0], contract.name))
+        if kind == "console":
+            return tuple(c for file, text in self._read_files(args[-1]) for c in read_console_contracts(file, text))
+        raise ReferenceFault("a %s section has no exports to fill from" % kind)
+
+    def read_contracts(self, kind, args):
+        """A section's exports, each name once, as the page shows them."""
+        return _keep_first_described(self.read_definitions(kind, args))
+
+
+def _label_section(kind, args):
+    """The name a `rest` marker gives its section, which is also what its values are named under."""
+    if kind == "methods":
+        return args[0].partition("=")[2] or args[0]
+    return "console" if kind == "console" else args[0]
+
+
+@dataclass(frozen=True)
+class _Fill:
+    """A fill marker as read: its line, the section it stands in, and what it names."""
+    index: int
+    section: int
+    kind: str
+    name: str
+
+
+def read_page_markers(page, lines):
+    """A page's sections, each (kind, args, the level of its rest's headings), and its fill markers."""
+    sections: List[Tuple[str, Tuple[str, ...], int]] = []
+    fills: List[_Fill] = []
+    fenced, level = False, 1
+    for index, line in enumerate(lines):
+        if rc.FENCE.match(line):
+            fenced = not fenced
+        heading = not fenced and HEADING.match(line)
+        marker = not fenced and rc.MARKER.match(line)
+        if heading:
+            level = len(heading.group(1))
+        if not marker:
+            continue
+        words = marker.group(1).split()
+        if words and words[0] in FILL_MARKERS:
+            if len(words) != 2:
+                raise ReferenceFault("%s:%d: a fill marker names one export or section: %s" % (page, index + 1, line.strip()))
+            if not sections or sections[-1][0] == "none":
+                raise ReferenceFault("%s:%d: %s stands in no section" % (page, index + 1, line.strip()))
+            fills.append(_Fill(index, len(sections) - 1, words[0], words[1].replace(":", ".")))
+        elif words and words[0] != rc.QUOTE:
+            sections.append((words[0], tuple(words[1:]), min(level + 1, 6)))
+    return sections, fills
+
+
+def fill_page(page, text, sources):
+    """A page's Markdown with its `entry` and `rest` markers replaced by the contracts of their
+    section, read from `sources` (a SourceTree); a page with neither is returned as it is."""
+    lines = text.splitlines()
+    sections, fills = read_page_markers(page, lines)
+    if not fills:
+        return text
+    contracts = {}
+    for number in sorted({fill.section for fill in fills}):
+        try:
+            contracts[number] = {c.name: c for c in sources.read_contracts(*sections[number][:2])}
+        except ReferenceFault as fault:
+            raise ReferenceFault("%s: %s" % (page, fault)) from fault
+    placed: Dict[int, set] = {}
+    for fill in fills:
+        kind, args, _ = sections[fill.section]
+        if fill.kind == "entry" and fill.name not in contracts[fill.section]:
+            raise ReferenceFault("%s:%d: `%s` is no export of %s" % (page, fill.index + 1, fill.name, args[-1]))
+        if fill.kind == "rest" and fill.name != _label_section(kind, args):
+            raise ReferenceFault("%s:%d: the rest of %s stands in the section of %s" % (
+                page, fill.index + 1, fill.name, _label_section(kind, args)))
+        if fill.kind == "entry":
+            placed.setdefault(fill.section, set()).add(fill.name)
+    rendered = {}
+    for fill in fills:
+        kind, args, level = sections[fill.section]
+        if fill.kind == "entry":
+            rendered[fill.index] = reference_render.render_entry(contracts[fill.section][fill.name])
+        else:
+            rendered[fill.index] = reference_render.render_rest(
+                contracts[fill.section].values(), frozenset(placed.get(fill.section, ())), level,
+                _label_section(kind, args))
+    out = []
+    for index, line in enumerate(lines):
+        if index not in rendered:
+            out.append(line)
+        elif rendered[index]:
+            out.extend(rendered[index].rstrip("\n").split("\n") + [""])
+    return "\n".join(out) + ("\n" if text.endswith("\n") else "")
+
+
+
 @dataclass(frozen=True)
 class Drawn:
     """An entry as drawn on a page: the heading it is, or stands under, and what links to it."""
@@ -263,18 +413,20 @@ def draw_page(html):
 # What MkDocs calls.
 
 _realms: Tuple[Realms, ...] = ()
+_sources: Tuple[SourceTree, ...] = ()
 
 
 def on_config(config):
-    global _realms
-    _realms = (Realms.read(Path(config["config_file_path"]).resolve().parent),)
+    global _realms, _sources
+    root = Path(config["config_file_path"]).resolve().parent
+    _realms, _sources = (Realms.read(root),), (SourceTree(root),)
     return config
 
 
 def on_page_markdown(markdown, page, config, files):
     from mkdocs.exceptions import PluginError
     try:
-        return mark_page(page.file.src_uri, markdown, _realms[0])
+        return mark_page(page.file.src_uri, fill_page(page.file.src_uri, markdown, _sources[0]), _realms[0])
     except ReferenceFault as fault:
         raise PluginError(str(fault)) from fault
 

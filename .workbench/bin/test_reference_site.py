@@ -14,6 +14,24 @@ end
 Load ("fix/host.lua")
 if not fix.native then LoadServer ("fix/world.lua") end
 LoadClient ("fix/draw.lua")
+Load ("fix/doors.lua")
+'''
+
+DOORS = '''\
+module ("fix.doors")
+
+--- How many doors.
+LIMIT = 3
+
+--- Whether a door's brush is a floor.
+---@param size table The brush's extents.
+---@return boolean floor True for a floor.
+function IsFloor (size) end
+
+--- Opens it.
+---@param door Entity The door.
+---@return nil
+function Open (door) end
 '''
 
 FILES = {
@@ -22,6 +40,7 @@ FILES = {
     "lua/fix/world.lua": 'module ("fix.world")\nfunction New () end\nconcommand.Add ("fix_add", New)\n',
     "lua/fix/draw.lua": 'CreateClientConVar ("fix_draw", "1")\n',
     "lua/fix/lost.lua": 'module ("fix.lost")\n',
+    "lua/fix/doors.lua": DOORS,
     "lua/includes/modules/registry.lua": 'module ("registry")\n',
     "lua/includes/modules/rules.lua": 'module ("rules")\n',
     "lua/autorun/server/rules.lua": 'require ("rules")\n',
@@ -43,6 +62,7 @@ class Fixture(unittest.TestCase):
         for path, text in FILES.items():
             (root / path).parent.mkdir(parents=True, exist_ok=True)
             (root / path).write_text(text, encoding="utf-8")
+        self.root = root
         self.realms = rs.Realms.read(root)
 
 
@@ -124,6 +144,60 @@ class Marking(Fixture):
 
     def test_the_pages_realm_line_gets_its_block(self):
         self.assertIn('**Realm:** <span class="realm realm-server"', self.mark("**Realm:** server · **Source:** x\n"))
+
+
+CONTRACTED = """\
+## fix.doors
+
+<!-- reference: module fix.doors lua/fix/doors.lua -->
+
+### `fix.doors.IsFloor (size)`
+<!-- reference: entry fix.doors.IsFloor -->
+Notes by hand.
+
+<!-- reference: rest fix.doors -->
+"""
+
+
+class Filling(Fixture):
+    def fill(self, text):
+        return rs.fill_page("page.md", text, rs.SourceTree(self.root))
+
+    def test_a_filled_page_still_draws_its_realms(self):
+        text = rs.mark_page("page.md", self.fill(CONTRACTED), self.realms)
+        self.assertNotIn("<!-- reference: entry", text)
+        self.assertNotIn("<!-- reference: rest", text)
+        self.assertIn('### `fix.doors.IsFloor (size)`{ .sig realm="shared" types="size=table" }\n'
+                      "Whether a door's brush is a floor.\n", text)
+        self.assertIn("**Returns** `floor`, boolean: True for a floor.\n\nNotes by hand.", text)
+        self.assertIn('### `fix.doors.Open (door)`{ .sig realm="shared" types="door=Entity" }', text)
+        self.assertIn('| `LIMIT`{ .sig realm="shared" owner="fix.doors." id="fix.doors.LIMIT" } | `3` | How many doors. |', text)
+        self.assertEqual(text.count("IsFloor"), 1)
+
+    def test_a_methods_section_fills_from_its_members(self):
+        text = self.fill("## ENT\n\n<!-- reference: methods ENT lua/entities/fix_bot -->\n\n<!-- reference: rest ENT -->\n")
+        self.assertIn("### `ENT:Walk ()`", rs.mark_page("page.md", text, self.realms))
+        self.assertEqual(text.count("ENT:Think"), 1)
+
+    def test_a_page_with_no_fill_marker_is_unchanged(self):
+        text = "<!-- reference: module fix.doors lua/fix/doors.lua -->\n### `fix.doors.Open (door)`\n"
+        self.assertEqual(self.fill(text), text)
+
+    def test_a_marker_in_a_code_block_is_left_alone(self):
+        text = "<!-- reference: module fix.doors lua/fix/doors.lua -->\n```md\n<!-- reference: rest fix.doors -->\n```\n"
+        self.assertEqual(self.fill(text), text)
+
+    def test_an_entry_naming_no_export_is_refused(self):
+        with self.assertRaisesRegex(rs.ReferenceFault, "page.md:2: .*fix.doors.Shut"):
+            self.fill("<!-- reference: module fix.doors lua/fix/doors.lua -->\n<!-- reference: entry fix.doors.Shut -->\n")
+
+    def test_a_fill_marker_outside_a_section_is_refused(self):
+        with self.assertRaisesRegex(rs.ReferenceFault, "page.md:1: "):
+            self.fill("<!-- reference: rest fix.doors -->\n")
+
+    def test_a_rest_naming_another_section_is_refused(self):
+        with self.assertRaisesRegex(rs.ReferenceFault, "page.md:2: "):
+            self.fill("<!-- reference: module fix.doors lua/fix/doors.lua -->\n<!-- reference: rest fix.host -->\n")
 
 
 class Drawing(unittest.TestCase):
