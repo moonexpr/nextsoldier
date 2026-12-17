@@ -134,7 +134,8 @@ fn interrupted(port: &mut dyn ScenarioPort) -> Option<u32> {
 /// Makes the action that runs the behaviour of the scenario a soldier plays, as TF2's
 /// CTFBotScenarioMonitor does. Every `rechoose` seconds it asks `choose(me)` for a place. When
 /// that place differs from the one it started with, it starts over with the behaviour the new
-/// place names; when `choose(me)` answers nil, it keeps what it runs.
+/// place names, or with `sides(me)` where the new place names none; when `choose(me)` answers
+/// nil, it keeps what it runs.
 ///
 /// On every update that does not start it over, it asks its interrupts in their order and
 /// suspends for the first that holds, so that an event such as a flag picked up is heard at once.
@@ -142,9 +143,10 @@ fn interrupted(port: &mut dyn ScenarioPort) -> Option<u32> {
 /// @param config table The action's config: `choose(me)`, which answers the place chosen, a whole
 /// number, or nil (required); `monitors`, the name of the behaviour each place runs; `behaviors`,
 /// functions of the soldier by behaviour name, each making that behaviour; `sides(me)`, which
-/// makes what it runs for a place that names no behaviour; `interrupts`, a list of
-/// `{ when(me), action(me), reason }`; `rechoose`, the seconds between its choices (one second
-/// where none is given).
+/// makes what it runs for a place that names no behaviour, and at its start when `choose(me)`
+/// answers nil; `interrupts`, a list of `{ when(me), action(me), reason }`; `rechoose`, the
+/// seconds between its choices (one second where none is given or the value given is not
+/// positive).
 /// @return table config The config itself, marked as a ScenarioMonitor's, for `scenario` in a
 /// TacticalMonitor's config. A config without a `choose` function is refused with a Lua error.
 pub struct ScenarioMonitor;

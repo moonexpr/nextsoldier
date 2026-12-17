@@ -25,8 +25,8 @@ QUERIES = { "ShouldAttack", "ShouldHurry", "ShouldRetreat", "ShouldPickUp", "IsH
 ---@type table
 YES_NO_QUERIES = { "ShouldAttack", "ShouldHurry", "ShouldRetreat", "ShouldPickUp", "IsHindrance" }
 
---- A responder with no chart behind it. It answers the yes-or-no queries as it is set, no until then,
---- and hears every event as nothing.
+--- A responder with no chart behind it. It answers each yes-or-no query as that query was set, and no
+--- to one not yet set; it ignores every event.
 ---@class nextbot2.behavior.Responder
 -- The path follower tool's checkboxes set it.
 local ResponderClass = {}

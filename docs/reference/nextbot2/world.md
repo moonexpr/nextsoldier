@@ -11,8 +11,8 @@ of outputs). The code that reads the live map and applies them belongs to the en
 gamemode.
 
 The contract of each export (its description, parameters and returns) is written in the source
-beside the code, and the site fills it in under each section. Read on GitHub, this page holds
-only the overview and the examples.
+beside the code, and the site fills it in under each section. On GitHub, where nothing is
+filled in, the page shows only the overview and the examples.
 
 ## nextbot2.world
 

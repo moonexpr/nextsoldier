@@ -15,10 +15,11 @@ Read on GitHub, this page holds only the overview and the examples.
 
 ## Native action kinds
 
-Each constructor takes a config table and returns the same table, marked as its kind's. A
-TacticalMonitor's marked config is handed to
-[`nextbot2.engine.Insert`](../nextbot2/engine.md#running-actions), NextLegs' to `InsertGroup`,
-and a ScenarioMonitor's is named as `scenario` in a TacticalMonitor's config.
+Each constructor takes a config table and returns the same table, marked as the config of its
+kind. A TacticalMonitor's marked config is handed to
+[`nextbot2.engine.Insert`](../nextbot2/engine.md#running-actions). NextLegs' marked config is
+handed to `InsertGroup`. A ScenarioMonitor's marked config is named as `scenario` in a
+TacticalMonitor's config.
 
 ```lua
 local engine, kinds = nextbot2.engine, nextsoldier.engine

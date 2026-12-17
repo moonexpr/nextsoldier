@@ -13,8 +13,8 @@ default host is already installed by the time your code runs; see
 [The host a gamemode installs](../getting-started/host.md) for the walkthrough.
 
 The contract of each export (its description, parameters and returns) is written in the source
-beside the code, and the site fills it in under each section. Read on GitHub, this page holds
-only the overview and the examples.
+beside the code, and the site fills it in under each section. On GitHub, where nothing is
+filled in, the page shows only the overview and the examples.
 
 <!-- reference: module nextbot2.host lua/nextbot2/host.lua -->
 

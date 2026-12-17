@@ -8,8 +8,8 @@ queries they are asked) and two helpers, a battery and a soldier's intention rul
 actions is covered by [nextbot2.behavior.action](action.md).
 
 The contract of each export (its description, parameters and returns) is written in the source
-beside the code, and the site fills it in under each section. Read on GitHub, this page holds
-only the overview and the examples.
+beside the code, and the site fills it in under each section. On GitHub, where nothing is
+filled in, the page shows only the overview and the examples.
 
 ## nextbot2.behavior
 
