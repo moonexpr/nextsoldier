@@ -87,7 +87,8 @@ The spatial questions a behaviour asks without moving its bot or laying a path: 
 to a goal, whether it can, which areas lie within a walk, and the area it reaches nearest a goal
 it cannot. The binary walks the mesh (`nextbot2.engine.Travel`, NextBot's
 `NavAreaTravelDistance`), each move priced by the bot's own spec exactly as its path's search
-prices it, so a query and the path agree. A ladder is not walked. You normally ask through the
+prices it, so a query and the path agree, except across ladders (see the limits below). You
+normally ask through the
 bodies' methods ([base_nextbot2](base-nextbot2.md#spatial-queries),
 [base_nextbot_player](base-nextbot-player.md#spatial-queries)), not this module.
 
@@ -106,6 +107,23 @@ The walk itself, on the engine table where the binary is bound:
 |---|---|
 | `engine.Travel (start, bot, query, spec)` | Walks from the nav area `start`, priced for `bot` by `spec` as `engine.ComputePath` prices it, cut at `query.range` and `spec.bound`. `query.goal` (a nav area) → its cost or `nil`; `query.near` (a Vector) → the id of the area reached nearest it, its cost, and its distance; neither → area id → cost of every area reached |
 | `engine.TravelRefused` | Why there is no walk, where the binary cannot read the areas' connections |
+
+### Limits
+
+- **Ladders are not walked.** The path search climbs them, so where a ladder is the only way
+  there, `CanReach` answers `false` and `Distance` `nil` while `engine.ComputePath` finds a path.
+  An area reached only by a ladder is missing from `Areas`. Ask for a path where a ladder may be
+  the way.
+- **Each query costs a walk of its own.** Nothing is kept between queries: each copies the areas
+  it reaches out of the engine and walks them from the start again. A query's cost grows with the
+  areas within its range (or `spec.bound`), not with the distance to its goal, and `Areas` with a
+  wide range on a large mesh is the dearest. Queries do not share the tick's path budget
+  (`Path.ComputeBudgeted`, `nextbot2_path_budget_ms`): a behaviour asking every tick, or many
+  bots asking in one, spends what it spends. Ask on a timer, or when what the answer rests on
+  changed, and keep `range` as short as the question allows.
+- **Links priced in Lua cannot be walked.** `spec.cost` and `spec.extra` call Lua for each link,
+  which the walk does not do: a spec that needs them is refused, as is a body that prices its
+  links with `GetLinkCost`.
 
 ## nextbot2.world.navmesh_port
 

@@ -321,9 +321,9 @@ end
 
 | Name | |
 |---|---|
-| `BOT:FollowPath (me, goal[, how])` | Keeps a move to `goal` (a Vector or an entity). `how`: `tolerance`, `route` (a name in `BOT.Routes`). **Returns** the move; asked again with the same goal and route, the move under way. The engine's follower decides arrival: `tolerance` is kept on the move but not applied |
+| `BOT:FollowPath (me, goal[, how])` | Keeps a move to `goal` (a Vector or an entity). `how`: `tolerance`, `route` (a name in `BOT.Routes`). **Returns** the move; asked again with the same goal and route, the move under way. The engine's follower decides arrival, by the path's goal tolerance: `tolerance` where given, else the mode's (`follow`'s 20) |
 | `BOT:ChasePath (me, target[, how])` | Keeps a chase of `target`, laid again once it has moved `BOT.CHASE_DRIFT` units, at most every `BOT.CHASE_REPLAN` seconds |
-| `BOT:PrecisePath (me, goal[, how])` | Keeps a precise move. On a bot player it is walked as `FollowPath`'s: the engine's follower stands it no closer |
+| `BOT:PrecisePath (me, goal[, how])` | Keeps a precise move: its path is laid to the `precise` mode's goal tolerance (4) and lookahead (16), or `how.tolerance`. A bot player keeps one path a life, laid to each move's mode as the move is laid |
 | `BOT:StopMoving (me)` | Ends the kept move quietly and lets its drive go |
 | `BOT:GetMove (me)` | **Returns** the kept move, or `nil` |
 | `BOT:UpdateMove (me)` | Steps the kept move; called by NextBot2 each tick before `Think`. Gives the engine `GetBodyMeasures` once a life, searches by `ComputePath` (asked again the next tick where the budget is spent), drives the follower, and settles the move from `nextbot2.engine.PathOutcome` |
@@ -337,7 +337,9 @@ end
 ## Spatial queries
 
 `base_nextbot2`'s ([Spatial queries](base-nextbot2.md#spatial-queries)) with the player as `me`,
-priced by `GetPathSpec` for the route and the annotations binding the bot.
+priced by `GetPathSpec` for the route and the annotations binding the bot. The same limits hold
+([in full](world.md#limits)): no ladders, and each query a walk of its own outside the path
+budget.
 
 | Name | |
 |---|---|

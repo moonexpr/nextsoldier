@@ -257,8 +257,13 @@ end
 Questions a behaviour asks without moving the bot or laying a path. They are answered by the
 binary's walk over the mesh ([nextbot2.world.travel](world.md#nextbot2worldtravel)), each move
 priced by the bot's native path spec for the route named (a name in `ENT.Routes`; the default
-where none is), so they agree with the paths it lays. A ladder is not walked. A class that
-prices its links in Lua (`GetLinkCost`) has no native spec, and its queries are refused.
+where none is), so they agree with the paths it lays. A class that prices its links in Lua
+(`GetLinkCost`) has no native spec, and its queries are refused.
+
+Two limits ([in full](world.md#limits)): **a ladder is not walked**, so where one is the only
+way, `CanReach` says no although a path exists; and **each query is a walk of its own**, outside
+the tick's path budget, costing as many areas as lie within its range. Ask on a timer or on a
+change, not every tick, and keep `range` short.
 
 | Name | |
 |---|---|

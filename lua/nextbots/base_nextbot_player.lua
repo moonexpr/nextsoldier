@@ -524,6 +524,8 @@ function BOT:UpdateMove (me)
 		state.life.measures = self:GetBodyMeasures (me)
 		bound.Body (me, state.life.measures)
 	end
+	-- one path kept a life: laid to its move's mode, and the move's own tolerance, each time
+	Path.Calibrate (moving.path, Path.Mode (move.kind), move.tolerance)
 	local goal = Where (move.goal)
 	local spec = self:GetPathSpec (me, move.route)
 	spec.fit = state.life.measures
