@@ -3,7 +3,7 @@
 --   courier_note KIND [RADIUS [LIFE [FACTOR]]]
 --                                         drops an annotation where you aim, binding couriers
 --   courier_clear                         removes the ones courier_note dropped
---   courier_notes                         what binds each courier now
+--   courier_notes                         what binds each courier now, and where it stands
 -- And every bot keeps away from a frag grenade once it lands, until it goes off.
 -- Superadmins and the server's console only.
 
@@ -80,7 +80,8 @@ concommand.Add ("courier_clear", function (ply)
 	for _, courier in ipairs (Couriers ()) do courier:Repath () end
 end)
 
--- What binds each courier now: closed areas, areas with a factor, and waypoints.
+-- What binds each courier now: closed areas, areas with a factor, and waypoints; then the
+-- annotations binding it where it stands, nearest first.
 concommand.Add ("courier_notes", function (ply)
 	if not Allowed (ply) then return end
 	local annotator = nav_notes.Annotator ()
@@ -89,6 +90,9 @@ concommand.Add ("courier_notes", function (ply)
 		local closed, factored = table.Count (told.closed), table.Count (told.factors)
 		local line = "%s: %d closed, %d with a factor, %d to pass"
 		Tell (ply, string.format (line, tostring (courier), closed, factored, #told.must))
+		for note in nav_notes.FindAt (courier:GetPos ()):For (courier) do
+			Tell (ply, string.format ("  where it stands: %s (%s)", note.kind, note.reason or "no reason"))
+		end
 	end
 end)
 

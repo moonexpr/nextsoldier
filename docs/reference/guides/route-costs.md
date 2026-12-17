@@ -47,7 +47,7 @@ The commands, for superadmins:
 | `courier_goto` | Every courier walks to where you aim |
 | `courier_note KIND [RADIUS [LIFE [FACTOR]]]` | Drops an annotation where you aim, binding couriers |
 | `courier_clear` | Removes the annotations `courier_note` dropped |
-| `courier_notes` | Prints what binds each courier now |
+| `courier_notes` | Prints what binds each courier now, and the annotations binding it where it stands |
 
 And every bot keeps out of the ground round a frag grenade once it lands, until it goes off.
 
@@ -278,7 +278,8 @@ annotation changes, so asking is cheap.
 <!-- reference: quote examples/nextbot2_route_courier/lua/autorun/server/route_courier.lua -->
 
 ```lua
--- What binds each courier now: closed areas, areas with a factor, and waypoints.
+-- What binds each courier now: closed areas, areas with a factor, and waypoints; then the
+-- annotations binding it where it stands, nearest first.
 concommand.Add ("courier_notes", function (ply)
 	if not Allowed (ply) then return end
 	local annotator = nav_notes.Annotator ()
@@ -287,12 +288,15 @@ concommand.Add ("courier_notes", function (ply)
 		local closed, factored = table.Count (told.closed), table.Count (told.factors)
 		local line = "%s: %d closed, %d with a factor, %d to pass"
 		Tell (ply, string.format (line, tostring (courier), closed, factored, #told.must))
+		for note in nav_notes.FindAt (courier:GetPos ()):For (courier) do
+			Tell (ply, string.format ("  where it stands: %s (%s)", note.kind, note.reason or "no reason"))
+		end
 	end
 end)
 ```
 
-To ask what is *at a place* rather than what binds a bot everywhere, use
-`nav_notes.FindAt (origin, radius)`: every annotation within `radius` (32 by default) of
+Its inner loop asks what is *at a place* rather than what binds a bot everywhere:
+`nav_notes.FindAt (origin, radius)` finds every annotation within `radius` (32 by default) of
 `origin`, nearest first, to iterate (`for note in found do`) and filter: `found:For (bot)`
 keeps those binding a bot (or an audience table), `found:Where (keep)` those a function keeps.
 It answers from where each annotation was dropped and its radius, not from its nav areas.
@@ -339,7 +343,8 @@ each step.
 3. Aim at a corridor on its way and run `courier_note no_pass 200 30`. It goes round, and for
    thirty seconds every errand does.
 4. Try `courier_note avoid_pass 200 30 4` and `courier_note prefer_pass 300`, and run
-   `courier_notes` to see how many areas each courier is bound by.
+   `courier_notes` to see how many areas each courier is bound by, and which annotations bind
+   it where it stands.
 5. Aim at a spot off its way and run `courier_note must_pass 64`: it walks there first.
 6. `courier_clear` removes them all.
 
