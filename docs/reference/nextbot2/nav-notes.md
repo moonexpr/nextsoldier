@@ -30,14 +30,14 @@ nav_notes.Annotator ():Drop ({ kind = "no_pass", pos = Vector (0, 0, 0), radius 
 `nav_notes.FindAt (origin, radius)`, which that entity's file also puts on this table, asks
 the map's set which annotations are at a point, `radius` defaulting to `FIND_RADIUS`. It
 returns every annotation held there, nearest first, as found notes: iterate them with
-`for note in found do`, and narrow them with `found:For (audience)`, `audience` a bot (an
+`for note in found do`, and narrow them with `found:Filter (audience)`, `audience` a bot (an
 entity, read as the annotator reads one) or an audience as a filter reads it
 (`{ class, ent, player, team }`), or `found:Where (keep)`. Each filter returns new found notes,
 so they chain, and leaves what it filtered whole.
 
 ```lua
 -- is anything keeping this bot out of where it stands?
-for note in nav_notes.FindAt (bot:GetPos ()):For (bot) do
+for note in nav_notes.FindAt (bot:GetPos ()):Filter (bot) do
 	print (note.kind, note.name, note.reason)
 end
 ```
@@ -51,7 +51,7 @@ end
 | `AVOID_FACTOR` | `8`: an `avoid_pass`'s factor when it gives none |
 | `PREFER_FACTOR` | `8`: a `prefer_pass`'s factor when it gives none |
 | `FIND_RADIUS` | `32`: how far round a point `FindAt` looks when it is given no radius |
-| `New (ports)` | Makes an empty, enabled set. `ports` is `{ areasNear (pos, radius) → area ids, audienceOf (bot) → audience?, defaults = { avoid, prefer } }`; `audienceOf` reads what `For` is handed, and with none `For` is handed an audience |
+| `New (ports)` | Makes an empty, enabled set. `ports` is `{ areasNear (pos, radius) → area ids, audienceOf (bot) → audience?, defaults = { avoid, prefer } }`; `audienceOf` reads what `Filter` is handed, and with none `Filter` is handed an audience |
 
 | Method of the set | What |
 |---|---|
@@ -70,7 +70,7 @@ end
 | Found notes | What |
 |---|---|
 | `for note in found do` | Each in order; a loop starts again from the first, and loops over the same found notes nest |
-| `found:For (audience)` | Those binding `audience` (read by the set's `audienceOf`); none in a disabled set, which binds no bot |
+| `found:Filter (audience)` | Those binding `audience` (read by the set's `audienceOf`); none in a disabled set, which binds no bot |
 | `found:Where (keep)` | Those `keep (note)` keeps |
 | `found:Count ()` | How many |
 | `found:List ()` | The annotations, a fresh list |

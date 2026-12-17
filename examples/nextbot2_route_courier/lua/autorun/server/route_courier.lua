@@ -90,7 +90,7 @@ concommand.Add ("courier_notes", function (ply)
 		local closed, factored = table.Count (told.closed), table.Count (told.factors)
 		local line = "%s: %d closed, %d with a factor, %d to pass"
 		Tell (ply, string.format (line, tostring (courier), closed, factored, #told.must))
-		for note in nav_notes.FindAt (courier:GetPos ()):For (courier) do
+		for note in nav_notes.FindAt (courier:GetPos ()):Filter (courier) do
 			Tell (ply, string.format ("  where it stands: %s (%s)", note.kind, note.reason or "no reason"))
 		end
 	end
