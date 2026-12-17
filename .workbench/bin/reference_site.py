@@ -3,7 +3,9 @@
 # An entry's realm is read from the source, never written on the page: a module's from the line
 # its sh_init.lua loads it by (Load, LoadServer, LoadClient), an entity's method from the files
 # that define it (sv_, init.lua, cl_, shared.lua), a console command's from the file that makes
-# it. A source file whose realm cannot be told fails the build. Only a name on a page that no
+# it, a port's or class's from its file, and a binary's (rust, rust-fn, handle) is the server's.
+# The member sections (rust-fn, handle, port, class) fill from reference_check.py's own reading of
+# them, so a section the check holds to D4 is the section the build fills. A source file whose realm cannot be told fails the build. Only a name on a page that no
 # section holds to a source (a binary's functions) takes the realm its page states at its top.
 #
 # mkdocs.yml names this file under `hooks`. Three steps: fill_page replaces each `entry` and
@@ -53,6 +55,9 @@ LINK = re.compile(r"\[([^\]]+)\]\([^)]*\)")
 PAGE_REALM = re.compile(r"\*\*Realm:\*\* (server|client|shared)\b")
 PAGE_REALM_LINE = re.compile("^" + PAGE_REALM.pattern, re.MULTILINE)
 LONGEST_TYPE = 24
+BINARY_KINDS = ("rust", "rust-fn", "handle")
+FILE_KINDS = ("module", "port", "class")
+MEMBER_KINDS = ("rust-fn", "handle", "port", "class")
 
 SIGNATURE = re.compile(r"^((?:\w+[.:])*)(\w+)(.*)$", re.DOTALL)
 DRAWN = re.compile(r'<h[1-6][^>]*\bid="(?P<heading>[^"]+)"|<code(?P<attrs>[^>]*\bclass="sig"[^>]*)>(?P<code>[^<]*)</code>')
@@ -107,9 +112,9 @@ class Realms:
 
     def of_section(self, kind, args):
         """Each name a section's source exports, with its realm."""
-        if kind == "rust":
+        if kind in BINARY_KINDS:
             return _Whole(SERVER)
-        if kind == "module":
+        if kind in FILE_KINDS:
             return _Whole(self.of_file(args[-1]))
         found = {}
         for file in rc._list_lua_files(self.root / args[-1]):
@@ -198,7 +203,7 @@ def mark_page(page, text, realms):
             entry = None
         if entry:
             prefix = args[0] if kind in ("module", "rust") else ""
-            name = rc.parse_entry_name(entry.group(1), prefix)
+            name = rc._name_entry(entry.group(1), kind, args)
             source = rc._source_name(rc.Section(page, kind, args, ()), name) if name else None
             if name:
                 try:
@@ -208,7 +213,8 @@ def mark_page(page, text, realms):
                 marks = ['.sig realm="%s"' % realm]
                 if row:
                     owner = prefix + "." if prefix and not made_objects else ""
-                    anchor = (prefix + "." if prefix else "") + name
+                    named_by = args[0] if kind in MEMBER_KINDS else prefix
+                    anchor = (named_by + "." if named_by else "") + name
                     if owner and not entry.group(1).startswith(owner):
                         marks.append('owner="%s"' % owner)
                     if anchor not in taken:
@@ -270,6 +276,11 @@ class SourceTree:
                                    lambda contract: "%s.%s" % (args[0], contract.name))
         if kind == "console":
             return tuple(c for file, text in self._read_files(args[-1]) for c in read_console_contracts(file, text))
+        if kind in MEMBER_KINDS:
+            # The check's own reading of the section, so the page fills from what it holds to D4.
+            section = rc.Section("", kind, tuple(args), ())
+            read = rc._read_section_source(rc.Layout.for_repository(self.root), section)
+            return tuple(replace(contract, name=rc._qualify(section, name)) for name, contract in read.required.items())
         raise ReferenceFault("a %s section has no exports to fill from" % kind)
 
     def read_contracts(self, kind, args):
