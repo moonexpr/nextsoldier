@@ -16,6 +16,18 @@ on:
       - "lua/**"
       - "examples/**"
       - "native/**"
+  # A pull request into indev builds and checks the reference as the push will, and deploys nothing.
+  pull_request:
+    branches: [main, indev]
+    paths:
+      - ".github/workflows/static.yml"
+      - ".workbench/bin/reference_*.py"
+      - ".workbench/bin/test_reference_*.py"
+      - "docs/reference/**"
+      - "mkdocs.yml"
+      - "lua/**"
+      - "examples/**"
+      - "native/**"
 
 permissions:
   contents: read
@@ -23,7 +35,7 @@ permissions:
   id-token: write
 
 concurrency:
-  group: pages
+  group: ${{ github.event_name == 'pull_request' && format('reference-{0}', github.ref) || 'pages' }}
   cancel-in-progress: false
 
 jobs:
@@ -38,6 +50,9 @@ jobs:
       # stays off here, as it is by default, until the guides' blocks pass it (D-13).
       - name: Install LuaJIT
         run: sudo apt-get update && sudo apt-get install -y luajit
+      # The site's tests build pages through reference_site.py, which imports MkDocs.
+      - name: Install MkDocs Material
+        run: pip install mkdocs-material==9.8.2
       - name: The tools' own tests
         working-directory: .workbench/bin
         run: |
@@ -48,8 +63,6 @@ jobs:
         run: python .workbench/bin/reference_check.py
       - name: The prose of the reference and the source's descriptions
         run: python .workbench/bin/reference_prose.py
-      - name: Install MkDocs Material
-        run: pip install mkdocs-material==9.8.2
       - name: Build
         run: mkdocs build --strict
       - uses: actions/upload-pages-artifact@v3
@@ -58,6 +71,7 @@ jobs:
 
   deploy:
     needs: build
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     environment:
       name: github-pages
