@@ -637,5 +637,178 @@ class ContractedTest(unittest.TestCase):
         self.assertIn("sections: 1 contracted, 0 legacy", output.getvalue())
 
 
+LUA_EXAMPLED = """\
+module ("nextbot2.doors")
+
+--- Whether a door blocks a team.
+---@param door Entity The door.
+---@param team? number The team; any team where it is nil.
+---@return boolean blocked Whether it does.
+function BlockedTeam (door, team) end
+
+--- Opens it.
+---@param door Entity The door.
+---@return nil
+function Open (door) end
+
+--- The doors it knows.
+KNOWN = {}
+
+function Each (...) end
+"""
+
+LUA_EXAMPLED_ENTITY = """\
+function ENT:Hop (p) end
+function ENT:Rest () end
+"""
+
+LUA_EXAMPLED_BOT = """\
+function BOT:OnSpawn (me) end
+"""
+
+EXAMPLED_PAGE = """\
+# nextbot2.doors
+
+<!-- reference: module nextbot2.doors lua/nextbot2/doors.lua -->
+
+### `nextbot2.doors.BlockedTeam (door, team)`
+### `nextbot2.doors.Open (door)`
+### `nextbot2.doors.KNOWN`
+### `nextbot2.doors.Each (...)`
+
+<!-- reference: methods ENT lua/entities/base_door -->
+
+### `ENT:Hop (p)`
+### `ENT:Rest ()`
+
+<!-- reference: methods BOT lua/nextbots/base_door_player.lua -->
+
+### `BOT:OnSpawn (me)`
+"""
+
+
+class ExamplesTest(unittest.TestCase):
+    """Plan section 2.4, point 3 (D3): every fenced `lua` block compiles under LuaJIT, and every
+    nextbot2.*, nextsoldier.*, ENT and BOT name it uses is an export, called with an argument
+    count its parameters admit. A method call on an untyped receiver is counted, not failed."""
+
+    def make_tree(self, guide):
+        holder = tempfile.TemporaryDirectory()
+        self.addCleanup(holder.cleanup)
+        root = Path(holder.name)
+        files = {
+            "lua/nextbot2/doors.lua": LUA_EXAMPLED,
+            "lua/entities/base_door/init.lua": LUA_EXAMPLED_ENTITY,
+            "lua/nextbots/base_door_player.lua": LUA_EXAMPLED_BOT,
+            "docs/reference/doors.md": EXAMPLED_PAGE,
+            "docs/reference/guide.md": guide,
+        }
+        for path, text in files.items():
+            (root / path).parent.mkdir(parents=True, exist_ok=True)
+            (root / path).write_text(text)
+        return rc.Layout(root=root, pages=root / "docs/reference", module_roots=("lua/nextbot2",),
+                         folder_roots=("lua/entities", "lua/nextbots"))
+
+    def verdict(self, code, fence="lua", luajit="luajit"):
+        guide = "# A guide\n\nSome prose.\n\n```%s\n%s```\n" % (fence, code)
+        return rc.check_examples(self.make_tree(guide), luajit=luajit)
+
+    def problems(self, code, fence="lua"):
+        return [problem.render() for problem in self.verdict(code, fence).problems]
+
+    def test_a_block_that_compiles_and_uses_exports_rightly_passes(self):
+        verdict = self.verdict("local blocked = nextbot2.doors.BlockedTeam (door, 2)\nnextbot2.doors.Open (door)\n")
+        self.assertEqual([problem.render() for problem in verdict.problems], [])
+        self.assertEqual(verdict.blocks, 1)
+
+    def test_a_block_that_does_not_compile_is_named_by_the_line_luajit_names(self):
+        self.assertEqual(self.problems("local x = 1\nif x then\n\ty = = 2\nend\n"),
+                         ["docs/reference/guide.md:8: the `lua` block does not compile: unexpected symbol near '='"])
+
+    def test_a_name_that_is_no_export_is_a_problem(self):
+        self.assertEqual(self.problems("local a = 1\nnextbot2.doors.Shut (door)\n"),
+                         ["docs/reference/guide.md:7: `nextbot2.doors.Shut` is no export of nextbot2.doors"])
+
+    def test_a_name_under_no_known_module_is_a_problem(self):
+        self.assertEqual(self.problems("nextsoldier.nowhere.Go ()\n"),
+                         ["docs/reference/guide.md:6: `nextsoldier.nowhere.Go` is no export of any module"])
+
+    def test_too_many_arguments_is_a_problem(self):
+        self.assertEqual(self.problems("nextbot2.doors.Open (door, 1)\n"),
+                         ["docs/reference/guide.md:6: `nextbot2.doors.Open` is called with 2 arguments; it takes 1"])
+
+    def test_fewer_arguments_than_it_requires_is_a_problem_and_an_optional_one_may_be_left_out(self):
+        self.assertEqual(self.problems("nextbot2.doors.BlockedTeam ()\nnextbot2.doors.BlockedTeam (door)\n"),
+                         ["docs/reference/guide.md:6: `nextbot2.doors.BlockedTeam` is called with 0 arguments; "
+                          "it takes 1 to 2"])
+
+    def test_a_vararg_takes_any_count_and_a_trailing_call_or_vararg_is_not_counted_against_the_least(self):
+        self.assertEqual(self.problems("nextbot2.doors.Each (1, 2, 3)\nnextbot2.doors.BlockedTeam (unpack (t))\n"
+                                       "local function f (...) nextbot2.doors.BlockedTeam (...) end\n"), [])
+
+    def test_a_string_or_a_table_call_is_one_argument(self):
+        self.assertEqual(self.problems('nextbot2.doors.Open "door"\nnextbot2.doors.Open { 1, 2 }\n'
+                                       'nextbot2.doors.Open ("a, b")\n'), [])
+
+    def test_a_module_a_namespace_or_a_value_reached_through_are_names_in_use(self):
+        self.assertEqual(self.problems("local doors = nextbot2.doors\nlocal all = nextbot2\n"
+                                       "local n = nextbot2.doors.KNOWN.size\n"), [])
+
+    def test_names_in_strings_and_comments_are_not_read(self):
+        self.assertEqual(self.problems('-- nextbot2.doors.Shut ()\nprint ("nextbot2.doors.Shut")\n'
+                                       "--[[ nextbot2.doors.Gone ()\n]] local s = [[nextbot2.doors.Gone]]\n"), [])
+
+    def test_a_local_bound_to_a_module_resolves_the_names_read_through_it(self):
+        self.assertEqual(self.problems("local Doors = nextbot2.doors\nDoors.Open (door)\nDoors.Shut (door)\n"),
+                         ["docs/reference/guide.md:8: `nextbot2.doors.Shut` is no export of nextbot2.doors"])
+
+    def test_a_text_block_is_skipped(self):
+        verdict = self.verdict("y = = 2\nnextbot2.doors.Shut (1, 2, 3)\n", fence="text")
+        self.assertEqual((verdict.problems, verdict.blocks), ((), 0))
+
+    def test_a_method_call_on_an_untyped_receiver_is_counted_not_failed(self):
+        verdict = self.verdict("me:Hop (1, 2, 3)\nself.loco:Approach (pos)\n")
+        self.assertEqual((verdict.problems, verdict.untyped), ((), 2))
+
+    def test_an_ent_or_bot_call_is_held_to_the_methods_arity(self):
+        self.assertEqual(self.problems("ENT:Hop (1)\nENT:Hop (1, 2)\nBOT:OnSpawn (me)\nENT:Fly ()\n"),
+                         ["docs/reference/guide.md:7: `ENT:Hop` is called with 2 arguments; it takes 1",
+                          "docs/reference/guide.md:9: `ENT:Fly` is no export of ENT"])
+
+    def test_an_ent_or_bot_definition_naming_an_export_is_held_to_its_arity(self):
+        self.assertEqual(self.problems("function ENT:Hop (p) end\nfunction ENT:Rest (a, b) end\n"
+                                       "function BOT:OnSpawn (me) end\n"),
+                         ["docs/reference/guide.md:7: `ENT:Rest` is defined with 2 parameters; it takes 0"])
+
+    def test_an_ent_or_bot_definition_naming_no_export_is_the_classs_own_and_counted(self):
+        verdict = self.verdict("function BOT:CanSee (me, ent) end\nfunction ENT:Whisper () end\n")
+        self.assertEqual((verdict.problems, verdict.own), ((), ("BOT:CanSee", "ENT:Whisper")))
+
+    def test_a_baseclass_call_is_resolved_on_the_blocks_class_with_self_left_out(self):
+        self.assertEqual(self.problems("function ENT:Hop (p)\n\tBaseClass.Hop (self, p)\n"
+                                       "\tself.BaseClass.Hop (self, p, 2)\nend\n"),
+                         ["docs/reference/guide.md:8: `ENT:Hop` is called with 2 arguments; it takes 1"])
+        self.assertEqual(self.problems("function BOT:OnSpawn (me)\n\tBaseClass.OnSpawn (self)\nend\n"),
+                         ["docs/reference/guide.md:7: `BOT:OnSpawn` is called with 0 arguments; it takes 1"])
+
+    def test_luajit_missing_from_the_path_is_one_named_problem(self):
+        verdict = self.verdict("local x = 1\n", luajit="luajit-that-is-not-installed")
+        self.assertEqual([problem.render() for problem in verdict.problems],
+                         ["luajit-that-is-not-installed: LuaJIT is not on the path, and every `lua` block is "
+                          "compiled by it (apt-get install luajit)"])
+
+    def test_the_switch_is_off_by_default_and_on_lists_the_problems_and_the_counts(self):
+        layout = self.make_tree("# A guide\n\n```lua\nme:Hop ()\nnextbot2.doors.Shut ()\n```\n")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(rc.main(["--root", str(layout.root)]), 0)
+        output, errors = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(errors):
+            status = rc.main(["--root", str(layout.root), "--examples"])
+        self.assertEqual(status, 1)
+        self.assertIn("docs/reference/guide.md:5: `nextbot2.doors.Shut` is no export of nextbot2.doors", output.getvalue())
+        self.assertIn("examples: 1 `lua` block(s), 1 method call(s) on an untyped receiver, "
+                      "0 ENT or BOT method(s) of the class's own", output.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()

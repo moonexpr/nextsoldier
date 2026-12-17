@@ -47,18 +47,31 @@
 # the names-only comparison, so a tree migrated part of the way passes at every commit. Markers
 # inside a fenced block are text. Everything the check reads is the source and the raw pages.
 #
+# D3, the examples (plan section 2.4, point 3), is held only under --examples until D-14 turns it on:
+# every fenced `lua` block of every page compiles under `luajit -b`, and every nextbot2.* and
+# nextsoldier.* name it uses (directly, or through a local bound to one) is an export some section
+# reads, called with as many arguments as its parameters admit (an optional one is `name?`, a
+# trailing call or `...` is not counted against the least). `ENT:Name` and `BOT:Name` calls and
+# definitions, and `BaseClass.Name (self, ...)` calls, are resolved on the methods sections of
+# ENT and BOT the same way; a definition naming no export is the class's own method, counted. A
+# method call on any other receiver is untyped: counted, not failed. A `text` block is skipped.
+#
 #   reference_check.py                         check, list every problem, exit 1 on any
+#   reference_check.py --examples              the same, and D3 over every `lua` block, with its counts
 #   reference_check.py --report                each section's state, and the counts of plan section 2.4
 #   reference_check.py --skeleton FILE         print a module section to start a page from
 #   reference_check.py --skeleton-methods PREFIX PATH   the same for an entity or class
 # The source is read by reference_source.py alone: its readers and the names they give are handed on
 # here, so what stood on this module's own readers still finds them.
 import argparse
+import os
 import re
+import shutil
+import subprocess
 import sys
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Dict, FrozenSet, Tuple
+from typing import Dict, FrozenSet, Optional, Tuple
 
 from reference_source import (
     Contract, Definition, Exports, Kind, ReferenceFault, Visibility, read_console_contracts, read_console_exports,
@@ -67,10 +80,11 @@ from reference_source import (
 )
 
 __all__ = [
-    "Definition", "Entry", "Exports", "Fill", "Layout", "Measures", "Problem", "Quote", "ReferenceFault", "Section",
-    "SectionSource", "check_reference", "judge_contract", "measure_reference", "parse_entry_name", "read_console_exports", "read_method_exports",
-    "read_module_exports", "read_page_quotes", "read_page_sections", "read_rust_exports", "read_vocabulary",
-    "render_method_skeleton", "render_module_skeleton", "render_report",
+    "Block", "Definition", "Entry", "ExampleIndex", "ExampleVerdict", "Exports", "Fill", "Layout", "Measures", "Problem",
+    "Quote", "ReferenceFault", "Section", "SectionSource", "check_examples", "check_reference", "judge_contract",
+    "measure_reference", "parse_entry_name", "read_console_exports", "read_example_index", "read_method_exports",
+    "read_module_exports", "read_page_blocks", "read_page_quotes", "read_page_sections", "read_rust_exports",
+    "read_vocabulary", "render_examples", "render_method_skeleton", "render_module_skeleton", "render_report",
 ]
 
 KINDS = {"module": 2, "methods": 2, "rust": 3, "rust-fn": 2, "handle": 2, "port": 2, "class": 2, "console": 1, "none": 0}
@@ -701,6 +715,305 @@ def check_reference(layout):
     return problems
 
 
+# D3: the examples.
+
+NAMESPACES = ("nextbot2", "nextsoldier")
+CLASSES = ("ENT", "BOT")
+QUALIFIED_NAME = re.compile(r"(?<![\w.:])((?:nextbot2|nextsoldier)(?:\.[A-Za-z_]\w*)+)")
+LOCAL_BINDING = re.compile(r"\blocal\s+([A-Za-z_]\w*)\s*=\s*((?:nextbot2|nextsoldier)(?:\.[A-Za-z_]\w*)*)[ \t]*$", re.M)
+CLASS_DEFINITION = re.compile(r"\bfunction\s+(ENT|BOT):([A-Za-z_]\w*)\s*(?=\()")
+CLASS_CALL = re.compile(r"(?<![\w.:])(ENT|BOT):([A-Za-z_]\w*)")
+BASECLASS_CALL = re.compile(r"(?<![\w:])(?:self\.)?BaseClass\.([A-Za-z_]\w*)")
+BLOCK_NAMES_BOT = re.compile(r"\bBOT\b")
+METHOD_USE = re.compile(r"(\bfunction\s+)?([A-Za-z_][\w.]*)\s*:\s*[A-Za-z_]\w*\s*\(")
+LONG_BRACKET = re.compile(r"\[(=*)\[")
+LUAJIT_ERROR = re.compile(r"^[^:\n]*:\s*stdin:(\d+):\s*(.*?)\s*$")
+OPEN_ENDED = re.compile(r"^(?:\.\.\.|.*[\w\])]\s*\(.*\))$", re.S)
+
+
+@dataclass(frozen=True)
+class Block:
+    """A fenced `lua` block of a page: the page's line of its first line of code, and the code."""
+    page: str
+    line: int
+    code: str
+
+
+@dataclass(frozen=True)
+class ExampleIndex:
+    """What an example may name: each qualified export (`nextbot2.doors.Open`) with its contract
+    (None where a section gives the name alone), the modules and namespaces a name may stop at,
+    and the methods of ENT and BOT by name."""
+    names: Dict[str, Optional[Contract]]
+    modules: FrozenSet[str]
+    classes: Dict[str, Dict[str, Optional[Contract]]]
+
+
+@dataclass(frozen=True)
+class ExampleVerdict:
+    """D3 over every page: its problems, the `lua` blocks checked, the method calls whose receiver
+    is untyped, and the ENT and BOT methods the examples define that no section exports."""
+    problems: Tuple[Problem, ...]
+    blocks: int
+    untyped: int
+    own: Tuple[str, ...]
+
+
+def read_page_blocks(page, text):
+    """A page's fenced `lua` blocks; a block tagged otherwise is skipped."""
+    blocks, lines, start = [], text.splitlines(), None
+    for number, line in enumerate(lines, 1):
+        if not FENCE.match(line):
+            continue
+        if start is None:
+            start = number if LUA_FENCE.match(line) else -number
+            continue
+        if start > 0:
+            blocks.append(Block(page, start + 1, "\n".join(lines[start:number - 1]) + "\n"))
+        start = None
+    return blocks
+
+
+def _blank(text):
+    return re.sub(r"[^\n]", " ", text)
+
+
+def _end_of_short_string(code, index):
+    at = index + 1
+    while at < len(code) and code[at] != "\n":
+        if code[at] == "\\":
+            at += 2
+            continue
+        if code[at] == code[index]:
+            return at + 1
+        at += 1
+    return at
+
+
+def _scrub_lua(code):
+    """The code with every comment blanked and every string's inside blanked, its quotes kept, so
+    names and commas are read from code alone and every index keeps its line."""
+    out, index = [], 0
+    while index < len(code):
+        long = LONG_BRACKET.match(code, index + 2 if code.startswith("--", index) else index)
+        if code.startswith("--", index):
+            if long:
+                close = code.find("]%s]" % long.group(1), long.end())
+                end = len(code) if close < 0 else close + len(long.group(1)) + 2
+            else:
+                end = code.find("\n", index)
+                end = len(code) if end < 0 else end
+            out.append(_blank(code[index:end]))
+        elif long and long.start() == index:
+            close = code.find("]%s]" % long.group(1), long.end())
+            end = len(code) if close < 0 else close + len(long.group(1)) + 2
+            out.append('"' + _blank(code[index + 1:end - 1]) + '"')
+        elif code[index] in "\"'":
+            end = _end_of_short_string(code, index)
+            out.append(code[index] + _blank(code[index + 1:end - 1]) + code[index])
+        else:
+            end = index + 1
+            out.append(code[index])
+        index = end
+    return "".join(out)
+
+
+def _read_call(code, index):
+    """The arguments of a call whose callee ends at `index` in scrubbed code, as their texts; None
+    where no call follows. A string or a table called with is one argument."""
+    while index < len(code) and code[index] in " \t":
+        index += 1
+    if index >= len(code) or code[index] not in "(\"'{":
+        return None
+    if code[index] != "(":
+        return ["_"]
+    arguments, part, depth = [], [], 0
+    for char in code[index + 1:]:
+        if char in ")]}" and depth == 0:
+            arguments.append("".join(part).strip())
+            return [] if arguments == [""] else arguments
+        if char == "," and depth == 0:
+            arguments.append("".join(part).strip())
+            part = []
+            continue
+        depth += (char in "([{") - (char in ")]}")
+        part.append(char)
+    return None
+
+
+def _arity(contract):
+    """The least and the most arguments a function or method takes (most None: any), or None
+    where its contract says nothing of them."""
+    if contract is None or contract.arguments is None or contract.kind not in (Kind.FUNCTION, Kind.METHOD):
+        return None
+    optional = {parameter.name for parameter in contract.parameters if parameter.optional}
+    names = [name for name in contract.arguments if name != "..."]
+    required = max((place + 1 for place, name in enumerate(names)
+                    if not name.endswith("?") and name not in optional), default=0)
+    return required, None if "..." in contract.arguments else len(names)
+
+
+def _judge_count(arguments, arity, shown, verb):
+    """What is wrong with a call's (or a definition's) count against an arity; None for nothing."""
+    least, most = arity
+    count = len(arguments)
+    if arguments and OPEN_ENDED.match(arguments[-1]):
+        if most is None or count - 1 <= most:
+            return None
+    elif least <= count and (most is None or count <= most):
+        return None
+    takes = ("at least %d" % least if most is None else "%d" % least if least == most else "%d to %d" % (least, most))
+    return "`%s` is %s with %d %s; it takes %s" % (
+        shown, verb, count, "parameters" if verb == "defined" else "arguments", takes)
+
+
+def read_example_index(layout):
+    """Every name the pages' sections export, read from the source as the check reads it."""
+    sections, _ = _read_pages(layout)
+    names: Dict[str, Optional[Contract]] = {}
+    modules = set(NAMESPACES)
+    classes: Dict[str, Dict[str, Optional[Contract]]] = {owner: {} for owner in CLASSES}
+    for section in sections:
+        if section.kind in ("console", "none"):
+            continue
+        read = _read_section_source(layout, section)
+        if section.kind == "methods":
+            owner = section.args[0].split("=")[0]
+            if owner in classes:
+                for name, contract in read.required.items():
+                    classes[owner].setdefault(name[len(owner) + 1:], contract)
+                for name in sorted(read.allowed):
+                    if name.startswith(owner + "."):
+                        classes[owner].setdefault(name[len(owner) + 1:], None)
+            continue
+        module = section.args[0]
+        if module.startswith(NAMESPACES):
+            parts = module.split(".")
+            modules.update(".".join(parts[:end]) for end in range(1, len(parts) + 1))
+        for name, contract in list(read.required.items()) + [(name, None) for name in sorted(read.allowed)]:
+            names.setdefault(name if name.startswith(tuple(n + "." for n in NAMESPACES)) else module + "." + name,
+                             contract)
+    return ExampleIndex(names, frozenset(modules), classes)
+
+
+def _resolve(index, name):
+    """A qualified name's contract (None for a module, a namespace or a value reached through an
+    export), or the problem with it."""
+    if name in index.names:
+        return index.names[name], None
+    if name in index.modules:
+        return None, None
+    parts = name.split(".")
+    for end in range(len(parts) - 1, 0, -1):
+        prefix = ".".join(parts[:end])
+        if prefix in index.names:
+            return None, None
+        if prefix in index.modules:
+            owner = "any module" if prefix in NAMESPACES else prefix
+            return None, "`%s` is no export of %s" % (name, owner)
+    return None, "`%s` is no export of any module" % name
+
+
+def _compile(block, luajit):
+    """LuaJIT's complaint at the block, as (its line on the page, what it says), or None."""
+    done = subprocess.run([luajit, "-b", "-", os.devnull], input=block.code, capture_output=True, text=True)
+    if done.returncode == 0:
+        return None
+    said = done.stderr.strip().splitlines()[0] if done.stderr.strip() else "luajit exited %d" % done.returncode
+    found = LUAJIT_ERROR.match(said)
+    if not found:
+        return block.line, "the `lua` block does not compile: " + said
+    return block.line + int(found.group(1)) - 1, "the `lua` block does not compile: " + found.group(2)
+
+
+def _check_class_member(index, owner, method, arguments, verb):
+    methods = index.classes[owner]
+    shown = "%s:%s" % (owner, method)
+    if method not in methods:
+        return "`%s` is no export of %s" % (shown, owner)
+    arity = _arity(methods[method])
+    if arguments is None or arity is None:
+        return None
+    return _judge_count(arguments, arity, shown, verb)
+
+
+def _check_block_names(block, index):
+    """D3's names over one block: (its problems as (line, what), the untyped method calls it makes,
+    the ENT and BOT methods it defines that are no export)."""
+    code = _scrub_lua(block.code)
+    found, own = [], []
+
+    def at(position):
+        return block.line + code.count("\n", 0, position)
+
+    def judge_name(name, end, position):
+        contract, problem = _resolve(index, name)
+        if problem is None:
+            arguments, arity = _read_call(code, end), _arity(contract)
+            problem = arguments is not None and arity is not None and _judge_count(arguments, arity, name, "called")
+        if problem:
+            found.append((at(position), problem))
+
+    for used in QUALIFIED_NAME.finditer(code):
+        judge_name(used.group(1), used.end(), used.start())
+    for alias, target in LOCAL_BINDING.findall(code):
+        if alias in NAMESPACES:
+            continue
+        for used in re.finditer(r"(?<![\w.:])%s((?:\.[A-Za-z_]\w*)+)" % re.escape(alias), code):
+            judge_name(target + used.group(1), used.end(), used.start())
+    definitions = set()
+    for defined in CLASS_DEFINITION.finditer(code):
+        owner, method = defined.groups()
+        definitions.add(defined.start(1))
+        if method not in index.classes[owner]:
+            own.append("%s:%s" % (owner, method))
+            continue
+        problem = _check_class_member(index, owner, method, _read_call(code, defined.end()), "defined")
+        if problem:
+            found.append((at(defined.start()), problem))
+    for called in CLASS_CALL.finditer(code):
+        if called.start() in definitions:
+            continue
+        problem = _check_class_member(index, called.group(1), called.group(2), _read_call(code, called.end()), "called")
+        if problem:
+            found.append((at(called.start()), problem))
+    owner = "BOT" if BLOCK_NAMES_BOT.search(code) else "ENT"
+    for called in BASECLASS_CALL.finditer(code):
+        arguments = _read_call(code, called.end())
+        problem = _check_class_member(index, owner, called.group(1), arguments and arguments[1:], "called")
+        if problem:
+            found.append((at(called.start()), problem))
+    untyped = sum(1 for use in METHOD_USE.finditer(code) if not use.group(1) and use.group(2) not in CLASSES)
+    return found, untyped, own
+
+
+def check_examples(layout, luajit="luajit"):
+    """D3 over every fenced `lua` block of every page."""
+    index = read_example_index(layout)
+    blocks = [block for page in sorted(layout.pages.rglob("*.md"))
+              for block in read_page_blocks(_relative(layout, page), page.read_text(encoding="utf-8"))]
+    problems, untyped, own = [], 0, []
+    compiles = shutil.which(luajit) is not None
+    if not compiles:
+        problems.append(Problem(luajit, "LuaJIT is not on the path, and every `lua` block is compiled by it "
+                                        "(apt-get install luajit)"))
+    for block in blocks:
+        found, calls, defined = _check_block_names(block, index)
+        complaint = _compile(block, luajit) if compiles else None
+        if complaint:
+            found.append(complaint)
+        found.sort(key=lambda pair: pair[0])
+        problems.extend(Problem("%s:%d" % (block.page, line), what) for line, what in found)
+        untyped += calls
+        own.extend(name for name in defined if name not in own)
+    return ExampleVerdict(tuple(problems), len(blocks), untyped, tuple(own))
+
+
+def render_examples(verdict):
+    return ("reference_check: examples: %d `lua` block(s), %d method call(s) on an untyped receiver, "
+            "%d ENT or BOT method(s) of the class's own\n" % (verdict.blocks, verdict.untyped, len(verdict.own)))
+
+
 # The report.
 
 @dataclass(frozen=True)
@@ -798,6 +1111,8 @@ def main(argv):
     parser.add_argument("--skeleton", metavar="FILE")
     parser.add_argument("--skeleton-methods", nargs=2, metavar=("PREFIX", "PATH"))
     parser.add_argument("--report", action="store_true", help="each section's state, and the counts")
+    parser.add_argument("--examples", action="store_true",
+                        help="also D3: every `lua` block compiles, and the names it uses are exports of their arity")
     options = parser.parse_args(argv)
     layout = Layout.for_repository(options.root)
     try:
@@ -813,11 +1128,16 @@ def main(argv):
             sys.stdout.write(render_report(measure_reference(layout)))
             return 0
         problems = check_reference(layout)
+        verdict = check_examples(layout) if options.examples else None
     except ReferenceFault as fault:
         print("reference_check: %s" % fault, file=sys.stderr)
         return 2
+    if verdict is not None:
+        problems = problems + list(verdict.problems)
     for problem in problems:
         print(problem.render())
+    if verdict is not None:
+        sys.stdout.write(render_examples(verdict))
     if problems:
         print("reference_check: %d problem(s)" % len(problems), file=sys.stderr)
         return 1
