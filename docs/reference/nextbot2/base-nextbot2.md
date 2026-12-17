@@ -41,7 +41,7 @@ commanded:
   range of graded values (`ShouldWorry` answers three, each from 0 to 1).
 - **`Can*`**, **`Is*`** and **`Has*`** ask about the bot's own state and answer yes or no
   (`CanSeeEntity`, `IsExhausted`, `HasEnemy`).
-- **`Get*`** and **`Predict*`** ask for a value (`GetShock`, `GetEyePoint`,
+- **`Get*`** and **`Predict*`** ask for a value (`GetAmbientStress`, `GetEyePoint`,
   `PredictEntityMotion`).
 - **`Perform*`** commands the bot to act now. It returns `true` when the bot took the action,
   else `false` and why (`PerformVault`, `PerformSprintJump`).
@@ -344,7 +344,7 @@ Empty by default unless noted.
 | `ENT:OnEnemyChange (old, new)` | Its enemy changed |
 | `ENT:OnLastEnemy (enemy)` | It lost its last enemy |
 | `ENT:OnSoundHeard (ent, soundData)` | It heard a noise: `soundData` is `{ Entity, Pos, SoundLevel, Volume }`. The default makes a hostile source known where it was heard, and turns a bot with no enemy toward it |
-| `ENT:GetShock (now)` | **Return** how stressful the gamemode reckons the fight about it, 0 to 1. `0` by default |
+| `ENT:GetAmbientStress (now)` | A hook: **return** the stress the gamemode reckons about it, apart from its own (`GetStress`), 0 to 1. `0` by default |
 | `ENT:ShouldWorry (now)` | **Returns** `hurry`, `stress`, `adherence`, each 0 to 1: what sets how often it looks |
 
 ### Attention: where its head looks

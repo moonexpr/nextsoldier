@@ -234,7 +234,7 @@ follows what it showed.
 4. **Vision** (§1.2): staggered by entity index, culled by `TestPVS` before tracing, and its
    interval variable, 1 s at ease (CTFBot rescans every 0.9 to 1.1 s) to 0.2 s at the most
    urgent (`Vision.ScanInterval`): its behaviour's hurry, the stress about it (being hurt, a
-   hostile heard, an enemy fought, or its mode's `GetShock`), and its squad's adherence
+   hostile heard, an enemy fought, or its mode's `GetAmbientStress`), and its squad's adherence
    to its director (`Director.Adherence`: a commander failing the director's commands has its
    whole squad look the harder).
 5. **`hook()`**: `debug.traceback` cached in the registry at load (`TRACEBACK`), one lookup on
