@@ -3,8 +3,9 @@
 -- cannot. The binary walks the mesh (nextbot2.engine.Travel, NextBot's NavAreaTravelDistance),
 -- each move priced by the body's own spec, as its path's search prices it, so a query answers as
 -- its path would. A ladder is not walked. A goal is a point or an entity (where it stands); the
--- walk starts at the area under the bot. The bodies' methods (base_nextbot2's and base_nextbot_player's CanReach, GetTravelDistance,
--- GetReachableAreas, GetNearestReachableArea) ask these with their spec.
+-- walk starts at the area under the bot. The bodies' methods (base_nextbot2's and
+-- base_nextbot_player's CanReach, GetTravelDistance, GetReachableAreas, GetNearestReachableArea)
+-- ask these with their spec.
 local error, setmetatable, tostring = error, setmetatable, tostring
 module ("nextbot2.world.travel")
 
