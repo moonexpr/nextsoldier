@@ -296,7 +296,7 @@ called *actors* ([nextbot2.player.actors](player-actors.md)).
 
 ## Moves
 
-The same contract as a `base_nextbot2` entity's `me.loco:FollowPath`
+The [core contract](contract.md)'s move intents, as a `base_nextbot2` entity's `me:FollowPath`
 ([nextbot2.locomotion.move](locomotion.md#nextbot2locomotionmove)), as methods of the input
 controller. A behaviour asks once; each tick the input controller searches for the path, drives
 the engine's follower along it and tells the behaviours how the move ended:
@@ -326,6 +326,10 @@ end
 | `BOT:PrecisePath (me, goal[, how])` | Keeps a precise move: its path is laid to the `precise` mode's goal tolerance (4) and lookahead (16), or `how.tolerance`. A bot player keeps one path a life, laid to each move's mode as the move is laid |
 | `BOT:StopMoving (me)` | Ends the kept move quietly and lets its drive go |
 | `BOT:GetMove (me)` | **Returns** the kept move, or `nil` |
+| `BOT:IsMoving (me)` | **Returns** whether the player is moving across the ground (a fall straight down is not) |
+| `BOT:HasArrivedAt (me, goal, within)` | **Returns** whether it has come within `within` units of `goal` across the ground, `goal` no further under its feet than its hull's height: the rule both bodies arrive by (`nextbot2.locomotion.move.Arrived`) |
+| `BOT:DistanceTo (me, target)` | **Returns** its distance to a Vector or an entity |
+| `BOT:FaceTowards (me, target)` | Turns its body toward a Vector or an entity, at its next command, where it aims at nothing |
 | `BOT:UpdateMove (me)` | Steps the kept move; called by NextBot2 each tick before `Think`. Gives the engine `GetBodyMeasures` once a life, searches by `ComputePath` (asked again the next tick where the budget is spent), drives the follower, and settles the move from `nextbot2.engine.PathOutcome` |
 | `BOT.Routes` | `{ default = true }`: the route names its moves take. A move naming another is refused |
 | `BOT:GetPathSpec (me, route)` | **Returns** the spec a move's path is priced by, for `route`: by default the walker's jump and drop and its clearance. Override to price a route your own way (a pricer's handle, rooms). `fit` is set after it |
@@ -333,6 +337,25 @@ end
 | `BOT:PathClearance (me)` | **Returns** its host's clearance handle for its hull (`nextbot2.host`) |
 | `BOT.CHASE_REPLAN` | `0.5`: the fewest seconds between a chase's searches |
 | `BOT.CHASE_DRIFT` | `64`: how far a chased target moves before the chase is laid again |
+
+## Enemies, sight and relations
+
+The [core contract](contract.md)'s, as a `base_nextbot2` entity's with the player as `me`. A bot
+player makes no vision of its own, so it has no enemy and sees nothing here. A class that gives
+its bots a vision ([nextbot2.senses.sight](senses.md)), as the AI war's soldiers do, reads it
+through its own methods. Its relations are its own, kept on the input controller across its
+lives.
+
+| Name | |
+|---|---|
+| `BOT.Sight` | `nil`: the class's own sight, as `ENT.Sight`. A bot player makes no vision from it yet |
+| `BOT:GetEnemy (me)` | **Returns** `nil`: it has no vision of its own |
+| `BOT:HasEnemy (me)` | **Returns** whether `GetEnemy` answers an enemy |
+| `BOT:CanSeeEntity (me, ent)` | **Returns** `false`: it has no vision of its own |
+| `BOT:JoinFaction (me, faction)` | Puts it in a faction, once. Bots sharing a faction like each other |
+| `BOT:LeaveFaction (me, faction)` | Takes it out of a faction it joined |
+| `BOT:GetFactions (me)` | **Returns** the factions it is in: its mode's for a player (the host's `PlayerFactions`, where it has one), then those it joined, each once. Every vision reads this of it (`nextbot2.senses.sight.Factions`) |
+| `BOT:GetDisposition (me, other)` | **Returns** how it regards `other`, and a priority of 0: `D_LI` where they share a faction, else `NextBotDefaults.DefaultRelationship` (`D_NU` where unset) |
 
 ## Spatial queries
 

@@ -21,9 +21,14 @@ function Patrol:OnStart (me, priorAction)
 end
 
 function Patrol:Update (me, interval)
-	local status = me:FollowPath (self.points [self.at])
-	if status == "reached" then self.at = self.at % #self.points + 1 end
+	-- the move its locomotion keeps: asked again for the same point, the move under way
+	me:FollowPath (self.points [self.at])
 	return self:Continue ()
+end
+
+function Patrol:OnMoveToSuccess (me, move)
+	self.at = self.at % #self.points + 1
+	return self:TryContinue ()
 end
 
 function Patrol:OnEnd (me, nextAction) end

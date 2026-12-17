@@ -5,6 +5,7 @@ local Geometry = math.geometry
 local Noise = nextbot2.body.noise
 local Walkable = graph.meshsearch.IsWalkable
 local MeshSearch = graph.meshsearch
+local Move = nextbot2.locomotion.move
 local error, ipairs, sqrt, huge = error, ipairs, math.sqrt, math.huge
 local type = type
 local _M = {}
@@ -165,14 +166,9 @@ function Recovering (gait, now, recoveredAt)
 	return gait
 end
 
--- Whether a body at pos has come to its goal: within `within` across the ground,
--- and the goal no further below its feet than its height (a wide body rides a
--- slope well above the floor under it; a deck overhead is another place) nor
--- further above them than `within`.
-function Arrived (pos, goal, within, height)
-	local dx, dy, rise = pos.x - goal.x, pos.y - goal.y, pos.z - goal.z
-	return dx * dx + dy * dy <= within * within and rise <= height and rise >= -within
-end
+-- Whether a body at pos has come to its goal: the move's rule, the one both bodies arrive by
+-- (nextbot2.locomotion.move's Arrived).
+Arrived = Move.Arrived
 
 -- The next must_pass annotation a route goes through (nav-annotations-plan.md), or nil for none:
 -- of must (those binding the bot) not in visited, the one whose two legs, here to it and it to

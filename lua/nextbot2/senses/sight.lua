@@ -43,14 +43,28 @@ local function EyesOf(other)
 	return other:EyePos()
 end
 
--- The factions it is in, for the one book every vision's relations read (engine.SetFactions): a
--- player's as its mode says (a soldier's host's PlayerFactions; a mode hosting no soldiers puts
--- players in none), another's its own (GetFactions). A bot on base_nextbot2 writes its own, its
--- vision's Join and Leave.
-local function FactionsOf(ent, host)
-	if ent:IsPlayer() then return host.PlayerFactions and host:PlayerFactions(ent) or nil end
-	if Bots[ent] or not ent.GetFactions then return nil end
+--- The factions an entity is in, as every vision reads them: a bot player's its own (its input
+--- controller's GetFactions: its mode's, then those it joined), another player's as its mode says
+--- (a soldier's host's PlayerFactions; a mode hosting no soldiers puts players in none), any other
+--- body's its own (GetFactions).
+---@param ent Entity The body asked of.
+---@return table? factions A list of faction names, or nil for a body in none.
+function Factions(ent)
+	if ent:IsPlayer() then
+		local inputController = nextbot2.player and nextbot2.player.InputController(ent)
+		if inputController then return inputController:GetFactions(ent) end
+		local host = nextbot2.host.current
+		return host.PlayerFactions and host:PlayerFactions(ent) or nil
+	end
+	if not ent.GetFactions then return nil end
 	return ent:GetFactions()
+end
+
+-- The factions it is in, for the one book every vision's relations read (engine.SetFactions). A
+-- bot on base_nextbot2 writes its own, its vision's Join and Leave.
+local function FactionsOf(ent)
+	if Bots[ent] then return nil end
+	return Factions(ent)
 end
 
 -- What Rust is told of it: its eyes and centre from its engine eye position, its team, and the
@@ -61,7 +75,7 @@ local function Keep(ent)
 	local host = nextbot2.host.current
 	local eye = ent:EyePos()
 	engine.SightKeep(ent, EyesOf(ent) - eye, ent:WorldSpaceCenter() - eye, host:TeamOf(ent))
-	local factions = FactionsOf(ent, host)
+	local factions = FactionsOf(ent)
 	if factions and engine.SetFactions then engine.SetFactions(ent, factions) end
 end
 

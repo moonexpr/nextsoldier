@@ -4,18 +4,19 @@
 -- of nextbot2.components' locomotion interface (Loco.NATIVE): the bot asks it
 -- through the ENT methods below, and it asks the bot (never its vision or body).
 --
--- Three tools move it, each a mode of nextbot2.locomotion.pursuit:
+-- Three intents move it, each a mode of nextbot2.locomotion.pursuit:
 --   ChasePath(target)    a moving target: led, repathed often, approached
 --                        straight on once close
 --   FollowPath(goal)     a goal that stands, or nearly
 --   PrecisePath(goal)    a spot to stand on exactly: through a doorway, a
 --                        small gap, a window, over complex geometry
--- Two ways to use them. On its locomotion (me.loco:FollowPath (goal[, how]), the encouraged way):
--- a move it keeps and steps each tick itself, its intention told once it settles (OnMoveToSuccess,
--- OnMoveToFailure: nextbot2.locomotion.move), how { tolerance?, route? } naming one of ENT.Routes.
--- On the bot (me:FollowPath (goal[, tolerance]), as before): one step each call, its status
--- answered, for an action that walks its own way each update; it takes the wheel, ending a move
--- its locomotion kept, quietly.
+-- Asked of the bot (me:FollowPath (goal[, how]), the core contract's, nextbot2.contract) or of its
+-- engine locomotion (me.loco:FollowPath (goal[, how])), alike: a move it keeps and steps each tick
+-- itself, its intention told once it settles (OnMoveToSuccess, OnMoveToFailure:
+-- nextbot2.locomotion.move), how { tolerance?, route? } naming one of ENT.Routes. The per-update
+-- calls are its locomotion component's alone (self.state.loco's Follow, Chase and Precise): one step
+-- each call, its status answered, for an action that walks its own way each update; each takes the
+-- wheel, ending a move its locomotion kept, quietly.
 
 local Jumps = include("sv_jumps.lua")
 local Ladder = include("sv_ladder.lua")
@@ -82,32 +83,34 @@ local owners = setmetatable({}, { __mode = "k" })
 -- bot.loco answers for bot from now on (each life's state made: Loco.New).
 function Loco.Own(bot) owners[bot.loco] = bot end
 
-local function Kept(loco)
-	local bot = owners[loco]
-	if not (bot and bot.state and bot.state.loco and bot.state.loco.mover) then
-		error("this NextBot's locomotion keeps no move: it is not on base_nextbot2", 3)
+-- The mover of the move bot's locomotion keeps, or an error blamed on the caller of the verb
+-- asking: a NextBot not on base_nextbot2, or whose locomotion keeps none (a flyer's, a stand-in's).
+local function Mover(bot)
+	local loco = bot and bot.state and bot.state.loco
+	if not (loco and loco.mover) then
+		error("this NextBot's locomotion keeps no move: it is not on base_nextbot2, or moves otherwise", 3)
 	end
-	return bot.state.loco
+	return loco.mover
 end
 
 local LocoMeta = FindMetaTable("CLuaLocomotion")
 
 -- loco:FollowPath(goal[, how]) -> the move: to a goal that stands, or nearly (a point, or an
 -- entity where it stands); how { tolerance?, route? }. Asked again for the same goal and route, the
--- move under way.
-function LocoMeta:FollowPath(goal, how) return Kept(self).mover:Start(MoveModel.FOLLOW, goal, how) end
+-- move under way. The bot's own verbs below (ENT:FollowPath...) keep the same move.
+function LocoMeta:FollowPath(goal, how) return Mover(owners[self]):Start(MoveModel.FOLLOW, goal, how) end
 
 -- loco:ChasePath(target[, how]) -> the move: a moving target (an entity), led and repathed often.
-function LocoMeta:ChasePath(target, how) return Kept(self).mover:Start(MoveModel.CHASE, target, how) end
+function LocoMeta:ChasePath(target, how) return Mover(owners[self]):Start(MoveModel.CHASE, target, how) end
 
 -- loco:PrecisePath(goal[, how]) -> the move: a spot to stand on exactly.
-function LocoMeta:PrecisePath(goal, how) return Kept(self).mover:Start(MoveModel.PRECISE, goal, how) end
+function LocoMeta:PrecisePath(goal, how) return Mover(owners[self]):Start(MoveModel.PRECISE, goal, how) end
 
 -- loco:StopMoving(): the move it keeps ends, quietly.
-function LocoMeta:StopMoving() Kept(self).mover:Stop() end
+function LocoMeta:StopMoving() Mover(owners[self]):Stop() end
 
 -- loco:GetMove() -> the move under way, or nil.
-function LocoMeta:GetMove() return Kept(self).mover:Current() end
+function LocoMeta:GetMove() return Mover(owners[self]):Current() end
 
 -- A life's locomotion state (Reset begins it again).
 function Loco.New(bot)
@@ -172,7 +175,7 @@ function Loco:Step(now)
 	if not move then return end
 	local status
 	if move.kind == MoveModel.CHASE then
-		status = self:Chase(move.goal, now, move.route)
+		status = self:ChaseStep(move.goal, now, move.route)
 	else
 		status = self:Move(MODES[move.kind], move.goal, move.tolerance, now, move.route)
 	end
@@ -198,8 +201,9 @@ function Loco:EndClimb() self.motion.climb = nil end
 -- The path it follows, or nil.
 function Loco:Path() return self.path end
 
--- Its intention's three ways to move, and a path planned only (Move and Plan in a pursuit
--- mode, for the interface's verbs).
+-- Its intention's three ways to move per update, and a path planned only (Move and Plan in a
+-- pursuit mode, for the interface's verbs): each step answers "unreachable", "reached", "obstacle"
+-- or "moving" (or "hopped", "vaulted"), and takes the wheel, ending a move it kept, quietly.
 function Loco:Follow(goal, tolerance, now)
 	self.mover:Stop()
 	return self:Move(FOLLOW, goal, tolerance, now)
@@ -207,6 +211,10 @@ end
 function Loco:Precise(goal, now)
 	self.mover:Stop()
 	return self:Move(PRECISE, goal, nil, now)
+end
+function Loco:Chase(target, now)
+	self.mover:Stop()
+	return self:ChaseStep(target, now)
 end
 function Loco:PlanFollow(goal, tolerance, now) return self:Plan(FOLLOW, goal, tolerance, now) end
 
@@ -562,11 +570,11 @@ local function Clear(bot, from, at, target)
 	}).Hit
 end
 
--- Chases a moving target, as TF2's ChasePath: close on level ground with
--- nothing between them, straight at it; else along a path to where it is
--- going (Path.Lead, kept only on the nav mesh), made again often. What
--- Move answers, or "reached" once within the chase's tolerance.
-function Loco:Chase(target, now, route)
+-- A step of a chase (the kept move's, or Chase's per update), as TF2's ChasePath: close on level
+-- ground with nothing between them, straight at it; else along a path to where it is going
+-- (Path.Lead, kept only on the nav mesh), made again often. What Move answers, or "reached" once
+-- within the chase's tolerance.
+function Loco:ChaseStep(target, now, route)
 	local bot, motion = self.bot, self.motion
 	if motion.climb then return "moving" end
 	local hop = Jumps.TakeHop(bot)
@@ -587,25 +595,40 @@ function Loco:Chase(target, now, route)
 end
 
 -------------------------------------------------------------------------------
--- The ENT's locomotion (TF2's ILocomotion, as NextBot's): its three
--- tools, each answering "unreachable", "reached", "obstacle" or "moving".
+-- The ENT's locomotion (TF2's ILocomotion, as NextBot's): its three intents, each the move its
+-- locomotion keeps, as a bot player's are (the core contract, nextbot2.contract).
 
 function ENT:GetPath() return self.state.loco:Path() end
 function ENT:PlanPath(goal, tolerance) return self.state.loco:PlanFollow(goal, tolerance, CurTime()) end
 
--- To a moving target (an entity): led, repathed often, approached straight
--- on once close.
-function ENT:ChasePath(target)
-	self.state.loco.mover:Stop()
-	return self.state.loco:Chase(target, CurTime())
-end
+--- Keeps a move to a goal that stands, or nearly, stepped each tick by its locomotion, which tells
+--- its behaviours how it ended (`OnMoveToSuccess`, `OnMoveToFailure`). Asked again for the same goal
+--- and route, the move under way; another replaces it quietly.
+---@param goal Vector|Entity A point, or an entity where it stands.
+---@param how? table `{ tolerance?, route? }`: how near counts, and a route in `ENT.Routes`.
+---@return table move The move kept (nextbot2.locomotion.move's).
+function ENT:FollowPath(goal, how) return Mover(self):Start(MoveModel.FOLLOW, goal, how) end
 
--- To a goal that stands, or nearly (a point, or an entity where it stands).
-function ENT:FollowPath(goal, tolerance) return self.state.loco:Follow(goal, tolerance, CurTime()) end
+--- Keeps a chase of a moving target: led, repathed often, approached straight on once close.
+---@param target Entity The body chased.
+---@param how? table `{ tolerance?, route? }`, as `FollowPath` takes it.
+---@return table move The move kept.
+function ENT:ChasePath(target, how) return Mover(self):Start(MoveModel.CHASE, target, how) end
 
--- To a spot to stand on exactly (a point): through a doorway, a small gap,
--- a window, over complex geometry; within a few units, cutting no corners.
-function ENT:PrecisePath(goal) return self.state.loco:Precise(goal, CurTime()) end
+--- Keeps a move to a spot to stand on exactly: through a doorway, a small gap, a window, over
+--- complex geometry, within a few units, cutting no corners.
+---@param goal Vector The spot.
+---@param how? table `{ tolerance?, route? }`, as `FollowPath` takes it.
+---@return table move The move kept.
+function ENT:PrecisePath(goal, how) return Mover(self):Start(MoveModel.PRECISE, goal, how) end
+
+--- The move its locomotion keeps.
+---@return table? move The move under way, or nil.
+function ENT:GetMove() return Mover(self):Current() end
+
+--- Ends the move its locomotion keeps, quietly: its behaviours are told nothing.
+---@return nil
+function ENT:StopMoving() Mover(self):Stop() end
 
 -- A climb (TF2's ClimbUpToLedge, JumpAcrossGap: a locomotion process
 -- carried out over ticks, no coroutine): { duration, curve (a math.curve) or
@@ -646,7 +669,11 @@ function ENT:Repath() self.state.loco:Repath() end
 -- Its pace this update (its root's: sv_main), as its locomotion has it.
 function ENT:Pace(gait) self.state.loco:Pace(gait, CurTime()) end
 
--- Whether it has come to goal, within `within` of it (its locomotion's Arrived).
+--- Whether it has come to its goal, as its locomotion judges it (the native one by the rule both
+--- bodies arrive by, nextbot2.locomotion.move's Arrived).
+---@param goal Vector The goal.
+---@param within number How near counts across the ground, in units.
+---@return boolean arrived True once it has come to the goal.
 function ENT:HasArrivedAt(goal, within) return self.state.loco:Arrived(goal, within) end
 
 -- The pace it moves at now in a gait this fast: held down while it recovers from a hard
@@ -708,11 +735,16 @@ function Loco:ClimbPathLadder(path)
 	return true
 end
 
+--- Turns it toward a point, or a body where it stands.
+---@param target Vector|Entity What it turns to.
+---@return nil
 function ENT:FaceTowards(target)
 	if isentity(target) then target = target:GetPos() end
 	self.loco:FaceTowards(target)
 end
 
+--- Whether it is moving across the ground (a fall straight down is not).
+---@return boolean moving True while it crosses the ground.
 function ENT:IsMoving() return self.loco:GetVelocity():Length2DSqr() > 1 end
 function ENT:PerformJump()
 	self.loco:Jump()

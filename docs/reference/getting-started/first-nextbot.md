@@ -57,22 +57,25 @@ local WANDER_RADIUS = 512
 local Wander = Action ("WandererWander", "Action")
 
 function Wander:OnStart (me)
-	self.goal = nil
+	self.move = nil
 	return self:Continue ()
 end
 
 function Wander:Update (me, interval)
-	if not self.goal then
+	if not self.move then
 		local offset = Vector (math.Rand (-WANDER_RADIUS, WANDER_RADIUS), math.Rand (-WANDER_RADIUS, WANDER_RADIUS), 0)
-		self.goal = me:GetPos () + offset
+		-- Asked once: its locomotion keeps the move, planning, repathing and walking it.
+		self.move = me:FollowPath (me:GetPos () + offset)
 	end
-
-	-- Called every update while it should keep going: it plans, repaths and walks.
-	local status = me:FollowPath (self.goal)
-	if status == "reached" or status == "unreachable" then self.goal = nil end
-
 	return self:Continue ()
 end
+
+-- However the move ends, arrived or with no way there, the next update picks another goal.
+function Wander:OnMoveToSuccess (me, move)
+	if move == self.move then self.move = nil end
+	return self:TryContinue ()
+end
+Wander.OnMoveToFailure = Wander.OnMoveToSuccess
 
 -- The first action the bot runs, under its root.
 function ENT:GetInitialAction () return Wander:New () end
@@ -96,16 +99,19 @@ named `"NextBot2"` there, which sets the bot's pace each update and contains wha
 `"NextBot2"` and name it in `ENT.Behavior`
 ([base_nextbot2](../nextbot2/base-nextbot2.md#behaviour)).
 
-**Movement.** There is no `MoveToPos`. Call one of the three movement tools on every update
-you want the bot to keep moving, and read what it answers:
+**Movement.** There is no `MoveToPos`. Ask one of the three intents once, and the bot's
+locomotion keeps the move, walking it every tick:
 
-| Tool | For |
+| Intent | For |
 |---|---|
-| `me:FollowPath (goal[, tolerance])` | a goal that stays put, or nearly: a point, or an entity where it stands |
-| `me:ChasePath (target)` | a moving entity |
-| `me:PrecisePath (goal)` | a spot to stand on exactly |
+| `me:FollowPath (goal[, how])` | a goal that stays put, or nearly: a point, or an entity where it stands |
+| `me:ChasePath (target[, how])` | a moving entity |
+| `me:PrecisePath (goal[, how])` | a spot to stand on exactly |
 
-Each answers `"moving"`, `"reached"`, `"obstacle"` or `"unreachable"`.
+Each returns the move. The action hears how it ended by `OnMoveToSuccess (me, move)` or
+`OnMoveToFailure (me, move, reason)`. Asked again for the same goal, an intent answers the move
+under way, so asking on every update is fine; `me:StopMoving ()` ends it. A bot player answers
+the same intents ([the core contract](../nextbot2/contract.md)).
 
 ## Reacting to something
 
@@ -126,6 +132,11 @@ function Flee:Update (me, interval)
 	local away = (me:GetPos () - self.from):GetNormalized ()
 	me:FollowPath (me:GetPos () + away * 256)
 	return self:Continue ()
+end
+
+-- Calm again, its flight is let go: the wander it resumes asks its own move.
+function Flee:OnEnd (me)
+	me:StopMoving ()
 end
 
 -- An event's hook answers a Try result. SuspendFor keeps Wander underneath, to resume later.

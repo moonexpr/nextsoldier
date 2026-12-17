@@ -4,12 +4,11 @@
 
 How a bot gets from one place to another.
 
-- A **`base_nextbot2` entity** moves with its own three tools, `ENT:FollowPath`,
-  `ENT:ChasePath` and `ENT:PrecisePath`, documented under
-  [base_nextbot2](base-nextbot2.md#movement). They are built on GMod's `PathFollower`,
-  calibrated by [pursuit mode](extensions.md#nextbot2extensionspursuit).
-  Its locomotion can also keep the move for its behaviours: `me.loco:FollowPath (goal)` asks
-  once and the behaviours hear how it ends (`nextbot2.locomotion.move`, below).
+- A **`base_nextbot2` entity** moves by three intents, `ENT:FollowPath`, `ENT:ChasePath` and
+  `ENT:PrecisePath`, documented under [base_nextbot2](base-nextbot2.md#movement): a behaviour
+  asks once, its locomotion keeps the move, and the behaviours hear how it ends
+  (`nextbot2.locomotion.move`, below). The same verbs are on `me.loco`. Its paths are GMod's
+  `PathFollower`, calibrated by [pursuit mode](extensions.md#nextbot2extensionspursuit).
 - A **bot player** is walked by the engine's own path follower. See below.
 - A **flyer** (a physics body, as HL2's scanner) uses `nextbot2.locomotion.flight`.
 
@@ -138,7 +137,7 @@ yet.
 ## nextbot2.locomotion.move
 
 The move a behaviour asks its locomotion for, and how it settles. A behaviour gives an intent
-once (`me.loco:FollowPath (goal)`) and hears how it ended; its locomotion holds the path, steps
+once (`me:FollowPath (goal)`, on either body) and hears how it ended; its locomotion holds the path, steps
 it each tick and tells the behaviours:
 
 | Event | |
@@ -150,7 +149,8 @@ it each tick and tells the behaviours:
 it. A move replaced by another, or stopped, ends quietly. Where `move` is `nil`, the event came
 from a path the action follows itself (GMod's `PathFollower` raising Valve's events), not from
 its locomotion. Nothing obliges a behaviour to use this: an action may still keep its own
-`PathFollower`, or call `ENT:FollowPath` each update for its status.
+`PathFollower`, or take one step each update through its locomotion component
+(`me.state.loco:Follow (goal, tolerance, now)`) for its status.
 
 <!-- reference: module nextbot2.locomotion.move lua/nextbot2/locomotion/move.lua -->
 
@@ -165,14 +165,16 @@ its locomotion. Nothing obliges a behaviour to use this: an action may still kee
 | `FAIL_NO_PATH_EXISTS` | `0`: there is no way there |
 | `FAIL_STUCK` | `1`: it got stuck on the way |
 | `FAIL_FELL_OFF` | `2`: it fell off the way |
-| `Mover (tell[, routes])` | A bot's mover. `tell (event, move, reason)` raises the event; `routes` is the set of route names it takes (`{ default = true }` where not given). Its methods: `Start (kind, goal[, how])` → the move (`how`: `tolerance`, `route`; an unknown kind or route refused; the same kind, route and goal again answers the move under way), `Current ()`, `Stop ()` (ends it quietly), `Settle (status[, reason])` (a status of `ENT:FollowPath`'s: `"reached"` tells success, `"unreachable"` or `"failed"` failure, `FAIL_NO_PATH_EXISTS` where no reason is given; the move is cleared before it tells) |
+| `Arrived (pos, goal, within, height)` | **Returns** whether a body at `pos` has come to `goal`: within `within` units across the ground, `goal` no further below its feet than `height` nor further above them than `within`. The one rule both bodies arrive by (`HasArrivedAt`) |
+| `Mover (tell[, routes])` | A bot's mover. `tell (event, move, reason)` raises the event; `routes` is the set of route names it takes (`{ default = true }` where not given). Its methods: `Start (kind, goal[, how])` → the move (`how`: `tolerance`, `route`; an unknown kind or route refused; the same kind, route and goal again answers the move under way), `Current ()`, `Stop ()` (ends it quietly), `Settle (status[, reason])` (a status of a locomotion's step: `"reached"` tells success, `"unreachable"` or `"failed"` failure, `FAIL_NO_PATH_EXISTS` where no reason is given; the move is cleared before it tells) |
 
 ## Moves a locomotion keeps
 
 A `base_nextbot2` entity's locomotion (`me.loco`) keeps a move for its behaviours, on
-[nextbot2.locomotion.move](#nextbot2locomotionmove). Calling `ENT:FollowPath`, `ENT:ChasePath`
-or `ENT:PrecisePath` takes the wheel back: the kept move ends quietly. On a NextBot not on
-`base_nextbot2`, each verb raises an error saying so.
+[nextbot2.locomotion.move](#nextbot2locomotionmove): the same move the entity's own intents keep
+(`ENT:FollowPath`). A step taken through its locomotion component (`me.state.loco:Follow`,
+`Chase`, `Precise`) takes the wheel back: the kept move ends quietly. On a NextBot not on
+`base_nextbot2`, or whose locomotion keeps no move, each verb raises an error saying so.
 
 <!-- reference: methods LocoMeta=loco lua/entities/base_nextbot2/locomotion/sv_locomotion.lua -->
 

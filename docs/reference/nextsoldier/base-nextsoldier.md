@@ -60,7 +60,7 @@ base acts only when the hook returns `false` or `nil`.
 | `ENT:CustomInitialize ()` | Called at the end of `Initialize`. Empty by default |
 | `ENT:CustomThink ()` | Called every update while alive, before its intention. Empty by default |
 | `ENT:OnIdle ()` | Called each update it has no enemy |
-| `ENT:OnChaseEnemy (enemy)` | Its enemy is beyond its reach. Return `true` to handle it; else the base chases (`ChasePath`) |
+| `ENT:OnChaseEnemy (enemy)` | Its enemy is beyond its reach. Return `true` to handle it; else the base chases, a step each update (its locomotion's `Chase`) |
 | `ENT:OnAvoidEnemy (enemy)` | Its enemy is nearer than its avoid range. Return `true` to handle it; else the base backs away |
 | `ENT:OnIdleEnemy (enemy)` | Its enemy is in between. Return `true` to handle it; else the base faces it |
 | `ENT:OnRangeAttack (enemy)` | Its enemy is in sight and in gun range. Return `true` to handle it; else the base fires (`RangeAttack`) |

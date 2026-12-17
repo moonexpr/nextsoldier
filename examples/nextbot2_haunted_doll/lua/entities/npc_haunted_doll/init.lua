@@ -202,6 +202,7 @@ end
 
 -- It stops dead: no momentum, and its path waits.
 function ENT:Halt ()
+	self:StopMoving ()
 	self.loco:SetVelocity (vector_origin)
 	self:HoldStill (0.1)
 end

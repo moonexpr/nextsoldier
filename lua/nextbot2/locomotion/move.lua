@@ -9,6 +9,7 @@
 --
 --   Mover(tell[, routes]) -> a bot's mover: Start(kind, goal[, how]) -> the move (the one under way where it
 --     asks the same), Current(), Stop(), Settle(status[, reason]); tell(event, move, reason)
+--   Arrived(pos, goal, within, height) -> whether a body has come to its goal, the rule both arrive by
 local error, pairs, setmetatable, tostring, type = error, pairs, setmetatable, tostring, type
 module ("nextbot2.locomotion.move")
 
@@ -93,4 +94,18 @@ function MoverClass:Settle (status, reason)
 	else
 		self.tell (event, move)
 	end
+end
+
+--- Whether a body at pos has come to its goal, the one rule both bodies arrive by (base_nextbot2's
+--- locomotion and a bot player's HasArrivedAt): within `within` across the ground, and the goal no
+--- further below its feet than its height (a wide body rides a slope well above the floor under
+--- it; a deck overhead is another place) nor further above them than `within`.
+---@param pos table Where the body stands, as `{ x, y, z }`.
+---@param goal table Where it is going, as `{ x, y, z }`.
+---@param within number How near counts, in units.
+---@param height number The body's height, in units.
+---@return boolean arrived True once the body has come to its goal.
+function Arrived (pos, goal, within, height)
+	local dx, dy, rise = pos.x - goal.x, pos.y - goal.y, pos.z - goal.z
+	return dx * dx + dy * dy <= within * within and rise <= height and rise >= -within
 end

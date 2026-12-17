@@ -6,7 +6,8 @@
 --
 -- What they ask of the soldier: HasTheFlag(), IsFlagHome(), GetsFlagAsItSpawns(),
 -- SecondsAlive(), PickUpFlag(), FlagToFetch() -> where it lies or nil,
--- FlagCaptureZone() -> where it is or nil, FollowPath(goal), Now(), RoundMode();
+-- FlagCaptureZone() -> where it is or nil, FollowPath(goal) and StopMoving() (the move it keeps,
+-- the core contract's: nextbot2.contract), Now(), RoundMode();
 -- and, of a soldier built to tend its team's buildings (InitialAction's tends: TF2's engineer
 -- keeping its nest up), BuildingToTend() -> where the one needing it most stands or nil,
 -- WithinWrenchReach(spot), SwingAt(spot). One built without it (MvM's bomb carrier, npc_ctfbot)
@@ -34,6 +35,13 @@ end
 
 Action.HoldsLegs (Taunt)
 
+-- An action walking the body where it goes asks the move each update (the same goal asked again
+-- is the move under way) and lets it go as it is buried or ends, so nothing it asked walks on.
+local function LetGo (self, me)
+	me:StopMoving ()
+	return self:Continue ()
+end
+
 -- An engineer's upkeep (CTFBotEngineerBuild's, without building): to the building of its team
 -- needing it most, swinging its wrench at it until all are whole.
 TendBuildings = Action.Extend ("TendBuildings")
@@ -42,12 +50,16 @@ function TendBuildings:Update (me)
 	local spot = me:BuildingToTend ()
 	if not spot then return self:Done ("Nothing left to tend") end
 	if me:WithinWrenchReach (spot) then
+		me:StopMoving ()
 		me:SwingAt (spot)
 	else
 		me:FollowPath (spot)
 	end
 	return self:Continue ()
 end
+
+TendBuildings.OnSuspend = LetGo
+function TendBuildings:OnEnd (me) me:StopMoving () end
 
 -- each walks the body where it goes: its legs wait meanwhile, as L4D2's for DispatchEnemy
 Action.HoldsLegs (TendBuildings)
@@ -65,6 +77,8 @@ end
 
 function DeliverFlag:ShouldHurry () return Action.ANSWER_YES end
 function DeliverFlag:ShouldRetreat () return Action.ANSWER_NO end
+DeliverFlag.OnSuspend = LetGo
+function DeliverFlag:OnEnd (me) me:StopMoving () end
 
 Action.HoldsLegs (DeliverFlag)
 
@@ -79,12 +93,14 @@ function FetchFlag:Update (me)
 		return self:Continue ()
 	end
 	local flag = me:FlagToFetch ()
-	if flag then me:FollowPath (flag) end
+	if flag then me:FollowPath (flag) else me:StopMoving () end
 	return self:Continue ()
 end
 
 function FetchFlag:ShouldHurry () return Action.ANSWER_YES end
 function FetchFlag:ShouldRetreat () return Action.ANSWER_NO end
+FetchFlag.OnSuspend = LetGo
+function FetchFlag:OnEnd (me) me:StopMoving () end
 
 Action.HoldsLegs (FetchFlag)
 
