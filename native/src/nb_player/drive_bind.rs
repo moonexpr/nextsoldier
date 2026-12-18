@@ -507,7 +507,9 @@ unsafe fn ladder_legs_of(path: usize) -> Vec<LadderLeg> {
     let at = path as *const u8;
     // SAFETY: as `follow_bind::end_of` reads a path: its segments' bytes and their count
     let count = at.add(path_segments::COUNT).cast::<i32>().read_unaligned();
-    let memory = std::slice::from_raw_parts(at.add(path_segments::FIRST), path_segments::BYTES);
+    let memory = &*at
+        .add(path_segments::FIRST)
+        .cast::<[u8; path_segments::BYTES]>();
     path_segments::ladder_legs(memory, count)
 }
 

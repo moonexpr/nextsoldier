@@ -150,19 +150,20 @@ pub struct LadderLeg {
     pub next: Option<P3>,
 }
 
-/// Every ladder leg of a path of `count` segments in `memory` ([`BYTES`] long), in order. None for
-/// a count no path has, or a path let go of.
-pub fn ladder_legs(memory: &[u8], count: i32) -> Vec<LadderLeg> {
+/// Every ladder leg of a path of `count` segments in `memory`, in order. None for a count no path
+/// has, or a path let go of.
+pub fn ladder_legs(memory: &[u8; BYTES], count: i32) -> Vec<LadderLeg> {
     let Some(count) = usize::try_from(count)
         .ok()
         .filter(|count| (1..=PATH_SEGMENT_MOST).contains(count))
     else {
         return Vec::new();
     };
-    if memory.len() != BYTES {
-        return Vec::new();
-    }
-    let address = |at: usize| u64::from_le_bytes(memory[at..at + 8].try_into().unwrap_or([0; 8]));
+    let address = |at: usize| {
+        let mut bytes = [0; 8];
+        bytes.copy_from_slice(&memory[at..at + 8]);
+        u64::from_le_bytes(bytes)
+    };
     let pos = |index: usize| point(memory, index * PATH_SEGMENT_SIZE + SEGMENT_POS);
     (0..count)
         .filter_map(|index| {
@@ -380,7 +381,8 @@ mod tests {
     }
 
     #[test]
-    fn test_ladder_legs_are_the_segments_a_ladder_takes_with_their_ladder_and_area() {
+    fn test_ladder_legs_are_the_segments_a_ladder_takes_with_their_ladder_and_area(
+    ) -> Result<(), String> {
         let mut memory = path(&[
             ([0.0, 0.0, 0.0], 0, 9),
             ([60.0, 0.0, 0.0], LADDER_UP, 4),
@@ -393,7 +395,8 @@ mod tests {
             memory[at + SEGMENT_LADDER..at + SEGMENT_LADDER + 8].copy_from_slice(&ladder.to_le_bytes());
             memory[at + SEGMENT_AREA..at + SEGMENT_AREA + 8].copy_from_slice(&area.to_le_bytes());
         }
-        let legs = ladder_legs(&memory, 4);
+        let memory: &[u8; BYTES] = memory.as_slice().try_into().map_err(|_| "a path's bytes")?;
+        let legs = ladder_legs(memory, 4);
         assert_eq!(
             legs,
             [
@@ -415,8 +418,9 @@ mod tests {
                 },
             ]
         );
-        assert_eq!(ladder_legs(&memory, 2).len(), 1, "the first two segments");
-        assert!(ladder_legs(&memory, 0).is_empty(), "let go of");
+        assert_eq!(ladder_legs(memory, 2).len(), 1, "the first two segments");
+        assert!(ladder_legs(memory, 0).is_empty(), "let go of");
+        Ok(())
     }
 
     #[test]
