@@ -19,32 +19,36 @@ local setmetatable = setmetatable
 local Distance2D = math.geometry.Distance2D
 module ("nextbot2.body.player_body")
 
--- How fast it turns its eyes, degrees a second (CTFBot's head turning,
--- about a human's flick).
+-- CTFBot's head turning, about a human's flick.
+--- How fast it turns its eyes, in degrees a second.
 TURN_RATE = 720
--- How near its target it stops.
+--- How near its target it stops, in units.
 ARRIVE = 16
--- Trying to move, slower than STUCK_SPEED for STUCK_TIME seconds on the
--- ground: stuck, it jumps, ducking in the air for CROUCH_JUMP_TIME (a
--- crouch jump clears what a plain one does not).
+--- Trying to move but slower than `STUCK_SPEED` units a second for `STUCK_TIME` seconds on the ground,
+--- it is stuck and jumps.
 STUCK_SPEED, STUCK_TIME = 30, 0.8
+--- How long it ducks in the air when it jumps because it is stuck, in seconds: a crouch jump clears what
+--- a plain one does not.
 CROUCH_JUMP_TIME = 0.5
 -- Trying to move, held still in the air (neither across the ground nor up
 -- or down faster than STUCK_SPEED) for STUCK_TIME: wedged between slopes too
 -- steep to stand on, with no ground to jump from; it backs away from where
 -- it is sent for BACKOFF_TIME, then goes on.
+--- How long it backs away when it is wedged in the air with no ground to jump from, in seconds.
 BACKOFF_TIME = 0.6
--- A gun fires once its aim is within the enemy's width at its distance, or
--- FIRE_CONE degrees of its centre, whichever is wider; a melee weapon
--- strikes within MELEE_CONE degrees.
+--- A gun fires once its aim is within the enemy's width at its distance, or within `FIRE_CONE` degrees
+--- of its centre, whichever is wider; a melee weapon strikes within `MELEE_CONE` degrees.
 FIRE_CONE, MELEE_CONE = 2, 30
--- A door ahead is used once while it is in view, and again only after
--- USE_INTERVAL seconds if it still stands in the way.
+--- How long it waits before it uses a door again that still stands in the way, in seconds.
 USE_INTERVAL = 2
 
+--- A bot's body in a player's body: what it keeps between ticks to make each tick's command.
+---@class nextbot2.body.player_body.Body
 local Body = {}
 Body.__index = Body
 
+--- Makes a body at rest.
+---@return nextbot2.body.player_body.Body body
 function New ()
 	return setmetatable (
 		{
@@ -87,14 +91,19 @@ local function Turn (pitch, yaw, toPitch, toYaw, step)
 	return pitch + dp * scale, Normal (yaw + dy * scale)
 end
 
--- A hand at rest: its pan's rates, degrees a second.
+--- A hand at rest: the state `Pan` keeps between ticks, its pan's rates.
+---@return table hand `{ pitch, yaw }`, each rate 0, in degrees a second.
 function Hand ()
 	return { pitch = 0, yaw = 0 }
 end
 
--- How fast the eye angles toward at sweep, degrees a second, as at moves at
--- velocity (relative to the eye): pitchRate, yawRate. Straight above or
--- below, there is no yaw to follow.
+--- How fast the eye's angles toward a moving point sweep. Straight above or below the eye, there is no
+--- yaw to follow, and both rates are 0.
+---@param eyePos table Where the eye is, as `{ x, y, z }`.
+---@param at table The point, as `{ x, y, z }`.
+---@param velocity table How the point moves relative to the eye, as `{ x, y, z }`, in units a second.
+---@return number pitchRate The pitch's rate, in degrees a second.
+---@return number yawRate The yaw's rate, in degrees a second.
 function AngularRate (eyePos, at, velocity)
 	local dx, dy, dz = at.x - eyePos.x, at.y - eyePos.y, at.z - eyePos.z
 	local flatSquared = dx * dx + dy * dy
@@ -106,11 +115,21 @@ function AngularRate (eyePos, at, velocity)
 	return deg (pitchRate), deg (yawRate)
 end
 
--- One tick's pan of the eye at (pitch, yaw) toward (toPitch, toYaw), which
--- sweeps at (pitchRate, yawRate): hand's rates pulled by a spring of
--- pan.frequency (hertz) and damped by pan.damping (1: critically) toward
--- pan.pursuit's share of the sweep, held together to TURN_RATE. The eye's
--- new pitch, yaw; hand keeps its rates.
+--- One tick's pan of the eye toward a target that sweeps across its view, as a hand pans: a spring
+--- and damper pulling its rates toward a share of the target's sweep, held to `TURN_RATE`. The hand
+--- keeps its rates for the next tick.
+---@param hand table The hand, as `Hand` makes it; its rates are updated.
+---@param pitch number The eye's pitch, in degrees.
+---@param yaw number The eye's yaw, in degrees.
+---@param toPitch number The target's pitch, in degrees.
+---@param toYaw number The target's yaw, in degrees.
+---@param pitchRate number How fast the target's pitch sweeps, in degrees a second.
+---@param yawRate number How fast its yaw sweeps, in degrees a second.
+---@param dt number The tick, in seconds.
+---@param pan table `{ frequency, damping, pursuit }`: the spring's frequency in hertz, its damping (1 is
+--- critical, below 1 overshoots), and the share of the sweep it matches (below 1 trails).
+---@return number pitch The eye's new pitch.
+---@return number yaw The eye's new yaw.
 function Pan (hand, pitch, yaw, toPitch, toYaw, pitchRate, yawRate, dt, pan)
 	local omega = 2 * pi * pan.frequency
 	local stiffness, damping = omega * omega, 2 * pan.damping * omega
@@ -134,9 +153,14 @@ local function Off (eyePos, at, pitch, yaw)
 	return offYaw > off and offYaw or off
 end
 
--- Whether a gun at the eye's (pitch, yaw) from eyePos is on an enemy at at,
--- radius wide: within its width at its range, or FIRE_CONE degrees,
--- whichever is wider.
+--- Whether a gun at these eye angles is on an enemy: within the enemy's width at its distance, or
+--- within `FIRE_CONE`, whichever is wider.
+---@param eyePos table Where the eye is, as `{ x, y, z }`.
+---@param at table Where the enemy's centre is, as `{ x, y, z }`.
+---@param radius number How wide the enemy is, in units.
+---@param pitch number The eye's pitch, in degrees.
+---@param yaw number The eye's yaw, in degrees.
+---@return boolean aimed True where it is on the enemy.
 function Aimed (eyePos, at, radius, pitch, yaw)
 	local cone = deg (atan2 (radius, Distance2D (eyePos, at)))
 	if cone < FIRE_CONE then cone = FIRE_CONE end
@@ -185,19 +209,20 @@ local function Engage (sense)
 	return nil
 end
 
--- The command for this tick. sense: { pos, eyePos, eye = { pitch, yaw },
--- speed (across the ground), climb (up, negative falling), onGround,
--- target (where it is sent, or nil),
--- walk (at a walk), crouchArea, jumpArea (the nav mesh's where it stands),
--- hop (its orders ask a jump), lowBlocked, headBlocked (something ahead at
--- its knees, at its head), doorAhead, look (where to face, or nil),
--- lookPriority (hold that look over an enemy's aim), aim
--- (where it believes its enemy's centre is while it is recognized and in
--- sight, or nil), aimVelocity (how fast that moves, relative to the eye),
--- pan (its hand: { frequency, damping, pursuit }, Pan), aimRadius, chase, avoid (its weapon's ranges, or nil), fire (it may
--- shoot), weapon = { automatic, melee, reach, clip (-1: none), reserve } or
--- nil }. Returns { moveYaw (nil: stand), walk, duck, jump, use, attack,
--- reload, pitch, yaw }.
+--- The command for this tick: where it moves, the keys it presses and where it looks, made from what
+--- it senses.
+---@param now number The time, in seconds.
+---@param dt number The tick, in seconds.
+---@param sense table What it senses: `pos`, `eyePos`, `eye` (`{ pitch, yaw }`), `speed` across the
+--- ground, `climb` (negative falling), `onGround`, `target` (where it is sent, or nil), `walk`,
+--- `crouchArea` and `jumpArea` (the nav mesh's where it stands), `hop` (its orders ask a jump),
+--- `lowBlocked` and `headBlocked` (something ahead at its knees and at its head), `doorAhead`, `look`
+--- (where to face, or nil), `lookPriority` (that look held over an enemy's aim), `aim` (where it
+--- believes its enemy's centre is, or nil), `aimVelocity`, `pan` (as `Pan` takes it), `aimRadius`,
+--- `chase` and `avoid` (its weapon's ranges, or nil), `fire` (it may shoot), and `weapon`
+--- (`{ automatic, melee, reach, clip, reserve }`, a clip of -1 for none, or nil).
+---@return table command `{ moveYaw, walk, duck, jump, use, attack, reload, pitch, yaw }`, `moveYaw` nil
+--- to stand.
 function Body:Command (now, dt, sense)
 	local pos, target = sense.pos, sense.target
 	local moveYaw = nil

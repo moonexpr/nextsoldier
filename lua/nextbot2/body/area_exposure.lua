@@ -7,50 +7,65 @@
 -- dropped. The exposed area left (ExposedArea) is what pace reads: a leader exposed to much walks.
 --
 -- Positions are { x, y, z }; an area is { id, center, size } (size: its area in square units).
---   New(eyeHeight) -> exposure, eyeHeight how far over an area's centre it looks
---   exposure:EnterArea(areas)                   adds each area not held, newest last
---   exposure:PruneHidden(now, visible)          drops the areas visible(id) refuses, PRUNE_INTERVAL
---                                               apart
---   exposure:LookAround(now, eye, view, steady) -> the spot to look at (the newest's), or nil for
---                                               none; clears what is near, or in view with the head
---                                               steady (steady seconds) long enough
---   exposure:NewestArea() -> the area added last;  exposure:ExposedArea() -> the sizes summed
---   #exposure (Size);  exposure:ClearAll()
---   ClearTime(size) -> seconds the head holds steady on an area of size to clear it
 local sqrt, setmetatable, ipairs = math.sqrt, setmetatable, ipairs
 module ("nextbot2.body.area_exposure")
 
+--- An area within `NEAR_RANGE` units of the eyes is cleared, one is in view where the dot product of the
+--- view and the way to it is above `VIEW_CONE`, and the areas no longer visible are dropped
+--- `PRUNE_INTERVAL` seconds apart.
 NEAR_RANGE, VIEW_CONE, PRUNE_INTERVAL = 100, 0.8, 1
+--- Clearing an area in view takes `CLEAR_RATE` seconds of steady looking a unit of its side, and at most
+--- `CLEAR_MAX` seconds.
 CLEAR_RATE, CLEAR_MAX = 0.005, 1
 
+--- The nav areas a bot is exposed to and has not looked at yet, newest last. Its length (`#exposure`)
+--- is how many it holds.
+---@class nextbot2.body.area_exposure.AreaExposure
 local AreaExposure = {}
 AreaExposure.__index = AreaExposure
 AreaExposure.__len = function (self) return #self.areas end
 
+--- Makes an exposure that holds no area.
+---@param eyeHeight number How far over an area's centre it looks, in units.
+---@return nextbot2.body.area_exposure.AreaExposure exposure
 function New (eyeHeight)
 	return setmetatable ({ eyeHeight = eyeHeight, areas = {}, held = {}, prunedAt = nil }, AreaExposure)
 end
 
+--- How long the head holds steady on an area in view to clear it.
+---@param size number The area's size, in square units.
+---@return number seconds The time, at most `CLEAR_MAX`.
 function ClearTime (size)
 	local seconds = CLEAR_RATE * sqrt (size)
 	if seconds > CLEAR_MAX then return CLEAR_MAX end
 	return seconds
 end
 
+--- How many areas it holds.
+---@return number count
 function AreaExposure:Size () return #self.areas end
 
+--- The area added last.
+---@return table? area `{ id, center, size }`, or nil where it holds none.
 function AreaExposure:NewestArea () return self.areas [#self.areas] end
 
+--- How much area the bot is exposed to: the sizes of the areas held, summed.
+---@return number size The sum, in square units.
 function AreaExposure:ExposedArea ()
 	local total = 0
 	for _, area in ipairs (self.areas) do total = total + area.size end
 	return total
 end
 
+--- Forgets every area.
+---@return nil
 function AreaExposure:ClearAll ()
 	self.areas, self.held = {}, {}
 end
 
+--- Adds each area not held yet, newest last: what is visible from an area the bot enters.
+---@param areas table[] The areas, each `{ id, center, size }`.
+---@return nil
 function AreaExposure:EnterArea (areas)
 	for _, area in ipairs (areas) do
 		if not self.held [area.id] then
@@ -74,6 +89,10 @@ local function KeepAreas (self, keepArea)
 	for i = #areas, kept, -1 do areas [i] = nil end
 end
 
+--- Drops the areas no longer visible, at most once each `PRUNE_INTERVAL` seconds.
+---@param now number The time, in seconds.
+---@param visible fun(id: number): boolean Whether the area of an id is visible from where the bot stands.
+---@return nil
 function AreaExposure:PruneHidden (now, visible)
 	if self.prunedAt and now - self.prunedAt < PRUNE_INTERVAL then return end
 	self.prunedAt = now
@@ -90,6 +109,14 @@ local function SeenArea (self, area, eye, view, steady)
 	return dot > VIEW_CONE and steady > ClearTime (area.size)
 end
 
+--- Where to look, and the areas looked at cleared: those near the eyes, and those in view with the head
+--- steady long enough for their size.
+---@param now number The time, in seconds.
+---@param eye table Where the eyes are, as `{ x, y, z }`.
+---@param view table The way they look, a unit vector as `{ x, y, z }`.
+---@param steady number How long the head has been steady, in seconds.
+---@return table? spot The point to look at, over the newest area's centre, as `{ x, y, z }`; nil where it
+--- holds none.
 function AreaExposure:LookAround (now, eye, view, steady)
 	local newest = self.areas [#self.areas]
 	if not newest then return nil end

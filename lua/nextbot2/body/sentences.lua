@@ -6,18 +6,19 @@
 -- group, one of whose sentences is said at random, as SENTENCEG_PlayRndSz
 -- says one; GMod's EmitSentence plays it.
 --
---   Parse(text) -> groups: NAME -> its sentences' names, in file order
---   Draw(groups, name, random) -> a sentence's name; name in any case, as
---     Source looks groups up; random is math.random's shape. An unknown
---     group is refused with UNKNOWN_GROUP.
---
 -- Pure: base_nextbot2 reads the file and plays what it draws (sv_speech).
 local error, tostring = error, tostring
 local upper = string.upper
 module ("nextbot2.body.sentences")
 
+--- The refusal `Draw` raises for a group that does not exist, at the start of its message.
 UNKNOWN_GROUP = "UnknownSentenceGroup"
 
+--- Reads the sentences file's text into groups. A sentence's group is its name without its trailing
+--- number, and a name with no number is a group of one.
+---@param text string The text of `scripts/sentences.txt`.
+---@return table<string, string[]> groups Each group's name, upper case, to its sentences' names in file
+--- order.
 function Parse (text)
 	local groups = {}
 	for line in text:gmatch ("[^\r\n]+") do
@@ -33,6 +34,12 @@ function Parse (text)
 	return groups
 end
 
+--- Picks one sentence of a group at random. A group that does not exist is refused with
+--- `UNKNOWN_GROUP`, blamed on the caller.
+---@param groups table<string, string[]> The groups, as `Parse` reads them.
+---@param name string The group's name, in any case, as Source looks groups up.
+---@param random fun(n: number): number A draw from 1 to n, as `math.random` makes one.
+---@return string sentence The sentence's name.
 function Draw (groups, name, random)
 	local members = groups [upper (name)]
 	if not members then

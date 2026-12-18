@@ -1,19 +1,6 @@
 -- What a component turned off is built as (base_nextbot2's ENT.NextBotFeatures): each answers its component's
 -- whole interface (nextbot2.components.INTERFACES) and does nothing, so the bot asks it as it
 -- asks any other and never checks whether it is there.
---   BLIND     vision: sees and hears no one, so it has no enemy and tells its class nothing;
---             hurt or heard, it notes nothing; it is never stressed by anything, so every
---             climb its bot makes is rewarded as one made unseen; asked to look at something,
---             it has no head to turn, so its focus never changes; it holds no relations (none
---             set, no faction joined) and regards everyone as neutral; urged or pinned, it
---             takes no notice
---   HEADLESS  body: plays nothing (the engine's own IBody calls BodyUpdate, where a class
---             animates its model) and never crouches (crouching it is refused: no posture)
---   Still     locomotion: follows no path and makes no climb; asked to (Chase, Follow,
---             Precise, PlanFollow, Begin), it refuses with an error, which is its class's
---             mistake. Its bot's engine locomotion (bot.loco, GMod's) is paced as ever, so a
---             class that moves it itself moves it at its pace
--- SPECS are their implementations, by component, as nextbot2.components.Parts takes them.
 local components = nextbot2.components
 local error, setmetatable, D_NU = error, setmetatable, D_NU
 
@@ -24,6 +11,12 @@ local NO_EVENTS = setmetatable({}, {
 	__newindex = function() error("a blind vision's events are none, and stay none", 2) end,
 })
 
+--- The vision stand-in. It sees and hears no one, so its bot has no enemy and its class is told of
+--- none, and hurt or heard, it notes nothing. It is never stressed, so every climb its bot makes is
+--- rewarded as one made unseen. It has no head to turn, so its focus never changes. It holds no
+--- relations, joins no faction and regards everyone as neutral, and it takes no notice of urgency
+--- or of a threat it is pinned to.
+---@type table
 BLIND = {}
 function BLIND:Look() end
 function BLIND:Events() return NO_EVENTS end
@@ -46,6 +39,9 @@ function BLIND:Disposition(ent) return D_NU, 0 end
 function BLIND:SetUrgency(urgency) end
 function BLIND:Pin(ent) end
 
+--- The body stand-in. It plays nothing, since the engine's own body calls `BodyUpdate`, where a class
+--- animates its model. It never crouches, and asked to, it raises an error: it has no posture.
+---@type table
 HEADLESS = {}
 function HEADLESS:Tick() end
 function HEADLESS:Reset() end
@@ -54,6 +50,10 @@ function HEADLESS:SetCrouching(crouching)
 	error("its body is off (ENT.NextBotFeatures.body): it has no posture to crouch", 2)
 end
 
+--- The locomotion stand-in. It follows no path and makes no climb; asked to (`Chase`, `Follow`,
+--- `Precise`, `PlanFollow`, `Begin`), it raises an error, its class's mistake. Its bot's own GMod
+--- locomotion (`bot.loco`) is still paced, so a class that moves the bot itself moves it at its pace.
+---@type table
 Still = {}
 Still.__index = Still
 
@@ -79,6 +79,8 @@ function Still:Pace(speed, now) self.bot.loco:SetDesiredSpeed(speed) end
 function Still:Land(now) end
 function Still:Hold(seconds, now) end
 
+--- The stand-ins' implementations by component, as `nextbot2.components.Parts` takes them.
+---@type table<string, table>
 SPECS = {
 	[components.LOCOMOTION] = { make = function(bot) return Still.New(bot) end },
 	[components.BODY] = { make = function() return HEADLESS end },

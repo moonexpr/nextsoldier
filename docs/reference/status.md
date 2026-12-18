@@ -7,7 +7,7 @@ full; the rest are stubs.
 - **Full**: each entry has a description, its parameters and returns, and an example.
 - **Stub**: each entry has its signature and a one-line description taken from the source.
 
-## Full pages (17)
+## Full pages (20)
 
 | Page | |
 |---|---|
@@ -19,6 +19,9 @@ full; the rest are stubs.
 | [nextbot2.host](nextbot2/host.md) | NextBot2 |
 | [nextbot2.world](nextbot2/world.md) | NextBot2 |
 | [nextbot2.behavior](nextbot2/behavior.md) | NextBot2 |
+| [nextbot2.body](nextbot2/body.md) | NextBot2 |
+| [nextbot2.components](nextbot2/components.md) | NextBot2 |
+| [nextbot2.player.actors](nextbot2/player-actors.md) | NextBot2 |
 | [nextbot2.bots](nextbot2/bots.md) | NextBot2 |
 | [nextbot2.player](nextbot2/player.md) | NextBot2 |
 | [base_nextbot_player](nextbot2/base-nextbot-player.md) | NextBot2 |
@@ -44,16 +47,13 @@ quotes its files; the check fails when a quoted listing no longer matches its fi
 | [Creating an NPC: a haunted doll](guides/haunted-doll.md) | `examples/nextbot2_haunted_doll/` | Its listings against its files |
 | [Shaping routes: the cost calculator and nav annotations](guides/route-costs.md) | `examples/nextbot2_route_courier/` | Its listings against its files |
 
-## Stub pages (20)
+## Stub pages (17)
 
 | Page | |
 |---|---|
-| [nextbot2.body](nextbot2/body.md) | NextBot2 |
 | [nextbot2.locomotion](nextbot2/locomotion.md) | NextBot2. The section on the engine's follower is written out |
 | [Extensions to navmesh and Path](nextbot2/extensions.md) | NextBot2 |
 | [nextbot2.vision](nextbot2/vision.md) | NextBot2 |
-| [nextbot2.components](nextbot2/components.md) | NextBot2 |
-| [nextbot2.player.actors](nextbot2/player-actors.md) | NextBot2 |
 | [nextbot_walker](nextbot2/nextbot-walker.md) | NextBot2 |
 | [nextbot2.engine](nextbot2/engine.md) | NextBot2 |
 | [nextbot_cscanner](nextbot2/nextbot-cscanner.md) | NextBot2 |

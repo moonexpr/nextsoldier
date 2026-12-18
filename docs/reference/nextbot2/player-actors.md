@@ -10,7 +10,15 @@ controller's `state`, from which its user command is made each tick.
 
 An actor's method is called `(actor, ply, ...)` with what the engine passed. Answering
 `nil` leaves the call to the component itself. Each bot's actor has an `inputController`
-field, the bot's input controller.
+field, the bot's input controller, and reads through to its class's actor, so what it keeps is
+the input controller's and what it answers from is the input controller's profile
+(`LocomotionDefaults`, `BodyDefaults`, `VisionDefaults`).
+
+The contract of each export (its description, parameters and returns) is written in the source
+beside the code, and the site fills it in under each section. On GitHub, where nothing is
+filled in, the page shows only the overview and the examples.
+
+<!-- reference: module nextbot2.player.actors lua/nextbot2/player/actors.lua -->
 
 A class with actors of its own returns them from
 [`BOT:Actor (me, kind)`](base-nextbot-player.md#components), extending these:
@@ -26,17 +34,31 @@ function BOT:Actor (me, kind)
 end
 ```
 
-!!! warning "Stub"
-    This page lists every exported name with its signature and a one-line description from
-    the source. Parameters, returns and examples are not written yet.
+<!-- reference: rest nextbot2.player.actors -->
 
-<!-- reference: module nextbot2.player.actors lua/nextbot2/player/actors.lua -->
+## The locomotion actor
 
-| Name | What |
-|---|---|
-| `Locomotion` | The default locomotion actor (the engine's `ILocomotion`): `Approach`, `DriveTo`, `FaceTowards`, `Jump`, `Run`, `Walk`, `Stop` record what the bot means to do on `state.loco` and `state.body`; `IsRunning`, `GetDesiredSpeed`, `GetRunSpeed`, `GetWalkSpeed`, `GetStepHeight`, `GetMaxJumpHeight` and the like answer from the player and its profile |
-| `Body` | The default body actor (`IBody`): its head, posture and hull |
-| `Vision` | The default vision actor (`IVision`): what it sees |
-| `DEFAULTS` | The default actor of each kind, by the engine's name for it: `locomotion`, `body`, `vision` |
+<!-- reference: class nextbot2.player.actors.Locomotion lua/nextbot2/player/actors.lua -->
 
-The individual methods of each actor are not listed here yet.
+What it is told to do waits on `state.loco` and `state.body` until the bot's next command is
+made. What a path is planned by (its speeds, its step, its jump and its drop) is the profile's.
+
+<!-- reference: rest nextbot2.player.actors.Locomotion -->
+
+## The body actor
+
+<!-- reference: class nextbot2.player.actors.Body lua/nextbot2/player/actors.lua -->
+
+An aim the body is asked for is kept on `state.body.aim` and set as the bot's eyes at its next
+command. A body asked to aim twice keeps the higher priority while that one lasts.
+
+<!-- reference: rest nextbot2.player.actors.Body -->
+
+## The vision actor
+
+<!-- reference: class nextbot2.player.actors.Vision lua/nextbot2/player/actors.lua -->
+
+It answers only the vision's measures and whom it ignores. What a bot player sees is its
+vision's, where its class has one ([`nextbot2.vision`](vision.md)).
+
+<!-- reference: rest nextbot2.player.actors.Vision -->
