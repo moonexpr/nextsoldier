@@ -304,9 +304,8 @@ end
 
 The spec's fields are those of [`ENT:GetPathCostSpec`](base-nextbot2.md#path-cost).
 
-`nextbot2.locomotion.path_cost.Direct` is true where the binary reads the engine's nav areas from
-memory. Where it is false, the cost function `New` makes reads each area through its methods,
-and `DirectRefused` below says why. `base_nextbot2` takes `New`'s cost only where `Direct` is true
-and the class asks for it (`ENT.NativePathCost`).
+### `nextbot2.locomotion.path_cost.Direct`
+
+<!-- reference: entry nextbot2.locomotion.path_cost.Direct -->
 
 <!-- reference: rest nextbot2.locomotion.path_cost -->

@@ -1059,8 +1059,9 @@ pub unsafe fn provide(l: L) {
     // only where this is true and the class asks for it (`ENT.NativePathCost`).
     (api.pushboolean)(l, direct().is_some() as c_int);
     (api.setfield)(l, -2, c"Direct".as_ptr());
-    // Why the binary does not read the engine's nav areas from memory: it is bound to the running
-    // server, and could not read the layout of its areas there.
+    // Why the binary does not read the engine's nav areas from memory, set only where it is bound
+    // to the running server and could not read the layout of its areas there. Where the binary is
+    // not bound, `Direct` is false and this is nil.
     if let Some(Err(why)) = DIRECT.get() {
         push_str(l, why);
         (api.setfield)(l, -2, c"DirectRefused".as_ptr());
