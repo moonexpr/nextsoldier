@@ -7,7 +7,7 @@ full; the rest are stubs.
 - **Full**: each entry has a description, its parameters and returns, and an example.
 - **Stub**: each entry has its signature and a one-line description taken from the source.
 
-## Full pages (27)
+## Full pages (29)
 
 | Page | |
 |---|---|
@@ -17,6 +17,7 @@ full; the rest are stubs.
 | [A first bot on base_nextbot2](getting-started/first-nextbot.md) | Getting started |
 | [A first bot player](getting-started/first-bot-player.md) | Getting started |
 | [nextbot2.host](nextbot2/host.md) | NextBot2 |
+| [nextbot2.locomotion](nextbot2/locomotion.md) | NextBot2 |
 | [nextbot2.world](nextbot2/world.md) | NextBot2 |
 | [nextbot2.behavior](nextbot2/behavior.md) | NextBot2 |
 | [nextbot2.body](nextbot2/body.md) | NextBot2 |
@@ -33,6 +34,7 @@ full; the rest are stubs.
 | [base_nextbot2](nextbot2/base-nextbot2.md) | NextBot2 |
 | [nextsoldier.host](nextsoldier/host.md) | NextSoldier |
 | [nextsoldier.engine](nextsoldier/engine.md) | NextSoldier |
+| [nextsoldier.locomotion](nextsoldier/locomotion.md) | NextSoldier |
 | [nextsoldier.behavior](nextsoldier/behavior.md) | NextSoldier |
 | [nextsoldier.squad](nextsoldier/squad.md) | NextSoldier |
 | [nextsoldier.body](nextsoldier/body.md) | NextSoldier |
@@ -54,11 +56,10 @@ quotes its files; the check fails when a quoted listing no longer matches its fi
 | [Creating an NPC: a haunted doll](guides/haunted-doll.md) | `examples/nextbot2_haunted_doll/` | Its listings against its files |
 | [Shaping routes: the cost calculator and nav annotations](guides/route-costs.md) | `examples/nextbot2_route_courier/` | Its listings against its files |
 
-## Stub pages (10)
+## Stub pages (8)
 
 | Page | |
 |---|---|
-| [nextbot2.locomotion](nextbot2/locomotion.md) | NextBot2. The section on the engine's follower is written out |
 | [Extensions to navmesh and Path](nextbot2/extensions.md) | NextBot2 |
 | [nextbot2.vision](nextbot2/vision.md) | NextBot2 |
 | [nextbot_walker](nextbot2/nextbot-walker.md) | NextBot2 |
@@ -67,7 +68,6 @@ quotes its files; the check fails when a quoted listing no longer matches its fi
 | [func_nav_prerequisite](nextbot2/func-nav-prerequisite.md) | NextBot2 |
 | [Console commands and convars](nextbot2/console.md) | NextBot2 |
 | [nextbot2.debug](nextbot2/debug.md) | NextBot2 |
-| [nextsoldier.locomotion](nextsoldier/locomotion.md) | NextSoldier |
 
 ## What to know before relying on a page
 
@@ -90,8 +90,9 @@ them with these pages:
 - for an entity or a bot player class, every `ENT` or `BOT` method and field defined at
   the top level of its files;
 - for `nextbot2.engine`, every name in the Rust table that registers its functions;
-- for `nextsoldier.engine`, every function and refusal field its Rust source registers one
-  by one;
+- for `nextsoldier.engine` and `nextbot2.locomotion.path_cost`, every function and refusal
+  field its Rust source registers one by one;
+- for a handle of the binary's (a body's clearance), every method of its Rust table;
 - for the console, every command and convar made with a literal name, and the keys of the
   command tables.
 
@@ -107,5 +108,5 @@ name is no longer in the source, and when a module, entity or class has no page 
 The workflow that builds this site runs it first.
 
 Not covered by the check: the few `nextbot2.engine` functions registered outside its table,
-the binary's `nextbot2.locomotion.path_cost`, and, on the pages not yet contracted, the port
+and, on the pages not yet contracted, the port
 methods and object methods shown in tables that are not headed "Name".

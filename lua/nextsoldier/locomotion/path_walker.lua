@@ -5,19 +5,6 @@
 -- its handle), and NextBot2's search calls it once a link, native to native: no Lua prices a
 -- link. This file is its Lua twin, which NextBot2's PricedInLua prices by (the debugger's
 -- recorded costs, and a harness without the binary), operation for operation.
---
--- New(model) -> handle, twin: a path spec's `pricer` and `pricerTwin`. The handle is nil where
---   there is no binary. The model is read once, here: one missing a number it needs, or giving
---   one of another kind, is refused with the field's name, as the binary refuses it.
--- LimitsModel(limits, fields) -> a walker model: the limits, and a strategy's fields over them.
--- Price(model, step) -> the total cost of the step on the model, or IMPASSABLE, where
---   step = { traversable, room, attributes, distance, rise, soFar, areaId, ladder }. A model
---   with a lanePenalty scales a step into an area of its penalized (area id -> true) by it.
--- NewPricer(model) -> the walker as graph.meshsearch's pricer, what its route search and
---   calculator price by (an area's mark is, for a walker, its spawn room's team): the handle
---   of the walker the binary registered with foundation's pricers
---   (nextsoldier.engine.CreateSearchWalker), which the native search calls link by link; or,
---   where there is no such binary, a function pricing by the twin.
 local band = bit.band
 local cos = math.cos
 local error = error
@@ -28,6 +15,7 @@ local type = type
 local NextSoldier = nextsoldier
 module ("nextsoldier.locomotion.path_walker")
 
+--- The cost of a step the walker cannot take.
 IMPASSABLE = -1
 
 -- nav.h's NavAttributeType
@@ -42,6 +30,11 @@ local NO_ROOM = 0
 local ROUTE_PERIOD = 10
 local PREFERENCE_SPREAD = 50
 
+--- Makes a walker model from a walker's limits, with a strategy's fields set over them.
+---@param limits table The walker's body: `stepHeight`, `jumpHeight` and `deathDropHeight`, and
+--- whether it `crouches` and climbs `ladders`.
+---@param fields table The strategy's own fields, each set on the model as given.
+---@return table model The walker model.
 function LimitsModel (limits, fields)
 	local model =
 	{
@@ -129,11 +122,27 @@ local function PriceStep (model, step)
 	return cost
 end
 
+--- The total cost of a step on a walker model, by its Lua twin. A model with a `lanePenalty` scales
+--- the cost of a step into an area of its `penalized` by it. A malformed model is refused with an
+--- error naming the field.
+---@param model table The walker model.
+---@param step table `{ traversable, room, attributes, distance, rise, soFar, areaId, ladder }`: the
+--- move into an area, `room` the team of the spawn room it lies in and `soFar` the cost before it.
+---@return number cost The cost, the cost so far included, or `IMPASSABLE`.
 function Price (model, step)
 	CheckModel (model, 2)
 	return PriceStep (model, step)
 end
 
+--- Makes a pricer of NextBot2's paths from a walker model, read once. On a server with the binary the
+--- walker is held natively, by `nextsoldier.engine.CreatePathWalker`, and its search calls no Lua for
+--- any link. A model missing a number it needs, or giving one of another kind, is refused with an
+--- error naming the field, as the binary refuses it, and so is a binary loaded without
+--- `CreatePathWalker`.
+---@param model table The walker model, as a path strategy's `WalkerModel` gives it.
+---@return userdata|nil handle The walker's handle, a path spec's `pricer`, or nil where the binary
+--- is not loaded.
+---@return table twin Its Lua twin, a path spec's `pricerTwin`: `{ Price (step), attributes }`.
 function New (model)
 	CheckModel (model, 2)
 	local twin =
@@ -149,6 +158,12 @@ function New (model)
 	return engine.CreatePathWalker (model), twin
 end
 
+--- Makes the walker as a pricer of `graph.meshsearch`'s route searches, for which an area's mark is its
+--- spawn room's team. A malformed model is refused as `New` refuses it.
+---@param model table The walker model, as a path strategy's `WalkerModel` gives it.
+---@return userdata|function pricer The handle of the walker the binary registered with foundation's
+--- pricers (`nextsoldier.engine.CreateSearchWalker`), or, where the binary has none, a function
+--- pricing each step by the twin.
 function NewPricer (model)
 	CheckModel (model, 2)
 	local engine = NextSoldier.engine

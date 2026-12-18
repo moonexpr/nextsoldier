@@ -12,10 +12,10 @@ How a bot gets from one place to another.
 - A **bot player** is walked by the engine's own path follower. See below.
 - A **flyer** (a physics body, as HL2's scanner) uses `nextbot2.locomotion.flight`.
 
-!!! warning "Stub"
-    Apart from the section on the engine's follower, this page lists every exported name
-    with its signature and a one-line description from the source. Parameters, returns and
-    examples are not written yet.
+The contract of each export (its description, parameters and returns) is written in the source
+beside the code, the Lua's as annotations and the binary's in its Rust, and the site fills it in
+under each section. On GitHub, where nothing is filled in, the page shows only the overview and
+the examples.
 
 ## Walking a bot player with the engine's follower
 
@@ -93,7 +93,7 @@ Notes on those calls:
 Where a body's hull fits the nav mesh: whether it stands in each area, and crosses each link
 into the next. The binary module measures it with the engine's own traces, a part of each tick
 (`nextbot2_clearance_ms`), and keeps every verdict; a path search reads them without calling
-Lua. Only the world and the brushes that never move (`func_brush`, `func_wall`) count: a door,
+Lua. Only the world and the brushes that never move (`func_brush`, `func_wall`) count. A door,
 a prop or a player across the way does not.
 
 A search measures nothing itself. An area or link not measured yet is taken to fit, and is
@@ -102,19 +102,27 @@ where the body does not fit. Ask `IsWarm ()` first where that matters.
 
 <!-- reference: module nextbot2.locomotion.clearance lua/nextbot2/locomotion/clearance.lua -->
 
-| Name | What |
-|---|---|
-| `OfBody (entity, mask[, climb])` | The clearance of the entity's hull (a player's standing one, any other entity's collision bounds) under a trace mask: what a path's `spec.clearance` takes. Where the entity has a `CrouchHeight`, it is measured crouched where the mesh says to crouch. `climb`: how high it climbs over what stands across a link. `nil` where the binary measures none, for the reason in `nextbot2.engine.HullClearanceRefused` |
-| `ForgetVerdicts ()` | Drops every verdict at once, to be measured again. Call it whenever what stands on the mesh has changed: a brush switched on or off, moved, made or removed |
-| `RereadMesh ()` | Has the mesh read again at the next tick, as its links changed. What is as it was keeps its verdicts. The mesh is read again without it when its areas are more or fewer, and within a second of a search meeting a link it lacks |
+A body's path spec carries its clearance, and the mode hosting NextBot2 tells the module when
+the mesh changes:
 
-The clearance `OfBody` returns answers:
+```lua
+local Clearance = nextbot2.locomotion.clearance
 
-| Method | Returns |
-|---|---|
-| `clearance:Area (area)` | `fits`, `measured`: whether the body stands in the area, and whether that has been measured yet |
-| `clearance:Link (from, to)` | `fits`, `measured`: whether the body crosses from one area into the other |
-| `clearance:IsWarm ()` | Whether every area and link of the mesh has been measured |
+local spec = { clearance = Clearance.OfBody (bot, MASK_NPCSOLID), jumpHeight = 64, deathDropHeight = 200 }
+
+-- A func_brush was switched off: every verdict is measured again.
+Clearance.ForgetVerdicts ()
+```
+
+<!-- reference: rest nextbot2.locomotion.clearance -->
+
+### The clearance
+
+<!-- reference: handle HullClearance native/src/nb_locomotion/clearance_bind.rs -->
+
+`OfBody` returns a handle of the binary's. Its answers are the ones a search reads.
+
+<!-- reference: rest HullClearance -->
 
 ## nextbot2.locomotion.flight
 
@@ -125,81 +133,135 @@ It plans no nav path and climbs nothing. The entity
 
 <!-- reference: module nextbot2.locomotion.flight lua/nextbot2/locomotion/flight.lua -->
 
-| Name | What |
-|---|---|
-| `Routes (hull)` | The map's air routes for a hull (`HULL_*`), read from `maps/graphs/<map>.ain` once a map; `nil` where the map has none |
-| `New (bot, config)` | Makes the bot's flight locomotion; an error where the binary cannot fly it, which refuses the spawn. `config`: `speed` (its top), `hover` (its height over the floor), `mins` and `maxs` (its box), `hull`, `random` (draws from 0 to 1, for its bob), `look (bot)` → where it faces, `alarmed (bot)` → whether it has an enemy; optional `force` and `turn` |
+A class makes it as its locomotion component, in place of the base's, as `nextbot_cscanner`
+does:
 
-Its orders, `Cmd_FlyTo (p)` and `Cmd_Hover ()`, and its ways to move (`Pursue`, `Follow`,
-`Precise`, `Chase`) are methods of the locomotion `New` returns; they are not listed here
-yet.
+```lua
+local Flight = nextbot2.locomotion.flight
+
+ENT.NextBotOverrideComponents =
+{
+	locomotion =
+	{
+		make = function (bot)
+			return Flight.New (
+				bot,
+				{
+					speed = 400,
+					hover = 64,
+					mins = Vector (-8, -8, -8),
+					maxs = Vector (8, 8, 8),
+					hull = HULL_TINY_CENTERED,
+					random = math.random,
+					look = function (bot) return nil end,
+					alarmed = function (bot) return false end
+				}
+			)
+		end
+	}
+}
+```
+
+<!-- reference: rest nextbot2.locomotion.flight -->
+
+### The locomotion
+
+<!-- reference: class nextbot2.locomotion.flight.Locomotor lua/nextbot2/locomotion/flight.lua -->
+
+Its methods answer the locomotion interface of
+[`nextbot2.components`](components.md), so the bot asks them as it asks a walker's. Its orders
+are its own: `Cmd_FlyTo` and `Cmd_Hover`.
+
+<!-- reference: rest nextbot2.locomotion.flight.Locomotor -->
 
 ## nextbot2.locomotion.move
 
 The move a behaviour asks its locomotion for, and how it settles. A behaviour gives an intent
-once (`me:FollowPath (goal)`, on either body) and hears how it ended; its locomotion holds the path, steps
-it each tick and tells the behaviours:
+once (`me:FollowPath (goal)`, on either body) and hears how it ended. Its locomotion holds the
+path, steps it each tick and tells the behaviours one of two events:
 
-| Event | |
-|---|---|
-| `OnMoveToSuccess (me, move)` | It arrived |
-| `OnMoveToFailure (me, move, reason)` | It cannot get there; `reason` one of the `FAIL_*` below. Both bodies give the reason their engine gives: `FAIL_NO_PATH_EXISTS` where the search finds no way, `FAIL_STUCK` where an entity's locomotion is stuck (GMod's `IsStuck`) or the engine's follower lets a bot player's path go short of its end |
+- `OnMoveToSuccess (me, move)` where it arrived.
+- `OnMoveToFailure (me, move, reason)` where it cannot get there, `reason` one of the `FAIL_*`.
+  Both bodies give the reason their engine gives: `FAIL_NO_PATH_EXISTS` where the search finds
+  no way, and `FAIL_STUCK` where an entity's locomotion is stuck (GMod's `IsStuck`) or the
+  engine's follower lets a bot player's path go short of its end.
 
 `move` is the value the intent returned, so an action tells its own move from one asked before
 it. A move replaced by another, or stopped, ends quietly. Where `move` is `nil`, the event came
-from a path the action follows itself (GMod's `PathFollower` raising Valve's events), not from
-its locomotion. Nothing obliges a behaviour to use this: an action may still keep its own
+from a path the action follows itself (GMod's `PathFollower` raising Valve's events), and not
+from its locomotion. Nothing obliges a behaviour to use this: an action may still keep its own
 `PathFollower`, or take one step each update through its locomotion component
 (`me.state.loco:Follow (goal, tolerance, now)`) for its status.
 
 <!-- reference: module nextbot2.locomotion.move lua/nextbot2/locomotion/move.lua -->
 
-| Name | What |
-|---|---|
-| `CHASE` | A move toward a moving target: led and planned again often |
-| `FOLLOW` | A move toward a goal that stands |
-| `PRECISE` | A move to a spot to stand on exactly |
-| `DEFAULT_ROUTE` | The route a move takes when it names none: its body's own pricing |
-| `SUCCESS` | `"OnMoveToSuccess"` |
-| `FAILURE` | `"OnMoveToFailure"` |
-| `FAIL_NO_PATH_EXISTS` | `0`: there is no way there |
-| `FAIL_STUCK` | `1`: it got stuck on the way |
-| `Arrived (pos, goal, within, height)` | **Returns** whether a body at `pos` has come to `goal`: within `within` units across the ground, `goal` no further below its feet than `height` nor further above them than `within`. The one rule both bodies arrive by (`HasArrivedAt`) |
-| `Mover (tell[, routes])` | A bot's mover. `tell (event, move, reason)` raises the event; `routes` is the set of route names it takes (`{ default = true }` where not given). Its methods: `Start (kind, goal[, how])` → the move (`how`: `tolerance`, `route`; an unknown kind or route refused; the same kind, route and goal again answers the move under way), `Current ()`, `Stop ()` (ends it quietly), `Settle (status[, reason])` (a status of a locomotion's step: `"reached"` tells success; `"unreachable"` tells failure with `FAIL_NO_PATH_EXISTS`, `"obstacle"` with `FAIL_STUCK`, and `"failed"` with the reason given, `FAIL_NO_PATH_EXISTS` where none is; the move is cleared before it tells) |
+An action asks once as it starts, and tells its own move by the value it kept:
+
+```lua
+local Move = nextbot2.locomotion.move
+
+function Patrol:OnStart (me)
+	self.move = me:FollowPath (self.post, { tolerance = 32, route = Move.DEFAULT_ROUTE })
+	return self:Continue ()
+end
+
+function Patrol:OnMoveToFailure (me, move, reason)
+	if move ~= self.move then return self:TryContinue () end
+	if reason == Move.FAIL_STUCK then return self:Done ("Stuck on the way") end
+	return self:Done ("No way to my post")
+end
+```
+
+<!-- reference: rest nextbot2.locomotion.move -->
+
+### The mover
+
+<!-- reference: class nextbot2.locomotion.move.MoverClass lua/nextbot2/locomotion/move.lua -->
+
+Each body keeps one mover, which its locomotion starts and settles. A behaviour never holds it:
+it asks the body's intents, which answer with the move the mover keeps.
+
+<!-- reference: rest nextbot2.locomotion.move.MoverClass -->
 
 ## Moves a locomotion keeps
 
 A `base_nextbot2` entity's locomotion (`me.loco`) keeps a move for its behaviours, on
 [nextbot2.locomotion.move](#nextbot2locomotionmove): the same move the entity's own intents keep
 (`ENT:FollowPath`). A step taken through its locomotion component (`me.state.loco:Follow`,
-`Chase`, `Precise`) takes the wheel back: the kept move ends quietly. On a NextBot not on
+`Chase`, `Precise`) takes the wheel back, and the kept move ends quietly. On a NextBot not on
 `base_nextbot2`, or whose locomotion keeps no move, each verb raises an error saying so.
 
 <!-- reference: methods LocoMeta=loco lua/entities/base_nextbot2/locomotion/sv_locomotion.lua -->
 
-| Name | |
-|---|---|
-| `loco:FollowPath (goal[, how])` | Keeps a move to `goal` (a Vector or an entity). `how`: `tolerance`, `route` (a name in `ENT.Routes`). **Returns** the move; asked again with the same goal and route, the move under way |
-| `loco:ChasePath (target[, how])` | Keeps a chase of `target` |
-| `loco:PrecisePath (goal[, how])` | Keeps a move to stand on `goal` exactly |
-| `loco:StopMoving ()` | Ends the kept move quietly |
-| `loco:GetMove ()` | **Returns** the kept move, or `nil` |
+```lua
+local move = me.loco:ChasePath (enemy)
+print (me.loco:GetMove () == move) -- true, until it settles or is stopped
+me.loco:StopMoving ()
+```
+
+<!-- reference: rest loco -->
 
 ## nextbot2.locomotion.retreat_search
 
 Where to retreat to from a threat, over a nav mesh: Left 4 Dead 2's retreat search. The
 reachable area farthest from the threat is the goal, and the walk there the cheapest by its
-length, its climbs and how near the threat it passes.
+length, its climbs and how near the threat it passes. A walker that plans in Lua asks it, as
+NextSoldier's bot player does.
 
 <!-- reference: module nextbot2.locomotion.retreat_search lua/nextbot2/locomotion/retreat_search.lua -->
 
-| Name | What |
-|---|---|
-| `MESH` | The methods a mesh must answer: `AreaAt (p)`, `Neighbors (id)`, `Center (id)`, `Closest (id, p)`, as [navmesh_port](world.md#nextbot2worldnavmesh_port)'s does |
-| `DANGER_RANGE` | A step within this range of the threat costs extra, most at the threat and nothing at the range |
-| `DANGER_WEIGHT` | What a step at the threat costs |
-| `CLIMB_WEIGHT` | What each unit of height a step climbs or drops costs |
-| `PlanRetreat (mesh, from, threat, range, limits)` | The goal's point and the walk's area ids, or `nil` where there is nowhere to go. Considers the areas within `range` of `from`, never the threat's own area nor one beyond it; each step held to `limits.climb` and `limits.drop`, the most it rises or falls from one area onto the next. An error where `mesh` lacks a method of `MESH` |
+GMod's own mesh answers `MESH` through
+[navmesh_port](world.md#nextbot2worldnavmesh_port):
+
+```lua
+local RetreatSearch = nextbot2.locomotion.retreat_search
+
+local mesh = nextbot2.world.navmesh_port.MeshPort (navmesh, Vector, 128)
+local goal, areas = RetreatSearch.PlanRetreat (mesh, bot:GetPos (), enemy:GetPos (), 1500, { climb = 64, drop = 200 })
+if goal then bot:FollowPath (Vector (goal.x, goal.y, goal.z)) end
+```
+
+<!-- reference: rest nextbot2.locomotion.retreat_search -->
 
 ## nextbot2.locomotion.straight_walk
 
@@ -209,22 +271,42 @@ the walk is looked for, and whether a computed path is only a straight line. Poi
 
 <!-- reference: module nextbot2.locomotion.straight_walk lua/nextbot2/locomotion/straight_walk.lua -->
 
-| Name | What |
-|---|---|
-| `RADIUS` | `48`: a path's first point is where its body stands when it is within this |
-| `FOOTING_SPACING` | `24`: how far apart the floor under a straight walk is looked for |
-| `FOOTING_MAX` | `12`: the most places it is looked for; a longer walk spaces them wider |
-| `Footing (from, to)` | The points between `from` and `to`, evenly spaced and at the line's height, at which to look for a floor. A clear line has a floor all along it, not only room to pass |
-| `Trivial (points, from, near)` | Whether a computed path is the one `Path:Compute` builds when it finds no way: two points, the first within `RADIUS` of `from` and the goal farther than `near`. Walking it runs the body straight into whatever lies between |
+A walk of 120 units is looked at for a floor every 24:
+
+```lua
+local StraightWalk = nextbot2.locomotion.straight_walk
+
+local points = StraightWalk.Footing ({ x = 0, y = 0, z = 0 }, { x = 120, y = 0, z = 0 })
+print (#points, points [1].x) -- 4 24
+```
+
+<!-- reference: rest nextbot2.locomotion.straight_walk -->
 
 ## nextbot2.locomotion.path_cost
 
-Published by the binary module, not by a Lua file, so it exists only where the module is
-installed.
+Published by the binary module, and by no Lua file, so it exists only where the module is
+installed. `engine.ComputePath` prices a path by the same spec in the engine's own search, so a
+class seldom needs a cost function of its own.
 
-<!-- reference: none -->
+<!-- reference: rust-fn nextbot2.locomotion.path_cost native/src/nb_locomotion/path_cost_bind.rs -->
 
-| Function | What |
-|---|---|
-| `nextbot2.locomotion.path_cost.New (spec)` | Makes a path cost function from a spec ([`ENT:GetPathCostSpec`](base-nextbot2.md#path-cost)), for `Path:Compute` |
-| `nextbot2.locomotion.path_cost.Direct` | Present where the binary reads the engine's nav areas directly. `base_nextbot2` uses the native cost only when this is set and the class asks (`ENT.NativePathCost`). What it is beyond a flag was not determined |
+```lua
+local PathCost = nextbot2.locomotion.path_cost
+
+if PathCost and PathCost.Direct then
+	path:Compute (bot, goal, PathCost.New ({ jumpHeight = 64, deathDropHeight = 200 }))
+end
+```
+
+### `nextbot2.locomotion.path_cost.New (spec)`
+
+<!-- reference: entry nextbot2.locomotion.path_cost.New -->
+
+The spec's fields are those of [`ENT:GetPathCostSpec`](base-nextbot2.md#path-cost).
+
+`nextbot2.locomotion.path_cost.Direct` is true where the binary reads the engine's nav areas from
+memory. Where it is false, the cost function `New` makes reads each area through its methods,
+and `DirectRefused` below says why. `base_nextbot2` takes `New`'s cost only where `Direct` is true
+and the class asks for it (`ENT.NativePathCost`).
+
+<!-- reference: rest nextbot2.locomotion.path_cost -->

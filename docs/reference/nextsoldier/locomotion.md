@@ -6,15 +6,17 @@ Path cost strategies: how much each step of a path costs a particular kind of wa
 which steps it cannot take. A strategy is a module with `StepCost (step, limits, bot)`,
 which answers a cost or impassable, and `WalkerModel (limits, bot)`, the same cost as
 plain parameters that the binary module can price with, link by link, without calling Lua.
+`StepCost` is the oracle the walker is tested against, and `WalkerModel` is what a path is priced
+by on a server.
 
 In `StepCost`, `step` describes the move into an area
 (`{ hasFrom, traversable, ladderLength, length, centerDistance, heightChange, fromCostSoFar, areaId }`),
 `limits` the walker's body (`stepHeight`, `jumpHeight`, `deathDropHeight`, whether it
-crouches and climbs ladders) and `bot` is `{ entIndex, now }`.
+crouches and climbs ladders) and `bot` is `{ entIndex, now }`. A strategy that reads more says so.
 
-!!! warning "Stub"
-    This page lists every exported name with its signature and a one-line description from
-    the source. Parameters, returns and examples are not written yet.
+The contract of each export (its description, parameters and returns) is written in the source
+beside the code, and the site fills it in under each section. On GitHub, where nothing is filled
+in, the page shows only the overview and the examples.
 
 ## nextsoldier.locomotion.path_walker
 
@@ -24,26 +26,37 @@ binary and by the debug layer's recorded costs.
 
 <!-- reference: module nextsoldier.locomotion.path_walker lua/nextsoldier/locomotion/path_walker.lua -->
 
-| Name | What |
-|---|---|
-| `IMPASSABLE` | The cost of a step the walker cannot take |
-| `LimitsModel (limits, fields)` | Makes a walker model: the limits, with a strategy's fields over them |
-| `Price (model, step)` | The total cost of a step on a model, or `IMPASSABLE` |
-| `New (model)` | Returns `handle, twin`: a path spec's `pricer` and `pricerTwin`. The handle is `nil` where there is no binary. A model missing a number it needs is refused, naming the field |
-| `NewPricer (model)` | The walker as a pricer for foundation's mesh search: the native handle, or a function pricing by the twin |
+A strategy's model becomes the pricer and its twin a path spec carries:
+
+```lua
+local PathWalker = nextsoldier.locomotion.path_walker
+local HL2 = nextsoldier.locomotion.path_hl2
+
+local model = HL2.WalkerModel (HL2.SOLDIER_LIMITS, { entIndex = bot:EntIndex (), now = CurTime (), team = bot:Team () })
+local pricer, twin = PathWalker.New (model)
+local spec = { pricer = pricer, pricerTwin = twin }
+```
+
+<!-- reference: rest nextsoldier.locomotion.path_walker -->
 
 ## nextsoldier.locomotion.path_ground
 
-A plain walker's cost.
+A plain walker's cost, the one Left 4 Dead's zombies and TF2's Horseless Headless Horsemann
+share.
 
 <!-- reference: module nextsoldier.locomotion.path_ground lua/nextsoldier/locomotion/path_ground.lua -->
 
-| Name | What |
-|---|---|
-| `JUMP_PENALTY` | What a jump adds to a step's cost (read from its name and `WalkerModel`'s comment) |
-| `WeightedCost (step, limits, preference)` | The cost with the distance weighed by a preference |
-| `StepCost (step, limits, bot)` | The cost of a step, or impassable; uses no preference |
-| `WalkerModel (limits, bot)` | The same cost as a walker's parameters |
+The first area of a search costs nothing, and a step up beyond the walker's jump is impassable:
+
+```lua
+local Ground = nextsoldier.locomotion.path_ground
+
+local limits = { stepHeight = 18, jumpHeight = 64, deathDropHeight = 200 }
+local step = { hasFrom = true, traversable = true, length = 100, heightChange = 32, fromCostSoFar = 0 }
+print (Ground.StepCost (step, limits, {})) -- 600: a jump, its distance raised by five times itself
+```
+
+<!-- reference: rest nextsoldier.locomotion.path_ground -->
 
 ## nextsoldier.locomotion.path_scatter
 
@@ -52,11 +65,15 @@ its choice for ten seconds so that repaths follow the same route.
 
 <!-- reference: module nextsoldier.locomotion.path_scatter lua/nextsoldier/locomotion/path_scatter.lua -->
 
-| Name | What |
-|---|---|
-| `AreaPreference (entIndex, areaId, now)` | A bot's preference for an area at a time |
-| `StepCost (step, limits, bot)` | The cost of a step, weighed by the bot's preference for the area |
-| `WalkerModel (limits, bot)` | The same cost as a walker's parameters |
+Two bots weigh the same area differently:
+
+```lua
+local Scatter = nextsoldier.locomotion.path_scatter
+
+print (Scatter.AreaPreference (1, 40, 0) ~= Scatter.AreaPreference (2, 40, 0)) -- true
+```
+
+<!-- reference: rest nextsoldier.locomotion.path_scatter -->
 
 ## nextsoldier.locomotion.path_tfbot
 
@@ -67,32 +84,38 @@ route costs as a fastest one here.
 
 <!-- reference: module nextsoldier.locomotion.path_tfbot lua/nextsoldier/locomotion/path_tfbot.lua -->
 
-| Name | What |
-|---|---|
-| `DEFAULT_ROUTE` | A route type |
-| `FASTEST_ROUTE` | A route type |
-| `SAFEST_ROUTE` | A route type |
-| `RETREAT_ROUTE` | A route type |
-| `StepCost (step, limits, bot)` | The cost of a step, or impassable |
-| `WalkerModel (limits, bot)` | The same cost as a walker's parameters |
+A bot is kept out of the enemy's spawn room until its team has won the round:
+
+```lua
+local TFBot = nextsoldier.locomotion.path_tfbot
+
+local limits = { stepHeight = 18, jumpHeight = 72, deathDropHeight = 1000 }
+local bot = { entIndex = 1, now = 0, team = TEAM_RED, route = TFBot.FASTEST_ROUTE }
+local step = { hasFrom = true, traversable = true, length = 100, heightChange = 0, fromCostSoFar = 0,
+	spawnRoomTeam = TEAM_BLUE }
+print (TFBot.StepCost (step, limits, bot) == nextsoldier.locomotion.path_walker.IMPASSABLE) -- true
+```
+
+<!-- reference: rest nextsoldier.locomotion.path_tfbot -->
 
 ## nextsoldier.locomotion.path_hl2
 
 The cost of an HL2 engine NPC's body on a nav mesh generated for players: TF2's bot cost,
-minus every move such a body cannot make (it does not crouch or jump). Also the limits of a
-soldier on `base_nextsoldier`, which does both. It reads `step.attributes`, the area's
+minus every move such a body cannot make, since it neither crouches nor jumps. Also the limits
+of a soldier on `base_nextsoldier`, which does both. It reads `step.attributes`, the area's
 `NAV_MESH_*` flags.
 
 <!-- reference: module nextsoldier.locomotion.path_hl2 lua/nextsoldier/locomotion/path_hl2.lua -->
 
-| Name | What |
-|---|---|
-| `NAV_MESH_CROUCH` | The nav attribute of a crouch-only area |
-| `NAV_MESH_JUMP` | The nav attribute of a jump-only area |
-| `LIMITS` | An engine NPC's limits: it steps up 18 units and no further down, and neither crouches nor jumps |
-| `SOLDIER_DROP_HEIGHT` | How deep a drop a soldier goes down, rappelling one that would kill a player |
-| `SOLDIER_JUMP_HEIGHT` | How high a ledge a soldier jumps |
-| `SOLDIER_LIMITS` | A soldier's limits: it crouches, jumps and climbs nav ladders |
-| `MustCrouch (attributes)` | Whether a walker in an area of these attributes must crouch there |
-| `StepCost (step, limits, bot)` | The cost of a step, or impassable |
-| `WalkerModel (limits, bot)` | The same cost as a walker's parameters |
+An engine NPC cannot cross a crouch-only area, and a soldier can:
+
+```lua
+local HL2 = nextsoldier.locomotion.path_hl2
+
+local bot = { entIndex = 1, now = 0, team = TEAM_RED, route = nextsoldier.locomotion.path_tfbot.FASTEST_ROUTE }
+local step = { hasFrom = true, traversable = true, length = 100, heightChange = 0, fromCostSoFar = 0,
+	spawnRoomTeam = 0, attributes = HL2.NAV_MESH_CROUCH }
+print (HL2.StepCost (step, HL2.LIMITS, bot), HL2.StepCost (step, HL2.SOLDIER_LIMITS, bot)) -- -1 100
+```
+
+<!-- reference: rest nextsoldier.locomotion.path_hl2 -->
