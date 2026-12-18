@@ -72,8 +72,8 @@ function ENT:Team() return self:GetNW2Int("ws_team", TEAM_UNASSIGNED) end
 
 -------------------------------------------------------------------------------
 -- The update: NextSoldier, its behaviour at its Behavior's root (action_registry; derives
--- from base_nextbot2's NextBot2). Each update, alive and not climbing or switched off, the
--- class's own (CustomThink), its pace and its intention (which looks, through its senses).
+-- from base_nextbot2's NextBot2). Each update, alive, the class's own (CustomThink); then,
+-- not climbing or switched off, its pace and its intention (which looks, through its senses).
 -- It contains the class's first engine action (base_nextbot2's GetInitialAction).
 
 -- its base read as it runs: entity folders load in no promised order
@@ -88,9 +88,9 @@ function Soldier:Update(me, interval)
 	return self:Continue()
 end
 
---- `"NextSoldier"`, its root action, deriving from `base_nextbot2`'s `"NextBot2"`. Each update, alive
---- and neither climbing nor switched off, it runs the class's `CustomThink`, sets its pace and runs its
---- intention.
+--- `"NextSoldier"`, its root action, deriving from `base_nextbot2`'s `"NextBot2"`. Each update, while
+--- the soldier is alive, it runs the class's `CustomThink`; then, unless the soldier is climbing or
+--- switched off, it sets its pace and runs its intention.
 ENT.Behavior = "NextSoldier"
 
 --- Whether an engine action may steer its body. The engine updates an action whatever the body is doing,
