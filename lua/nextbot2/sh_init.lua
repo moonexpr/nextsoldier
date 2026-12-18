@@ -22,10 +22,11 @@ nextbot2 = nextbot2 or {}
 -- adding kinds to it read (NextSoldier's, which Lua requires after this).
 if SERVER and util.IsBinaryModuleInstalled ("nextbot2") then
 	require ("nextbot2")
-	-- The binary's own maker, of a bot player of no class, whose behaviour its maker inserts, kept
-	-- on the engine: player.CreateNextBot2 is taken below for a bot of a class. Kept once, so this
-	-- file run again does not take the one below for the binary's
 	local engine = nextbot2.engine
+	--- The binary's own maker of a bot player of no class, whose behaviour its maker inserts, kept on
+	--- the engine: `player.CreateNextBot2` is taken below for a bot of a class.
+	---@type function
+	-- Kept once, so this file run again does not take the one below for the binary's.
 	if not engine.refused and not engine.CreateBotPlayer then engine.CreateBotPlayer = player.CreateNextBot2 end
 end
 
