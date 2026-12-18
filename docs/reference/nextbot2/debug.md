@@ -120,7 +120,7 @@ Wetsands claims `GAME1` for the AI war's overlay.
 | `NOTICE_NEAR` | The native vision's notice range, used where a class sets none |
 | `CONE_LENGTH` | How long the field-of-view cone is drawn (read from its name) |
 | `SIGHTINGS_RADIUS` | The radius within which what is in sight is shown (read from its name) |
-| `Sight (overrides)` | A bot's field of view and notice: its class's (`ENT.Vision`) where set, else the native vision's |
+| `Sight (overrides)` | A bot's field of view and notice, drawn as its cone: those of `overrides` (what its subject's `GetVisionParameters ()` answers) where set, else the native vision's |
 | `ConeEdges (eyes, yaw, fov, length)` | The ends of a field of view's two edges from `eyes` |
 | `CostRecorder` | The class of a path search's cost recorder |
 | `NewCostRecorder ()` | Makes one. What a host's `PathDebug ()` object must offer |
@@ -291,6 +291,6 @@ What the debug layer shows of a bot, whatever runs it: its *subject*.
 
 | Name | What |
 |---|---|
-| `SUBJECT` | The port a subject answers: `Stack ()`, `Watch (log)`, `PathWatch (watch)`, `Vision ()`, `Sight ()`, `Look ()` |
+| `SUBJECT` | The port a subject answers: `Stack ()`, `Watch (log)`, `PathWatch (watch)`, `Vision ()`, `GetVisionParameters ()`, `Look ()`. `Vision ()` is its vision itself; `GetVisionParameters ()` the keys its vision is made with (reaction, range, field of view, notice), or `nil` |
 | `Of (ent, inputController)` | The subject of a bot: from its input controller when it has one, else from its entity |
 | `Collect (own, offered, inputControllerOf)` | Entity → subject, for the layer's own bots and those a host offered through `NextBot2DebugBots` |

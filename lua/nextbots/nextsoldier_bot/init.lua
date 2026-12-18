@@ -149,7 +149,7 @@ function BOT:StartCommand (me, cmd)
 end
 
 -- A bot soldier as the nb2_debug layer shows it (nextbot2.debug.subjects' SUBJECT): its behaviour
--- its intention's, its vision its port's, its sight its port class's.
+-- its intention's, its vision its port's, its vision parameters its port class's.
 local DebugSubject = {}
 DebugSubject.__index = DebugSubject
 
@@ -157,7 +157,7 @@ function DebugSubject:Stack () return self.entry.intention:Stack () end
 function DebugSubject:Watch (log) self.entry.intention:Watch (log) end
 function DebugSubject:PathWatch () end
 function DebugSubject:Vision () return self.entry.soldier.vision end
-function DebugSubject:Sight () return self.sight end
+function DebugSubject:GetVisionParameters () return self.visionParameters end
 function DebugSubject:Look () return nil end
 
 --- Its subject for the debug layer while it is enlisted, one an enlistment.
@@ -166,7 +166,7 @@ function DebugSubject:Look () return nil end
 function BOT:DebugSubject (me)
 	local entry = self:Enlistment (me)
 	if not entry then return nil end
-	local subject = { entry = entry, sight = self.soldierPort.SIGHT }
+	local subject = { entry = entry, visionParameters = self.soldierPort.SIGHT }
 	entry.debugSubject = entry.debugSubject or setmetatable (subject, DebugSubject)
 	return entry.debugSubject
 end
