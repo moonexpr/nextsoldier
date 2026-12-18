@@ -22,12 +22,6 @@
 -- where the one needing it most stands, or nil; me:LegsWrench() -> whether it is within its
 -- wrench's reach, swinging when it is), and with all whole it takes its place. It is no mission awaiting its
 -- leader: its members fight as any.
---
--- Fortify(room[, home]) -> an order: Places(members, spacing, admit) (each a muster's place round
--- the sentry, BUILD_CLEARANCE clear of every work); Works() -> { id, kind, at, facing, stand } in
--- build order (none before Places); WorksOf(kind); Claim(id, member) (true for its builder);
--- Builder(id); SetBuilt(id, handle), Built(id), Object(id). Its leggings' action is LegsFortify: a builder to its work's
--- stand at a run, there building; the rest to their places; falling back, it evacuates.
 local Action = nextbot2.behavior.action
 local Orders = nextsoldier.squad.orders
 local Legs = nextsoldier.squad.behaviors.legs
@@ -37,25 +31,32 @@ local Geometry = math.geometry
 local ipairs, pairs, min, math = ipairs, pairs, math.min, math
 module ("nextsoldier.squad.behaviors.fortify")
 
--- The kinds of work, as the body building them names them.
+--- The kinds of work, as the body building them names them: `SENTRY`, `DISPENSER`, and a teleporter's
+--- `ENTRANCE` and `EXIT`.
 SENTRY, DISPENSER, ENTRANCE, EXIT = "sentry", "dispenser", "teleporter_entrance", "teleporter_exit"
 
--- A builder stands BUILD_STANDOFF behind its work; the squad keeps BUILD_CLEARANCE clear of the
--- works; a work the map refused is tried again BUILD_RETRY seconds later.
+--- How far behind its work a builder stands (`BUILD_STANDOFF`) and how clear of the works the squad
+--- keeps (`BUILD_CLEARANCE`), in units, and how long, in seconds, before a work the map refused is
+--- tried again (`BUILD_RETRY`).
 BUILD_STANDOFF, BUILD_CLEARANCE, BUILD_RETRY = 48, 64, 3
--- A builder kept from its stand (a corner, a prop) sets its work down from within BUILD_REACH of it.
+--- How near its work a builder kept from its stand (by a corner, a prop) may set the work down from.
 BUILD_REACH = 160
--- A teleporter is set up for a walk of TELEPORT_MIN or more (straight across the ground), its exit
--- EXIT_BESIDE from the sentry; the dispenser stands DISPENSER_BESIDE from it.
+--- The least walk from home a teleporter is set up for, straight across the ground (`TELEPORT_MIN`),
+--- how far from the sentry its exit stands when nowhere better is found (`EXIT_BESIDE`), and how far
+--- from the sentry the dispenser stands (`DISPENSER_BESIDE`), in units.
 TELEPORT_MIN, EXIT_BESIDE, DISPENSER_BESIDE = 1200, 96, 96
--- Hidden inside the room, the exit stands within EXIT_REACH of the objective. A teleporter's entrance
--- is built by a member within ENTRANCE_REACH of it, as it sets out: none goes back from the works.
+--- How near the objective a teleporter's exit hidden inside the room stands (`EXIT_REACH`), and how
+--- near its entrance a member must be to build it as it sets out (`ENTRANCE_REACH`), in units. None
+--- goes back from the works to build an entrance.
 EXIT_REACH, ENTRANCE_REACH = 512, 600
--- A sentry a member, at most SENTRIES_MAX, each past the first at the first of SENTRY_SPOTS round it
--- the map admits SENTRY_CLEAR from every other work: SENTRY_SPREAD to a side, then behind
--- aslant, behind, ahead aslant; then the same two thirds as far. A spot is { along (from the
--- way it faces, back), across (to the left) }.
+--- The most sentries, one a member (`SENTRIES_MAX`); how far to a side further sentries stand from the
+--- first (`SENTRY_SPREAD`); and how clear of every other work a further sentry must be
+--- (`SENTRY_CLEAR`), in units.
 SENTRIES_MAX, SENTRY_SPREAD, SENTRY_CLEAR = 3, 192, 80
+--- The spots round the first sentry tried for the others, in order, each `{ along, across }`: back
+--- from the way it faces, and to its left. They are `SENTRY_SPREAD` to a side, then behind aslant,
+--- behind and ahead aslant, then the same at two thirds of the distance.
+---@type table
 SENTRY_SPOTS = {}
 for _, reach in ipairs ({ SENTRY_SPREAD, SENTRY_SPREAD * 2 / 3 }) do
 	for _, degrees in ipairs ({ 90, -90, 135, -135, 180, 45, -45 }) do
@@ -64,6 +65,9 @@ for _, reach in ipairs ({ SENTRY_SPREAD, SENTRY_SPREAD * 2 / 3 }) do
 	end
 end
 
+--- A fortification's order: an order on a room, which lays out its works and the builder each is
+--- claimed by. `Fortify` makes one.
+---@class nextsoldier.squad.behaviors.fortify.Fortify : nextsoldier.behavior.group_identity.Order
 local Hold = Orders.Kind ()
 
 -- The entrance the most of the enemy comes in by; with none known, the one furthest from the entry.
@@ -88,8 +92,14 @@ local function Back (p, from, distance)
 	return { x = p.x + away.x * distance, y = p.y + away.y * distance, z = p.z }
 end
 
+--- The works, in the order they are built.
+---@return table works `{ id, kind, at, facing, stand }`s: its number, its kind, where it stands, the
+--- point it faces, and where its builder stands. None before `Places`.
 function Hold:Works () return self.works end
 
+--- The works of a kind.
+---@param kind string The kind, one of `SENTRY`, `DISPENSER`, `ENTRANCE` and `EXIT`.
+---@return table works The works, as `Works` gives them, in build order.
 function Hold:WorksOf (kind)
 	local found = {}
 	for _, work in ipairs (self.works) do
@@ -145,6 +155,18 @@ local function HiddenInside (room, spacing, admit, center, Free)
 	return best
 end
 
+--- Lays out the works and gives each member a muster's place round the sentry, `BUILD_CLEARANCE`
+--- clear of every work. A sentry stands at the room's middle, a further one for each member up to
+--- `SENTRIES_MAX`, and the dispenser beside the first. A teleporter is laid out only for a walk from
+--- home of `TELEPORT_MIN` or more, its exit hidden outside the quietest entrance, else hidden inside,
+--- else beside the sentry.
+---@param members table The members' positions, a list of points.
+---@param spacing number How far apart the places are, in units.
+---@param admit? function `admit (slot)`, where a body would stand for a slot in the room, or nil where
+--- none can. Every slot is admitted where it is left out.
+---@param admitAt? function `admitAt (around)`, the map's word on ground around a point, for an exit
+--- hidden outside the room.
+---@return table places Each member's place by its index in `members`, a point.
 function Hold:Places (members, spacing, admit, admitAt)
 	admit = admit or function (slot) return slot end
 	local room, works = self.room, {}
@@ -195,24 +217,45 @@ function Hold:Places (members, spacing, admit, admitAt)
 	return GroupIdentity.Muster (center):Places (members, spacing, Clear)
 end
 
+--- Claims a work for a member, where no other has claimed it.
+---@param id number The work's number.
+---@param member table The member.
+---@return boolean builder True where the member is its builder now.
 function Hold:Claim (id, member)
 	local builder = self.builders [id]
 	if builder == nil then self.builders [id] = member return true end
 	return builder == member
 end
 
+--- The member that claimed a work.
+---@param id number The work's number.
+---@return table|nil member Its builder, or nil while it is free.
 function Hold:Builder (id) return self.builders [id] end
 
--- What stands for a work, as its builder's body named it (nil: not up, or destroyed).
+--- Keeps what stands for a work, as its builder's body named it.
+---@param id number The work's number.
+---@param handle any What stands, as the body's `LegsBuild` answered it, or nil where it is not up or
+--- was destroyed.
+---@return nil
 function Hold:SetBuilt (id, handle) self.built [id] = handle end
 
+--- Whether a work stands.
+---@param id number The work's number.
+---@return boolean built True while something stands for it.
 function Hold:Built (id) return self.built [id] ~= nil end
 
+--- What stands for a work.
+---@param id number The work's number.
+---@return any handle What its builder's body named it, or nil where it does not stand.
 function Hold:Object (id) return self.built [id] end
 
 -- A member gone (killed or left) gives up the works it claimed, for another to build.
 local BaseLeave = Hold.Leave
 
+--- Takes a member out of the squad, as the base order's `Leave` does. The works it claimed are free
+--- for another to build.
+---@param member table The member.
+---@return nil
 function Hold:Leave (member)
 	BaseLeave (self, member)
 	for id, builder in pairs (self.builders) do
@@ -220,15 +263,29 @@ function Hold:Leave (member)
 	end
 end
 
--- A fortification is held however many of its builders fall: they come back to their works, as
--- TF2's engineers come back to their nest. A danger near still clears it (Endanger).
+--- Never routs: a fortification is held however many of its builders fall, and they come back to
+--- their works, as TF2's engineers come back to their nest. A danger near still clears it
+--- (`Endanger`).
+---@return boolean routed False.
 function Hold:Rout () return false end
 
+--- Makes a fortification's order on a room, its sentry facing the entrance the most of the enemy comes
+--- in by, or, with none known, the one furthest from where the squad came in.
+---@param room table The room, as an assault's: `{ lo, hi, center, entry, entrances, exits, watched? }`,
+--- `entry` where the squad came in.
+---@param home? table Where the squad set out from, a point, where a teleporter's entrance may stand.
+---@return nextsoldier.squad.behaviors.fortify.Fortify order The order.
 function Fortify (room, home)
 	return Orders.New (Hold, { kind = "Fortify", point = room.center, room = room, exits = room.exits, home = home,
 		facing = Facing (room), works = {}, builders = {}, built = {} })
 end
 
+--- A fortification's legs action. A member able to build claims the first free work it can build,
+--- runs to its stand and builds it, then takes the next; one destroyed is built again. With none
+--- left it keeps its team's buildings up, and with all whole it takes its place. Falling back, it
+--- evacuates.
+---@class nextsoldier.squad.behaviors.fortify.LegsFortify
+---@type nextsoldier.squad.behaviors.fortify.LegsFortify
 LegsFortify = Action.Extend ("LegsFortify", "Legs")
 
 -- It contains nothing: building and holding is all it does.
