@@ -10,9 +10,9 @@ bot that holds weapons, belongs to factions, speaks, and works in a squad; for a
 | [base_nextsoldier](base-nextsoldier.md) | The soldier entity: factions, intention, weapons, aim | Full |
 | [nextsoldier_bot](nextsoldier-bot.md) | The soldier as a bot player: its port, walk, legs and threats | Full |
 | [nextsoldier.body](body.md) | Gestures, guns, response rules (speech) | Full |
-| [nextsoldier.behavior](behavior.md) | The soldier port, the legs and their actions, danger and pace | Stub |
+| [nextsoldier.behavior](behavior.md) | The soldier port, the legs and their actions, danger and pace | Full |
 | [nextsoldier.squad](squad.md) | Orders, radio, director, chain of command, missions | Full |
-| [nextsoldier.locomotion](locomotion.md) | Path cost strategies | Stub |
+| [nextsoldier.locomotion](locomotion.md) | Path cost strategies | Full |
 | [nextsoldier.engine](engine.md) | The binary module's native action kinds and path walkers | Full |
 
 ## How the pieces fit

@@ -23,7 +23,7 @@ The NextBot base, published as the global `nextbot2`, with its registry of actio
 | [nextbot2.npc](npc.md) | The set of live `base_nextbot2` NPCs | Full |
 | [nextbot2.world](world.md) | Clips, doors, portals between nav areas, travel queries | Full |
 | [nextbot2.body](body.md) | Attention, gaze, noise, a bot player's aim, sentences, melee timing | Full |
-| [nextbot2.locomotion](locomotion.md) | Walking a bot player with the engine's follower; flight; retreat search | Stub |
+| [nextbot2.locomotion](locomotion.md) | Walking a bot player with the engine's follower; flight; retreat search | Full |
 | [Extensions to navmesh and Path](extensions.md) | `Path ("follow")`, sprint jumps, `CNavArea` and `CNavLadder` additions | Stub |
 | [nextbot2.vision](vision.md) | The vision component; hearing gunfire | Stub |
 | [nextbot2.behavior](behavior.md) | Event and query names, the battery, intention rules | Full |
@@ -36,8 +36,8 @@ The NextBot base, published as the global `nextbot2`, with its registry of actio
 | Page | What it covers | State |
 |---|---|---|
 | [nextbot_walker](nextbot-walker.md) | A ready-made bot player that walks where it is sent | Stub |
-| [nextbot_cscanner](nextbot-cscanner.md) | HL2's city scanner: a flying bot and a family of actions | Stub |
+| [nextbot_cscanner](nextbot-cscanner.md) | HL2's city scanner: a flying bot and a family of actions | Full |
 | [info_annotator](info-annotator.md) | The controller of the map's nav annotations | Stub |
 | [func_nav_prerequisite](func-nav-prerequisite.md) | TF2's brush that sends bots through a place first | Stub |
-| [npc_pathfollower](npc-pathfollower.md) | A bench for testing paths | Stub |
+| [npc_pathfollower](npc-pathfollower.md) | A bench for testing paths | Full |
 | [Console commands and convars](console.md) | Every command and convar | Full |
