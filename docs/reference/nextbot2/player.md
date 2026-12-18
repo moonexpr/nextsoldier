@@ -20,6 +20,11 @@ a complete example, [Creating a player bot: a simple TTT bot](../guides/ttt-bot.
     player is made: [`Create`](#nextbot2playercreate-name-botname) returns `nil` and why, and
     [`Refused`](#nextbot2playerrefused) gives the reason beforehand.
 
+A bot player's walk is the engine's: its path is searched for by NextBot2's native search and
+followed by the engine's own `PathFollower`, which climbs ledges, vaults what the bot can jump,
+makes laid sprint jumps and climbs ladders up and down. A path the bot is stuck on for 3 s is
+given up, and [`engine.PathOutcome`](engine.md#bot-players) says how each path ended.
+
 ## `player.CreateNextBot2 (botName, class)`
 
 The short way to call [`nextbot2.player.Create`](#nextbot2playercreate-name-botname), beside

@@ -24,7 +24,13 @@ with the walker's own `WalkTo`. It records the segments the engine laid, the bot
 0.1 s, the first `engine.PathOutcome`, how `WalkStatus` ends (or 15 s), and the drive's report.
 
 - **Ladder:** gm_construct's only nav ladder (id 1, 79 units), from its bottom area to its top
-  area and back.
+  area and back. Its top is a vent (area 2269, `NAV_MESH_CROUCH`), so the way down starts from
+  where the climb left the bot, crouched, put back at the top area's centre with no new life. Two
+  more cases test bug 1: `ladder_let_go` lets the walk go as soon as the ladder holds the bot, and
+  `walk_after_ladder` walks on from there with no new life. Before them the smoke runs NavGen+'s
+  `navgenplus.mesh.ladders.Reconnect` (with `navmesh.Save` stubbed, so nothing is saved).
+- **Pool:** a walk from the first underwater area (91) to the dry area beside it (419). The
+  smoke records how far the path's first point is from the bot (bug 4).
 - **Ledge:** three links drawn (seed 20261217) from the 25 that rise more than the step (18) and
   no more than the jump (58), both areas flat and dry. The walk goes from the lower area's centre to
   the upper one's.
@@ -38,9 +44,10 @@ with the walker's own `WalkTo`. It records the segments the engine laid, the bot
   goes from the take-off area's centre to the landing area's. The walker's path spec has no
   `sprints`, so its search takes the jump as a plain link.
 
-The ladder cases run last. A bot that is let go of on the ladder stays in `MOVETYPE_LADDER`, even
+The ladder cases run last. A bot that is let go of on the ladder stayed in `MOVETYPE_LADDER`, even
 after `Spawn` (see the findings), so each case sets `MOVETYPE_WALK` after the new life and records
-the move type it found.
+the move type it found. Each case's track also records the keys its last command held and its
+pitch, and the path is read through the walker's `GetPaths`.
 
 ## Status: answered (2026-12-17, engine build 27328237, linux64, gm_construct, 2271 areas)
 
@@ -88,7 +95,7 @@ the probe was built to see, and it shows the probe can report a walk that does n
   it neither up nor down. About 2 s later the follower lets the path go as `failed`. Going down,
   the search finds no path at all.
 
-### Bugs found, for later tasks
+### Bugs found, and fixed by B4's build (2026-12-18, engine build 27328237, linux64)
 
 1. **A bot player let go of on a ladder stays on it for good.** In the first run
    (`results/20261217-221752-no-respawn.txt`, the cases walked one after another with no new
@@ -96,23 +103,41 @@ the probe was built to see, and it shows the probe can report a walk that does n
    started in `MOVETYPE_LADDER`. Each travelled 0 units in 15 s with `PathOutcome` nil.
    `Spawn` does not give it back a walk. Nothing in NextBot2 takes the player off the ladder when
    its path or drive ends.
+   **Fixed:** `engine.StopDriving` sets a bot player held on a ladder walking, and a driven bot
+   held on a ladder it uses none of presses jump (`nb_player::ladder::jumps_off`). GMod's movement
+   puts a bot that still touches the ladder back on it within a tick, so the jump is what frees it:
+   `walk_after_ladder` started in `MOVETYPE_LADDER` and arrived in 0.81 s.
 2. **`nextbot_walker`'s `WalkStatus` says `reached` at a ladder's foot.** `FollowStatus` judges by
    where the bot stands, within `FOLLOW_ARRIVE_RANGE` (64) across and `FOLLOW_ARRIVE_HEIGHT` (80)
    in height. The ladder's top is 79 above its foot, so a path the follower let go of as
    `failed`, 80 units below its goal, is reported as reached. `engine.PathOutcome` was right.
+   **Fixed:** `WalkStatus` is `engine.PathOutcome`'s word (`arrived` is `REACHED`, `failed` and
+   `stuck` are `STUCK`), and both constants are gone.
 3. **A path against an obstacle it cannot climb is never let go.** The engine's follower gives a
    bot player's path no failure for being stuck: 15 s against the container brought 744 `IsStuck`
    calls, and the path and the walk stayed under way. A kept move that should give up (A2's
    `FAIL_STUCK`, `base_nextbot_player`'s `OnMoveToFailure`) has to decide that itself.
+   **Fixed:** the drive gives the path up once its bot has been stuck for `STUCK_LIMIT` (3 s,
+   `nb_player::follow`), and `engine.PathOutcome` says `stuck`. `base_nextbot_player` settles that
+   as `FAIL_STUCK`. The container now ends `stuck` at 6.13 s.
 4. **A search started in the water begins where the bot last stood on the mesh.** In the runs
    before the "dry" filter (`-222516`, `-222933`, `-223302`, `-223622`), the third ledge started
    in gm_construct's pool (area 432). The path's first point was in the area of the spawn point
    the bot had just left (area 24 in those four runs, 190 in `-222142`), more than 2000 units away, and the follower swam the bot toward it until the 15 s limit.
    `engine.ComputePath` starts from the bot's last known area, which standing in the water does
    not update.
+   **Fixed:** where a bot player's last known area is gone or more than `START_AREA_RANGE` (100)
+   from its feet, `engine.ComputePath` starts the search from the area nearest it
+   (`navmesh.GetNearestNavArea` within `NEAREST_AREA_REACH`, 500) and puts the last known area
+   back after (`nb_locomotion::path_start`). The field is found through `NextBot:GetLastKnownArea`
+   in each binary (`memory::last_area`). `pool_start`'s first point is 0 units from the bot.
 5. **`nextbot_walker`'s path is out of reach.** `GetPaths` (the core contract's) lists
    `state.moving.path`. The walker's engine-followed path is `state.follow.path`, so the probe
    reads that private field to record the segments.
+   **Fixed:** the walker's `GetPaths` lists its followed path as its locomotion's. The live run
+   found a second cause: `nextbot2.behavior.action.Paths` kept only tables, and GMod's `type`
+   names a PathFollower `"PathFollower"`, so no engine path was ever listed. It now leaves out
+   only the plain Lua types.
 
 ### What B4's build is sized by
 
@@ -129,3 +154,48 @@ NavGen+'s sprint jumps, with no Lua in the tick. The build owes:
 
 **Not answered:** one map and one ladder; win64 not run; a sprint jump the bot's run cannot
 carry (`sprintJump` refusing it) not tried; ladder down never reached the follower.
+
+## B4's build, run live (2026-12-18, engine build 27328237, linux64, gm_construct)
+
+The run is `results/20261218-033714.txt`, with the addon at `bfa161f` and B4's changes on top of
+it, uncommitted when the modules were built. Every case got there or ended as it should:
+
+| Case | Got there | Time | Ended |
+|---|---|---|---|
+| ledge1, ledge2, ledge3 | yes, 12.5 to 14.3 across, dz 0 | 1.65, 1.21, 1.36 s | `arrived` |
+| vault_none, vault_crate, vault_barrier | yes, 14.9 to 16.9 across | 2.19, 2.64, 2.47 s | `arrived` |
+| broken_container | no, 306 short | 6.13 s | `stuck` (3 s stuck), `WalkStatus` `stuck` |
+| pool_start, area 91 to 419 | yes, the path's first point 0 from the bot | 2.22 s | `arrived` |
+| sprint1, sprint2, sprint3 | yes | 1.74, 1.95, 5.13 s | `arrived` |
+| ladder_up, 2229 to 2269 | yes, 5.1 across, dz 0 | 3.37 s | `arrived` |
+| ladder_down, 2269 to 2229 | yes, 15.9 across, dz 0 | 1.71 s | `arrived` |
+| ladder_let_go | cut as the ladder held it | 0.91 s | let go, `MOVETYPE_LADDER` to `MOVETYPE_WALK` |
+| walk_after_ladder, from on the ladder | yes, 15.6 across, dz 0 | 0.81 s | `arrived` |
+
+What the climb needed, found live:
+
+- **The follower never asks `ClimbLadder` or `DescendLadder`.** GMod's path lays a ladder's point
+  32 units out from it, and the follower takes that point as reached within its goal tolerance
+  (25), before the ladder is within `nb_ladder_align_range` (50). So the drive starts the climb
+  itself once the bot's feet are within `MOUNT_REACH` (32) of a ladder leg's point
+  (`nb_player::ladder::due`). The audit counts no `ClimbLadder` in any run.
+- **The top is a crouch area.** Standing, the climb stopped at -40, its head under the vent's
+  ceiling. The climb crouches from the ladder on where the top area is `NAV_MESH_CROUCH`.
+- **A ceiling over the top keeps the bot on the ladder.** Crouched, the climb stops with its feet
+  at -9, over the top (-16), and the game still holds it on the ladder. Pushed toward the vent it
+  only climbs. A probe of each key showed that only a jump, forward and crouched, looking level,
+  takes it in (it landed 195 units into the vent). The dismount at the top does that while the
+  ladder holds it.
+- **The way down needs the top area to list the ladder.** Area 2269 listed ladder 1 at no side, so
+  no search took it down. NavGen+'s `navgenplus.mesh.ladders.Reconnect` lists each ladder at its
+  foot's and its top's areas where they lack it (Valve's `CNavArea::ConnectTo`), as a loaded mesh
+  is repaired. After it the search lays `LADDER_DOWN`.
+- **The vent is one way.** Area 2269 links to 2271, but 2271 does not link back. A bot that runs on
+  past 2269 stands nearest 2271, and no path from there goes down: `WalkTo` answers unreachable.
+  That is the mesh's, so `ladder_down` starts at 2269's centre.
+
+Found and not fixed: `engine.ComputePath (path, ply, goal, {})`, with an empty spec, crashed the
+server in the ladder probe. A spec with `jumpHeight` and `deathDropHeight` did not.
+
+**Not answered:** win64 not run live (its column's unit tests pass); one map and one ladder, whose
+top is a vent; a ladder whose top area a standing body fits was not tried.

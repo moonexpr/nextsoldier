@@ -2,12 +2,15 @@
 -- base_nextbot_player), which walks where it is sent, by the engine: its path searched for by
 -- NextBot2's native search and laid where its body fits (engine.ComputePath's spec.fit), followed
 -- by the engine's own PathFollower (engine.Drive's orders.path), its keys made natively. Nothing
--- of the walk runs in Lua: no route planned, no steering, no command composed; WalkStatus reads
--- how its path stands when it is asked.
+-- of the walk runs in Lua: no route planned, no steering, no command composed; WalkStatus asks
+-- the engine how its path stands (engine.PathOutcome) when it is asked.
 --
 --   inputController:WalkTo(me, goal) -> its path's points, or nil (WalkStatus UNREACHABLE)
 --   inputController:WalkStatus(me) -> MOVING, REACHED, STUCK, UNREACHABLE, or nil (sent nowhere,
---     or its walk ended by a death or a new life)
+--     or its walk ended by a death or a new life): REACHED where the engine's follower arrived at
+--     its path's end, STUCK where it let the path go short of it or gave it up stuck, wherever the
+--     walker stands
+--   inputController:GetPaths(me) -> the path its follower walks it along, its locomotion's
 -- where inputController is the bot's (nextbot2.player.InputController(me)) and me the player.
 --
 -- Its file is a folder of init.lua alone in NextBot2's nextbots/: the server's, no client has it.
@@ -28,10 +31,6 @@ BOT.NAME = NAME
 -- where it was sent.
 local MOVING, REACHED, STUCK, UNREACHABLE = "moving", "reached", "stuck", "unreachable"
 BOT.MOVING, BOT.REACHED, BOT.STUCK, BOT.UNREACHABLE = MOVING, REACHED, STUCK, UNREACHABLE
-
--- How near its goal a path let go of is a walk reached (across the ground, and in height).
-local FOLLOW_ARRIVE_RANGE, FOLLOW_ARRIVE_HEIGHT = 64, 80
-BOT.FOLLOW_ARRIVE_RANGE, BOT.FOLLOW_ARRIVE_HEIGHT = FOLLOW_ARRIVE_RANGE, FOLLOW_ARRIVE_HEIGHT
 
 BOT.Base = Player.ROOT_CLASS
 
@@ -93,15 +92,22 @@ function BOT:FollowTo (me, goal)
 	return points
 end
 
--- How a followed walk stands: under way while its path holds; let go by its follower, reached
--- where it stands at its goal, else stuck.
+-- How the engine's follower let its path go (engine.PathOutcome), as a walk's status.
+local OUTCOMES = { arrived = REACHED, failed = STUCK, stuck = STUCK }
+
+-- How a followed walk stands, by the engine's word: under way until its follower lets the path
+-- go, then reached where it arrived at the path's end, else stuck. Where the walker stands is not
+-- asked: at a ladder's foot it may be within a step of a goal above it.
 function BOT:FollowStatus (me)
+	return OUTCOMES [Player.current.Engine.PathOutcome (me)] or MOVING
+end
+
+-- Its paths (the core contract's): the one the engine's follower walks it along (else the base's
+-- kept move's), its locomotion's, then its actions'.
+function BOT:GetPaths (me)
 	local follow = self.state.follow
-	if follow.path:IsValid () then return MOVING end
-	local pos, goal = me:GetPos (), follow.goal
-	local across = math.sqrt ((pos.x - goal.x) ^ 2 + (pos.y - goal.y) ^ 2)
-	local there = across <= FOLLOW_ARRIVE_RANGE and math.abs (pos.z - goal.z) <= FOLLOW_ARRIVE_HEIGHT
-	return there and REACHED or STUCK
+	if not follow then return Player.Get (Player.ROOT_CLASS).GetPaths (self, me) end
+	return nextbot2.behavior.action.PathsOf (me, follow.path)
 end
 
 -- While the engine's follower walks it, its keys are its drive's: no command is composed.

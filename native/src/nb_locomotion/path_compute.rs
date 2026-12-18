@@ -170,6 +170,6 @@ mod tests {
         assert_eq!(layout.compute, 0x1AE0C0);
         assert_eq!((layout.computing, layout.doomed), (0x5664, 0x5668));
         assert_eq!(layout.after, 0xD8);
-        assert_eq!(layout.ladder_length, 0x18);
+        assert_eq!(layout.ladder_length, crate::nb_player::ladder::LADDER_LENGTH);
     }
 }

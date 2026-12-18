@@ -128,6 +128,10 @@ pub(crate) struct Binding {
     /// The engine's own trace and PVS for a bot's sight (`engine_world`); or why not, which
     /// refuses engine.SetupVision.
     pub(crate) world: Result<crate::engine::world::Engine, String>,
+    /// Where a body's last known nav area is (`CBaseCombatCharacter::m_lastNavArea`, by the
+    /// getter NextBot:GetLastKnownArea calls), which a bot player's search starts from
+    /// (`path_start`); or why not, which leaves its searches to start where the engine says.
+    pub(crate) last_area: Result<crate::memory::last_area::LastArea, String>,
     /// Every hull's clearance, and what measures them; or why none is measured.
     pub(crate) clearance: Result<crate::nb_locomotion::clearance_bind::State, String>,
     /// vphysics, which a physics flyer's push calls (`flight_bind`); or why not, which
@@ -1268,6 +1272,25 @@ pub(crate) unsafe fn read_body(entity: usize) -> Option<crate::nb_vision::bodies
 /// Whether the entity stands on something: m_fFlags' FL_ONGROUND, as IsOnGround reads it.
 pub(crate) unsafe fn on_ground(entity: usize) -> bool {
     *((entity + ENTITY_FLAGS) as *const u8) & FL_ONGROUND != 0
+}
+
+/// Whether the game holds the entity on a ladder: m_MoveType is MOVETYPE_LADDER.
+pub(crate) unsafe fn on_ladder(entity: usize) -> bool {
+    *((entity + ENTITY_MOVE_TYPE) as *const u8) == MOVETYPE_LADDER
+}
+
+/// Takes the entity off the ladder the game holds it on, walking, as the SDK's
+/// `PlayerLocomotion::DismountLadderBottom` does with `SetMoveType( MOVETYPE_WALK )`: its move
+/// type alone is written, a byte. Nothing for an entity on none.
+///
+/// # Safety
+/// `entity` is a live entity, on the game's thread.
+pub(crate) unsafe fn let_go_of_ladder(entity: usize) {
+    if on_ladder(entity) {
+        // SAFETY: m_MoveType is the byte at ENTITY_MOVE_TYPE (reach.rs's tests hold it to both
+        // binaries' send tables); the game reads it at its next move
+        *((entity + ENTITY_MOVE_TYPE) as *mut u8) = MOVETYPE_WALK;
+    }
 }
 
 /// The entity's velocity in the world, as GetVelocity reads it: m_vecAbsVelocity, brought up to
@@ -2741,6 +2764,7 @@ unsafe fn bind(l: L) -> Result<Binding, String> {
         )),
         cull_by_pvs: Cell::new(true),
         world,
+        last_area: crate::memory::last_area::read(&image, bots[0].0),
         clearance,
         physics: crate::engine::physics::open(),
         snapshot: RefCell::new(crate::engine::world::Snapshot::empty()),

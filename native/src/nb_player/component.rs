@@ -37,6 +37,9 @@ pub enum Call<'a> {
     AimVector(Vector, i32, f32, Option<&'a CStr>),
     VectorVector(Vector, Vector),
     VectorVectorEntity(Vector, Vector, Option<Entity>),
+    /// A nav ladder and the nav area it is left for, by their addresses: what a component in
+    /// Rust looks up, never reads (`ClimbLadder`, `DescendLadder`).
+    Ladder(usize, usize),
 }
 
 /// What a slot answers when the component answers it.
@@ -178,6 +181,8 @@ components! {
         63 IsOnGround Bool fn is_on_ground() -> bool = [Call::Nothing];
         65 GetGroundNormal VectorRef fn ground_normal() -> &'static Vector = [Call::Nothing];
         66 GetGroundSpeed Float fn ground_speed() -> f32 = [Call::Nothing];
+        68 ClimbLadder VoidLadder fn climb_ladder(ladder: usize, dismount: usize) -> () = [Call::Ladder(ladder, dismount)];
+        69 DescendLadder VoidLadder fn descend_ladder(ladder: usize, dismount: usize) -> () = [Call::Ladder(ladder, dismount)];
         70 IsUsingLadder Bool fn is_using_ladder() -> bool = [Call::Nothing];
         73 FaceTowards VoidVector fn face_towards(target: Vector) -> () = [Call::Vector(target)];
         76 IsAbleToJumpAcrossGaps Bool fn is_able_to_jump_across_gaps() -> bool = [Call::Nothing];
@@ -301,6 +306,7 @@ mod tests {
             Shape::VectorRef => Call::Nothing,
             Shape::VoidVectorVector => Call::VectorVector(v, v),
             Shape::BoolVectorVectorEntity => Call::VectorVectorEntity(v, v, e),
+            Shape::VoidLadder => Call::Ladder(0x1000, 0x2000),
         }
     }
 

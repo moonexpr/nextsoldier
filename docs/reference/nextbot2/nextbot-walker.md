@@ -33,9 +33,10 @@ player, it needs the binary module.
 | Name | What |
 |---|---|
 | `BOT:WalkTo (me, goal)` | Sends the bot to `goal` (a Vector or `{ x, y, z }`). Returns its route's points, or `nil` when there is no route (`WalkStatus` is then `UNREACHABLE`) |
-| `BOT:WalkStatus (me)` | How its walk stands: `MOVING`, `REACHED`, `STUCK`, `UNREACHABLE`, or `nil` when it was sent nowhere or its walk was ended by a death or a new life |
+| `BOT:WalkStatus (me)` | How its walk stands: `MOVING`, `REACHED`, `STUCK`, `UNREACHABLE`, or `nil` when it was sent nowhere or its walk was ended by a death or a new life. A followed walk's status is the engine's word on its path, wherever the bot stands |
 | `BOT:FollowTo (me, goal)` | What `WalkTo` calls: computes the path and has the engine drive the bot along it. Returns its path's points, or `nil` where the search found no way |
-| `BOT:FollowStatus (me)` | What `WalkStatus` calls while the bot has a path: `MOVING` while the path holds; once let go, `REACHED` where the bot stands at its goal, else `STUCK` |
+| `BOT:FollowStatus (me)` | What `WalkStatus` calls while the bot has a path, from [`engine.PathOutcome`](engine.md#bot-players): `REACHED` where the engine's follower arrived at the path's end, `STUCK` where it let the path go short of it (`"failed"`) or gave it up stuck (`"stuck"`), and `MOVING` until then. Where the bot stands is not asked: at a ladder's foot it can be within a step of a goal above it |
+| `BOT:GetPaths (me)` | **Returns** every path it follows, `{ path, owner }`s: the path the engine's follower walks it along, as its locomotion's (`"locomotion"`), then each action's. With no followed path, the base's |
 | `BOT:StopFollowing (me)` | Lets go of its drive and the path it followed: its keys are its class's again |
 | `BOT:StartCommand (me, cmd)` | While the engine's follower walks it, composes no command; otherwise the base's |
 | `BOT:OnDeath (me, dmg)` | Ends its walk |
@@ -49,10 +50,8 @@ player, it needs the binary module.
 | `BOT.Base` | `"base_nextbot_player"` |
 | `BOT.MOVING` | `"moving"`: the status of a walk under way |
 | `BOT.REACHED` | `"reached"`: the status of a walk that ended at its goal |
-| `BOT.STUCK` | `"stuck"`: the status of a walk let go of short of its goal |
+| `BOT.STUCK` | `"stuck"`: the status of a walk let go of short of its goal, or given up stuck |
 | `BOT.UNREACHABLE` | `"unreachable"`: the status of a walk with no path to its goal |
-| `BOT.FOLLOW_ARRIVE_RANGE` | `64`: how near its goal, across the ground, a path let go counts as reached |
-| `BOT.FOLLOW_ARRIVE_HEIGHT` | `80`: the same, in height |
 | `BOT.COMMANDS` | Its console commands by name: `nb2_walker_add`, `nb2_walker_goto` |
 | `BOT.InstallCommands (add, allowed, tell)` | Adds each command with `add` (`concommand.Add`), run only for a caller `allowed (ply)`, answering through `tell (ply, text)`. NextBot2 calls it once the classes are loaded. Called with a dot |
 

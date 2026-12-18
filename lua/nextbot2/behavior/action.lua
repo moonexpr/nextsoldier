@@ -207,12 +207,15 @@ end
 
 -- The paths a bot follows, by convention: its locomotion's (own), then each action's kept as
 -- self.path, read from the engine's frames (each carries its action's Lua table), outermost
--- first. Each is { path, owner }, owner "locomotion" or the action's name; a path not valid, or
--- one already listed, is left out.
+-- first. Each is { path, owner }, owner "locomotion" or the action's name; a path is a table or
+-- the engine's PathFollower (a userdata, whose type GMod's type names "PathFollower"), and
+-- anything else, a path not valid, or one already listed, is left out.
+local NOT_PATHS = { ["nil"] = true, boolean = true, number = true, string = true, ["function"] = true, thread = true }
+
 function Paths (frames, own)
 	local paths, seen = {}, {}
 	local function Add (path, owner)
-		if type (path) ~= "table" or seen [path] or not path.IsValid or not path:IsValid () then return end
+		if NOT_PATHS [type (path)] or seen [path] or not path.IsValid or not path:IsValid () then return end
 		seen [path] = true
 		paths [#paths + 1] = { path = path, owner = owner }
 	end

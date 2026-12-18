@@ -306,6 +306,8 @@ unsafe fn push_call(l: L, call: Call<'_>) -> c_int {
             push_entity(l, entity.map_or(0, Entity::raw));
             3
         }
+        // Lua has no value for an engine's ladder or area by its address: told nothing of which
+        Call::Ladder(_, _) => 0,
     }
 }
 
@@ -657,6 +659,16 @@ unsafe extern "C" fn bool_vector_vector_entity<const I: usize>(
     answer(slot, || dispatch(this, slot, call), own)
 }
 
+unsafe extern "C" fn void_ladder<const I: usize>(this: usize, ladder: usize, area: usize) {
+    let slot = slot_of(I);
+    let own = || {
+        let own: unsafe extern "C" fn(usize, usize, usize) =
+            std::mem::transmute(base_slot(slot, this));
+        own(this, ladder, area)
+    };
+    answer(slot, || dispatch::<()>(this, slot, Call::Ladder(ladder, area)), own)
+}
+
 /// The hook for the slot at `I` in `actors::SLOTS`, by its shape.
 fn hook<const I: usize>() -> usize {
     match actors::SLOTS[I].shape {
@@ -679,6 +691,7 @@ fn hook<const I: usize>() -> usize {
         Shape::VectorRef => vector_ref::<I> as *const () as usize,
         Shape::VoidVectorVector => void_vector_vector::<I> as *const () as usize,
         Shape::BoolVectorVectorEntity => bool_vector_vector_entity::<I> as *const () as usize,
+        Shape::VoidLadder => void_ladder::<I> as *const () as usize,
     }
 }
 
@@ -687,10 +700,10 @@ macro_rules! hooks {
 }
 
 /// Every slot's hook, by its place in `actors::SLOTS`.
-const HOOKS: [fn() -> usize; 76] = hooks!(
+const HOOKS: [fn() -> usize; 78] = hooks!(
     0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33
     34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64
-    65 66 67 68 69 70 71 72 73 74 75
+    65 66 67 68 69 70 71 72 73 74 75 76 77
 );
 const _: () = assert!(HOOKS.len() == actors::SLOTS.len());
 

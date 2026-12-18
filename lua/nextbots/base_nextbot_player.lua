@@ -486,10 +486,16 @@ BOT.CHASE_REPLAN, BOT.CHASE_DRIFT = CHASE_REPLAN, CHASE_DRIFT
 ---@type table
 BOT.DrivePan = { frequency = 2, damping = 1, pursuit = 1 }
 
--- How the follower let a path go (engine.PathOutcome), and what each settles: the engine says only
--- arrived or failed, and its follower fails a path only where its body cannot go on along it, so a
--- failure is stuck. No way there is the search's to say (FAIL_NO_PATH_EXISTS, UpdateMove).
-local OUTCOMES = { arrived = { "reached" }, failed = { "failed", Move.FAIL_STUCK } }
+-- How the follower let a path go (engine.PathOutcome), and what each settles: arrived, failed (its
+-- follower fails a path only where its body cannot go on along it) or stuck (the drive gave the
+-- path up, its body stuck past the binary's limit), so a failure is stuck either way. No way there
+-- is the search's to say (FAIL_NO_PATH_EXISTS, UpdateMove).
+local OUTCOMES =
+{
+	arrived = { "reached" },
+	failed  = { "failed", Move.FAIL_STUCK },
+	stuck   = { "failed", Move.FAIL_STUCK }
+}
 
 -- A path follower for its moves: NextBot2's, calibrated to follow.
 function BOT:NewPath (me) return Path ("follow") end

@@ -124,6 +124,8 @@ pub fn slot_call(index: usize, call: Call<'_>) -> SlotCall {
         }
         Call::VectorVector(a, b) => c.vectors = [a.0, b.0],
         Call::VectorVectorEntity(a, b, e) => (c.vectors, c.entity) = ([a.0, b.0], entity(e)),
+        // the interface carries no ladder or area: told nothing of which, as a Lua actor is
+        Call::Ladder(_, _) => {}
     }
     c
 }

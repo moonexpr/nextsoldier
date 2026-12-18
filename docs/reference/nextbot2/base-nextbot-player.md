@@ -299,7 +299,8 @@ The [core contract](contract.md)'s move intents, as a `base_nextbot2` entity's `
 controller. A behaviour asks once; each tick the input controller searches for the path, drives
 the engine's follower along it and tells the behaviours how the move ended:
 `OnMoveToSuccess (me, move)`, or `OnMoveToFailure (me, move, reason)` with `FAIL_NO_PATH_EXISTS`
-(no way there) or `FAIL_STUCK` (the follower let the path go short of it). A move replaced,
+(no way there) or `FAIL_STUCK` (the follower let the path go short of it, or the drive gave it up
+after the bot was stuck on the way for 3 s). A move replaced,
 stopped or ended by a death is told nothing.
 
 This is opt-in. A class that drives its own paths (`nextbot2.engine.Drive`, as `nextbot_walker`

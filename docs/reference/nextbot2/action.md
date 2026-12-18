@@ -321,7 +321,9 @@ announces nothing, so a change is noticed when `Stack` is next called).
 
 By convention an action that follows a path of its own, apart from its locomotion's move, keeps it
 in `self.path`. Nothing enforces it; it is how the bodies' `GetPaths` and the debug layer find
-it: each frame of `nextbot2.engine.Stack` carries its action's Lua table.
+it: each frame of `nextbot2.engine.Stack` carries its action's Lua table. A path is a Lua table or
+the engine's `PathFollower`, which GMod's `type` names `"PathFollower"`; any other value is left
+out.
 
 ```lua
 function Flank:OnStart (me)

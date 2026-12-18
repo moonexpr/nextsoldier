@@ -162,6 +162,8 @@ pub enum Shape {
     VoidVectorVector,
     /// `bool f(const Vector &, const Vector &, const CBaseEntity *)`
     BoolVectorVectorEntity,
+    /// `void f(const CNavLadder *, const CNavArea *)`
+    VoidLadder,
 }
 
 /// A slot an actor may take: its kind, index, method name in Lua and shape.
@@ -204,6 +206,8 @@ const AIM_HEAD_TOWARDS: usize = 50;
 pub const DESTRUCTOR: usize = 0;
 /// `INextBotComponent::Update`'s slot, whose hook is told the component's interval.
 pub const UPDATE: usize = 43;
+/// `ILocomotion::IsStuck`'s slot: what a bot player's drive asks of its stuck monitor.
+pub const IS_STUCK: usize = 95;
 
 /// A slot, for `component`'s table.
 pub(crate) const fn slot(kind: Kind, index: usize, name: &'static str, shape: Shape) -> Slot {
@@ -295,6 +299,14 @@ mod tests {
             assert_eq!(find(kind, 42).map(|s| s.name), Some("Reset"));
             assert_eq!(find(kind, UPDATE).map(|s| s.name), Some("Update"));
         }
+    }
+
+    #[test]
+    fn test_is_stuck_is_the_locomotions_stuck_monitor() {
+        assert_eq!(
+            find(Locomotion, IS_STUCK).map(|s| (s.name, s.shape)),
+            Some(("IsStuck", Bool))
+        );
     }
 
     #[test]

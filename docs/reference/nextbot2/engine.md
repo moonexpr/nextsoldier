@@ -95,10 +95,10 @@ In the tables below `engine` is `nextbot2.engine`.
 | `engine.RestoreComponent (ply, kind)` | The component answers for itself again. Returns whether it had an actor |
 | `engine.OverriddenComponents (ply)` | `{ locomotion = { names }, ... }`: what each component with an actor answers from Lua |
 | `engine.SetBodyMeasures (ply, measures)` | Tells the binary the bot player's legs and hull ([`BOT:GetBodyMeasures`](base-nextbot-player.md#paths)). Given once a life |
-| `engine.Drive (ply, orders)` | Has the bot player drive itself every tick by these orders until the next: `now`, `interval`, `speed`, `target`, `look`, `pan`, `path` and more. With `path`, it follows that path with the engine's follower |
-| `engine.StopDriving (ply)` | Its keys are its own again. Returns whether it was driven |
+| `engine.Drive (ply, orders)` | Has the bot player drive itself every tick by these orders until the next: `now`, `interval`, `speed`, `target`, `look`, `pan`, `path` and more. With `path`, it follows that path with the engine's follower. A ladder the path takes, it climbs: the drive starts the climb itself once its feet are within 32 units of the ladder's point, since GMod's follower passes that point without asking `ClimbLadder` or `DescendLadder`. It crouches up into a top area marked `NAV_MESH_CROUCH`, and jumps off forward where a ceiling over the top keeps it held on the ladder. Held on a ladder it uses none of, it jumps off. A path it is stuck on for 3 s it gives up, as `"stuck"` |
+| `engine.StopDriving (ply)` | Its keys are its own again, and a bot player held on a ladder is set walking. Returns whether it was driven |
 | `engine.DriveReport (ply)` | `{ following, updates, counts }`, or `nil` for a bot not driven |
-| `engine.PathOutcome (ply)` | How the path its orders named ended: `"arrived"` or `"failed"`; `nil` while under way, with no path ordered, or for a bot not driven |
+| `engine.PathOutcome (ply)` | How the path its orders named ended: `"arrived"`, `"failed"` (let go short of its end), or `"stuck"` (given up after the bot was stuck on the way for 3 s); `nil` while under way, with no path ordered, or for a bot not driven. Kept until the path is computed again |
 | `engine.SetButtonScale (ply, forward, right)` | How far its move buttons push it, each -1 to 1, for the next 0.01 s; a mover sets it every tick |
 
 ## Debug builds only
@@ -120,7 +120,7 @@ them.
 
 | Function | What |
 |---|---|
-| `engine.ComputePath (path, bot, goal, spec)` | Computes a path with the engine's own search, priced by `spec` without calling Lua for each link. Returns whether it found the goal, and, where `spec.fit` asked for the path to be laid to fit a bot player, how many points that moved or why none was |
+| `engine.ComputePath (path, bot, goal, spec)` | Computes a path with the engine's own search, priced by `spec` without calling Lua for each link. Returns whether it found the goal, and, where `spec.fit` asked for the path to be laid to fit a bot player, how many points that moved or why none was. The search starts from the bot's last known area. For a bot player whose last known area is gone, or more than 100 units from its feet (in water, or carried off the mesh), it starts from the area nearest the bot within 500 units, and the last known area is put back after |
 | `engine.Components (bot[, sees])` | Sets up a bot's body, vision and intention handles. `sees` false leaves its vision unmade |
 | `engine.FreePathClocks ([on])` | Returns the timings of the binary's path work and frees them: the call returns the readings it frees, each span a table `{ calls, ms, worst }`, and counting begins afresh. `on` (a boolean) starts or stops counting |
 | `engine.Press<X>Button (ply)` and `engine.Release<X>Button (ply)` | Presses or releases one of a bot player's buttons, for `X` in `Fire`, `AltFire`, `Melee`, `Use`, `Reload`, `Forward`, `Backward`, `Left`, `Right`, `Jump`, `Crouch`, `Walk`. Their exact arguments were not determined |
