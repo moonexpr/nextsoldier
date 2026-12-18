@@ -12,7 +12,7 @@
 
 ## Rust Edition and Toolchain
 - Edition: 2021 (always specify in Cargo.toml)
-- MSRV: 1.75.0 (stable, pinned in rust-toolchain.toml)
+- MSRV: 1.82.0 (stable), set as `rust-version` in `native/Cargo.toml`'s `[workspace.package]`, which each crate takes; no `rust-toolchain.toml` pins a toolchain
 - Do NOT use nightly features
 
 ## Error Handling

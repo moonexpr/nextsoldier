@@ -2,6 +2,7 @@
 name = "nextsoldier"
 version = "0.1.0"
 edition = "2021"
+rust-version.workspace = true
 description = "NextSoldier, native: the soldier's kinds of action (TacticalMonitor, ScenarioMonitor, NextLegs), added to NextBot2's engine through its interface"
 publish = false
 

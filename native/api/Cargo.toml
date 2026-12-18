@@ -2,6 +2,7 @@
 name = "nextbot2_api"
 version = "0.1.0"
 edition = "2021"
+rust-version.workspace = true
 description = "NextBot2's native interface: what the engine and a binary adding kinds to it share, over a C ABI"
 publish = false
 

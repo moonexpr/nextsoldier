@@ -2,6 +2,7 @@
 name = "nextbot2"
 version = "0.1.0"
 edition = "2021"
+rust-version.workspace = true
 description = "NextBot2, native: the engine binding behind gmsv_nextbot2, actions as the engine's own Action<CLuaNextBot>s, run by its Behavior and IIntention"
 publish = false
 
@@ -28,3 +29,7 @@ lto = true
 # the engine (this crate, gmsv_nextbot2), the interface it shares with the binaries that add
 # kinds to it, and NextSoldier's (gmsv_nextsoldier)
 members = [".", "api", "nextsoldier"]
+
+# the oldest stable Rust the crates build on (CLAUDE.md's MSRV)
+[workspace.package]
+rust-version = "1.82"
