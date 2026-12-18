@@ -79,12 +79,11 @@ a decoy (`DecoyOf`, `Decoy`, `Engage`), and the rest hop from door to door to th
 A squad's battery is its effectiveness, and it is held on the order. Each casualty draws on it.
 Only the squad's own missions read it: the leader of an ambush, an occupation or a fortification
 ([nextsoldier.squad](squad.md)) reads it each update (`Recharge`). The orders the legs run
-themselves (`Muster`, `FallBack`, `Assault`) never read it. Spent, the squad's mode becomes
-`CLOSE` until the battery recovers, and `Mustering` says so, for the gamemode hosting the squad to
-give it a `Muster` to recharge at. A mission's actions read only one mode, `PANIC`, on which they
-fall back; they never read `CLOSE`, so a spent squad on a mission keeps going until the gamemode
-gives it that `Muster`. No gamemode does so yet: batteries on missions are documented and left
-unbuilt, by decision, and batteries are off by default
+themselves (`Muster`, `FallBack`, `Assault`) never read it. A spent battery sets the squad's mode to
+`CLOSE` until it recovers. `Mustering` then answers true. A squad recharges on a `Muster`, which the
+gamemode hosting it gives. A mission's actions read only one mode, `PANIC`, on which they fall
+back. They never read `CLOSE`, so a spent squad on a mission keeps going until it is given that
+`Muster`. No gamemode gives one yet. Batteries are off by default
 ([batteries](../nextbot2/behavior.md#nextbot2behaviorbattery)).
 
 <!-- reference: rest nextsoldier.behavior.group_identity.Order -->
@@ -113,12 +112,29 @@ The legs' actions: what a member does under the legs' root. An order's action
 
 <!-- reference: module nextsoldier.behavior.gib_behaviors lua/nextsoldier/behavior/gib_behaviors.lua -->
 
-The legs' actions ask more of the soldier than the soldier port does: `LegsOrder ()`,
-`LegsSense ()`, `LegsHeadFor (spot, gait[, keepOut])`, `LegsPlace ()`, `LegsAt ()`,
-`LegsDraw ()`, `LegsAdmit (around)`, `LegsSeats (place, radius)`, `LegsDanger (point)`,
-`LegsThreat ()`, `LegsWayFrom (at, range)`, `LegsTeammates ()`, `LegsPace ()`,
-`LegsRepath ()`, `LegsRelease ()`, `LegsContact ()` and `LegsSay (line)`. The source's header
-says what each answers.
+The legs' actions ask more of the soldier than the soldier port does, and the gamemode hosting the
+soldier answers them. `LegsOrder ()` answers the order the member is on, or nil. `LegsPlace ()`
+answers its place in its squad, or nil, and `LegsAt ()` where it stands. `LegsSense ()` has the
+member sense its group, once each update. `LegsHeadFor (spot, gait[, keepOut])` heads it for `spot`
+at `gait`, its way kept out of the nav areas whose ids `keepOut` holds. `LegsRepath ()` asks for its
+route again, and `LegsRelease ()` lets the body go. `LegsDraw ()` answers a random number from 0
+to 1.
+
+`LegsAdmit (around)` answers the map's word on spots near `around`: a function that takes a spot
+and answers where a body would stand there, or nil, as `Places` takes it. `LegsSeats (place,
+radius)` answers the spots within `radius` of `place` that the member could rest at.
+
+`LegsDanger (point)` answers where a danger near `point` is, one its squad should leave, or nil.
+`LegsThreat ()` answers the danger nearest the member itself, `{ at, range, visible }`, or nil.
+Its `range` is how far off the member must be to clear it. `LegsWayFrom (at, range)` answers where
+the mesh lets the member retreat to from `at` within `range`, as
+`nextbot2.locomotion.retreat_search` finds it, or nil. `LegsContact ()` answers whether the member
+is fighting an enemy now.
+
+`LegsTeammates ()` answers the squad's other members near enough to matter, as `{ at, visible }`s:
+where each stands, and whether the member has a clear line to it. `LegsPace ()` answers the
+member's situation, from which `nextsoldier.behavior.pace` chooses its pace. `LegsSay (line)` has
+the member call `line` out.
 
 An action of the legs looks up the action of a squad's mode in `MODE_ACTIONS`:
 
@@ -180,12 +196,21 @@ TacticalMonitor (native) > ScenarioMonitor (native) > FetchFlag
 
 <!-- reference: module nextsoldier.behavior.ctfbot lua/nextsoldier/behavior/ctfbot.lua -->
 
-The actions ask more of the soldier than the soldier port does: `HasTheFlag ()`,
-`IsFlagHome ()`, `GetsFlagAsItSpawns ()`, `SecondsAlive ()`, `PickUpFlag ()`, `FlagToFetch ()`,
-`FlagCaptureZone ()`, `FollowPath (goal)`, `StopMoving ()`, `Now ()` and `RoundMode ()`. A soldier
-built to tend its team's buildings is also asked `BuildingToTend ()`, `WithinWrenchReach (spot)`
-and `SwingAt (spot)`. One built without it (MvM's bomb carrier, `npc_ctfbot`) is never asked
-them, as TF2's bots run an engineer's actions only as engineers.
+The actions ask more of the soldier than the soldier port does, and the gamemode hosting the
+soldier answers them. `HasTheFlag ()` answers whether the soldier carries the flag, and
+`IsFlagHome ()` whether the flag is at its home. `GetsFlagAsItSpawns ()` answers whether its team's
+flag goes to it as it spawns, as MvM's bomb goes to a robot. `SecondsAlive ()` answers how long it
+has been alive, and `Now ()` its clock, both in seconds. `PickUpFlag ()` takes the flag and answers
+whether it did. `FlagToFetch ()` answers where the flag lies, or nil where there is none to fetch.
+`FlagCaptureZone ()` answers where the capture zone is, or nil. `FollowPath (goal)` and
+`StopMoving ()` keep its move, as the core contract says ([nextbot2.contract](../nextbot2/contract.md)).
+`RoundMode ()` answers the name of its round's mode, which `Choose` reads.
+
+A soldier built to tend its team's buildings is also asked three more. `BuildingToTend ()` answers
+where the building of its team that needs it most stands, or nil. `WithinWrenchReach (spot)`
+answers whether `spot` is within its wrench's reach. `SwingAt (spot)` swings its wrench at `spot`.
+One built without it (MvM's bomb carrier, `npc_ctfbot`) is never asked them, as TF2's bots run an
+engineer's actions only as engineers.
 
 Wetsands' `npc_ctfbot` builds its tree from it, and a bot player with a wrench asks for tending:
 

@@ -253,8 +253,9 @@ LegsStayClose = Action.Extend ("LegsStayClose", "Legs")
 ---@type nextsoldier.behavior.gib_behaviors.LegsRegroup
 LegsRegroup = Action.Extend ("LegsRegroup", "Legs")
 --- An assault order's action. Its members stage around the entrance, out of the room's sight,
---- and go in on its leader's signal, given once all are staged or `STACK_PATIENCE` after the
---- leader is.
+--- and go in on its leader's signal. The leader gives it once all are staged, or once it has been
+--- staged itself for `STACK_PATIENCE`. Where the room has a decoy, the leader also waits until the
+--- decoy has drawn the enemy. A leader whose squad is in the panic mode gives no signal.
 ---@class nextsoldier.behavior.gib_behaviors.LegsAssault
 ---@type nextsoldier.behavior.gib_behaviors.LegsAssault
 LegsAssault = Action.Extend ("LegsAssault", "Legs")
@@ -352,7 +353,8 @@ LegsMuster.Update, LegsMuster.InitialContainedAction = OnOrders, ModeAction
 LegsFallBack.Update, LegsFallBack.InitialContainedAction = OnOrders, ModeAction
 
 -- An assault: its members stage around the entrance, out of the room's sight, then go in on its
--- leader's signal, given once all are staged, or STACK_PATIENCE after the leader is.
+-- leader's signal, given once all are staged, or STACK_PATIENCE after the leader is, and with a
+-- decoy once it has drawn the enemy; never in the panic mode.
 function LegsAssault:Update (me)
 	local result = OnOrders (self, me)
 	if result.type ~= Action.CONTINUE then return result end
