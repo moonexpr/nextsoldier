@@ -80,10 +80,12 @@ A squad's battery is its effectiveness, and it is held on the order. Each casual
 Only the squad's own missions read it: the leader of an ambush, an occupation or a fortification
 ([nextsoldier.squad](squad.md)) reads it each update (`Recharge`). The orders the legs run
 themselves (`Muster`, `FallBack`, `Assault`) never read it. A spent battery sets the squad's mode to
-`CLOSE` until it recovers. `Mustering` then answers true. A squad recharges on a `Muster`, which the
-gamemode hosting it gives. A mission's actions read only one mode, `PANIC`, on which they fall
-back. They never read `CLOSE`, so a spent squad on a mission keeps going until it is given that
-`Muster`. No gamemode gives one yet. Batteries are off by default
+`CLOSE` until it recovers. `Mustering` then answers true. The battery recharges with time, under any
+order, and once it has recovered, `Recharge` gives the squad back the mode it had before. A mission's
+actions read only one mode, `PANIC`, on which they fall back. They never read `CLOSE`, so a spent
+squad on a mission keeps going while it recharges. To gather it in the meantime is the gamemode's
+part, by a `Muster` order with a full battery of its own. No gamemode gives one yet. Batteries are
+off by default
 ([batteries](../nextbot2/behavior.md#nextbot2behaviorbattery)).
 
 <!-- reference: rest nextsoldier.behavior.group_identity.Order -->
