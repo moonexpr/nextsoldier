@@ -54,8 +54,9 @@ impl<T: Copy> Substituted<T> {
     /// `place` is valid for reads and writes of a `T`, aligned, until this is dropped, and on the
     /// thread that drops it.
     pub unsafe fn write(place: *mut T, value: T) -> Substituted<T> {
-        // SAFETY: the caller holds `place` valid and aligned for a `T`
+        // SAFETY: the caller holds `place` valid and aligned for a `T`, for reads and writes
         let held = unsafe { place.read() };
+        // SAFETY: as the read above: `place` is valid and aligned for a write of a `T`
         unsafe { place.write(value) };
         Substituted { place, held }
     }
@@ -75,7 +76,9 @@ mod tests {
     #[test]
     fn test_substituted_puts_back_what_the_place_held_once_dropped() {
         let mut place = 7_u64;
+        // SAFETY: `place` is a live local `u64`, valid and aligned, and outlives the guard
         let substituted = unsafe { Substituted::write(&mut place, 9) };
+        // SAFETY: `place` is a live, initialised local `u64`
         assert_eq!(unsafe { std::ptr::read(&place) }, 9);
         drop(substituted);
         assert_eq!(place, 7);
@@ -86,6 +89,7 @@ mod tests {
         let mut place = 7_u64;
         let at: *mut u64 = &mut place;
         let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            // SAFETY: `at` points at the live local `place`, which outlives the guard
             let _substituted = unsafe { Substituted::write(at, 9) };
             panic!("the search raised");
         }));
