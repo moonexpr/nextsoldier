@@ -1,6 +1,6 @@
 -- nextbot_walker: the bot player any gamemode can put in the game (a CLuaNextBotPlayer, on
 -- base_nextbot_player), which walks where it is sent, by the engine: its path searched for by
--- NextBot2's native search and laid where its body fits (engine.ComputePath's spec.fit), followed
+-- NextBot2's native search and laid where its body fits (its base's ComputePath), followed
 -- by the engine's own PathFollower (engine.Drive's orders.path), its keys made natively. Nothing
 -- of the walk runs in Lua: no route planned, no steering, no command composed; WalkStatus asks
 -- the engine how its path stands (engine.PathOutcome) when it is asked. A mode sends it with
@@ -56,37 +56,40 @@ function BOT:StopFollowing (me)
 	Player.current.Engine.StopDriving (me)
 end
 
---- What `WalkTo` calls: searches for its path to a goal and has the engine's follower drive it
---- along it. Its body's measures are given the binary as it sets out, since its hull is its life's.
+--- What `WalkTo` calls: searches for its path to a goal by its base's `ComputePath` and has the
+--- engine's follower drive it along it (its base's `Drive`), which give the binary its body's
+--- measures once a life. Where this tick's searches have spent their budget, the goal is kept
+--- pending and asked for again each tick (`StartCommand`), `WalkStatus` answering `MOVING` meanwhile.
 ---@param me Player The bot player.
 ---@param goal Vector|table Where it goes: a Vector, or a table of `x`, `y` and `z`.
 ---@return table|nil points Its path's points, each `{ x, y, z }`, or nil where the search found no way
---- there.
+--- there or is still pending.
 function BOT:FollowTo (me, goal)
-	local state, engine, profile = self.state, Player.current.Engine, self.LocomotionDefaults
-	local measures = self:GetBodyMeasures (me)
+	local state, profile = self.state, self.LocomotionDefaults
 	local path = state.followPath or self:NewPath (me)
-	state.followPath, state.loco.goal = path, nil
-	engine.SetBodyMeasures (me, measures)
-	local found = engine.ComputePath (
-		path,
+	state.followPath, state.loco.goal, state.pending = path, nil, nil
+	local found = self:ComputePath (
 		me,
+		path,
 		G.Vector (goal.x, goal.y, goal.z),
 		{
 			clearance = self:PathClearance (me),
-			annotations = self:GetPricedAnnotations (me),
 			jumpHeight = profile.MaxJumpHeight,
-			deathDropHeight = profile.DeathDropHeight,
-			fit = measures
+			deathDropHeight = profile.DeathDropHeight
 		}
 	)
+	if found == nil then
+		self:StopFollowing (me)
+		state.pending, state.walked = goal, nil
+		return nil
+	end
 	if not (found and path:IsValid ()) then
 		self:StopFollowing (me)
 		state.walked = UNREACHABLE
 		return nil
 	end
 	state.follow, state.walked = { path = path, goal = goal }, nil
-	engine.Drive (
+	self:Drive (
 		me,
 		{
 			now = Player.current.Now (),
@@ -133,39 +136,42 @@ function BOT:GetPaths (me)
 	return nextbot2.behavior.action.PathsOf (me, follow.path)
 end
 
---- Each tick's command: none is composed while it holds a walk, since its keys are its drive's;
---- otherwise the base's. A walk is held from `WalkTo` until it is let go of (`StopFollowing`: a walk
+--- Each tick's command: a pending goal is asked for again first (`FollowTo`); none is composed while
+--- it holds a walk or a pending goal, since its keys are its drive's; otherwise the base's. A walk is held from `WalkTo` until it is let go of (`StopFollowing`: a walk
 --- with no path there, a death or a new life), so one the engine's follower has ended, reached or
 --- stuck, still keeps the base's command from being composed.
 ---@param me Player The bot player.
 ---@param cmd CUserCmd The engine's command for this tick.
 ---@return nil
 function BOT:StartCommand (me, cmd)
-	if self.state.follow then return end
+	local state = self.state
+	if state.pending then self:FollowTo (me, state.pending) end
+	if state.follow or state.pending then return end
 	return Player.Get (Player.ROOT_CLASS).StartCommand (self, me, cmd)
 end
 
 --- Sends it to a goal, walked by the engine's follower.
 ---@param me Player The bot player.
 ---@param goal Vector|table Where it goes: a Vector, or a table of `x`, `y` and `z`.
----@return table|nil points Its path's points, each `{ x, y, z }`, or nil where there is no path there,
---- and `WalkStatus` then answers `UNREACHABLE`.
+---@return table|nil points Its path's points, each `{ x, y, z }`, or nil where there is no path there
+--- (`WalkStatus` then answers `UNREACHABLE`) or the search waits for a later tick's budget (`MOVING`).
 function BOT:WalkTo (me, goal) return self:FollowTo (me, goal) end
 
 --- How its walk stands. A followed walk's status is the engine's word on its path, wherever the
---- bot stands (`FollowStatus`).
+--- bot stands (`FollowStatus`); a goal still pending a search is `MOVING`.
 ---@param me Player The bot player.
 ---@return string|nil status `MOVING`, `REACHED`, `STUCK` or `UNREACHABLE`, or nil where it was sent
 --- nowhere or its walk was ended by a death or a new life.
 function BOT:WalkStatus (me)
 	if self.state.follow then return self:FollowStatus (me) end
+	if self.state.pending then return MOVING end
 	return self.state.walked
 end
 
 -- A death, or a new life, ends its walk.
 local function Halt (inputController, me)
 	inputController:StopFollowing (me)
-	inputController.state.walked = nil
+	inputController.state.walked, inputController.state.pending = nil, nil
 end
 
 --- Dead: its walk ends.
