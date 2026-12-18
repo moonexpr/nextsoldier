@@ -155,11 +155,18 @@ end
 -- What a class gives (ENT.NextBotOverrideComponents: nil, or name -> spec): each implementation, or nil and why.
 local function GivenFrom (given)
 	if given == nil then return {} end
-	if type (given) ~= "table" then return nil, "ENT.NextBotOverrideComponents is a " .. type (given) .. ", not a table of implementations" end
+	if type (given) ~= "table" then
+		return nil, "ENT.NextBotOverrideComponents is a " .. type (given) .. ", not a table of implementations"
+	end
 	local made = {}
 	for name, spec in pairs (given) do
-		if name == BEHAVIOR then return nil, "ENT.NextBotOverrideComponents cannot give behavior: name its root in ENT.Behavior" end
-		if not MADE [name] then return nil, "ENT.NextBotOverrideComponents names " .. tostring (name) .. ", no component (" .. Listed () .. ")" end
+		if name == BEHAVIOR then
+			return nil, "ENT.NextBotOverrideComponents cannot give behavior: name its root in ENT.Behavior"
+		end
+		if not MADE [name] then
+			local why = "ENT.NextBotOverrideComponents names " .. tostring (name)
+			return nil, why .. ", no component (" .. Listed () .. ")"
+		end
 		local implementation, why = Implementation (name, spec, "ENT.NextBotOverrideComponents." .. name)
 		if not implementation then return nil, why end
 		made [name] = implementation

@@ -481,7 +481,9 @@ function ENT:DebugBehaviorChanged (from, to)
 	if log and from ~= to then
 		log:Event ((from or "(none)") .. " -> " .. to)
 	end
-	if self.DebugTraced and from ~= to then self:DebugStep ("behavior", "changes", (from or "(none)") .. " -> " .. to) end
+	if self.DebugTraced and from ~= to then
+		self:DebugStep ("behavior", "changes", (from or "(none)") .. " -> " .. to)
+	end
 end
 
 --- Whether its root is still its behaviour: false once something reset its intention, which puts

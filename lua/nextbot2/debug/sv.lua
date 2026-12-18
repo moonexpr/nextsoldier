@@ -79,7 +79,8 @@ function Controller:Collect ()
 	local bots = {}
 	for ent, subject in pairs (Subjects.Collect (own, offered, nextbot2.player.InputController)) do
 		if IsValid (ent) then
-			bots [ent] = { key = ent, index = ent:EntIndex (), class = ent:GetClass (), variant = ent:GetClass (), subject = subject }
+			local class = ent:GetClass ()
+			bots [ent] = { key = ent, index = ent:EntIndex (), class = class, variant = class, subject = subject }
 		end
 	end
 	self.bots = bots
