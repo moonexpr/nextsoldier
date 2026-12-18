@@ -11,7 +11,8 @@ entity with networked fields and three actions (`PathIdle`, `PathTravel`, `PathT
 A follower serves one of three masters, and its first action follows from which: a tool's
 follower waits for the tool's clicks and answers queries as the tool's checkboxes say, a
 console's runs the task it is given and reports how it went, and `nb2_probe`'s walks the points
-it is given. Each is removed once it has reported.
+it is given and reports what it found. A console's follower and a probe's are removed once they
+have reported; a tool's is not.
 
 ```lua
 -- send a follower from one point to another, as ns_pathfollower_send does
