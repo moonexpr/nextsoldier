@@ -14,10 +14,10 @@ The rule of thumb: if the reason is *what the actor is*, it goes in the calculat
 reason is *what is happening on the map*, it is an annotation.
 
 This guide builds `npc_route_courier`, an NPC that walks where it is sent, and the commands
-and hooks that steer it. It is a complete addon in the repository, at
-`examples/nextbot2_route_courier/`, which you can copy into `garrysmod/addons/`. Every listing
-on this page is quoted from those files. It needs the NextBot2 binary module
-(`gmsv_nextbot2`), as every `base_nextbot2` entity does, and a map with a nav mesh.
+and hooks that steer it. The addon is complete, at `examples/nextbot2_route_courier/` in the
+repository: copy it into `garrysmod/addons/`. Every listing on this page is quoted from those
+files. It needs the NextBot2 binary module (`gmsv_nextbot2`), as every `base_nextbot2` entity
+does, and a map with a nav mesh.
 
 ## The two side by side
 
@@ -84,7 +84,7 @@ so it goes in the class. The tunable is on the shared table:
 ENT.CROUCH_COST = 200
 ```
 
-and the hook is on the server's:
+The hook is in the server's `init.lua`:
 
 <!-- reference: quote examples/nextbot2_route_courier/lua/entities/npc_route_courier/init.lua -->
 
@@ -103,18 +103,18 @@ price each its own way. The courier has one route and ignores it.
 
 What it costs you:
 
-- **A Lua call for every link priced.** A class that keeps the default hook is priced without
+- A Lua call for every link priced. A class that keeps the default hook is priced without
   calling it. Once you define it, `ENT:GetNativePathSpec` answers `nil` for the class, so its
   paths cannot be priced in the binary. Today `base_nextbot2` prices in Lua by default anyway
   (`ENT.NativePathCost = false`), so the extra is the call itself.
-- **It sees one link at a time.** It cannot say "keep out of this room for a minute" except by
+- It sees one link at a time. It cannot say "keep out of this room for a minute" except by
   checking each area, in every search, for every actor of the class.
-- **It is scaled by annotations.** What it adds is inside the factor, so an `avoid_pass` of 8
-  makes the courier's 200 into 1600 in those areas.
+- Annotations scale it. What it adds is inside the factor, so an `avoid_pass` of 8 makes the
+  courier's 200 into 1600 in those areas.
 
-A **bot player** (`base_nextbot_player`) has no `GetLinkCost`: its path is searched and priced
-by the engine with no Lua per link. To shape a bot player's routes, drop annotations, or give its path a pricer
-another binary registered (`nextsoldier.locomotion.path_walker`).
+A **bot player** (`base_nextbot_player`) has no `GetLinkCost`: the engine searches and prices
+its path with no Lua per link. To shape a bot player's routes, drop annotations, or give its
+path a pricer another binary registered (`nextsoldier.locomotion.path_walker`).
 
 ## The map's annotations: `nav_notes`
 
@@ -135,7 +135,7 @@ How they combine:
 - A closed area stays closed, whatever factors are on it.
 - `factor` must be above 1, and only `avoid_pass` and `prefer_pass` take one.
 
-How big a factor to choose: roughly, an `avoid_pass` makes the actor take a detour when the
+A factor works out roughly like this: an `avoid_pass` makes the actor take a detour when the
 detour is shorter than `factor` times the stretch it avoids. A factor of 8 on a 100-unit
 corridor sends it round by anything under 800 units. Use `no_pass` when no detour is too long.
 
