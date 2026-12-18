@@ -285,6 +285,18 @@ fn yaw_to(from: V3, to: V3) -> f64 {
 }
 
 /// The eye angles toward `p` from the eye at `eye_pos`.
+/// The point its eyes go to, and whether it is its enemy's (its combat aim) rather than a look:
+/// a priority look wins over combat aim while it uses a door, the aim over any other look; none
+/// where it neither looks nor aims, and faces the way it moves.
+pub fn looks_at(sense: &Sense) -> Option<(V3, bool)> {
+    match (sense.look_priority, sense.look, sense.aim) {
+        (true, Some(look), _) => Some((look, false)),
+        (_, _, Some(aim)) => Some((aim, true)),
+        (_, Some(look), None) => Some((look, false)),
+        _ => None,
+    }
+}
+
 fn angles_to(eye_pos: V3, p: V3) -> (f64, f64) {
     let flat = distance_2d(eye_pos, p);
     (
@@ -476,17 +488,15 @@ impl VInputs {
         if use_ahead {
             self.used_at = Some(now);
         }
-        // a priority look wins over combat aim while the bot uses a door
         let (mut to_pitch, mut to_yaw) = (eye.pitch, eye.yaw);
         let mut aiming = None;
-        match (sense.look_priority, sense.look, sense.aim) {
-            (true, Some(look), _) => (to_pitch, to_yaw) = angles_to(sense.eye_pos, look),
-            (_, _, Some(aim)) => {
+        match looks_at(sense) {
+            Some((aim, true)) => {
                 (to_pitch, to_yaw) = angles_to(sense.eye_pos, aim);
                 aiming = Some(aim);
             }
-            (_, Some(look), None) => (to_pitch, to_yaw) = angles_to(sense.eye_pos, look),
-            _ => {
+            Some((look, false)) => (to_pitch, to_yaw) = angles_to(sense.eye_pos, look),
+            None => {
                 if let Some(yaw) = move_yaw {
                     (to_pitch, to_yaw) = (0.0, yaw);
                 }

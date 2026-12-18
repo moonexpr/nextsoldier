@@ -5,6 +5,7 @@
 //! (`engine::nextbot_debug_bind`). A caller asks [`Debugger::is_debugging`] first, at the moment the
 //! stock code does, and writes nothing more when the answer is no.
 
+use crate::nb_body::look::{Aimed, Priority};
 use crate::nb_player::component::{Entity, Vector};
 
 /// `NextBotDebugType`'s bit for `nb_debug LOOK_AT` (`NextBotDebug.h`).
@@ -228,5 +229,157 @@ pub fn tell_sight(
     debug.print(GREEN, &caught_sight(now, &identifier, &classname, index));
     if let Some(eye) = eye() {
         debug.line(eye, at, [255, 255, 0, 255], false, 0.2);
+    }
+}
+
+/// A look's priority as PlayerBody names it in its line: `MANDATORY` it has no name for.
+pub fn priority_name(priority: Priority) -> &'static str {
+    match priority {
+        Priority::Mandatory => "",
+        other => other.name(),
+    }
+}
+
+/// What a head was asked to look at.
+#[derive(Clone, Copy, Debug)]
+pub enum Request<'a> {
+    /// A point.
+    Point(Vector),
+    /// An entity, by its class name, looked at where it stands now.
+    Subject(&'a str, Vector),
+}
+
+/// What PlayerBody::AimHeadTowards writes under `nb_debug LOOK_AT` of a request from `reason`,
+/// at `priority`, held `seconds`, that came to `aimed`: a refusal and why in red; a new look in
+/// orange, its point crossed. A request renewing the look it has writes nothing. The caller has
+/// asked [`Debugger::is_debugging`].
+#[allow(clippy::too_many_arguments)] // the stock line's fields, each its own
+pub fn aim_head(
+    debug: &dyn Debugger,
+    now: f64,
+    me: Entity,
+    request: Request,
+    aimed: Aimed,
+    priority: Priority,
+    seconds: f32,
+    reason: &str,
+) {
+    let identifier = debug.identifier(me);
+    let text = match aimed {
+        Aimed::Renewed => return,
+        Aimed::Unsettled { steady } => {
+            let not = if steady {
+                "settled long enough"
+            } else {
+                "head-steady"
+            };
+            debug.print(
+                RED,
+                &format!("{now:3.2}: {identifier} Look At '{reason}' rejected - previous aim not {not}\n"),
+            );
+            return;
+        }
+        Aimed::Outranked => {
+            debug.print(
+                RED,
+                &format!(
+                    "{now:3.2}: {identifier} Look At '{reason}' rejected - higher priority aim in progress\n"
+                ),
+            );
+            return;
+        }
+        Aimed::Taken => match request {
+            Request::Point(at) => {
+                cross3d(debug, at, 2.0, [255, 255, 100, 255], true, 2.0 * seconds);
+                format!(
+                    "{now:3.2}: {identifier} Look At ( {}, {}, {} ) for {seconds:3.2} s, Pri = {}, Reason = {reason}\n",
+                    g(at.0[0]),
+                    g(at.0[1]),
+                    g(at.0[2]),
+                    priority_name(priority)
+                )
+            }
+            Request::Subject(classname, at) => {
+                cross3d(debug, at, 2.0, [100, 100, 100, 255], true, seconds);
+                format!(
+                    "{now:3.2}: {identifier} Look At subject {classname} for {seconds:3.2} s, Pri = {}, Reason = {reason}\n",
+                    priority_name(priority)
+                )
+            }
+        },
+    };
+    debug.print(ORANGE, &text);
+}
+
+/// What a head shows of itself in a tick under `nb_debug LOOK_AT`, as PlayerBody::Upkeep draws
+/// it; what a head does not know is none.
+#[derive(Clone, Copy, Debug)]
+pub struct Head {
+    /// Where it looks from.
+    pub eye: Vector,
+    /// The way it faces; none where the server does not turn it.
+    pub forward: Option<Vector>,
+    /// How long it has been steady; none while it turns or where that is not known.
+    pub steady_for: Option<f32>,
+    /// The point it aims at, while it aims at one: with none, only its circle is drawn.
+    pub target: Option<Vector>,
+    /// Whether that point is an entity's.
+    pub subject: bool,
+    /// Whether it has faced the point since it took it.
+    pub sighted_in: bool,
+    /// Whether it came to face it this tick, for the first time.
+    pub newly_sighted_in: bool,
+    /// Whether it counts as steady, for its arrow's thickness.
+    pub steady: bool,
+}
+
+/// PlayerBody::Upkeep's drawing of a head for a tick of `interval`, each shape lasting two: its
+/// steady time as a green circle (full at 3 s), its way ahead as a yellow line, an arrow to its
+/// point (red once sighted in, green for an entity, blue always; thinner while steady), and the
+/// orange line the first time it is sighted in. The caller has asked
+/// [`Debugger::is_debugging`].
+pub fn head_upkeep(debug: &dyn Debugger, now: f64, me: Entity, interval: f32, head: &Head) {
+    let seconds = 2.0 * interval;
+    if let Some(steady) = head.steady_for {
+        let share = (steady / 3.0).clamp(0.0, 1.0);
+        let facing = head.forward.unwrap_or(Vector([1.0, 0.0, 0.0]));
+        circle(
+            debug,
+            head.eye,
+            facing,
+            share * 10.0,
+            [0, 255, 0, 255],
+            true,
+            seconds,
+        );
+    }
+    // the rest only while it aims, as PlayerBody draws it once it has not stopped aiming
+    let Some(target) = head.target else {
+        return;
+    };
+    if let Some(forward) = head.forward {
+        let ahead = add(head.eye, scale(forward, 100.0));
+        debug.line(head.eye, ahead, [255, 255, 0, 255], false, seconds);
+    }
+    {
+        let width = if head.steady { 2.0 } else { 3.0 };
+        let red = if head.sighted_in { 255 } else { 0 };
+        let green = if head.subject { 255 } else { 0 };
+        horz_arrow(
+            debug,
+            head.eye,
+            target,
+            width,
+            [red, green, 255, 255],
+            false,
+            seconds,
+        );
+    }
+    if head.newly_sighted_in {
+        let identifier = debug.identifier(me);
+        debug.print(
+            ORANGE,
+            &format!("{now:3.2}: {identifier} Look At SIGHTED IN\n"),
+        );
     }
 }

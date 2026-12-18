@@ -13,6 +13,7 @@
 //! lives, and let go with it. An entity the engine removes is forgotten by every vision at
 //! once (`entity_removed`), so none holds an address past its entity.
 
+use crate::debug::nextbot_debug::Debugger;
 use crate::engine::component_world::Urgency;
 use crate::engine::world::EngineWorld;
 use crate::engine::{binding, entity_at, index_of_entity, push_entity, push_vector, Binding};
@@ -135,6 +136,9 @@ pub(crate) unsafe fn cur_time() -> f64 {
 
 struct LuaBody {
     host: Kept,
+    /// Whose body it is, for `nb_debug`.
+    me: Entity,
+    debug: crate::engine::nextbot_debug_bind::EngineDebugger,
 }
 
 impl LuaBody {
@@ -201,6 +205,17 @@ impl Anatomy for LuaBody {
     fn key_of(&self, entity: Entity) -> u32 {
         // SAFETY: Lua's one thread, while the binding is open
         unsafe { index_of_entity(entity.raw()) }.unwrap_or(0) as u32
+    }
+
+    fn debugger(&self) -> Option<(&dyn Debugger, Entity)> {
+        Some((&self.debug, self.me))
+    }
+
+    fn eyes(&self) -> Option<Vector> {
+        // SAFETY: as `key_of`; the body is its entity's while it lives
+        Some(Vector(unsafe {
+            crate::engine::eye_position(self.me.raw())
+        }))
     }
 }
 
@@ -560,8 +575,13 @@ pub(crate) unsafe extern "C-unwind" fn body(l: L) -> c_int {
         Ok(frame) => frame,
         Err(refused) => raise_where(l, format!("entity {entindex}'s hull: {refused:?}")),
     };
+    let Some(me) = Entity::from_raw(entity) else {
+        raise_where(l, format!("entity {entindex} is gone"))
+    };
     let host = Rc::new(LuaBody {
         host: kept_field(l, 2, c"body"),
+        me,
+        debug: crate::engine::nextbot_debug_bind::debugger(),
     });
     let body = Rc::new(CLuaNextBotBody::new(host.clone(), host, frame));
     taken(

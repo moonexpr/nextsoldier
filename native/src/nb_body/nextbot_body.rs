@@ -8,7 +8,9 @@
 //! arrived and leaves `IsHeadAimingOnTarget`, `IsHeadSteady` and `GetHeadSteadyDuration` to the
 //! engine's own.
 
-use crate::nb_attention::attention::{Attention, Lifetime, Point};
+use crate::debug::nextbot_debug::{self, Debugger, Request, NEXTBOT_LOOK_AT};
+use crate::nb_attention::attention::{Attention, Lifetime, Point, Significance};
+use crate::nb_body::look::Aimed;
 use crate::nb_player::component::{Body, Entity, Vector};
 use std::cell::{Cell, RefCell};
 use std::ffi::CStr;
@@ -75,6 +77,14 @@ pub trait Anatomy {
     fn set_collision_bounds(&self, mins: Vector, maxs: Vector);
     /// The key `entity`'s request to look at it is kept under.
     fn key_of(&self, entity: Entity) -> u32;
+    /// What `nb_debug` writes through, and whose body this is; none where nothing is debugged.
+    fn debugger(&self) -> Option<(&dyn Debugger, Entity)> {
+        None
+    }
+    /// Where its eyes are, asked only for `nb_debug`'s drawing.
+    fn eyes(&self) -> Option<Vector> {
+        None
+    }
 }
 
 /// What a class has its say over in a body.
@@ -209,12 +219,76 @@ impl CLuaNextBotBody {
     /// Asks its head to look at `point`, kept under `key`, at `priority`, for `seconds` more
     /// than none. A lifetime that is not more than none is no request.
     pub fn attend(&self, key: u32, point: Point, priority: i32, seconds: f64) {
-        if let Some(lifetime) = Lifetime::new(seconds) {
-            let now = self.anatomy.now();
-            self.attention
-                .borrow_mut()
-                .track(now, key, point, priority, lifetime);
+        self.attend_for(key, point, priority, seconds, "");
+    }
+
+    /// [`CLuaNextBotBody::attend`] for `reason`, which `nb_debug LOOK_AT` writes as
+    /// PlayerBody::AimHeadTowards does a request it takes (its attention takes every one: a
+    /// lesser one waits its turn), and nothing of one that renews the point it has under `key`.
+    fn attend_for(&self, key: u32, point: Point, priority: i32, seconds: f64, reason: &str) {
+        let Some(lifetime) = Lifetime::new(seconds) else {
+            return;
+        };
+        let now = self.anatomy.now();
+        let was = self.attention.borrow().asked(now, key);
+        self.attention
+            .borrow_mut()
+            .track(now, key, point, priority, lifetime);
+        let Some((debug, me)) = self.anatomy.debugger() else {
+            return;
+        };
+        if !debug.is_debugging(me, NEXTBOT_LOOK_AT) {
+            return;
         }
+        let renewed = was.is_some_and(|was| {
+            let apart = (0..3).map(|i| (was[i] - point[i]).powi(2)).sum::<f64>();
+            apart < 1.0
+        });
+        let at = Vector(point.map(|axis| axis as f32));
+        nextbot_debug::aim_head(
+            debug,
+            now,
+            me,
+            Request::Point(at),
+            if renewed {
+                Aimed::Renewed
+            } else {
+                Aimed::Taken
+            },
+            Significance::of_priority(priority).look_priority(),
+            seconds as f32,
+            reason,
+        );
+    }
+
+    /// What PlayerBody::Upkeep draws of a head under `nb_debug LOOK_AT`, of what this body
+    /// knows of its head: an arrow from its eyes to its focus (green for an entity's). Its head
+    /// is turned by the clients, so it draws no way ahead, no steady circle and no SIGHTED IN.
+    fn debug_head(&self, now: f64, interval: f32) {
+        let Some((debug, me)) = self.anatomy.debugger() else {
+            return;
+        };
+        if !debug.is_debugging(me, NEXTBOT_LOOK_AT) {
+            return;
+        }
+        let (Some(eye), Some((key, point, _))) = (
+            self.anatomy.eyes(),
+            self.attention.borrow_mut().focus_request(now),
+        ) else {
+            return;
+        };
+        let head = nextbot_debug::Head {
+            eye,
+            forward: None,
+            steady_for: None,
+            target: Some(Vector(point.map(|axis| axis as f32))),
+            subject: key != PLACE,
+            sighted_in: false,
+            newly_sighted_in: false,
+            // the engine's own IsHeadSteady, which this body leaves it, is always so
+            steady: true,
+        };
+        nextbot_debug::head_upkeep(debug, now, me, interval, &head);
     }
 
     /// What its head looks at now, by its key and the point; none while it looks at nothing.
@@ -279,7 +353,8 @@ impl CLuaNextBotBody {
     /// moving, its feet keep to its speed. A death sequence plays out alone.
     pub fn tick(&self) {
         let now = self.anatomy.now();
-        if self.ticked.replace(Some(now)) == Some(now) {
+        let last = self.ticked.replace(Some(now));
+        if last == Some(now) {
             return;
         }
         self.style.refresh();
@@ -288,6 +363,8 @@ impl CLuaNextBotBody {
             return;
         }
         self.style.aim(now);
+        // a first tick's shapes last as a tenth of a second's would
+        self.debug_head(now, last.map_or(0.1, |last| (now - last) as f32));
         let (activity, rate) = self.animation(now);
         if self.activity.get() != activity {
             self.play(activity);
@@ -362,10 +439,11 @@ impl Body for CLuaNextBotBody {
         at: Vector,
         priority: i32,
         duration: f32,
-        _reason: Option<&CStr>,
+        reason: Option<&CStr>,
     ) -> Option<()> {
         let point = [at.0[0] as f64, at.0[1] as f64, at.0[2] as f64];
-        self.attend(PLACE, point, priority, duration as f64);
+        let reason = reason.map(CStr::to_string_lossy).unwrap_or_default();
+        self.attend_for(PLACE, point, priority, duration as f64, &reason);
         Some(())
     }
 

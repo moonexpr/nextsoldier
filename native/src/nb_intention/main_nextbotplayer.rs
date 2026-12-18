@@ -4,14 +4,16 @@
 //! `main_nextlegs`) after it on each update; its Upkeep turns the head
 //! (`crate::nb_body`). `player.CreateNextBot2` installs it.
 
+use crate::debug::nextbot_debug::{self, Debugger, NEXTBOT_LOOK_AT};
 use crate::engine::{
     binding, entity_at, eye_angles, eye_position, intention_of, is_alive, new_tree, release_tree,
     teammates, with_soldier, Tree,
 };
 use crate::memory::hook::guard;
 use crate::memory::layout::*;
-use crate::nb_body::look::{Look, View};
+use crate::nb_body::look::{self, Angles, Look, Point, View};
 use crate::nb_locomotion::group as locomotion;
+use crate::nb_player::component::{Entity, Vector};
 use crate::nb_vision::closest as vision;
 use foundation::lua::{api, GLOBALSINDEX, L};
 use std::ffi::c_int;
@@ -167,6 +169,10 @@ unsafe fn upkeep(this: usize) {
     }
     let eye = eye_position(entity);
     let was = eye_angles(entity);
+    // nb_debug LOOK_AT, asked once a tick as PlayerBody::Upkeep asks it
+    let debugger = crate::engine::nextbot_debug_bind::debugger();
+    let me = Entity::from_raw(entity);
+    let debugging = me.is_some_and(|me| debugger.is_debugging(me, NEXTBOT_LOOK_AT));
     // its friends read before its head is held: teammates reads the roster, not the soldiers
     let near = with_soldier(this, |s| {
         s.head.as_mut().and_then(|head| {
@@ -178,6 +184,7 @@ unsafe fn upkeep(this: usize) {
     let friend = near.and_then(|range| vision::closest_known(eye, &teammates(entity), range));
     let turned = with_soldier(this, |s| {
         s.head.as_mut().map(|head| {
+            head.look.debug(debugging);
             head.look.upkeep(
                 head.now,
                 head.interval,
@@ -190,10 +197,59 @@ unsafe fn upkeep(this: usize) {
         })
     })
     .flatten();
+    if let (true, Some(me)) = (debugging, me) {
+        debug_head(this, me, &debugger, eye, was);
+    }
     if let Some(turned) = turned.filter(|turned| *turned != was) {
         let set: unsafe extern "C" fn(usize, *const [f32; 3]) = std::mem::transmute(set_eye_angles);
         set(entity, &[turned.pitch, turned.yaw, 0.0]);
     }
+}
+
+/// What PlayerBody writes of its head under `nb_debug LOOK_AT` in a tick: each request its own
+/// sources made and what became of it, then the head drawn. Its head read first and let go of,
+/// so nothing of the soldiers is held while the engine is asked.
+unsafe fn debug_head(this: usize, me: Entity, debug: &dyn Debugger, eye: Point, was: Angles) {
+    let Some((decisions, head, interval)) = with_soldier(this, |s| {
+        s.head.as_mut().map(|head| {
+            let now = head.now;
+            let decisions: Vec<_> = head
+                .look
+                .take_decisions()
+                .into_iter()
+                .map(|decision| (decision, head.look.source(decision.source).clone()))
+                .collect();
+            let look = &head.look;
+            let shown = nextbot_debug::Head {
+                eye: Vector(eye),
+                forward: Some(Vector(look::forward(was))),
+                steady_for: look.steady_for(now),
+                target: look.target().filter(|_| look.holds(now)).map(Vector),
+                subject: false,
+                sighted_in: look.sighted_in(),
+                newly_sighted_in: look.newly_sighted_in(),
+                steady: look.is_steady(),
+            };
+            (decisions, shown, head.interval)
+        })
+    })
+    .flatten() else {
+        return;
+    };
+    let now = crate::engine::nextbot_bind::cur_time();
+    for (decision, source) in decisions {
+        nextbot_debug::aim_head(
+            debug,
+            now,
+            me,
+            nextbot_debug::Request::Point(Vector(decision.target)),
+            decision.aimed,
+            source.priority,
+            source.seconds(),
+            &source.reason,
+        );
+    }
+    nextbot_debug::head_upkeep(debug, now, me, interval, &head);
 }
 
 /// The engine's own ~Behavior ends and deletes the actions; then what we allocated.

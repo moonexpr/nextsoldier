@@ -734,21 +734,30 @@ unsafe fn with_head_of<R>(
 /// @return boolean taken Whether the head took it.
 unsafe extern "C-unwind" fn body_aim_head(l: L) -> c_int {
     let (actor, _) = body_at(l);
-    let target = match target_at(l, 2) {
-        Target::Entity(subject) => eye_position(subject),
-        Target::Point(at) => at,
+    let (target, subject) = match target_at(l, 2) {
+        Target::Entity(subject) => (eye_position(subject), Some(subject)),
+        Target::Point(at) => (at, None),
     };
     let reason = foundation::lua::string_at(l, 3)
         .map(|text| String::from_utf8_lossy(text).into_owned())
         .unwrap_or_default();
     // Some(None): a head with no such source; raised once nothing is held
     let aimed = with_head_of(l, actor, |head| {
-        head.look
-            .asked(&reason)
-            .map(|source| head.look.aim(head.now, source, target))
+        head.look.asked(&reason).map(|source| {
+            let asked = head.look.source(source);
+            let (priority, seconds) = (asked.priority, asked.seconds());
+            (
+                head.look.aim_why(head.now, source, target),
+                priority,
+                seconds,
+            )
+        })
     });
     let taken = match aimed {
-        Some(Some(taken)) => taken,
+        Some(Some((aimed, priority, seconds))) => {
+            debug_aim(actor, subject, target, aimed, priority, seconds, &reason);
+            aimed.taken()
+        }
         Some(None) => raise_where(l, format!("its head has no Asked source {reason:?}")),
         None => raise_where(
             l,
@@ -760,6 +769,37 @@ unsafe extern "C-unwind" fn body_aim_head(l: L) -> c_int {
     };
     l.pushboolean(taken as c_int);
     1
+}
+
+/// What PlayerBody::AimHeadTowards writes of the request under `nb_debug LOOK_AT`, once the
+/// head is let go of: of `subject` where it was an entity's, else of the point.
+unsafe fn debug_aim(
+    actor: Actor,
+    subject: Option<usize>,
+    target: [f32; 3],
+    aimed: crate::nb_body::look::Aimed,
+    priority: crate::nb_body::look::Priority,
+    seconds: f32,
+    reason: &str,
+) {
+    use crate::debug::nextbot_debug::{self, Debugger, Request, NEXTBOT_LOOK_AT};
+    use crate::nb_player::component::{Entity, Vector};
+    let debug = crate::engine::nextbot_debug_bind::debugger();
+    let Some(me) = Entity::from_raw(actor.entity) else {
+        return;
+    };
+    if !debug.is_debugging(me, NEXTBOT_LOOK_AT) {
+        return;
+    }
+    let classname = subject
+        .and_then(Entity::from_raw)
+        .map(|subject| debug.classname(subject));
+    let request = match &classname {
+        Some(classname) => Request::Subject(classname, Vector(target)),
+        None => Request::Point(Vector(target)),
+    };
+    let now = crate::engine::nextbot_bind::cur_time();
+    nextbot_debug::aim_head(&debug, now, me, request, aimed, priority, seconds, reason);
 }
 
 /// body:IsHeadSteady()

@@ -1,7 +1,8 @@
 //! Where a soldier's head looks: IBody::AimHeadTowards as PlayerBody decides it, native,
 //! since it runs every tick. Requests come from sources named once in a config, each
-//! with its priority, how long a request holds and the reason it logs. The engine's
-//! LOOK_AT debug output is the log, written only while someone watches.
+//! with its priority, how long a request holds and the reason it logs. nb2_debug's LOOK_AT
+//! layer is the log, written only while someone watches; `nb_debug LOOK_AT`'s output is the
+//! binding's, from what a request came to ([`Aimed`]) and what the head shows of itself.
 
 use std::collections::VecDeque;
 
@@ -56,6 +57,13 @@ pub struct Source {
     pub kind: Kind,
 }
 
+impl Source {
+    /// How long a request of it holds: its seconds, at least [`MIN_SECONDS`].
+    pub fn seconds(&self) -> f32 {
+        self.seconds.max(MIN_SECONDS)
+    }
+}
+
 /// What a head sees this tick. `friend`: the one found, when friend_range asked.
 #[derive(Clone, Copy, Debug)]
 pub struct View {
@@ -86,6 +94,36 @@ pub struct Angles {
     pub yaw: f32,
 }
 
+/// What became of a request to look, as PlayerBody::AimHeadTowards ends one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Aimed {
+    /// A new point to look at.
+    Taken,
+    /// The point it already looks at: its time and priority renewed.
+    Renewed,
+    /// Refused: the same priority, and the head not settled long enough (`steady`) or not
+    /// steady at all.
+    Unsettled { steady: bool },
+    /// Refused: a higher priority's request has not run out.
+    Outranked,
+}
+
+impl Aimed {
+    /// Whether the head took it.
+    pub fn taken(self) -> bool {
+        matches!(self, Aimed::Taken | Aimed::Renewed)
+    }
+}
+
+/// A request its own sources made in an upkeep, and what became of it: kept only while it is
+/// debugged ([`Look::debug`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Decision {
+    pub source: usize,
+    pub target: Point,
+    pub aimed: Aimed,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Entry {
     pub time: f32,
@@ -101,6 +139,8 @@ const MIN_SECONDS: f32 = 0.1;
 const MOVED: f32 = 0.5;
 /// How far ahead the point stands that it faces.
 const FACING_REACH: f32 = 500.0;
+/// PlayerBody's `onTargetTolerance`: facing within this cosine of its point, it is sighted in.
+const ON_TARGET: f32 = 0.98;
 
 /// An angle in (-180, 180].
 fn normal(angle: f32) -> f32 {
@@ -114,6 +154,16 @@ fn normal(angle: f32) -> f32 {
 
 fn distance(a: Point, b: Point) -> f32 {
     ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
+}
+
+/// The unit vector `angles` face.
+pub fn forward(angles: Angles) -> Point {
+    let (pitch, yaw) = (angles.pitch.to_radians(), angles.yaw.to_radians());
+    [
+        pitch.cos() * yaw.cos(),
+        pitch.cos() * yaw.sin(),
+        -pitch.sin(),
+    ]
 }
 
 fn angles_to(eye: Point, target: Point) -> Angles {
@@ -135,6 +185,13 @@ pub struct Look {
     last_eye: Option<Point>,
     watched: bool,
     log: VecDeque<Entry>,
+    /// PlayerBody's `m_hasBeenSightedIn`: it has faced its point since it took it.
+    sighted_in: bool,
+    /// It came to face its point in the last turn, for the first time.
+    newly_sighted_in: bool,
+    /// Whether its upkeeps keep their requests' decisions (`nb_debug LOOK_AT`).
+    debugging: bool,
+    decisions: Vec<Decision>,
 }
 
 impl Look {
@@ -150,6 +207,10 @@ impl Look {
             last_eye: None,
             watched: false,
             log: VecDeque::new(),
+            sighted_in: false,
+            newly_sighted_in: false,
+            debugging: false,
+            decisions: Vec::new(),
         }
     }
 
@@ -169,16 +230,23 @@ impl Look {
     /// taken: a lower priority waits out the current one, and the same priority waits
     /// for the head to have settled.
     pub fn aim(&mut self, now: f32, source: usize, target: Point) -> bool {
+        self.aim_why(now, source, target).taken()
+    }
+
+    /// [`Look::aim`], and why.
+    pub fn aim_why(&mut self, now: f32, source: usize, target: Point) -> Aimed {
         let (priority, seconds) = {
             let asked = &self.sources[source];
-            (asked.priority, asked.seconds.max(MIN_SECONDS))
+            (asked.priority, asked.seconds())
         };
         if self.target.is_some() {
             if priority == self.priority && !self.settled(now) {
-                return false;
+                return Aimed::Unsettled {
+                    steady: self.is_steady(),
+                };
             }
             if priority < self.priority && now < self.expires {
-                return false;
+                return Aimed::Outranked;
             }
         }
         self.expires = now + seconds;
@@ -187,10 +255,11 @@ impl Look {
             .target
             .is_some_and(|held| distance(held, target) < SAME_TARGET)
         {
-            return true;
+            return Aimed::Renewed;
         }
         self.target = Some(target);
         self.steady_since = None;
+        self.sighted_in = false;
         if self.watched {
             if self.log.len() == LOG_SIZE {
                 self.log.pop_front();
@@ -201,7 +270,19 @@ impl Look {
                 target,
             });
         }
-        true
+        Aimed::Taken
+    }
+
+    /// A request by one of its own sources in an upkeep, kept while it is debugged.
+    fn aim_own(&mut self, now: f32, source: usize, target: Point) {
+        let aimed = self.aim_why(now, source, target);
+        if self.debugging {
+            self.decisions.push(Decision {
+                source,
+                target,
+                aimed,
+            });
+        }
     }
 
     /// Where the head turns this tick, from eye at head toward the point it looks at.
@@ -210,6 +291,12 @@ impl Look {
             return head;
         };
         let goal = angles_to(eye, target);
+        // facing its point as the turn begins, it is sighted in: PlayerBody's dot of its view
+        // and the way to the point
+        let (facing, way) = (forward(head), forward(goal));
+        let on = facing.iter().zip(way).map(|(a, b)| a * b).sum::<f32>() > ON_TARGET;
+        self.newly_sighted_in = on && !self.sighted_in;
+        self.sighted_in |= on;
         let (pitch, yaw) = (goal.pitch - head.pitch, normal(goal.yaw - head.yaw));
         let largest = pitch.abs().max(yaw.abs());
         let step = self.tuning.turn_rate * interval;
@@ -254,7 +341,7 @@ impl Look {
                     self.next_friend = now + every;
                 }
                 if let Some(friend) = view.friend {
-                    self.aim(now, source, friend);
+                    self.aim_own(now, source, friend);
                 }
             }
         }
@@ -269,7 +356,7 @@ impl Look {
                     view.eye[1] + dy * ahead,
                     view.eye[2],
                 ];
-                self.aim(now, source, point);
+                self.aim_own(now, source, point);
             }
         }
         self.last_eye = Some(view.eye);
@@ -278,6 +365,49 @@ impl Look {
 
     pub fn target(&self) -> Option<Point> {
         self.target
+    }
+
+    /// The source at `source`, its place in the config.
+    pub fn source(&self, source: usize) -> &Source {
+        &self.sources[source]
+    }
+
+    /// PlayerBody::GetHeadSteadyDuration: how long it has been steady at `now`; none while it
+    /// turns.
+    pub fn steady_for(&self, now: f32) -> Option<f32> {
+        match (self.target, self.steady_since) {
+            (None, _) => Some(0.0),
+            (Some(_), since) => since.map(|since| now - since),
+        }
+    }
+
+    /// Whether it has faced its point since it took it.
+    pub fn sighted_in(&self) -> bool {
+        self.sighted_in
+    }
+
+    /// Whether its last turn sighted it in for the first time on its point.
+    pub fn newly_sighted_in(&self) -> bool {
+        self.newly_sighted_in
+    }
+
+    /// Whether it still aims at its point at `now`: PlayerBody's head stops once sighted in on
+    /// a request that has run out.
+    pub fn holds(&self, now: f32) -> bool {
+        self.target.is_some() && !(self.sighted_in && now >= self.expires)
+    }
+
+    /// Keeps its own sources' decisions from the next upkeep on while `debugging`, else none.
+    pub fn debug(&mut self, debugging: bool) {
+        self.debugging = debugging;
+        if !debugging {
+            self.decisions.clear();
+        }
+    }
+
+    /// Its own sources' decisions since this was last asked, in order.
+    pub fn take_decisions(&mut self) -> Vec<Decision> {
+        std::mem::take(&mut self.decisions)
     }
 
     /// The source a caller asks through by its reason: an `Asked` one, since the others

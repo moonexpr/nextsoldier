@@ -156,6 +156,14 @@ impl Attention {
         );
     }
 
+    /// The point `key` asks the head to look at, while its request lives at `now`.
+    pub fn asked(&self, now: f64, key: u32) -> Option<Point> {
+        self.requests
+            .iter()
+            .find(|request| request.key == key && now < request.until)
+            .map(|request| request.point)
+    }
+
     /// Lets go of what `key` is, at once.
     pub fn disregard(&mut self, key: u32) {
         self.forget(key);

@@ -735,6 +735,50 @@ fn v3(p: [f32; 3]) -> V3 {
 /// A tick of a soldier whose VInputs are dispatched: the engine's follower run on the path it
 /// follows, if it follows one, then its command, made and pressed. The soldier at `intention` must
 /// be alive; one whose VInputs are not dispatched is left as it is.
+/// What PlayerBody::Upkeep draws of a head under `nb_debug LOOK_AT`, for the head its VInputs
+/// turn: its way ahead, an arrow to the point its eyes go to (red once facing it, green for its
+/// enemy's, thinner while its eyes stay where they were). Its mouse takes no requests and keeps
+/// no steady time, so it writes no request's line, no circle and no SIGHTED IN.
+unsafe fn debug_head(
+    entity: usize,
+    interval: f64,
+    sense: &crate::nb_player::vinputs::Sense,
+    was: crate::nb_body::look::Angles,
+    turned: [f32; 3],
+) {
+    use crate::debug::nextbot_debug::{self, Debugger, NEXTBOT_LOOK_AT};
+    use crate::nb_body::look;
+    use crate::nb_player::component::Entity;
+    let debug = crate::engine::nextbot_debug_bind::debugger();
+    let Some(me) = Entity::from_raw(entity) else {
+        return;
+    };
+    if !debug.is_debugging(me, NEXTBOT_LOOK_AT) {
+        return;
+    }
+    let to = |point: [f64; 3]| Vector(point.map(|axis| axis as f32));
+    let eye = to(sense.eye_pos);
+    let ahead = look::forward(was);
+    let target = crate::nb_player::vinputs::looks_at(sense);
+    let sighted_in = target.is_some_and(|(point, _)| {
+        let way: Vec<f32> = (0..3).map(|i| point[i] as f32 - eye.0[i]).collect();
+        let length = way.iter().map(|axis| axis * axis).sum::<f32>().sqrt();
+        length > 0.0 && (0..3).map(|i| ahead[i] * way[i] / length).sum::<f32>() > 0.98
+    });
+    let head = nextbot_debug::Head {
+        eye,
+        forward: Some(Vector(ahead)),
+        steady_for: None,
+        target: target.map(|(point, _)| to(point)),
+        subject: target.is_some_and(|(_, enemy)| enemy),
+        sighted_in,
+        newly_sighted_in: false,
+        steady: turned[0] == was.pitch && turned[1] == was.yaw,
+    };
+    let now = crate::engine::nextbot_bind::cur_time();
+    nextbot_debug::head_upkeep(&debug, now, me, interval as f32, &head);
+}
+
 pub(crate) unsafe fn upkeep(intention: usize, entity: usize) {
     let stands = on_ground(entity);
     let held = on_ladder(entity);
@@ -872,6 +916,7 @@ pub(crate) unsafe fn upkeep(intention: usize, entity: usize) {
     // what its PhysicsSimulate asks its body, which presses IN_DUCK for a crouch
     dispatching.posture.set_crouched(keys.crouch);
     let turned = [cmd.pitch as f32, cmd.yaw as f32, 0.0];
+    debug_head(entity, dispatching.interval, &sense, was, turned);
     if turned[0] != was.pitch || turned[1] != was.yaw {
         let set: unsafe extern "C" fn(usize, *const [f32; 3]) =
             std::mem::transmute(b.set_eye_angles);
