@@ -101,8 +101,9 @@ end
 
 --- The layers after an `nb2_debug` command. No token turns every layer off; `ALL` (or `*`) turns
 --- every one on and `OFF` every one off; `HELP`, the whole word, asks for the help and toggles
---- nothing; any other token toggles the first layer in `LAYERS`' order whose name begins with it, in
---- any case, so `N` toggles `NAV` and never `NOTES`.
+--- nothing; any other token, but the empty one, toggles the first layer in `LAYERS`' order whose
+--- name begins with it, in any case, so `N` toggles `NAV` and never `NOTES`. The empty token names no
+--- layer.
 ---@param current table The layers on now, layer -> true, which is left alone.
 ---@param tokens table The command's arguments, a list of strings.
 ---@return table layers The new set, layer -> true.
