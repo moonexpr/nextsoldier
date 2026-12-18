@@ -7,9 +7,9 @@ bot player's **input controller**.
 Use a bot player when the actor should be a player to the rest of the game: scored, killed
 and respawned as players are. For an NPC, use [an entity on base_nextbot2](first-nextbot.md).
 
-## The quickest bot player: nextbot_walker
+## The quickest bot player: player_walker
 
-NextBot2 ships one ready class, [`nextbot_walker`](../nextbot2/nextbot-walker.md), a bot player
+NextBot2 ships one ready class, [`player_walker`](../nextbot2/player-walker.md), a bot player
 that walks where it is sent. From the server console, or as a superadmin:
 
 ```

@@ -251,7 +251,7 @@ writes only the mouse counts the VInputs made, and only for a class that sets `B
 
 Everything in the previous section is dormant until the dispatch ends: a `SetVInputCmd` waits,
 `OnVInputCmd` is not called, held `+` keys are not applied, and `FaceTowards` waits. The base class
-says so in each of those methods' comments. `nextbot_walker` goes further: while it walks, it does
+says so in each of those methods' comments. `player_walker` goes further: while it walks, it does
 not even call the base's composer, so no Lua runs in its tick.
 
 Why two paths:
@@ -437,4 +437,4 @@ nothing to it.
   [components](../nextbot2/player.md#components).
 - The value and the `+`/`-` commands: [`VInputCmd`](../nextbot2/vinputcmd.md).
 - The binary's side: [`nextbot2.engine`, bot players](../nextbot2/engine.md#bot-players).
-- A class that dispatches and composes nothing: [`nextbot_walker`](../nextbot2/nextbot-walker.md).
+- A class that dispatches and composes nothing: [`player_walker`](../nextbot2/player-walker.md).

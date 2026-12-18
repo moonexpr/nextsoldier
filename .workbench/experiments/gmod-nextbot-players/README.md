@@ -18,7 +18,7 @@ names the checkout built and run, default this one: while the tree is being edit
 `git worktree add --detach DIR COMMIT`. What the smoke said goes to `results/<time>.txt`.
 
 Three seconds after the map is up the smoke makes `ns_gmod_nextbot` (`player.CreateNextBot`),
-`ns_nextbot2` (`player.CreateNextBot2`, a `nextbot_walker`) and an engine bot (`bot`; and
+`ns_nextbot2` (`player.CreateNextBot2`, a `player_walker`) and an engine bot (`bot`; and
 `player.CreateBot` where GMod has it). Two seconds later it asks each: `IsBot`, `IsPlayer`,
 `IsNextBot`, `GetClass`, `IsFlagSet (FL_FAKECLIENT)`, its ids, every Entity or Player method with
 `Bot` in its name that only reads, five internal variables, the keys its save table has that the
@@ -32,7 +32,7 @@ purpose) and asks again.
 
 The addon was at `d8bb2e5`, run from a clean worktree, as the working tree was being edited (a
 run of the edited tree, `results/20261217-231121-edited-tree.txt`, could not make a
-`nextbot_walker`). Three runs of the final smoke (`results/20261217-231419.txt`, `-231501`,
+`player_walker`). Three runs of the final smoke (`results/20261217-231419.txt`, `-231501`,
 `-231543`, runs 1 to 3) are the same line for line, but for function addresses; no Lua error and no panic
 (`engine.DrainPanicPool` empty).
 
@@ -62,7 +62,7 @@ GMod has **no `player.CreateBot`** (nil on this build): the `bot` command is the
 | `engine.Stack (ply)` | error: **entity N is not a CLuaNextBot or a NextSoldier** | error: **player N was not made with player.CreateNextBot2** | its frames (1) |
 | `engine.GroupStack (ply)` | {} | {} | {} |
 | `engine.VInputsReport (ply)`, `engine.PathOutcome (ply)` | error: **entity N is not a NextBot player** | error: **player N was not made with player.CreateNextBot2** | nil (no VInputs dispatched, no path) |
-| `nextbot2.player.Of (ply)` | nil | nil | nextbot_walker |
+| `nextbot2.player.Of (ply)` | nil | nil | player_walker |
 | `FindPlayerKind (ply)` | engine_bot | gmod_nextbot | nextbot2 |
 | after GMod's bot is kicked | engine_bot | error: NULL entity | nextbot2 |
 | `player.GetNextBots (false)` (run 4) | not listed | not listed | listed |

@@ -1,4 +1,4 @@
--- What the engine's PathFollower does with a bot player (nextbot_walker, made by the binary's
+-- What the engine's PathFollower does with a bot player (player_walker, made by the binary's
 -- CreateBotPlayer) on a path segment that climbs a ladder, hops up a ledge, vaults an obstacle or
 -- crosses a laid sprint jump: experiments/bot-player-scripted-moves. Installed by that
 -- experiment's run.sh through run_srcds_smoke_linux.sh, NextBot2, foundation and NavGen+ linked

@@ -67,7 +67,7 @@ for _, bot in ipairs (player.GetNextBots ()) do bot:Kill () end
 <!-- reference: entry nextbot2.player.Create -->
 
 ```lua
-local bot, why = nextbot2.player.Create ("nextbot_walker", "Alice")
+local bot, why = nextbot2.player.Create ("player_walker", "Alice")
 if not bot then print ("no bot: " .. why) end
 ```
 
@@ -87,7 +87,7 @@ if why then print ("this server runs no bot players: " .. why) end
 ```lua
 if nextbot2.player.Refused () then return end
 local ply = nextbot2.engine.CreateBotPlayer ("Bob")
-if IsValid (ply) then nextbot2.player.Attach (ply, "nextbot_walker") end
+if IsValid (ply) then nextbot2.player.Attach (ply, "player_walker") end
 ```
 
 ### `nextbot2.player.InputController (ply)`
@@ -104,7 +104,7 @@ if controller and controller:IsAlive (me) then controller:RunCommand (me, "+duck
 <!-- reference: entry nextbot2.player.Of -->
 
 ```lua
-if nextbot2.player.Of (ply) == "nextbot_walker" then print (ply:Nick () .. " is a walker") end
+if nextbot2.player.Of (ply) == "player_walker" then print (ply:Nick () .. " is a walker") end
 ```
 
 ### `nextbot2.player.Driven ()`

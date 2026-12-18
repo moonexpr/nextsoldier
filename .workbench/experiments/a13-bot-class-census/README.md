@@ -2,7 +2,7 @@
 
 **Question:** Which names does WetSands' `ws_bot_soldier` folder define, and how many callers does
 each have across sandcastle, this addon, wartactics and jaycemod's tests, before A-13 lifts its
-generic half into `lua/nextbots/nextsoldier_bot/`?
+generic half into `lua/nextbots/player_nextsoldier/`?
 
 Run: `python3 census.py > results/census.txt` (reads the checkouts under `/home/user`).
 

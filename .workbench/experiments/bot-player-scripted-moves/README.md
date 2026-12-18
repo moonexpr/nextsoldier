@@ -1,6 +1,6 @@
 # bot-player-scripted-moves
 
-**Question:** What does the engine's PathFollower do with a bot player (nextbot_walker, the binary's
+**Question:** What does the engine's PathFollower do with a bot player (player_walker, the binary's
 CreateBotPlayer) on a path segment that climbs a ladder, hops up a ledge, vaults an obstacle, or
 crosses a laid sprint jump?
 
@@ -28,7 +28,7 @@ Two probes beside it answer one question each. `run_srcds_smoke_linux.sh` takes 
 - `empty_spec_probe_smoke.lua`: whether `engine.ComputePath` with an empty spec crashes the
   server.
 
-The smoke makes one `nextbot_walker` with `player.CreateNextBot2` and walks it through each case.
+The smoke makes one `player_walker` with `player.CreateNextBot2` and walks it through each case.
 For each case it gives the bot a new life (`Spawn`), puts it at the start, waits a second,
 dispatches its VInputs with `audit` (so `engine.VInputsReport` counts every slot of its locomotion)
 and sends it with the walker's own `WalkTo`. It records the segments the engine laid, the bot's
@@ -127,7 +127,7 @@ the probe was built to see, and it shows the probe can report a walk that does n
    `base_nextbot_player`'s `StartCommand` presses jump while `engine.LettingGoOfLadder` says so. In
    `results/20261218-044721.txt` the bot let go of on the ladder came off it and stood at its foot
    (z -96) by the next case, which started in `MOVETYPE_WALK` and arrived in 0.82 s.
-2. **`nextbot_walker`'s `WalkStatus` says `reached` at a ladder's foot.** `FollowStatus` judges by
+2. **`player_walker`'s `WalkStatus` says `reached` at a ladder's foot.** `FollowStatus` judges by
    where the bot stands, within `FOLLOW_ARRIVE_RANGE` (64) across and `FOLLOW_ARRIVE_HEIGHT` (80)
    in height. The ladder's top is 79 above its foot, so a path the follower let go of as
    `failed`, 80 units below its goal, is reported as reached. `engine.PathOutcome` was right.
@@ -153,7 +153,7 @@ the probe was built to see, and it shows the probe can report a walk that does n
    (`navmesh.GetNearestNavArea` within `NEAREST_AREA_REACH`, 500) and puts the last known area
    back after (`nb_locomotion::path_start`). The field is found through `NextBot:GetLastKnownArea`
    in each binary (`memory::last_area`). `pool_start`'s first point is 0 units from the bot.
-5. **`nextbot_walker`'s path is out of reach.** `GetPaths` (the core contract's) lists
+5. **`player_walker`'s path is out of reach.** `GetPaths` (the core contract's) lists
    `state.moving.path`. The walker's engine-followed path is `state.follow.path`, so the probe
    reads that private field to record the segments.
    **Fixed:** the walker's `GetPaths` lists its followed path as its locomotion's. The live run
@@ -171,7 +171,7 @@ NavGen+'s sprint jumps, with no Lua in the tick. The build owes:
   the ladder when its walk ends (bug 1);
 - the ladder down search (no path from a ladder's top area);
 - a stuck limit on a followed path (bug 3);
-- `nextbot_walker`'s arrival judged by `engine.PathOutcome` (bug 2), and its path on `GetPaths`
+- `player_walker`'s arrival judged by `engine.PathOutcome` (bug 2), and its path on `GetPaths`
   (bug 5).
 
 **Not answered:** one map and one ladder; win64 not run; a sprint jump the bot's run cannot

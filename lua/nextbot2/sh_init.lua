@@ -166,11 +166,11 @@ if SERVER then
 	--- call `nextbot2.player.Create`, the actor's name first and its class optional. It answers as
 	--- `Create` does, and is refused with an error where `Create` is.
 	---@param botName string The player's name in the game.
-	---@param class? string A registered class, `"nextbot_walker"` where none is given.
+	---@param class? string A registered class, `"player_walker"` where none is given.
 	---@return Player|nil bot The player, or nil where none was made.
 	---@return string|nil why Why none was made, as `nextbot2.player.Create` gives it.
 	function player.CreateNextBot2 (botName, class)
-		return nextbot2.player.Create (class or "nextbot_walker", botName)
+		return nextbot2.player.Create (class or "player_walker", botName)
 	end
 
 	--- The bot players NextBot2 drives, as a new list, beside GMod's own `player.GetBots`: every entry
@@ -188,7 +188,7 @@ end
 -- The bot player classes, in the nextbots/ folders as entities are in entities/ (an addon's
 -- lua/nextbots/, the gamemode's and its bases' <folder>/entities/nextbots/), loaded once the
 -- gamemode is up, which says which folders are its own: base_nextbot_player, the root of them all,
--- and nextbot_walker, the bot player any gamemode can put in the game (nb2_walker_*), among them.
+-- and player_walker, the bot player any gamemode can put in the game (nb2_walker_*), among them.
 -- A folder scan, as GMod's own of entities/, where NextBot2's own files are each a line above.
 -- The server's alone: clients simulate no input controller, so none is read or sent there.
 if not CLIENT then
@@ -198,7 +198,7 @@ if not CLIENT then
 				Find = function (dir) return file.Find (dir .. "*", "LUA") end,
 				Include = include
 			}, gmod.GetGamemode ())
-		nextbot2.player.Get ("nextbot_walker").InstallCommands (
+		nextbot2.player.Get ("player_walker").InstallCommands (
 			concommand.Add,
 			function (ply) return not IsValid (ply) or ply:IsSuperAdmin () end,
 			function (ply, text)

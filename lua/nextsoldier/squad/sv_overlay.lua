@@ -2,7 +2,7 @@
 -- nextbot2.debug.model, and while some player shows it, sends those players the squads its
 -- soldiers make up (nextsoldier.squad.overlay's Squads) every SEND_INTERVAL. A soldier is an actor
 -- NextBot2 runs whose legs take orders: a bot player whose input controller answers Enlistment (as
--- nextsoldier_bot's does), its entry's soldier its legs' port; or an NPC, its port its enlistment's
+-- player_nextsoldier's does), its entry's soldier its legs' port; or an NPC, its port its enlistment's
 -- soldier where it answers Enlistment, else itself where it answers LegsOrder.
 local Debug = nextbot2.debug.model
 local Overlay = nextsoldier.squad.overlay

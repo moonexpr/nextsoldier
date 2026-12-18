@@ -119,8 +119,8 @@ nav:
       - npc_pathfollower: nextbot2/npc-pathfollower.md
   - Bot player classes:
       - base_nextbot_player: nextbot2/base-nextbot-player.md
-      - nextbot_walker: nextbot2/nextbot-walker.md
-      - nextsoldier_bot: nextsoldier/nextsoldier-bot.md
+      - player_walker: nextbot2/player-walker.md
+      - player_nextsoldier: nextsoldier/player-nextsoldier.md
   - Console and status:
       - Console commands and convars: nextbot2/console.md
       - Status of these pages: status.md

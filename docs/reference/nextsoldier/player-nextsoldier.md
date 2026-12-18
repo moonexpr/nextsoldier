@@ -1,12 +1,12 @@
-# nextsoldier_bot
+# player_nextsoldier
 
-**Realm:** server · **Source:** `lua/nextbots/nextsoldier_bot/init.lua`
+**Realm:** server · **Source:** `lua/nextbots/player_nextsoldier/init.lua`
 
 NextSoldier's soldier as a bot player: a bot player class deriving from
 [`base_nextbot_player`](../nextbot2/base-nextbot-player.md), as
 [`base_nextsoldier`](base-nextsoldier.md) is the soldier as an NPC. It reads foundation,
 NextBot2 and NextSoldier alone, so any gamemode can field it, and a mode's own soldier bot player
-derives from it (`BOT.Base = "nextsoldier_bot"`): WetSands' `ws_bot_soldier`, the AI war's bot player,
+derives from it (`BOT.Base = "player_nextsoldier"`): WetSands' `ws_bot_soldier`, the AI war's bot player,
 is one.
 
 Its folder is `init.lua` and four parts it includes by hand, each returning an `Extend (Port)`
@@ -20,7 +20,7 @@ that defines its methods on a port class:
 | `sv_threats.lua` | How much of a threat its contact is to it and its teammates (`ThreatTier`, `nextsoldier.behavior.danger`) |
 
 A derived class's parts include the same files by their LUA path
-(`include ("nextbots/nextsoldier_bot/sv_port.lua").Extend (MyPort)`) and then define what is
+(`include ("nextbots/player_nextsoldier/sv_port.lua").Extend (MyPort)`) and then define what is
 the mode's, so a reload of the derived class reaches a live bot player's port.
 
 It opts into a vision (`BOT.Vision`), and its port judges threats on it. What it does as a
@@ -31,7 +31,7 @@ calendar): the port's `Steer (now)`, which lays its kept move toward where its b
 its vision's `Look ()`; and `BOT:TellSight (me, vision:Events ())`, which tells its orders what
 the vision saw. A mode that makes none leaves the vision unread and the bot player standing. Two live
 checks are owed (the API plan's C5, [`docs/api-authoring-plan.md`](https://github.com/moonexpr/nextsoldier/blob/indev/docs/api-authoring-plan.md)): a full 8v8 match of these bot players, and a
-plain `nextsoldier_bot` walking on the kept move under a mode that makes these calls.
+plain `player_nextsoldier` walking on the kept move under a mode that makes these calls.
 
 The contract of each method and field (its description, parameters and returns) is written in the
 source beside the code, and the site fills it in below. On GitHub, where nothing is filled in, the
@@ -43,7 +43,7 @@ then makes the three calls:
 ```lua
 local Player = nextbot2.player
 
-local bot = Player.Create ("nextsoldier_bot", "Rifleman")
+local bot = Player.Create ("player_nextsoldier", "Rifleman")
 local class = Player.InputController (bot)
 local soldier = class:CreateSoldierPort (bot, bot:Team ())
 -- intention: the tree the mode inserted for this life
@@ -55,7 +55,7 @@ soldier.vision:Look ()
 class:TellSight (bot, soldier.vision:Events ())
 ```
 
-<!-- reference: methods BOT lua/nextbots/nextsoldier_bot -->
+<!-- reference: methods BOT lua/nextbots/player_nextsoldier -->
 
 ## Its class
 
