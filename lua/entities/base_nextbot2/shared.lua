@@ -83,10 +83,6 @@ ENT.BodyDefaults = {
 	Model = "models/player/kleiner.mdl",
 }
 
--- Its battery (nextbot2.behavior.battery: its fatigue, and the budget of its costly work):
--- its capacity, recharge a second, the charge it is spent at and the one it recovers at; what
--- its actions cost (a sprint a second above its walk, a look at the shortest interval, a path
--- computed, a climb) and what clever play gives back (a manoeuvre made unseen, an ambush).
 --- Its profile's battery (nextbot2.behavior.battery): `Capacity` 100, `Recharge` 8 a second, `Empty`
 --- 5, the charge it is spent at, and `Recovered` 50, the one it recovers at; what its actions cost,
 --- `SprintCost` 10, `ScanCost` 1 with `ScanCurve` 1, `RepathCost` 3, `ClimbCost` 8 and `SprintJumpCost`

@@ -115,10 +115,6 @@ local function Looked(bot, quickness)
 	bot:SpendBattery("ScanCost", quickness ^ curve)
 end
 
--- A class's own vision, each key in place of the native vision's where set (nextbot2.vision's
--- Vision): reaction and memory (seconds), range and noticeNear (units), fieldOfView
--- (degrees). A class that notices nothing out of sight sets noticeNear = 0. A key the vision
--- does not know, or a value out of range, refuses the bot at its spawn, naming it.
 --- A class's own vision, each key replacing the vision's default where set: `reaction` and `memory`
 --- in seconds, `range` and `noticeNear` in units, and `fieldOfView` in degrees. A class that notices
 --- nothing out of sight sets `noticeNear` to 0. An unknown key, or a value out of range, refuses the
