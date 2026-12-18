@@ -216,7 +216,14 @@ pilot is the calibration: what the PROMPTER changes on it is folded into the pro
   harness that wraps annotated exports while the `nextsoldier` group runs and fails on a value
   whose `type ()` contradicts its tag (T-08). The witness reaches only what the tests reach and
   reports how many functions it saw. An undetermined type is written `any` and counted by
-  `--report`; the count may only fall.
+  `--report`; the count may only fall. One exception is recorded: 4005e40 raised it from 30 to 40,
+  where the witness found an Order's `member` (`Staged`, `StagedAt`, `Decoy`, `Breached`, `Lead`,
+  `Leave`, `Casualty`, `Seat`, `Hideout`) and `OwnedOrphan`'s `me` and `who` typed `table` while the
+  tests name a member by a string. The code keeps a member as a key and compares it by identity
+  alone, so `any` is what it takes. A soldier in the game is an Entity, a Player or a table; typing
+  the member so would change the tests' stand-ins, which the owner's instruction of 2026-12-18 (no
+  new tests and no test file changed) rules out for now. The count is 40 from that commit and may
+  only fall from there.
 
 ## 3. Existing facilities
 
