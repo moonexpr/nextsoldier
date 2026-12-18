@@ -62,7 +62,8 @@ end
 local function Cone (s) return 2 * deg (atan (s)) end
 
 --- The stats of the guns soldiers carry, by weapon class: HL2's AR2, SMG, shotgun, pistol, .357 and
---- crossbow. A gun of no class in it is never fired by a soldier's body.
+--- crossbow. A soldier's body fires a gun whose class is not in it only where the gun carries its
+--- stats itself, as a CS:S weapon does (`SoldierDamage` and the rest on the weapon).
 -- HL2's guns as DrGBase's NextBots fire them (its SUPPORTED_GUNS: damage,
 -- pellets, interval, spread; the crossbow's bolt's damage), which the AI
 -- war's balance was set against; HL2's clips, reload times near its reload

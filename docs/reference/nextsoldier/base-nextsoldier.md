@@ -88,9 +88,9 @@ copy under that name, which only it changes.
 
 ## Hooks a class defines
 
-The base calls these and keeps a default for each, so a class defines only the hooks it wants and
-may call a default through. A hook of the fight's steps returns `true` to say it handled the step;
-the base acts only when it returns `false` or `nil`.
+The base or the engine calls these, and the base keeps a default for each, so a class defines only
+the hooks it wants and may call a default through. A hook of the fight's steps returns `true` to say
+it handled the step; the base acts only when it returns `false` or `nil`.
 
 ### `ENT:CustomInitialize ()`
 

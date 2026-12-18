@@ -57,7 +57,7 @@ Its methods are listed under [The soldier's methods](#the-soldiers-methods).
 
 <!-- reference: entry nextsoldier.host.PORT -->
 
-It is useful to check a complete soldier's host up front:
+Check a soldier's host whole before installing it: `Check` raises an error naming every method it lacks.
 
 ```lua
 nextsoldier.host.PORT:Check (Host) -- an error naming every method Host lacks

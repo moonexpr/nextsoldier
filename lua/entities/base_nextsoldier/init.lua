@@ -152,12 +152,17 @@ function ENT:OnWeaponChange(old, new) end
 ---@param ... any The event's values.
 ---@return nil
 function ENT:OnAnimEvent(event, ...) end
---- A default hook that returns nil. Nothing in this addon calls it.
+--- GMod's hook for a scripted NextBot taking damage: the engine calls it with the damage alone.
+--- A class overrides it to answer a hit (Wetsands' npc_nextsoldier tells its behaviours
+--- and plays its pain from it). The default returns nil.
 ---@param dmg CTakeDamageInfo The damage.
----@param hitgroup number The hit group.
+---@param hitgroup number? The hit group. The engine never passes it, so it is nil but where a class
+--- calls the hook itself.
 ---@return nil
 function ENT:OnTakeDamage(dmg, hitgroup) return nil end
---- A default hook that does nothing. Nothing in this addon calls it.
+--- GMod's hook for a bullet hitting a scripted NextBot: the engine calls it on each hit, with the
+--- trace that found it, before the damage is taken. A class overrides it to read where it was hit
+--- (Wetsands' npc_nextsoldier reads its hit group for a headshot's crit). The default does nothing.
 ---@param dmg CTakeDamageInfo The damage.
 ---@param dir Vector The direction of the attack.
 ---@param trace table The trace that hit it.
