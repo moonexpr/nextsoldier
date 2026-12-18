@@ -226,9 +226,13 @@ pub(crate) unsafe fn new_flight(
     }
 }
 
-/// flight:Steering() -> toward, face: where the engine asked it to fly toward and where to face
-/// over the tick before its last engine `Update` (a `PathFollower`'s, a Lua `loco:Approach`'s),
-/// each a Vector, or nil when nobody asked.
+/// flight:Steering()
+///
+/// Gives where the engine asked the flyer to fly toward, and where to face, over the tick before its
+/// last engine `Update`, as a PathFollower or a Lua `loco:Approach` asks it.
+///
+/// @return Vector|nil toward Where to fly toward, or nil where nobody asked.
+/// @return Vector|nil face Where to face, or nil where nobody asked.
 unsafe extern "C-unwind" fn flight_steering(l: L) -> c_int {
     let steering = userdata::get::<NextBotFlight>(l, 1).flight.steering();
     for point in [steering.toward, steering.face] {
@@ -240,21 +244,36 @@ unsafe extern "C-unwind" fn flight_steering(l: L) -> c_int {
     2
 }
 
-/// flight:FlyTo(p): its order, to fly to p (at least its hover height over the floor beneath it).
+/// flight:FlyTo(p)
+///
+/// Orders the flyer to fly to a point, at least its hover height over the floor beneath it.
+///
+/// @param p Vector The point.
+/// @return nil
 unsafe extern "C-unwind" fn flight_fly_to(l: L) -> c_int {
     let p = point_arg(l, 2, "the point to fly to");
     userdata::check::<NextBotFlight>(l, 1).flyer.fly_to(p);
     0
 }
 
-/// flight:Hover(at): its order, to hold where it was ordered to hold, else at `at`.
+/// flight:Hover(at)
+///
+/// Orders the flyer to hold where it was ordered to hold, else at a point.
+///
+/// @param at Vector Where it holds when it was ordered nowhere.
+/// @return nil
 unsafe extern "C-unwind" fn flight_hover(l: L) -> c_int {
     let at = point_arg(l, 2, "where it is");
     userdata::check::<NextBotFlight>(l, 1).flyer.hover(at);
     0
 }
 
-/// flight:Order() -> "flyto" or "hold", the point: what it was ordered.
+/// flight:Order()
+///
+/// Gives what the flyer was ordered.
+///
+/// @return string order "flyto" or "hold".
+/// @return Vector point The point.
 unsafe extern "C-unwind" fn flight_order(l: L) -> c_int {
     let order = userdata::get::<NextBotFlight>(l, 1).flyer.order();
     let (name, point) = match order {
@@ -266,14 +285,22 @@ unsafe extern "C-unwind" fn flight_order(l: L) -> c_int {
     2
 }
 
-/// flight:Replan(): its course over the air nodes planned again at its next think.
+/// flight:Replan()
+///
+/// Has the flyer plan its course over the air nodes again at its next think.
+///
+/// @return nil
 unsafe extern "C-unwind" fn flight_replan(l: L) -> c_int {
     userdata::check::<NextBotFlight>(l, 1).flyer.replan();
     0
 }
 
-/// flight:SetRoutes(routes): the routes its course takes (`engine.NodeRoutes`'), or none (nil):
-/// straight at its goal.
+/// flight:SetRoutes(routes)
+///
+/// Gives the flyer the routes its course takes.
+///
+/// @param routes userdata The routes `engine.NodeRoutes` made, or nil to fly straight at its goal.
+/// @return nil
 unsafe extern "C-unwind" fn flight_set_routes(l: L) -> c_int {
     let routes = (l.type_of(2) > 0).then(|| userdata::get::<NodeRoutes>(l, 2).0.clone());
     userdata::check::<NextBotFlight>(l, 1)
@@ -282,11 +309,19 @@ unsafe extern "C-unwind" fn flight_set_routes(l: L) -> c_int {
     0
 }
 
-/// flight:Update(phys, now, dt[, look[, alarmed]]): a tick of its flight at `now`, `dt` since
-/// the last: at its think the velocity it wants (toward the engine's steering, else its order
-/// along its course, facing the engine's face, else `look`, else its way; its fall held less when
-/// `alarmed`), then its push, added to `phys` (the bot's physics object, valid). Refused, saying
-/// why, where the engine's traces or vphysics are not bound, or `phys` is not a PhysObj.
+/// flight:Update(phys, now, dt[, look[, alarmed]])
+///
+/// Runs a tick of the flight. At its think it works out the velocity it wants: toward the engine's
+/// steering, else along its course to its order, facing the engine's face, else `look`, else its
+/// way. Then its push is added to the bot's physics object. It is refused with a Lua error where the
+/// engine's traces or its physics are not bound, or `phys` is no physics object.
+///
+/// @param phys PhysObj The bot's physics object, valid.
+/// @param now number The game's time.
+/// @param dt number The seconds since the last tick.
+/// @param look Vector Where it faces where the engine asked nothing.
+/// @param alarmed boolean True to hold its fall less.
+/// @return nil
 unsafe extern "C-unwind" fn flight_update(l: L) -> c_int {
     let b = binding();
     let engine = match &b.world {
@@ -336,7 +371,13 @@ unsafe extern "C-unwind" fn flight_update(l: L) -> c_int {
     0
 }
 
-/// flight:Desired() -> velocity, banking, headYaw: what its last think worked out.
+/// flight:Desired()
+///
+/// Gives what the flyer's last think worked out.
+///
+/// @return Vector velocity The velocity it wants.
+/// @return Vector banking How it banks.
+/// @return number headYaw Where its head turns.
 unsafe extern "C-unwind" fn flight_desired(l: L) -> c_int {
     let handle = userdata::get::<NextBotFlight>(l, 1);
     let (desired, banking, yaw) = (
@@ -351,8 +392,16 @@ unsafe extern "C-unwind" fn flight_desired(l: L) -> c_int {
     3
 }
 
-/// flight:Read(phys) -> pos, angles, velocity, angularVelocity: what its push reads of `phys`,
-/// as the engine has it, for holding the binding to GMod's own `PhysObj` methods.
+/// flight:Read(phys)
+///
+/// Reads a physics object as the engine has it, as the flyer's push reads it, so that a test can hold
+/// the binding to GMod's own `PhysObj` methods.
+///
+/// @param phys PhysObj The physics object.
+/// @return Vector pos Its position.
+/// @return Vector angles Its angles, as a Vector.
+/// @return Vector velocity Its velocity.
+/// @return Vector angularVelocity Its angular velocity.
 unsafe extern "C-unwind" fn flight_read(l: L) -> c_int {
     let object = match &binding().physics {
         Ok(physics) => match physics.object_at(l, 2) {
@@ -449,9 +498,15 @@ unsafe fn graph_at(l: L, index: c_int, hull: c_int) -> Result<(Vec<Node>, Vec<Li
     Ok((nodes, links))
 }
 
-/// engine.NodeRoutes(graph, medium, hull) -> routes: a body's routes over a decoded graph
-/// (foundation's `nodegraph.Decode`) through `medium`, "air" (its air nodes, flown) or "water"
-/// (refused: not implemented), by the links its hull (`HULL_*`) may take. Refused, saying why.
+/// engine.NodeRoutes(graph, medium, hull)
+///
+/// Makes a body's routes over a map's node graph, by the links its hull may take.
+/// `nextbot2.locomotion.flight.Routes` calls it.
+///
+/// @param graph table A node graph as foundation's `nodegraph.Decode` gives it.
+/// @param medium string "air", its air nodes flown; "water" is refused as not implemented.
+/// @param hull number The body's hull, a `HULL_*` value.
+/// @return userdata routes The routes' handle, a `NodeRoutes`. A graph that cannot be read is refused with a Lua error saying why.
 pub(crate) unsafe extern "C-unwind" fn node_routes(l: L) -> c_int {
     let medium = match foundation::lua::string_at(l, 2) {
         Some(b"air") => Some(Medium::Air),
@@ -474,15 +529,26 @@ pub(crate) unsafe extern "C-unwind" fn node_routes(l: L) -> c_int {
     1
 }
 
-/// routes:Count() -> how many nodes of its medium it routes over.
+/// routes:Count()
+///
+/// Counts the nodes of its medium the routes go over.
+///
+/// @return number count How many.
 unsafe extern "C-unwind" fn routes_count(l: L) -> c_int {
     let count = userdata::get::<NodeRoutes>(l, 1).0.count();
     l.pushnumber(count as f64);
     1
 }
 
-/// routes:Route(from, to, mins, maxs) -> the points from `from` to `to`, the goal last, as a
-/// box from `mins` to `maxs` moves by the engine's traces (nothing passed over); or nil.
+/// routes:Route(from, to, mins, maxs)
+///
+/// Finds a route between two points, as a box moves by the engine's traces.
+///
+/// @param from Vector Where it starts.
+/// @param to Vector Where it ends.
+/// @param mins Vector The box's lower corner.
+/// @param maxs Vector The box's upper corner.
+/// @return table|nil points The points from `from` to `to`, the goal last, or nil where there is none.
 unsafe extern "C-unwind" fn routes_route(l: L) -> c_int {
     let engine = match &binding().world {
         Ok(engine) => *engine,

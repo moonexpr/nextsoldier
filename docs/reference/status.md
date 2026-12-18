@@ -7,7 +7,7 @@ full; the rest are stubs.
 - **Full**: each entry has a description, its parameters and returns, and an example.
 - **Stub**: each entry has its signature and a one-line description taken from the source.
 
-## Full pages (17)
+## Full pages (18)
 
 | Page | |
 |---|---|
@@ -21,6 +21,7 @@ full; the rest are stubs.
 | [nextbot2.behavior](nextbot2/behavior.md) | NextBot2 |
 | [nextbot2.npc](nextbot2/npc.md) | NextBot2 |
 | [nextbot2.player](nextbot2/player.md) | NextBot2 |
+| [nextbot2.engine](nextbot2/engine.md) | NextBot2 |
 | [base_nextbot_player](nextbot2/base-nextbot-player.md) | NextBot2 |
 | [nextbot2.player.usercmd and commands](nextbot2/usercmd.md) | NextBot2 |
 | [nextbot2.behavior.action](nextbot2/action.md) | NextBot2 |
@@ -44,7 +45,7 @@ quotes its files; the check fails when a quoted listing no longer matches its fi
 | [Creating an NPC: a haunted doll](guides/haunted-doll.md) | `examples/nextbot2_haunted_doll/` | Its listings against its files |
 | [Shaping routes: the cost calculator and nav annotations](guides/route-costs.md) | `examples/nextbot2_route_courier/` | Its listings against its files |
 
-## Stub pages (20)
+## Stub pages (18)
 
 | Page | |
 |---|---|
@@ -54,7 +55,6 @@ quotes its files; the check fails when a quoted listing no longer matches its fi
 | [nextbot2.vision](nextbot2/vision.md) | NextBot2 |
 | [nextbot2.components](nextbot2/components.md) | NextBot2 |
 | [nextbot_walker](nextbot2/nextbot-walker.md) | NextBot2 |
-| [nextbot2.engine](nextbot2/engine.md) | NextBot2 |
 | [nextbot_cscanner](nextbot2/nextbot-cscanner.md) | NextBot2 |
 | [info_annotator](nextbot2/info-annotator.md) | NextBot2 |
 | [func_nav_prerequisite](nextbot2/func-nav-prerequisite.md) | NextBot2 |
@@ -88,7 +88,9 @@ them with these pages:
 - for a Lua module, every global it defines after its `module (...)` line;
 - for an entity or a bot player class, every `ENT` or `BOT` method and field defined at
   the top level of its files;
-- for `nextbot2.engine`, every name in the Rust table that registers its functions;
+- for `nextbot2.engine`, every name in the Rust table that registers its functions, every
+  function and refusal field registered one by one beside it, and the methods of the handles
+  its functions give;
 - for `nextsoldier.engine`, every function and refusal field its Rust source registers one
   by one;
 - for the console, every command and convar made with a literal name, and the keys of the
@@ -96,8 +98,8 @@ them with these pages:
 
 It also holds every listing a guide quotes to the example file it is quoted from.
 
-On a contracted page (so far `nextbot2.world`, `nextbot2.behavior`, `nextbot2.host` and
-`nextsoldier.engine`), the source owns each export's contract: its description, parameters and
+On a contracted page (so far `nextbot2.world`, `nextbot2.behavior`, `nextbot2.host`,
+`nextbot2.engine` and `nextsoldier.engine`), the source owns each export's contract: its description, parameters and
 returns are annotations beside its code, the check fails where one lacks any of them, and the
 site fills them into the page as it is built. The methods of the objects and ports those pages name are held the same way.
 
@@ -105,6 +107,6 @@ It fails, listing each, when the source exports a name with no entry here, when 
 name is no longer in the source, and when a module, entity or class has no page at all.
 The workflow that builds this site runs it first.
 
-Not covered by the check: the few `nextbot2.engine` functions registered outside its table,
-the binary's `nextbot2.locomotion.path_cost`, and, on the pages not yet contracted, the port
+Not covered by the check: the four `nextbot2.engine` functions of a hull's clearance
+(`HullClearance`, `ReadNavAreas`, `MeasureClearances`, `ForgetClearances`), the binary's `nextbot2.locomotion.path_cost`, and, on the pages not yet contracted, the port
 methods and object methods shown in tables that are not headed "Name".

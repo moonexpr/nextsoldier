@@ -15,6 +15,13 @@ unsafe fn set_number(l: L, name: &CStr, value: f64) {
     (api.setfield)(l, -2, name.as_ptr());
 }
 
+/// engine.FreePathClocks([on])
+///
+/// Gives the timings of the binary's path work and frees them, so that counting begins afresh and a
+/// second reader sees only what came after. Nothing is counted until it is turned on.
+///
+/// @param on boolean True to count from now on, false to stop; where none is given, counting stays as it is.
+/// @return table readings Each span's reading by its name, `{ calls, ms, worst }`.
 unsafe extern "C-unwind" fn path_timers(l: L) -> c_int {
     let api = api();
     if (api.type_of)(l, 1) == TBOOLEAN {

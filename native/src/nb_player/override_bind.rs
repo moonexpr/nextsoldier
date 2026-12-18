@@ -858,11 +858,16 @@ unsafe fn component_at(l: L) -> (usize, usize, Kind) {
     (entity, component, kind)
 }
 
-/// engine.OverrideComponent(ply, kind, table) -> the names it took: the bot player's component of `kind`
-/// ("locomotion", "body", "vision") answers from `table` (`component_slots::SLOTS`), whose methods are
-/// called (table, ply, ...). Only the methods `table` defines now are taken: override it again
-/// after adding one. Overriding it again replaces the table. A kind this binary cannot override
-/// is refused, saying why (`engine.OverrideComponentRefused`).
+/// engine.OverrideComponent(ply, kind, table)
+///
+/// Has a bot player's component answer the engine from a Lua table, whose methods are called
+/// `(table, ply, ...)`. Only the methods the table defines now are taken, so a method added after
+/// needs the component overridden again. Overriding it again replaces the table.
+///
+/// @param ply Player A bot player.
+/// @param kind string "locomotion", "body" or "vision". A kind this binary cannot override is refused with a Lua error saying why, as `engine.OverrideComponentRefused` does.
+/// @param table table The table it answers from.
+/// @return table names The names of the methods it took.
 pub(crate) unsafe extern "C-unwind" fn override_component(l: L) -> c_int {
     let api = api();
     (api.settop)(l, 3);
@@ -1093,7 +1098,13 @@ pub(crate) unsafe fn unadopt(b: &Binding, component: usize) {
     release(b, component);
 }
 
-/// engine.RestoreComponent(ply, kind) -> whether it was overridden: the component answers for itself again.
+/// engine.RestoreComponent(ply, kind)
+///
+/// Has a bot player's component answer for itself again.
+///
+/// @param ply Player A bot player.
+/// @param kind string "locomotion", "body" or "vision".
+/// @return boolean overridden Whether a table answered for it.
 pub(crate) unsafe extern "C-unwind" fn restore_component(l: L) -> c_int {
     let (_, component, _) = component_at(l);
     let b = binding();
@@ -1103,8 +1114,12 @@ pub(crate) unsafe extern "C-unwind" fn restore_component(l: L) -> c_int {
     1
 }
 
-/// engine.OverriddenComponents(ply) -> { locomotion = { names }, ... }: what each overridden component of
-/// the player's answers from Lua.
+/// engine.OverriddenComponents(ply)
+///
+/// Lists what each overridden component of a bot player answers from Lua.
+///
+/// @param ply Player A bot player.
+/// @return table names The names each component answers from Lua, by its kind: `{ locomotion = { names }, ... }`.
 pub(crate) unsafe extern "C-unwind" fn overridden_components(l: L) -> c_int {
     let (entity, _) = entity_at(l, 1);
     let api = api();
@@ -1152,5 +1167,7 @@ pub(crate) unsafe fn publish_refusal(l: L, overridden: &Overridden) {
                 .as_ptr(),
         );
     }
+    // By component kind, why this binary cannot override that kind; absent where it can override
+    // every kind.
     (api.setfield)(l, -2, c"OverrideComponentRefused".as_ptr());
 }

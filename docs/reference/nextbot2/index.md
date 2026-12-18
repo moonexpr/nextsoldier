@@ -28,7 +28,7 @@ The NextBot base, published as the global `nextbot2`, with its registry of actio
 | [nextbot2.vision](vision.md) | The vision component; hearing gunfire | Stub |
 | [nextbot2.behavior](behavior.md) | Event and query names, the battery, intention rules | Full |
 | [nextbot2.components](components.md) | A bot's four components; cutting and replacing them | Stub |
-| [nextbot2.engine](engine.md) | The binary module's functions | Stub |
+| [nextbot2.engine](engine.md) | The binary module's functions and the handles they give | Full |
 | [nextbot2.debug](debug.md) | The debug layer's rules | Stub |
 
 ## Entities, classes and the console

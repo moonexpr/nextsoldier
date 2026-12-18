@@ -241,16 +241,23 @@ pub(crate) unsafe fn soldier_at(l: L) -> (usize, usize) {
     (entity, intention)
 }
 
-/// engine.Drive(ply, orders): the soldier drives itself every tick by these orders until the
-/// next: `now` (game time), `interval` (a tick), `speed` (its gait's), `target` (where it is
-/// sent, or nil), `crouchArea`, `jumpArea`, `hop`, `lowBlocked`, `headBlocked`, `doorAhead`,
-/// `look` (or nil) and `lookPriority`, `pan` ({ frequency, damping, pursuit }), `aimRadius`,
-/// `aimLift` (how far above the enemy's centre it aims, or nil: 0),
-/// `chase` and `avoid` (or nil), `fire`, `weapon` ({ automatic, melee, reach, clip, reserve },
-/// or nil), `path` (a PathFollower the engine's follower walks it along in place of `target`, or
-/// nil: kept from collection while it is followed) and, read as its drive is made, `audit`
-/// (true: every slot of its locomotion is counted, `engine.DriveReport`). Its locomotion answers
-/// `GetRunSpeed` with `speed` from the first.
+/// engine.Drive(ply, orders)
+///
+/// Has a bot player drive itself every tick by these orders, until it is given the next. Its
+/// locomotion answers `GetRunSpeed` with `speed` from the first.
+///
+/// With `path`, it follows that path with the engine's own follower. It climbs a ladder the path
+/// takes itself: it starts the climb once its feet are within 32 units of the ladder's point, since
+/// GMod's follower passes that point without asking `ClimbLadder` or `DescendLadder`. It crouches
+/// into a top area marked `NAV_MESH_CROUCH`, and jumps off forward where a ceiling over the top
+/// keeps it held on the ladder. Going down, it looks down over the top as it walks off, since GMod's
+/// movement takes a player onto a ladder below it only along where the player looks. Held on a
+/// ladder it uses none of, it jumps off. A path it is stuck on for 3 seconds it gives up, as
+/// "stuck".
+///
+/// @param ply Player A bot player made by `player.CreateNextBot2`; any other is refused with a Lua error.
+/// @param orders table Its orders: `now`, the game's time; `interval`, a tick; `speed`, its gait's; `target`, where it is sent, or nil; `crouchArea`, `jumpArea`, `hop`, `lowBlocked`, `headBlocked` and `doorAhead`; `look`, or nil, and `lookPriority`; `pan`, `{ frequency, damping, pursuit }`; `aimRadius`; `aimLift`, how far above the enemy's centre it aims (0 where none is given); `chase` and `avoid`, or nil; `fire`; `weapon`, `{ automatic, melee, reach, clip, reserve }`, or nil; `path`, a PathFollower walked in place of `target`, or nil, kept from collection while it is followed; and `audit`, read as its drive is made, true to count every slot of its locomotion for `engine.DriveReport`.
+/// @return nil
 pub(crate) unsafe extern "C-unwind" fn drive(l: L) -> c_int {
     l.settop(2);
     l.checktype(2, TTABLE);
@@ -350,9 +357,15 @@ pub(crate) unsafe fn measures_at(l: L, index: c_int) -> Measures {
     Measures::new(raw).unwrap_or_else(|why| raise_where(l, format!("its body's {why}")))
 }
 
-/// engine.SetBodyMeasures(ply, measures): what the bot player's locomotion and body answer the engine of
-/// its legs and hull from now on (`measures_at`), driven now or later. Given once, read from the
-/// player; until then they are a GMod player's (`Measures::PLAYER`).
+/// engine.SetBodyMeasures(ply, measures)
+///
+/// Tells the binary a bot player's legs and hull, which its locomotion and body answer the engine
+/// from now on, driven now or later. It is given once, read from the player; until then the measures
+/// are a GMod player's.
+///
+/// @param ply Player A bot player made by `player.CreateNextBot2`.
+/// @param measures table `stepHeight`, `maxJumpHeight`, `deathDropHeight`, `hullWidth`, `standHeight` and `crouchHeight` (numbers), `solidMask`, a contents mask, and `climbs` and `jumpsGaps`, whether it jumps up to ledges and across gaps. One missing, or no measure, is refused with a Lua error naming it.
+/// @return nil
 pub(crate) unsafe extern "C-unwind" fn body(l: L) -> c_int {
     l.settop(2);
     let (_, intention) = soldier_at(l);
@@ -367,9 +380,14 @@ pub(crate) unsafe extern "C-unwind" fn body(l: L) -> c_int {
     0
 }
 
-/// engine.StopDriving(ply) -> whether it was driven: its keys its own again, its locomotion plain,
-/// and, where the game holds it on a ladder or moves it onto one, it jumps off in the ticks after
-/// (`let_go`).
+/// engine.StopDriving(ply)
+///
+/// Gives a bot player its keys back, and its locomotion is plain again. Where the game holds it on a
+/// ladder, or is moving it onto one, it jumps off in the ticks after (`engine.LettingGoOfLadder`):
+/// GMod's ladders hold a player for as long as its ladder is set, and only the jump key clears it.
+///
+/// @param ply Player A bot player made by `player.CreateNextBot2`.
+/// @return boolean driven Whether it was driven.
 pub(crate) unsafe extern "C-unwind" fn undrive(l: L) -> c_int {
     let (entity, intention) = soldier_at(l);
     // a bot let go of on a ladder would stay on it for good: no key of its own lets go, and the
@@ -393,9 +411,12 @@ pub(crate) unsafe extern "C-unwind" fn undrive(l: L) -> c_int {
     1
 }
 
-/// engine.DriveReport(ply) -> { following (whether a path is followed), updates (how often the
-/// engine's follower was run on its paths), counts ({ slot = calls } of its locomotion, where
-/// its drive was made with `audit`) }, or nil for a bot not driven.
+/// engine.DriveReport(ply)
+///
+/// Reports on a bot player's drive.
+///
+/// @param ply Player A bot player made by `player.CreateNextBot2`.
+/// @return table|nil report `{ following, updates, counts }`: whether a path is followed, how often the engine's follower was run on its paths, and `{ slot = calls }` of its locomotion where its drive was made with `audit`; nil for a bot not driven.
 pub(crate) unsafe extern "C-unwind" fn report(l: L) -> c_int {
     l.settop(1);
     let (_, intention) = soldier_at(l);
@@ -427,10 +448,13 @@ pub(crate) unsafe extern "C-unwind" fn report(l: L) -> c_int {
     1
 }
 
-/// engine.PathOutcome(ply) -> how the path its orders name ended, once the engine's follower has
-/// let it go: "arrived" (at its end), "failed" (short of it) or "stuck" (given up, its bot stuck
-/// on the way for `STUCK_LIMIT`); nil while it is under way, with no path ordered, and for a bot
-/// not driven. Judged in the tick the path was let go, and kept until it is computed again.
+/// engine.PathOutcome(ply)
+///
+/// Says how the path a bot player's orders name ended, once the engine's follower let it go. It is
+/// judged in the tick the path was let go, and kept until the path is computed again.
+///
+/// @param ply Player A bot player made by `player.CreateNextBot2`.
+/// @return string|nil outcome "arrived" at its end, "failed" short of it, or "stuck", given up after the bot was stuck on the way for 3 seconds; nil while it is under way, with no path ordered, and for a bot not driven.
 pub(crate) unsafe extern "C-unwind" fn path_outcome(l: L) -> c_int {
     l.settop(1);
     let (_, intention) = soldier_at(l);
@@ -447,10 +471,15 @@ pub(crate) unsafe extern "C-unwind" fn path_outcome(l: L) -> c_int {
     1
 }
 
-/// engine.LettingGoOfLadder(ply) -> whether it jumps off a ladder this tick: its drive ended with
-/// the game holding it on the ladder or moving it onto one, and the ladder holds it now. Its
-/// class's command presses jump while this is so (`base_nextbot_player`'s `StartCommand`), since
-/// a command written in Lua takes the place of the keys pressed natively (`let_go`).
+/// engine.LettingGoOfLadder(ply)
+///
+/// Says whether a bot player jumps off a ladder this tick: its drive ended with the game holding it
+/// on the ladder or moving it onto one, and the ladder holds it now. A command written in Lua takes
+/// the place of the keys the binary presses, so `base_nextbot_player`'s `StartCommand` presses jump
+/// while this is true.
+///
+/// @param ply Player A bot player made by `player.CreateNextBot2`.
+/// @return boolean jumps True while it jumps off.
 pub(crate) unsafe extern "C-unwind" fn letting_go_of_ladder(l: L) -> c_int {
     l.settop(1);
     let (entity, intention) = soldier_at(l);

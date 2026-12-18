@@ -131,10 +131,17 @@ mod probe {
         static TALLY: Rc<Tally> = Rc::default();
     }
 
-    /// engine.ProbeComponent(ply, kind[, null]) -> the names it took (the `probe` feature): a
-    /// `ComponentProbe` installed as the bot player's `kind` through `NextBot2Components001`,
-    /// found in the registry as another binary finds it; with `null`, a null table in its place.
-    /// Raises what `install` refused it with.
+    /// engine.ProbeComponent(ply, kind[, null])
+    ///
+    /// Installs a test component written in Rust as a bot player's component of a kind, through
+    /// `NextBot2Components001`, found in the registry as another binary finds it. It answers only
+    /// `Update`. It is present only in a binary built with its `probe` feature, never in a shipped
+    /// build.
+    ///
+    /// @param ply Player A bot player.
+    /// @param kind string "locomotion", "body" or "vision".
+    /// @param null boolean True to install a null table in its place.
+    /// @return table names The names it took. What `install` refused it with is raised as a Lua error.
     pub(crate) unsafe extern "C-unwind" fn probe_component(l: L) -> c_int {
         let table = match components::find(l) {
             Ok(table) => table,
@@ -160,8 +167,12 @@ mod probe {
         1
     }
 
-    /// engine.ProbeComponentTally() -> { locomotion, body, vision, released } (the `probe`
-    /// feature): each kind's `Update`s the probes answered, and how many probes were released.
+    /// engine.ProbeComponentTally()
+    ///
+    /// Counts what the test components of `engine.ProbeComponent` heard. It is present only in a binary
+    /// built with its `probe` feature.
+    ///
+    /// @return table tally `{ locomotion, body, vision, released }`: each kind's `Update` calls the test components answered, and how many of them were released.
     pub(crate) unsafe extern "C-unwind" fn probe_component_tally(l: L) -> c_int {
         let api = api();
         let tally = TALLY.with(Rc::clone);
@@ -177,8 +188,12 @@ mod probe {
         1
     }
 
-    /// engine.ProbeComponentsRelease() (the `probe` feature): every probe installed let go
-    /// through `release_components`, as a binary closing does.
+    /// engine.ProbeComponentsRelease()
+    ///
+    /// Lets every test component of `engine.ProbeComponent` go through `release_components`, as a binary
+    /// does when it closes. It is present only in a binary built with its `probe` feature.
+    ///
+    /// @return nil
     pub(crate) unsafe extern "C-unwind" fn probe_components_release(l: L) -> c_int {
         match components::find(l) {
             Ok(table) => components::release_all::<ComponentProbe>(table),

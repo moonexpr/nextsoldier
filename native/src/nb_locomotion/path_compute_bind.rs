@@ -1020,9 +1020,20 @@ unsafe fn nearest_area(l: L, direct: &Direct, feet: c_int) -> Option<*const u8> 
     (!area.is_null()).then_some(area)
 }
 
-/// engine.ComputePath(path, bot, goal, spec) -> whether it found the goal, and, where
-/// `spec.fit` asked for the path laid to fit its bot player, how many points that moved (a
-/// number) or why none was (a string).
+/// engine.ComputePath(path, bot, goal, spec)
+///
+/// Computes a path with the engine's own search, priced by `spec` with no call into Lua for a link.
+/// The search starts from the bot's last known area. For a bot player whose last known area is gone,
+/// or more than 100 units from its feet (in water, or carried off the mesh), it starts from the area
+/// nearest the bot within 500 units, and the last known area is put back after, even where the
+/// search raises an error. `nextbot2.locomotion.path_cost` describes the spec.
+///
+/// @param path PathFollower The path to lay; one computing already is refused with a Lua error.
+/// @param bot Entity A NextBot or a bot player.
+/// @param goal Vector Where the path goes.
+/// @param spec table How each link is priced, `nextbot2.locomotion.path_cost`'s spec.
+/// @return boolean found Whether it found the goal.
+/// @return number|string fitted Where `spec.fit` asked for the path laid to fit a bot player, how many points that moved, or why none was.
 unsafe extern "C-unwind" fn compute_path(l: L) -> c_int {
     let api = api();
     let (Some(Ok(engine)), Some(direct)) = (ENGINE.get(), direct()) else {
@@ -1123,13 +1134,19 @@ impl Walks for LiveMesh<'_> {
     }
 }
 
-/// engine.Travel(start, bot, query, spec): a walk from the nav area `start` that lays no path,
-/// each move priced for `bot` by `spec` as `ComputePath` prices it (a ladder not walked), cut
-/// at `query.range` (none: no cut) and at `spec.bound`. By the query:
-///   query.goal (a nav area)  -> the cost of reaching it, or nil
-///   query.near (a Vector)    -> the id of the area reached nearest it, its cost and how far its
-///                               floor's nearest point is; nil where none was reached
-///   neither                  -> area id -> cost, of every area reached (the start's 0)
+/// engine.Travel(start, bot, query, spec)
+///
+/// Walks the mesh from a nav area and lays no path. Each move is priced for the bot by its spec, as
+/// `engine.ComputePath` prices it, and no ladder is walked. The walk is cut at `query.range` and at
+/// `spec.bound`. `nextbot2.world.travel` calls it.
+///
+/// @param start CNavArea The area the walk starts from.
+/// @param bot Entity The bot each move is priced for.
+/// @param query table What is asked: `goal`, a nav area, for the cost of reaching it; `near`, a Vector, for the area reached nearest it; neither, for every area reached; and `range`, where the walk is cut, or nil for none.
+/// @param spec table How each move is priced, as `engine.ComputePath` takes it.
+/// @return any answer For `goal`, the cost of reaching it, or nil. For `near`, the id of the area reached nearest it, or nil where none was reached. For neither, a table of each area reached's cost by its id, the start's 0.
+/// @return number cost For `near`, the cost of reaching that area.
+/// @return number distance For `near`, how far that area's floor's nearest point is from `query.near`.
 unsafe extern "C-unwind" fn travel(l: L) -> c_int {
     let api = api();
     let (Some(Ok(engine)), Some(direct)) = (ENGINE.get(), direct()) else {
@@ -1251,6 +1268,8 @@ pub(crate) unsafe fn provide(l: L) {
     };
     match refused {
         None => foundation::lua::set_function(l, c"ComputePath", compute_path),
+        // Why there is no `engine.ComputePath`: GMod's `Path:Compute` was not read, or the areas
+        // are not read directly (`nextbot2.locomotion.path_cost.DirectRefused`).
         Some(ref why) => {
             push_str(l, why);
             (api.setfield)(l, -2, c"ComputePathRefused".as_ptr());
@@ -1260,6 +1279,8 @@ pub(crate) unsafe fn provide(l: L) {
     let travel_refused = refused.or_else(|| binding().clearance.as_ref().err().cloned());
     match travel_refused {
         None => foundation::lua::set_function(l, c"Travel", travel),
+        // Why there is no `engine.Travel`: as for `ComputePathRefused`, or the areas' connections
+        // were not read as a hull's clearance reads them.
         Some(why) => {
             push_str(l, &format!("no walk over the mesh: {why}"));
             (api.setfield)(l, -2, c"TravelRefused".as_ptr());
