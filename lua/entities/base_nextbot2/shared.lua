@@ -152,7 +152,7 @@ local Entity = FindMetaTable("Entity")
 --- fields of its own makes them with it, as `base_nextsoldier` does.
 ---@param kind string Its NW2 type: `"Bool"`, `"Entity"`, `"Vector"`, `"String"` and the like.
 ---@param key string Its NW2 name.
----@param default any Its value until one is set.
+---@param default boolean|number|string|Entity|Vector|Angle Its value until one is set, of its kind.
 ---@return table field The field, `{ get, set, key, default }`.
 function ENT.NetworkedField(kind, key, default)
 	return {
