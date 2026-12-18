@@ -13,7 +13,7 @@ The NextBot base, published as the global `nextbot2`, with its registry of actio
 | [nav_notes](nav-notes.md) | Annotations dropped on the nav mesh at run time |
 | [nextbot2.player](player.md) | Bot players: classes, loading, making bot players, their components |
 | [base_nextbot_player](base-nextbot-player.md) | The class a bot player's class derives from |
-| [nextbot2.player.vinputcmd and commands](vinputcmd.md) | A bot player's keys and console commands |
+| [VInputCmd and nextbot2.player.commands](vinputcmd.md) | A bot player's keys and console commands |
 | [nextbot2.host](host.md) | What every actor needs of its gamemode |
 
 ## The collections

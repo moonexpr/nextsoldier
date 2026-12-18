@@ -1,7 +1,7 @@
 -- The console commands a CLuaNextBotPlayer runs (nextbot2.player's RunCommand): a line split
 -- into commands as Source's CCommand splits one, and the +/- commands holding a player's keys.
 -- What each command does is the player's (its class's OnCommand, a player's own, Lua's).
-local VInputCmd = nextbot2.player.vinputcmd
+local VInputCmd = VInputCmd
 local concat, insert = table.concat, table.insert
 local ipairs, type = ipairs, type
 module ("nextbot2.player.commands")
@@ -75,7 +75,7 @@ end
 ---@param held number The mask of keys held now.
 ---@param name string A command's name, such as `"+attack"` or `"-attack"`, in any case.
 ---@return number|nil held The new mask, or nil where `name` is no `+` or `-` command of a button in
---- `nextbot2.player.vinputcmd.BUTTONS`.
+--- `VInputCmd.BUTTONS`.
 function Hold (held, name)
 	if type (name) ~= "string" then return nil end
 	local sign, key = name:sub (1, 1), name:sub (2):lower ()

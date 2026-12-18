@@ -48,7 +48,7 @@ do not call `Register` yourself.
 
 ```lua
 local Player = nextbot2.player
-local VInputCmd = nextbot2.player.vinputcmd
+local VInputCmd = VInputCmd
 
 -- How often it looks about for someone to fight or a gun to fetch, in seconds.
 local THINK_EVERY = 0.5
@@ -369,7 +369,7 @@ end
 
 To fight, the bot player stops the engine dispatching its VInputs and presses its own keys. Each tick it
 gives itself one **user command**: where its eyes point, how it moves, which buttons are
-down ([nextbot2.player.vinputcmd](../nextbot2/vinputcmd.md)).
+down ([VInputCmd](../nextbot2/vinputcmd.md)).
 
 <!-- reference: quote examples/nextbot2_ttt_bot/lua/nextbots/nextbot_ttt_player/init.lua -->
 

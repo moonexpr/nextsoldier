@@ -2,7 +2,7 @@
 
 This page explains why a bot player is built the way it is. It gives no API listing: the
 contracts are in [`nextbot2.player`](../nextbot2/player.md),
-[`nextbot2.player.vinputcmd`](../nextbot2/vinputcmd.md),
+[`VInputCmd`](../nextbot2/vinputcmd.md),
 [`base_nextbot_player`](../nextbot2/base-nextbot-player.md) and
 [`nextbot2.engine`](../nextbot2/engine.md#bot-players). Read
 [A first bot player](../getting-started/first-bot-player.md) first.
@@ -107,18 +107,19 @@ the module does not pretend to a fallback.
 
 ## The user command as a value
 
-A **user command** is what a client sends each tick: buttons, three moves, eyes, an impulse. In
-`lua/nextbot2/player/vinputcmd.lua` it is a frozen table. `New (fields)` parses every field once
+A **user command** is what a client sends each tick: buttons, three moves, eyes, mouse counts, an
+impulse. A bot player's is a **VInputCmd**, a frozen table made by the global library of that name
+(`lua/nextbot2/player/vinputcmd.lua`): calling `VInputCmd (fields)` parses every field once
 and refuses the whole command with an error naming the field if any is wrong: an unknown field,
 a negative or fractional mask, an unknown button name, an impulse outside 0 to 255, a NaN, or
-eyes given as a pitch without a yaw. A write to a built command raises an error. `With (cmd,
-mask, impulse)` returns a copy with more buttons.
+eyes given as a pitch without a yaw. A write to a built command raises an error. Its methods
+return copies: `cmd:With (mask, impulse)` with more buttons, `cmd:Press (name)` and
+`cmd:Release (name)` a button at a time, `cmd:Hold (word)` after a `+` or `-` key.
+`cmd:Has (name)` reads one.
 
 ```lua
-local VInputCmd = nextbot2.player.vinputcmd
-
-local cmd = VInputCmd.New ({ buttons = { "attack" }, forward = 200, pitch = 0, yaw = 90 })
-local crouched = VInputCmd.With (cmd, VInputCmd.BUTTONS.duck)
+local cmd = VInputCmd { buttons = { "attack" }, forward = 200, pitch = 0, yaw = 90 }
+local crouched = cmd:Press ("duck")
 
 print (cmd.buttons, crouched.buttons)           --> 1 5
 print (pcall (function () cmd.forward = 0 end)) --> false (the error says it is a value)
@@ -129,12 +130,12 @@ Why a value, and not the engine's `CUserCmd` handed around to be edited:
 - **Several parties have an opinion on one tick's command.** The class composes it (or the mode
   gave one), the held `+`/`-` keys add to it, `OnVInputCmd` may replace it, and a ladder may force a
   jump. With a value each party takes one command and returns another, so no party can
-  half-write what the next one reads. It is validated once, at `New`, rather than discovered
+  half-write what the next one reads. It is validated once, as it is made, rather than discovered
   as a wrong button halfway through a tick.
 - **The engine's object is a hook argument.** GMod hands `StartCommand` a `CUserCmd` that is
   only valid inside the hook. A value built earlier can be made in a test, kept as a field of
   `state`, and compared.
-- **Writing is one place.** `Apply (cmd, target, angle)` is the only function that touches the
+- **Writing is one place.** `cmd:Apply (target, angle)` is the only function that touches the
   engine's command: it clears movement and buttons, then sets buttons, the three moves and the
   impulse, and the eyes only where the command has them (a command with no `pitch` and `yaw`
   leaves the player's eyes as they are). It does not select the weapon; `BOT:StartCommand` does
@@ -283,10 +284,10 @@ Moving the mouse by hand is possible, and it is the lowest tool on offer.
   looking down), at 0.022 degrees a count times a sensitivity. With `VInputsPan.sensitivity` set,
   the eyes move a whole count at a time, as a player's do. Without it they move as the hand says
   and the counts follow, the fraction carried to the next tick. Lua reckons this with
-  `nextbot2.player.vinputcmd.Mouse`, and the binary with the same arithmetic in `vinputs.rs`.
+  `VInputCmd.Mouse`, and the binary with the same arithmetic in `vinputs.rs`.
 
 Each tick's result is a **VInputCmd**, the engine's `CUserCmd` in shape: its view angles, its
-moves, its `IN_` buttons and its mouse counts. Lua's [`nextbot2.player.vinputcmd`](../nextbot2/vinputcmd.md)
+moves, its `IN_` buttons and its mouse counts. Lua's [`VInputCmd`](../nextbot2/vinputcmd.md)
 holds one as a value, and [`nextbot2.engine.VInputCmd`](../nextbot2/engine.md#nextbot2enginevinputcmd-ply)
 gives the one the binary made last.
 
@@ -429,6 +430,6 @@ Constraints, each from the code:
   [moves](../nextbot2/base-nextbot-player.md#moves) sections.
 - The registry and hooks: [`nextbot2.player`](../nextbot2/player.md), and its
   [components](../nextbot2/player.md#components).
-- The value and the `+`/`-` commands: [`nextbot2.player.vinputcmd`](../nextbot2/vinputcmd.md).
+- The value and the `+`/`-` commands: [`VInputCmd`](../nextbot2/vinputcmd.md).
 - The binary's side: [`nextbot2.engine`, bot players](../nextbot2/engine.md#bot-players).
 - A class that dispatches and composes nothing: [`nextbot_walker`](../nextbot2/nextbot-walker.md).

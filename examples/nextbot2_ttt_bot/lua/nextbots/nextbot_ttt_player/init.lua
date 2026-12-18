@@ -8,7 +8,7 @@
 -- A bot player's class is this file's global BOT. Every method is (self, me, ...): self the
 -- bot's input controller, an instance of the class, and me the player.
 local Player = nextbot2.player
-local VInputCmd = nextbot2.player.vinputcmd
+local VInputCmd = VInputCmd
 
 -- How often it looks about for someone to fight or a gun to fetch, in seconds.
 local THINK_EVERY = 0.5
