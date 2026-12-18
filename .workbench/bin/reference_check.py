@@ -378,11 +378,11 @@ def _read_sources(layout, path):
 @dataclass(frozen=True)
 class SectionSource:
     """What a section's source exports: the contracts a page owes an entry, by the name an entry
-    gives them (`Install`, `ENT.Hop`, `GetKnown`), the names it may give an entry besides, and
-    the port's fields that name no method it lists."""
+    gives them (`Install`, `ENT.Hop`, `GetKnown`), those it may give an entry besides, and the
+    port's fields that name no method it lists."""
     module: str
     required: Dict[str, Contract]
-    allowed: FrozenSet[str]
+    allowed: Dict[str, Contract]
     strays: Tuple[Contract, ...] = ()
 
 
@@ -396,9 +396,10 @@ def _keep_first_described(contracts):
 
 
 def _split_visible(pairs):
-    """(name, contract) pairs as the public ones by name and the names of the others."""
+    """(name, contract) pairs as the public ones by name and the others by name."""
+    pairs = list(pairs)
     required = _keep_first_described((name, c) for name, c in pairs if c.visibility is Visibility.PUBLIC)
-    return required, frozenset(name for name, c in pairs if c.visibility is not Visibility.PUBLIC)
+    return required, _keep_first_described((name, c) for name, c in pairs if c.visibility is not Visibility.PUBLIC)
 
 
 def _find_lua_class(source, section, kind):
@@ -416,7 +417,7 @@ def _read_port(section, source):
     fields = {field.name: field for field in port.fields}
     required = {name: fields.get(name) or Contract(name, Kind.METHOD, port.file, port.line, owner=port.name)
                 for name in port.listed}
-    return SectionSource(section.args[0], required, frozenset(),
+    return SectionSource(section.args[0], required, {},
                          tuple(field for field in port.fields if field.name not in port.listed))
 
 
@@ -443,16 +444,17 @@ def _read_section_source(layout, section):
         globals_ = [(c.name, c) for c in source.contracts if not c.owner]
         members = [(c.name, c) for c in source.contracts if c.owner and c.visibility is not Visibility.PRIVATE]
         required, _ = _split_visible(globals_)
-        return SectionSource(source.module, required, frozenset(name for name, _ in members))
+        return SectionSource(source.module, required, _keep_first_described(members))
     if section.kind == "methods":
         prefix = section.args[0].split("=")[0]
         members = [(c.name, c) for file, text in _read_sources(layout, path)
                    for c in read_lua_source(file, text).contracts if c.owner]
         required, _ = _split_visible((name, c) for name, c in members if c.owner == prefix)
-        return SectionSource(prefix, required, frozenset(name for name, c in members if c.visibility is not Visibility.PRIVATE))
+        return SectionSource(prefix, required, _keep_first_described(
+            (name, c) for name, c in members if c.visibility is not Visibility.PRIVATE))
     if section.kind == "rust":
         return SectionSource(section.args[1], _keep_first_described(
-            (c.name, c) for c in read_rust_table(layout.root, path, section.args[1])), frozenset())
+            (c.name, c) for c in read_rust_table(layout.root, path, section.args[1])), {})
     if section.kind == "rust-fn":
         required, allowed = _split_visible([(c.name, c) for c in read_rust_registered(layout.root, path)])
         return SectionSource(section.args[0], required, allowed)
@@ -460,7 +462,7 @@ def _read_section_source(layout, section):
         required, allowed = _split_visible([(c.name, c) for c in read_rust_handle(layout.root, path, section.args[0])])
         return SectionSource(section.args[0], required, allowed)
     contracts = [(c.name, c) for file, text in _read_sources(layout, path) for c in read_console_contracts(file, text)]
-    return SectionSource("console", _keep_first_described(contracts), frozenset())
+    return SectionSource("console", _keep_first_described(contracts), {})
 
 
 def _read_section_exports(layout, section):
