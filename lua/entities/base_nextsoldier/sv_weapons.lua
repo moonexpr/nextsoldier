@@ -4,7 +4,7 @@
 
 local Weapons = nextsoldier.body.weapons
 local PlayerBody = nextbot2.body.player_body
-local Bots = nextbot2.bots
+local NPCs = nextbot2.npc
 
 -- An enemy's half width its gun must be within to fire (a player's hull).
 local AIM_RADIUS = 16
@@ -51,7 +51,7 @@ end
 -- A weapon a soldier holds is no one else's to pick up.
 hook.Add("PlayerCanPickupWeapon", "base_nextsoldier", function(_, weapon)
 	local holder = weapon:GetOwner()
-	if IsValid(holder) and Bots[holder] then return false end
+	if IsValid(holder) and NPCs[holder] then return false end
 end)
 
 --- Its weapons by class, as DrGBase's contract has them.

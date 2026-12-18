@@ -39,8 +39,8 @@ local Components = nextbot2.components
 local Standins = nextbot2.components.standins
 -- The mode hosting the bot gives what NextSoldier does not read for itself.
 local Host = nextbot2.host
--- The live bots on the base, which others' noises reach.
-local Bots = nextbot2.bots
+-- The live NPCs on the base, which others' noises reach.
+local NPCs = nextbot2.npc
 
 -- What lasts one life (Reset begins another).
 local function Life()
@@ -184,7 +184,7 @@ function ENT:Initialize()
 		Refuse(self, "its components were refused: " .. tostring(why))
 		return
 	end
-	Bots:Add(self)
+	NPCs:Add(self)
 	-- turned off, GMod's CLuaBehaviour stays its root
 	if not parts:Kept(Components.BEHAVIOR) then return end
 	-- its behaviour, in CLuaBehaviour's place: CLuaNextBot::Spawn resets the intention before
@@ -322,7 +322,7 @@ end
 -- equipped end now, while it is whole (the engine's own end comes from its destructor, when an OnEnd could
 -- no longer use it). Its root goes with it.
 function ENT:OnRemove()
-	Bots:Remove(self)
+	NPCs:Remove(self)
 	if self.state and self.state.debug then
 		nextbot2.engine.End(self)
 		nextbot2.engine.EndGroup(self)

@@ -20,7 +20,7 @@ The NextBot base, published as the global `nextbot2`, with its registry of actio
 
 | Page | What it covers | State |
 |---|---|---|
-| [nextbot2.bots](bots.md) | The set of live `base_nextbot2` bots | Full |
+| [nextbot2.npc](npc.md) | The set of live `base_nextbot2` NPCs | Full |
 | [nextbot2.world](world.md) | Clips, doors, portals between nav areas, travel queries | Full |
 | [nextbot2.body](body.md) | Attention, gaze, noise, a bot player's aim, sentences, melee timing | Full |
 | [nextbot2.locomotion](locomotion.md) | Walking a bot player with the engine's follower; flight; retreat search | Stub |

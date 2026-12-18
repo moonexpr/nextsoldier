@@ -13,7 +13,7 @@ local FL_NOTARGET = FL_NOTARGET
 local ents, ipairs, pairs, IsValid, error = ents, ipairs, pairs, IsValid, error
 local hook, timer, math, engine = hook, timer, math, engine
 local nextbot2 = nextbot2
-local Bots = nextbot2.bots
+local NPCs = nextbot2.npc
 
 module ("nextbot2.vision")
 
@@ -93,7 +93,7 @@ end
 -- The factions it is in, for the one book every vision's relations read (engine.SetFactions). A
 -- bot on base_nextbot2 writes its own, its vision's Join and Leave.
 local function FactionsOf (ent)
-	if Bots [ent] then return nil end
+	if NPCs [ent] then return nil end
 	return Factions (ent)
 end
 

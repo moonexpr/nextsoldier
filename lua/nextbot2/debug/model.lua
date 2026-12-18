@@ -592,7 +592,7 @@ SIGHTINGS_RADIUS = 1500
 -- A bot's field of view and notice: its class's (ENT.Vision's fieldOfView and
 -- noticeNear, which base_nextbot2 gives its vision) where set, else the native
 -- vision's.
-function Sight (overrides)
+function GetVisionCone (overrides)
 	overrides = overrides or {}
 	local fov, notice = overrides.fieldOfView, overrides.noticeNear
 	if fov == nil then fov = FIELD_OF_VIEW end

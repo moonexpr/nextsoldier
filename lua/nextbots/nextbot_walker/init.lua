@@ -135,7 +135,7 @@ end
 
 local function Walkers ()
 	local list = {}
-	for _, ply in nextbot2.BotIterator () do
+	for _, ply in nextbot2.player.Iterator () do
 		if Player.Of (ply) == NAME then list [#list + 1] = ply end
 	end
 	return list

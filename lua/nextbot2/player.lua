@@ -220,7 +220,7 @@ function InputController (ply) return inputControllers [ply] end
 local driven = nil
 
 --- The bot players NextBot2 drives, as one array kept until a bot starts or stops being driven
---- (`Attach`, its removal), so a loop over it builds no table: `nextbot2.BotIterator` walks it.
+--- (`Attach`, its removal), so a loop over it builds no table: `nextbot2.player.Iterator` walks it.
 --- The array is shared, and a caller must not change it.
 ---@return table bots The players, a list in no particular order.
 function Driven ()
@@ -229,6 +229,14 @@ function Driven ()
 	for ply in pairs (inputControllers) do driven [#driven + 1] = ply end
 	return driven
 end
+
+--- Walks the bot players NextBot2 drives, those `player.GetNextBots ()` lists, as GMod's
+--- `player.Iterator` walks the players: `for i, ply in nextbot2.player.Iterator () do`. Its array
+--- is `Driven ()`'s, kept until a bot player starts or stops being driven. The server's alone.
+---@return function iterator `ipairs`' own.
+---@return table bots The bot players, a list in no particular order, which the caller must not change.
+---@return number start `0`.
+function Iterator () return ipairs (Driven ()) end
 
 -- The binary's reader of a NextBot player, engine.IsNextBotPlayer, or an error saying why there is
 -- none: the binary is missing or unbound (its refused), or older than the reader.
