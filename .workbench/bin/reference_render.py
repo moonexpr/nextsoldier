@@ -414,8 +414,10 @@ def _render_witnessed_return(returned, classes):
 
 
 def _render_call(contract, name, classes, indent):
+    # a vararg may be left out: its tag says what each value given is
     parameters = ", ".join("{ name = %s, at = %d%s }" % (
-        _quote(parameter.name), place, _render_types(list_lua_types(parameter.type, parameter.optional)))
+        _quote(parameter.name), place,
+        _render_types(list_lua_types(parameter.type, parameter.optional or parameter.name == "...")))
         for place, parameter in _list_places(contract))
     returns = ", ".join(_render_witnessed_return(returned, classes) for returned in contract.returns)
     inner = indent + "\t"
