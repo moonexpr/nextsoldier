@@ -120,7 +120,7 @@ Wetsands claims `GAME1` for the AI war's overlay.
 | `NOTICE_NEAR` | The native vision's notice range, used where a class sets none |
 | `CONE_LENGTH` | How long the field-of-view cone is drawn (read from its name) |
 | `SIGHTINGS_RADIUS` | The radius within which what is in sight is shown (read from its name) |
-| `Sight (overrides)` | A bot's field of view and notice, drawn as its cone: those of `overrides` (what its subject's `GetVisionParameters ()` answers) where set, else the native vision's |
+| `GetVisionCone (overrides)` | A bot's field of view and notice, drawn as its cone: those of `overrides` (what its subject's `GetVisionParameters ()` answers) where set, else the native vision's |
 | `ConeEdges (eyes, yaw, fov, length)` | The ends of a field of view's two edges from `eyes` |
 | `CostRecorder` | The class of a path search's cost recorder |
 | `NewCostRecorder ()` | Makes one. What a host's `PathDebug ()` object must offer |

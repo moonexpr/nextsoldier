@@ -248,7 +248,7 @@ function Controller:SendVision(ply, sub, now)
 					sightings[#sightings + 1] = Sighting(vision, other, now)
 				end
 			end
-			local fov, notice = Debug.Sight(bot.subject:GetVisionParameters())
+			local fov, notice = Debug.GetVisionCone(bot.subject:GetVisionParameters())
 			local yaw = ent:IsPlayer() and ent:EyeAngles().y or ent:GetAngles().y
 			local item = { index = bot.index, eyes = ent:EyePos(), yaw = yaw, fov = fov, notice = notice, sightings = sightings }
 			local enemy = vision:Enemy()
