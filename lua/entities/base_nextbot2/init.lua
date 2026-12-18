@@ -58,6 +58,8 @@ end
 -- survivors' legs: its intention runs them after its behaviour and tells them the engine's
 -- events after it), are no part of the base: a bot that wants them equips them itself, once it
 -- has spawned, with nextbot2.engine.InsertGroup (bot, action, me).
+--- The name, in `action_registry`, of the action at the root of its behaviour: `"NextBot2"`, or a
+--- class's own deriving from it.
 ENT.Behavior = "NextBot2"
 
 -- What it is built of (nextbot2.components): the native implementations by default.
@@ -79,12 +81,19 @@ ENT.Behavior = "NextBot2"
 -- ENT.Behavior. A spawn is refused where a kept implementation needs one turned off (the
 -- native locomotion needs a body), the class needs one (NeededComponents), or one is both
 -- off and given; and where what an implementation makes does not answer its interface.
+--- Which of its four components it has, `behavior`, `locomotion`, `body` and `vision`, each true by
+--- default. A class names only the ones it changes (`{ vision = false }`); each one turned off is
+--- built as a stand-in that does nothing.
+---@type table
 ENT.NextBotFeatures = {
 	behavior = true,
 	locomotion = true,
 	body = true,
 	vision = true,
 }
+--- A class's own implementation of `locomotion`, `body` or `vision`, each `{ make, needs }`: `make
+--- (bot)` makes the component and `needs` lists the components it cannot run without. Nil by default.
+---@type table?
 ENT.NextBotOverrideComponents = nil
 
 -- The base's own implementations, by component.
@@ -94,8 +103,8 @@ local NATIVE = {
 	[Components.VISION] = Vision.NATIVE,
 }
 
--- Whether its looks skip tracing for what its PVS leaves out (sv_vision; nextbot2_vision_pvs
--- turns it off for every bot).
+--- True: its looks skip tracing toward what its PVS leaves out. The convar `nextbot2_vision_pvs`
+--- turns it off for every bot.
 ENT.CullByPVS = true
 
 -- A full battery of its profile's (BatteryDefaults).
@@ -118,9 +127,12 @@ end
 -------------------------------------------------------------------------------
 -- The bot: setup, life
 
--- Its profile first, which the class has its say over (OnProfile); then the bot itself, each
--- component made from its part of the profile, and last its root in the engine's Behavior. A
--- class with more calls this through, then builds its own.
+--- Builds the bot: its profile first, which the class has its say over (`OnProfile`), then its
+--- health and each component from its part of the profile, and last its root in the engine's
+--- behaviour. A bot that cannot be built (no binary, a component refused) prints why and is removed
+--- next tick, its `self.state` unset or incomplete. A class with more calls it through first, then
+--- builds its own.
+---@return nil
 function ENT:Initialize()
 	local engine = nextbot2.engine
 	if not (engine and engine.SetupNextBot2) then
@@ -197,22 +209,25 @@ function ENT:Initialize()
 	state.debug = Action.DebugNpc(self, engine.Stack, engine.GroupStack)
 end
 
--- Its behaviour (ENT.Behavior), one per bot: a class whose root takes more than its name
--- returns its own.
+--- Makes a new instance of its root action, `action_registry.New (self.Behavior)`, one per bot. A
+--- class whose root takes more than a name to make returns its own.
+---@return table root The root action.
 function ENT:GetRootAction() return action_registry.New(self.Behavior) end
 
--- Its first behaviour, an engine action contained under its root, started by the engine
--- before the root; none by default.
+--- A hook for the bot's first action, which the engine starts under its root. None by default.
+---@return table? action An action's instance, or nil for none.
 function ENT:GetInitialAction() end
 
--- The components its class cannot run without (nextbot2.components' names), its spawn
--- refused where its class turned one off: none of the base's own. A class that needs one
--- answers them all (one equipping legs, which run beside its behaviour, needs that).
+--- The components its class cannot run without, by `nextbot2.components`' names: none of the base's
+--- own. Its spawn is refused where its class turned one of them off. A class that equips legs, which
+--- run beside its behaviour, needs the behaviour.
+---@return table names A list of component names.
 function ENT:NeededComponents() return {} end
 
--- Begins again (TF2's INextBot::Reset): a new life, its senses, path, climb and jumps
--- afresh, and its networked properties at their defaults. What it holds and how it stands are
--- kept.
+--- Begins a life again: its senses, path, climb, jumps and battery afresh, and its networked
+--- properties at their defaults. What it holds and how it stands are kept.
+---@return nil
+-- TF2's INextBot::Reset.
 function ENT:Reset()
 	local state = self.state
 	state.life = Life()
@@ -226,32 +241,46 @@ function ENT:Reset()
 	self:SetupNWProps()
 end
 
--- Its battery (nextbot2.behavior.battery), and whether it is spent and not yet recovered:
--- then it walks, looks at its slowest, would rather retreat (its root's ShouldRetreat), and a
--- class backs off (base_nextsoldier's intention).
+--- Its battery (nextbot2.behavior.battery), made anew each life from `BatteryDefaults`.
+---@return nextbot2.behavior.battery.Battery battery
 function ENT:GetBattery() return self.state.battery end
+--- Whether its battery is spent and not yet recovered. Then it walks, looks at its slowest, and
+--- would rather retreat (its root's `ShouldRetreat`).
+---@return boolean exhausted
 function ENT:IsExhausted() return self.state.battery:Exhausted(CurTime()) end
 
--- An action's cost drawn from its battery: a BatteryDefaults name (SprintCost) or an amount,
--- scaled; what it spent.
+--- Draws an action's cost from its battery.
+---@param cost string|number A `BatteryDefaults` name (`"SprintCost"`) or an amount.
+---@param scale? number What the cost is multiplied by, 1 where it is nil.
+---@return number spent What it spent.
 function ENT:SpendBattery(cost, scale)
 	local amount = type(cost) == "string" and self.BatteryDefaults[cost] or cost
 	return self.state.battery:Draw(CurTime(), (amount or 0) * (scale or 1))
 end
 
--- Clever play rewarded: a BatteryDefaults name (ManeuverReward) or an amount.
+--- Gives charge back to its battery, for clever play.
+---@param reward string|number A `BatteryDefaults` name (`"ManeuverReward"`) or an amount.
+---@return nil
 function ENT:RewardBattery(reward)
 	local amount = type(reward) == "string" and self.BatteryDefaults[reward] or reward
 	self.state.battery:Reward(CurTime(), amount or 0)
 end
 
+--- Whether it is alive.
+---@return boolean alive
 function ENT:IsAlive() return self.state.life.alive end
+--- Whether it is dead, the opposite of `IsAlive`.
+---@return boolean dead
 function ENT:IsDead() return not self:IsAlive() end
+--- Whether it is down: false here. A class with a downed state answers it.
+---@return boolean down
 function ENT:IsDown() return false end
 
--- Hurt (the engine raises this before the damage is taken): whoever did it is noticed at the
--- next look, wherever it stands, and its head turns to them at once (its attention's "hurt"
--- request).
+--- The `NEXTBOT` hook, raised before the damage is taken. The base notices whoever did it at its next
+--- look, wherever it stands, and turns its head to them at once. A class that overrides it calls it
+--- through.
+---@param dmg CTakeDamageInfo The damage.
+---@return nil
 function ENT:OnInjured(dmg)
 	local attacker = dmg:GetAttacker()
 	if IsValid(attacker) and attacker ~= self then
@@ -261,9 +290,12 @@ function ENT:OnInjured(dmg)
 	end
 end
 
--- Dead: the class's OnDeath, then the body: a ragdoll (RagdollOnDeath), or removed once it has
--- lingered (Linger: the clients' ragdoll handoff), with no coroutine to pause, as TF2 keeps
--- none.
+--- The `NEXTBOT` hook for its death. The base ends its life, runs `OnNPCKilled` and the class's
+--- `OnDeath`, then makes its body a ragdoll (`RagdollOnDeath`) or removes it once it has lingered
+--- (`Linger`). A class overrides `OnDeath` instead.
+---@param dmg CTakeDamageInfo The damage that killed it.
+---@return nil
+-- No coroutine to pause, as TF2 keeps none.
 function ENT:OnKilled(dmg)
 	local life = self.state.life
 	if not life.alive then return end
@@ -288,7 +320,10 @@ end
 -- How often whether a player could see it is asked again.
 local SHOWN_EVERY = 0.25
 
--- Whether a player could see it: it is in a player's PVS, asked again every SHOWN_EVERY.
+--- Whether a player could see it, that is, whether it is in some player's PVS, asked again four
+--- times a second.
+---@param now number The time, in seconds.
+---@return boolean shown
 function ENT:IsBodyShown(now)
 	local shown = self.state.shown
 	if now >= shown.next then
@@ -303,13 +338,17 @@ function ENT:IsBodyShown(now)
 	return shown.seen
 end
 
+--- Has its body stay at least so long once dead, where it does not become a ragdoll.
+---@param seconds number How long, at least.
+---@return nil
 function ENT:Linger(seconds)
 	local life = self.state.life
 	life.linger = math.max(life.linger, seconds)
 end
 
--- Dying, its body plays sequence once, from the start, as its last (a canned death), and
--- nothing else; the sequence's length in seconds.
+--- Has its body play a sequence once, from the start, as its last and nothing else: a canned death.
+---@param sequence integer The sequence.
+---@return number seconds The sequence's length.
 function ENT:DeathSequence(sequence)
 	self.state.life.deathSequence = sequence
 	self:ResetSequence(sequence)
@@ -318,9 +357,10 @@ function ENT:DeathSequence(sequence)
 	return self:SequenceDuration(sequence)
 end
 
--- No longer one of the live bots others' noises reach; what its root holds and any legs it
--- equipped end now, while it is whole (the engine's own end comes from its destructor, when an OnEnd could
--- no longer use it). Its root goes with it.
+--- Ends what its root and any legs it equipped hold, now, while it is whole, and takes it from the
+--- live bots others' noises reach. A class that overrides it calls it through.
+---@return nil
+-- The engine's own end comes from its destructor, when an OnEnd could no longer use it.
 function ENT:OnRemove()
 	NPCs:Remove(self)
 	if self.state and self.state.debug then
@@ -336,12 +376,23 @@ end
 
 -- Only CLuaBehaviour calls these: on a bot whose behaviour was refused and is about to go, and
 -- each update on one whose class turned its behaviour off (ENT.NextBotFeatures), which drives it here: nothing.
+--- Empty. GMod's behaviour calls it, only on a bot whose behaviour was refused or whose class turned
+--- its behaviour component off.
+---@return nil
 function ENT:BehaveStart() end
+--- Empty. As `BehaveStart`: a class that turned its behaviour component off drives the bot from here.
+---@param interval number The time since the last update, in seconds.
+---@return nil
 function ENT:BehaveUpdate(interval) end
 
--- How fast it wants to go now: its walk (a class weighs its own state).
+--- A hook for how fast the bot wants to go now. The base's is `WalkSpeed`; a class weighs its own
+--- state.
+---@return number speed In units a second.
 function ENT:GetDesiredSpeed() return self.LocomotionDefaults.WalkSpeed end
 
+--- Updates its locomotion, vision and attention each tick while it is alive, and its body while a
+--- player could see it. A class that overrides it calls it through.
+---@return boolean true So the engine thinks again next tick.
 function ENT:Think()
 	if not self.state then return end
 	if self.DebugDrawPath then
@@ -364,6 +415,8 @@ function ENT:Think()
 	return true
 end
 
+--- The engine's body update: it ticks its body.
+---@return nil
 function ENT:BodyUpdate()
 	if self.state and self.body then self.body:Tick() end
 end
@@ -372,6 +425,10 @@ end
 -- Debugging: the generic debug layer's behavior view. What its root holds, as the engine holds
 -- it, when it holds anything; else the class's own name for what it does (DebugBehavior).
 
+--- What the debug layer shows of its behaviour: the stack its root holds, else the class's own name
+--- for what it does (`DebugBehavior`).
+---@return string class Its class name.
+---@return table stack Its actions, `{ depth, name, short }`s, the root first.
 function ENT:DebugStack()
 	local debug = self.state.debug
 	if debug and #nextbot2.engine.Stack(self) > 1 then return debug:Stack() end
@@ -385,21 +442,31 @@ function ENT:DebugStack()
 	}
 end
 
+--- Has the debug layer's log told each change to its stack.
+---@param log table The log, which takes `Event (text)`.
+---@return nil
 function ENT:DebugWatch(log)
 	local debug = self.state.debug
 	if debug then debug:Watch(log) end
 	self.DebugBehaviorLog = log
 end
 
--- One thing it did, a step for the debug operations (nextbot2/debug/sv_trace: nb2_track,
--- nb2_watch): its component ("behavior", "vision", "locomotion" or "body"), the kind of step
--- and what of it (a string, or nil). Nothing unless a session traces it (DebugTraced, which
--- sv_trace sets), so a seam that words its detail asks DebugTraced first.
+--- Reports one thing it did to a debug session tracing it (`nb2_track`, `nb2_watch`), by the hook
+--- `NextBot2DebugStep`. It does nothing unless the bot is traced, so a caller that words its detail
+--- asks `self.DebugTraced` first.
+---@param component string `"behavior"`, `"vision"`, `"locomotion"` or `"body"`.
+---@param kind string The kind of step.
+---@param detail? string What of it.
+---@return nil
 function ENT:DebugStep(component, kind, detail)
 	if not self.DebugTraced then return end
 	hook.Run("NextBot2DebugStep", self, component, kind, detail)
 end
 
+--- Tells a watching log, and a session tracing it, that the class's own named behaviour changed.
+---@param from? string The behaviour it leaves, or nil for none.
+---@param to string The behaviour it takes.
+---@return nil
 function ENT:DebugBehaviorChanged(from, to)
 	local log = self.DebugBehaviorLog
 	if log and from ~= to then
@@ -408,8 +475,9 @@ function ENT:DebugBehaviorChanged(from, to)
 	if self.DebugTraced and from ~= to then self:DebugStep("behavior", "changes", (from or "(none)") .. " -> " .. to) end
 end
 
--- Whether its root is still its behaviour: false once something reset its intention, which
--- put a CLuaBehaviour back.
+--- Whether its root is still its behaviour: false once something reset its intention, which puts
+--- GMod's own behaviour back.
+---@return boolean adopted
 function ENT:IsAdopted() return nextbot2.engine.IsNextBot2(self) end
 
 -------------------------------------------------------------------------------
@@ -417,13 +485,38 @@ function ENT:IsAdopted() return nextbot2.engine.IsNextBot2(self) end
 -- ones with work of their own are their component's: ShouldClimb
 -- (sv_jumps), OnSoundHeard (sv_vision), GetPathGenerator and GetLinkCost (sv_locomotion).
 
--- Its own copy of its profile (self.BodyDefaults and the rest), before anything is built from
--- it: a class changes this bot's (a model drawn at random, a pace varied).
+--- A hook, called once in `Initialize` after the bot has its own copy of the profile
+--- (`self.BodyDefaults` and the rest) and before anything is built from it. A class changes this one
+--- bot's values here: a model drawn at random, a pace varied. Empty by default.
+---@return nil
 function ENT:OnProfile() end
+--- A hook: it settled on an enemy, having had none. Empty by default.
+---@param enemy Entity The enemy.
+---@return nil
 function ENT:OnNewEnemy(enemy) end
+--- A hook: its enemy changed. Empty by default.
+---@param old Entity The enemy it had.
+---@param new Entity The enemy it has now.
+---@return nil
 function ENT:OnEnemyChange(old, new) end
+--- A hook: it lost its last enemy. Empty by default.
+---@param enemy Entity The enemy it lost.
+---@return nil
 function ENT:OnLastEnemy(enemy) end
+--- A hook: it caught sight of an entity. Empty by default.
+---@param ent Entity What it saw.
+---@return nil
 function ENT:OnSpotted(ent) end
+--- A hook: it lost sight of an entity. Empty by default.
+---@param ent Entity What it lost sight of.
+---@return nil
 function ENT:OnLost(ent) end
+--- A hook for the activity it plays now and its rate, in place of `GetDefaultAnimation`'s. Nil by
+--- default.
+---@return integer? act The activity, or nil for the default.
+---@return number? rate Its playback rate.
 function ENT:GetAnimation() return nil end
+--- A hook: it died. Empty by default.
+---@param dmg CTakeDamageInfo The damage that killed it.
+---@return nil
 function ENT:OnDeath(dmg) end
