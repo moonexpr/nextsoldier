@@ -267,7 +267,7 @@ follows what it showed.
 
 ### 3.2 The reference: 32 active agents
 
-The target is 32 agents active at once (`nextbot2.bots.ACTIVE_TARGET`), a reference to measure
+The target is 32 agents active at once (`nextbot2.npc.ACTIVE_TARGET`), a reference to measure
 against, not a gate: nothing refuses the 33rd. What is held to it is the frame, not the mean:
 a tick (15 ms at 66 Hz) a player feels is one that runs over, so a single search or scan that
 takes a tick whole matters more than the steady cost.

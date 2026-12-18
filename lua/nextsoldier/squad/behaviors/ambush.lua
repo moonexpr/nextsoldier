@@ -2,12 +2,6 @@
 -- comes in by, where one walking up to it does not see (room.watched), and is sprung by its leader
 -- ("Now!") once one of it sees an enemy within SPRING_RANGE of the entrance, or is hurt. Lying in
 -- wait it is a mission awaiting its leader's word: its members hold their fire.
---
--- Ambush(room) -> an order (room: as an assault's, with watched(point, entrance) and its entrances'
--- enemyFlow; refused where it cannot hide, or no enemy is known to come): Places(members, spacing[,
--- admit]) -> each member's place within AMBUSH_REACH of the entrance, hidden, spacing apart, nearest
--- it; Spring() (true the once), Sprung(). Its leggings' action is LegsAmbush: to its place at a run,
--- there crouched; sprung, it fights from where it lies; falling back, it evacuates.
 local Action = nextbot2.behavior.action
 local Orders = nextsoldier.squad.orders
 local Radio = nextsoldier.squad.comms.radio
@@ -17,13 +11,26 @@ local Geometry = math.geometry
 local ipairs, error = ipairs, error
 module ("nextsoldier.squad.behaviors.ambush")
 
--- How far from the entrance its members lie in wait, and how near it an enemy springs it.
+--- How far from the entrance the members lie in wait (`AMBUSH_REACH`), and how near it an enemy
+--- springs the ambush (`SPRING_RANGE`), in units.
 AMBUSH_REACH, SPRING_RANGE = 320, 300
--- What a squad's battery gains from an ambush sprung on sight.
+--- What a squad's battery gains from an ambush sprung on sight. One sprung by a member hurt gains
+--- nothing.
 AMBUSH_REWARD = 30
 
+--- An ambush's order: an order on a room, which hides its members by the entrance and is sprung once.
+--- `Ambush` makes one.
+---@class nextsoldier.squad.behaviors.ambush.Ambush : nextsoldier.behavior.group_identity.Order
 local Lurk = Orders.Kind ()
 
+--- Gives each member a place within `AMBUSH_REACH` of the entrance, hidden from one walking up to it,
+--- `spacing` apart, nearest the entrance. The squad is as many as it is given members.
+---@param members table The members' positions, a list of points.
+---@param spacing number How far apart the places are, in units.
+---@param admit? function `admit (slot)`, where a body would stand for a slot, or nil where none can.
+--- Every slot is admitted where it is left out.
+---@return table places Each member's place by its index in `members`, a point; a member the room
+--- left no hidden place for has none.
 function Lurk:Places (members, spacing, admit)
 	admit = admit or function (slot) return slot end
 	self.size = #members
@@ -37,14 +44,25 @@ function Lurk:Places (members, spacing, admit)
 	return Legs.Assign (entrance, Legs.Nearest (hidden, entrance, #members, spacing), members)
 end
 
+--- Springs the ambush.
+---@return boolean sprung True the one time it is sprung, false after.
 function Lurk:Spring ()
 	if self.sprung then return false end
 	self.sprung = true
 	return true
 end
 
+--- Whether the ambush has been sprung.
+---@return boolean sprung True once `Spring` has sprung it.
 function Lurk:Sprung () return self.sprung == true end
 
+--- Makes an ambush's order on a room, by the entrance the most of the enemy's flow comes in by. A room
+--- without `watched`, or with no entrance the enemy is known to come in by, raises an error, blamed
+--- on the caller.
+---@param room table The room, as an assault's: `{ lo, hi, center, entrances, exits, watched }`, each
+--- entrance `{ pos, enemyFlow }`, and `watched (point, entrance)` whether one walking up to the
+--- entrance sees the point.
+---@return nextsoldier.squad.behaviors.ambush.Ambush order The order.
 function Ambush (room)
 	if not room.watched then error ("an ambush lies out of its enemy's sight: the room's watched", 2) end
 	local entrance
@@ -55,6 +73,11 @@ function Ambush (room)
 	return Orders.New (Lurk, { kind = "Ambush", point = room.center, entrance = entrance.pos, room = room, exits = room.exits })
 end
 
+--- An ambush's legs action. A member runs to its place and stands there. The member that sees an
+--- enemy near the entrance, or is hurt, reports it, and the leader springs the ambush, calling "Now!".
+--- Sprung, the members fight from where they wait, and falling back they evacuate.
+---@class nextsoldier.squad.behaviors.ambush.LegsAmbush
+---@type nextsoldier.squad.behaviors.ambush.LegsAmbush
 LegsAmbush = Action.Extend ("LegsAmbush", "Legs")
 
 -- It contains nothing: lying in wait is all it does.

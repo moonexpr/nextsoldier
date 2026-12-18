@@ -278,8 +278,12 @@ pub(crate) unsafe extern "C-unwind" fn probe_query(l: L) -> c_int {
     1
 }
 
-/// vision:GetPrimaryKnownThreat([onlyVisible]) -> the entity it most fears, or nil. Its
-/// enemies are the engine's, by team.
+/// vision:GetPrimaryKnownThreat([onlyVisible])
+///
+/// Gives the entity the bot's engine vision most fears. Its enemies are the engine's, by team.
+///
+/// @param onlyVisible boolean True to ask only of those in sight; false where none is given.
+/// @return Entity|nil threat The entity, or nil for none.
 unsafe extern "C-unwind" fn vision_primary_threat(l: L) -> c_int {
     let (_, vision) = vision_at(l);
     let visible = bool_or(l, 2, false);
@@ -290,7 +294,12 @@ unsafe extern "C-unwind" fn vision_primary_threat(l: L) -> c_int {
     1
 }
 
-/// vision:GetClosestKnown([team]) -> the nearest entity it knows of that team, or nil.
+/// vision:GetClosestKnown([team])
+///
+/// Gives the nearest entity the bot's engine vision knows of a team.
+///
+/// @param team number The team; any team where none is given.
+/// @return Entity|nil known The entity, or nil for none.
 unsafe extern "C-unwind" fn vision_closest_known(l: L) -> c_int {
     let (_, vision) = vision_at(l);
     let team = number_or(l, 2, TEAM_ANY as f64) as i32;
@@ -301,7 +310,14 @@ unsafe extern "C-unwind" fn vision_closest_known(l: L) -> c_int {
     1
 }
 
-/// vision:GetKnownCount([team[, onlyVisible[, rangeLimit]]]) -> how many it knows of.
+/// vision:GetKnownCount([team[, onlyVisible[, rangeLimit]]])
+///
+/// Counts the entities the bot's engine vision knows of.
+///
+/// @param team number The team counted; any team where none is given.
+/// @param onlyVisible boolean True to count only those in sight; false where none is given.
+/// @param rangeLimit number How far it counts; any distance where none is given.
+/// @return number count How many it knows of.
 unsafe extern "C-unwind" fn vision_known_count(l: L) -> c_int {
     let (_, vision) = vision_at(l);
     let team = number_or(l, 2, TEAM_ANY as f64) as i32;
@@ -319,9 +335,12 @@ unsafe extern "C-unwind" fn vision_known_count(l: L) -> c_int {
     1
 }
 
-/// vision:GetKnown(entity) -> what it knows of it, a table, or nil: `entity`, `pos` (where
-/// it was last known), `posSeen`, `visible` (in view now), `visibleRecently`, `everVisible`,
-/// and seconds: `sinceSeen`, `sinceKnown`, `sinceBecameKnown`, `sinceBecameVisible`.
+/// vision:GetKnown(entity)
+///
+/// Gives what the bot's engine vision knows of an entity.
+///
+/// @param entity Entity The entity asked about.
+/// @return table|nil known `entity`; `pos`, where it was last known; the booleans `posSeen`, `visible` (in view now), `visibleRecently` and `everVisible`; and the seconds `sinceSeen`, `sinceKnown`, `sinceBecameKnown` and `sinceBecameVisible`. Nil for an entity it does not know.
 unsafe extern "C-unwind" fn vision_get_known(l: L) -> c_int {
     let (_, vision) = vision_at(l);
     let subject = entity_arg(l, 2);
@@ -389,7 +408,11 @@ unsafe extern "C" fn collect_inspect(this: *mut Collect, known: usize) -> bool {
 
 static COLLECT_VTABLE: [unsafe extern "C" fn(*mut Collect, usize) -> bool; 1] = [collect_inspect];
 
-/// vision:GetKnownEntities() -> the entities it has recognized, as a list.
+/// vision:GetKnownEntities()
+///
+/// Lists the entities the bot's engine vision has recognized.
+///
+/// @return table entities The entities, as a list.
 unsafe extern "C-unwind" fn vision_known_entities(l: L) -> c_int {
     let (_, vision) = vision_at(l);
     let mut collect = Collect {
@@ -410,7 +433,12 @@ unsafe extern "C-unwind" fn vision_known_entities(l: L) -> c_int {
     1
 }
 
-/// vision:AddKnownEntity(entity): it knows of it now, unseen.
+/// vision:AddKnownEntity(entity)
+///
+/// Has the bot's engine vision know of an entity now, unseen. It changes the engine's known set.
+///
+/// @param entity Entity The entity.
+/// @return nil
 unsafe extern "C-unwind" fn vision_add_known(l: L) -> c_int {
     let (_, vision) = vision_at(l);
     let subject = entity_arg(l, 2);
@@ -419,6 +447,11 @@ unsafe extern "C-unwind" fn vision_add_known(l: L) -> c_int {
 }
 
 /// vision:ForgetEntity(entity)
+///
+/// Takes an entity out of what the bot's engine vision knows. It changes the engine's known set.
+///
+/// @param entity Entity The entity.
+/// @return nil
 unsafe extern "C-unwind" fn vision_forget(l: L) -> c_int {
     let (_, vision) = vision_at(l);
     let subject = entity_arg(l, 2);
@@ -427,14 +460,24 @@ unsafe extern "C-unwind" fn vision_forget(l: L) -> c_int {
 }
 
 /// vision:ForgetAllKnownEntities()
+///
+/// Empties what the bot's engine vision knows.
+///
+/// @return nil
 unsafe extern "C-unwind" fn vision_forget_all(l: L) -> c_int {
     let (_, vision) = vision_at(l);
     call!(vision, VISION_FORGET_ALL, fn() -> ());
     0
 }
 
-/// vision:IsAbleToSee(entity or Vector[, checkFOV]) -> within range, in view (unless
-/// checkFOV is false), not hidden by fog and in clear sight.
+/// vision:IsAbleToSee(subject[, checkFOV])
+///
+/// Says whether the bot's engine vision can see an entity or a point: within its range, in its
+/// field of view, not hidden by fog and in clear sight.
+///
+/// @param subject Entity|Vector What is asked about.
+/// @param checkFOV boolean False to leave its field of view unchecked; true where none is given.
+/// @return boolean sees True where it can see it.
 unsafe extern "C-unwind" fn vision_able_to_see(l: L) -> c_int {
     let (_, vision) = vision_at(l);
     let fov = field_of_view(bool_or(l, 3, true));
@@ -459,7 +502,13 @@ unsafe extern "C-unwind" fn vision_able_to_see(l: L) -> c_int {
     1
 }
 
-/// vision:IsInFieldOfView(entity or Vector) -> within its field of view, sight unchecked.
+/// vision:IsInFieldOfView(subject)
+///
+/// Says whether an entity or a point is within the bot's engine vision's field of view. Its sight is
+/// not checked.
+///
+/// @param subject Entity|Vector What is asked about.
+/// @return boolean within True where it is within its field of view.
 unsafe extern "C-unwind" fn vision_in_fov(l: L) -> c_int {
     let (_, vision) = vision_at(l);
     let within = match target_at(l, 2) {
@@ -470,7 +519,12 @@ unsafe extern "C-unwind" fn vision_in_fov(l: L) -> c_int {
     1
 }
 
-/// vision:IsLineOfSightClear(Vector) -> nothing blocks its sight of the point.
+/// vision:IsLineOfSightClear(point)
+///
+/// Says whether nothing blocks the bot's sight of a point.
+///
+/// @param point Vector The point.
+/// @return boolean clear True where nothing blocks it.
 unsafe extern "C-unwind" fn vision_clear_to_point(l: L) -> c_int {
     let (_, vision) = vision_at(l);
     let at = point_arg(l, 2);
@@ -479,7 +533,12 @@ unsafe extern "C-unwind" fn vision_clear_to_point(l: L) -> c_int {
     1
 }
 
-/// vision:IsLineOfSightClearToEntity(entity) -> nothing blocks its sight of it.
+/// vision:IsLineOfSightClearToEntity(entity)
+///
+/// Says whether nothing blocks the bot's sight of an entity.
+///
+/// @param entity Entity The entity.
+/// @return boolean clear True where nothing blocks it.
 unsafe extern "C-unwind" fn vision_clear_to(l: L) -> c_int {
     let (_, vision) = vision_at(l);
     let subject = entity_arg(l, 2);
@@ -494,8 +553,13 @@ unsafe extern "C-unwind" fn vision_clear_to(l: L) -> c_int {
     1
 }
 
-/// vision:IsLookingAt(entity or Vector[, cosTolerance]) -> its view within the tolerance of
-/// it (0.95 by default).
+/// vision:IsLookingAt(subject[, cosTolerance])
+///
+/// Says whether the bot's view points at an entity or a point, within a tolerance.
+///
+/// @param subject Entity|Vector What is asked about.
+/// @param cosTolerance number The cosine of the widest angle that counts; 0.95 where none is given.
+/// @return boolean looking True where it looks at it.
 unsafe extern "C-unwind" fn vision_looking_at(l: L) -> c_int {
     let (_, vision) = vision_at(l);
     let tolerance = number_or(l, 3, 0.95) as f32;
@@ -535,25 +599,30 @@ macro_rules! vision_number {
 vision_number!(
     vision_fov,
     VISION_FOV,
-    "vision:GetFieldOfView() -> degrees across"
+    "vision:GetFieldOfView() -> number: Gives the field of view of the bot's engine vision, in degrees across."
 );
 vision_number!(
     vision_default_fov,
     VISION_DEFAULT_FOV,
-    "vision:GetDefaultFieldOfView() -> degrees"
+    "vision:GetDefaultFieldOfView() -> number: Gives the field of view the bot's engine vision has by default, in degrees across."
 );
 vision_number!(
     vision_max_range,
     VISION_MAX_RANGE,
-    "vision:GetMaxVisionRange() -> units"
+    "vision:GetMaxVisionRange() -> number: Gives how far the bot's engine vision sees, in units."
 );
 vision_number!(
     vision_min_recognize,
     VISION_MIN_RECOGNIZE,
-    "vision:GetMinRecognizeTime() -> seconds seen before it is recognized"
+    "vision:GetMinRecognizeTime() -> number: Gives how long the bot's engine vision must see an entity before it is recognized, in seconds."
 );
 
 /// vision:SetFieldOfView(degrees)
+///
+/// Sets the bot's engine vision's field of view.
+///
+/// @param degrees number The field of view, in degrees across.
+/// @return nil
 unsafe extern "C-unwind" fn vision_set_fov(l: L) -> c_int {
     let (_, vision) = vision_at(l);
     let degrees = l.checknumber(2) as f32;
@@ -561,8 +630,13 @@ unsafe extern "C-unwind" fn vision_set_fov(l: L) -> c_int {
     0
 }
 
-/// vision:SetMaxVisionRange(units): a CLuaNextBot's only; a bot player's IVision has no
-/// range of its own to set.
+/// vision:SetMaxVisionRange(units)
+///
+/// Sets how far a CLuaNextBot's engine vision sees. A bot player's vision has no range of its own to
+/// set, so it is refused with a Lua error, as is a vision the binary made.
+///
+/// @param units number The range, in units.
+/// @return nil
 unsafe extern "C-unwind" fn vision_set_max_range(l: L) -> c_int {
     let (actor, vision) = vision_at(l);
     let range = l.checknumber(2) as f32;
@@ -576,7 +650,12 @@ unsafe extern "C-unwind" fn vision_set_max_range(l: L) -> c_int {
     0
 }
 
-/// vision:GetTimeSinceVisible([team]) -> seconds since it last saw one of that team.
+/// vision:GetTimeSinceVisible([team])
+///
+/// Gives the time since the bot's engine vision last saw one of a team.
+///
+/// @param team number The team; any team where none is given.
+/// @return number seconds The seconds since.
 unsafe extern "C-unwind" fn vision_since_visible(l: L) -> c_int {
     let (_, vision) = vision_at(l);
     let team = number_or(l, 2, TEAM_ANY as f64) as i32;
@@ -644,9 +723,15 @@ unsafe fn with_head_of<R>(
     .flatten()
 }
 
-/// body:AimHeadTowards(entity or Vector, reason) -> whether the head took it: reason names
-/// one of its head's `Asked` sources (engine.SetupLook), which carries the priority and how long
-/// the request holds, as IBody's arguments do. An entity is looked at where its eyes are now.
+/// body:AimHeadTowards(subject, reason)
+///
+/// Asks a bot player's head to look at an entity or a point. `reason` names one of its head's
+/// `Asked` sources (`engine.SetupLook`), which carries the priority and how long the request holds,
+/// as IBody's own arguments do. An entity is looked at where its eyes are now.
+///
+/// @param subject Entity|Vector What it looks at.
+/// @param reason string The name of one of its head's `Asked` sources; a name its head has no such source of is refused with a Lua error.
+/// @return boolean taken Whether the head took it.
 unsafe extern "C-unwind" fn body_aim_head(l: L) -> c_int {
     let (actor, _) = body_at(l);
     let target = match target_at(l, 2) {
@@ -677,8 +762,14 @@ unsafe extern "C-unwind" fn body_aim_head(l: L) -> c_int {
     1
 }
 
-/// body:IsHeadSteady() -> its head turns slower than its steady rate. The engine's own
-/// answer, always yes, for an actor whose head is not ours.
+/// body:IsHeadSteady()
+///
+/// Says whether the bot's head turns slower than its steady rate. For a bot whose head is not the
+/// binary's, it is what its body's own `IsHeadSteady` answers: the engine's `IBody`, which turns no
+/// head and so is always true, or the Lua table's method where `engine.OverrideComponent` took a bot
+/// player's body over.
+///
+/// @return boolean steady True while its head is steady.
 unsafe extern "C-unwind" fn body_head_steady(l: L) -> c_int {
     let (actor, body) = body_at(l);
     let steady = match with_head_of(l, actor, |head| head.look.is_steady()) {
@@ -689,7 +780,11 @@ unsafe extern "C-unwind" fn body_head_steady(l: L) -> c_int {
     1
 }
 
-/// body:IsHeadAimingOnTarget() -> it has a target and has come to rest on it.
+/// body:IsHeadAimingOnTarget()
+///
+/// Says whether the bot's head has a target and has come to rest on it.
+///
+/// @return boolean resting True while it rests on its target.
 unsafe extern "C-unwind" fn body_head_on_target(l: L) -> c_int {
     let (actor, body) = body_at(l);
     let on = match with_head_of(l, actor, |head| {
@@ -702,7 +797,13 @@ unsafe extern "C-unwind" fn body_head_on_target(l: L) -> c_int {
     1
 }
 
-/// body:StartActivity(act[, flags]) -> whether it took the activity.
+/// body:StartActivity(act[, flags])
+///
+/// Starts an activity on the bot's engine body.
+///
+/// @param act number The activity, an `ACT_*` value.
+/// @param flags number The body's activity flags; 0 where none is given.
+/// @return boolean taken Whether it took the activity.
 unsafe extern "C-unwind" fn body_start_activity(l: L) -> c_int {
     let (_, body) = body_at(l);
     let activity = l.checknumber(2) as i32;
@@ -718,7 +819,12 @@ unsafe extern "C-unwind" fn body_start_activity(l: L) -> c_int {
     1
 }
 
-/// body:IsActivity(act) -> whether it plays that activity.
+/// body:IsActivity(act)
+///
+/// Says whether the bot's engine body plays an activity.
+///
+/// @param act number The activity, an `ACT_*` value.
+/// @return boolean plays True while it plays it.
 unsafe extern "C-unwind" fn body_is_activity(l: L) -> c_int {
     let (_, body) = body_at(l);
     let activity = l.checknumber(2) as i32;
@@ -755,77 +861,77 @@ body_value!(
     BODY_ACTIVITY,
     i32,
     push_int,
-    "body:GetActivity() -> act"
+    "body:GetActivity() -> number: Gives the activity the bot's engine body plays, an `ACT_*` value."
 );
 body_value!(
     body_solid_mask,
     BODY_SOLID_MASK,
     i32,
     push_int,
-    "body:GetSolidMask() -> MASK_"
+    "body:GetSolidMask() -> number: Gives what the bot's engine body is stopped by, a `MASK_*` contents mask."
 );
 body_value!(
     body_collision_group,
     BODY_COLLISION_GROUP,
     i32,
     push_int,
-    "body:GetCollisionGroup() -> COLLISION_GROUP_"
+    "body:GetCollisionGroup() -> number: Gives the bot's collision group, a `COLLISION_GROUP_*` value."
 );
 body_value!(
     body_hull_width,
     BODY_HULL_WIDTH,
     f32,
     push_float,
-    "body:GetHullWidth() -> units"
+    "body:GetHullWidth() -> number: Gives the width of the bot's hull, in units."
 );
 body_value!(
     body_hull_height,
     BODY_HULL_HEIGHT,
     f32,
     push_float,
-    "body:GetHullHeight() -> units"
+    "body:GetHullHeight() -> number: Gives the height of the bot's hull as it stands or crouches now, in units."
 );
 body_value!(
     body_stand_height,
     BODY_STAND_HEIGHT,
     f32,
     push_float,
-    "body:GetStandHullHeight() -> units"
+    "body:GetStandHullHeight() -> number: Gives the height of the bot's hull standing, in units."
 );
 body_value!(
     body_crouch_height,
     BODY_CROUCH_HEIGHT,
     f32,
     push_float,
-    "body:GetCrouchHullHeight() -> units"
+    "body:GetCrouchHullHeight() -> number: Gives the height of the bot's hull crouching, in units."
 );
 body_value!(
     body_hull_mins,
     BODY_HULL_MINS,
     *const Point,
     push_vector_ref,
-    "body:GetHullMins() -> Vector"
+    "body:GetHullMins() -> Vector: Gives the lower corner of the bot's hull."
 );
 body_value!(
     body_hull_maxs,
     BODY_HULL_MAXS,
     *const Point,
     push_vector_ref,
-    "body:GetHullMaxs() -> Vector"
+    "body:GetHullMaxs() -> Vector: Gives the upper corner of the bot's hull."
 );
 body_value!(
     body_eye_position,
     BODY_EYE_POSITION,
     *const Point,
     push_vector_ref,
-    "body:GetEyePosition() -> Vector"
+    "body:GetEyePosition() -> Vector: Gives where the bot's eyes are."
 );
 body_value!(
     body_view_vector,
     BODY_VIEW_VECTOR,
     *const Point,
     push_vector_ref,
-    "body:GetViewVector() -> Vector, which way it looks"
+    "body:GetViewVector() -> Vector: Gives which way the bot looks."
 );
 
 unsafe extern "C-unwind" fn body_tostring(l: L) -> c_int {
@@ -865,7 +971,8 @@ impl Native for CLuaBody {
 pub(crate) struct CLuaIntention(Actor);
 
 macro_rules! forward {
-    ($name:ident, $to:path) => {
+    ($(#[$doc:meta])* $name:ident, $to:path) => {
+        $(#[$doc])*
         unsafe extern "C-unwind" fn $name(l: L) -> c_int {
             let actor = userdata::get::<CLuaIntention>(l, 1).0;
             actor.nextbot(l);
@@ -876,19 +983,134 @@ macro_rules! forward {
     };
 }
 
-forward!(intention_insert, engine::insert);
-forward!(intention_event, engine::event);
-forward!(intention_query, engine::query);
-forward!(intention_end, engine::end);
-forward!(intention_stack, engine::stack);
-forward!(intention_command, engine::command);
-forward!(intention_should_hurry, engine::query_hurry);
-forward!(intention_pace, engine::pace);
-forward!(intention_update, engine::update_now);
-forward!(intention_insert_group, engine::insert_group);
-forward!(intention_end_group, engine::end_group);
-forward!(intention_group_stack, engine::group_stack);
-forward!(intention_group_push, engine::group_push);
+forward!(
+    /// intention:Insert(action[, me])
+    ///
+    /// Calls `engine.Insert` on the bot this intention belongs to.
+    ///
+    /// @param action table The action, a table of hooks, or a native kind's config.
+    /// @param me any What its hooks are given first; the bot where none is given.
+    /// @return nil
+    intention_insert,
+    engine::insert
+);
+forward!(
+    /// intention:Event(name, ...)
+    ///
+    /// Calls `engine.Event` on the bot this intention belongs to.
+    ///
+    /// @param name string The event's name, which is the hook's.
+    /// @param ... any The arguments the hook is called with after `me`.
+    /// @return nil
+    intention_event,
+    engine::event
+);
+forward!(
+    /// intention:Query(name, ...)
+    ///
+    /// Calls `engine.Query` on the bot this intention belongs to.
+    ///
+    /// @param name string The query's name, which is the hook's.
+    /// @param ... any The arguments the hook is called with after `me`.
+    /// @return any answer The first answer, or nothing where no action gave one.
+    intention_query,
+    engine::query
+);
+forward!(
+    /// intention:End()
+    ///
+    /// Calls `engine.End` on the bot this intention belongs to.
+    ///
+    /// @return nil
+    intention_end,
+    engine::end
+);
+forward!(
+    /// intention:Stack()
+    ///
+    /// Calls `engine.Stack` on the bot this intention belongs to.
+    ///
+    /// @return table frames The frames, outermost first.
+    intention_stack,
+    engine::stack
+);
+forward!(
+    /// intention:Command(text)
+    ///
+    /// Calls `engine.Command` on the bot this intention belongs to.
+    ///
+    /// @param text string The command.
+    /// @return nil
+    intention_command,
+    engine::command
+);
+forward!(
+    /// intention:ShouldHurry()
+    ///
+    /// Calls `engine.ShouldHurry` on the bot this intention belongs to.
+    ///
+    /// @return number answer The answer: 0 no, 1 yes, 2 no opinion.
+    intention_should_hurry,
+    engine::query_hurry
+);
+forward!(
+    /// intention:SetManualUpdate()
+    ///
+    /// Calls `engine.SetManualUpdate` on the bot this intention belongs to.
+    ///
+    /// @return nil
+    intention_pace,
+    engine::pace
+);
+forward!(
+    /// intention:Update(interval)
+    ///
+    /// Calls `engine.Update` on the bot this intention belongs to.
+    ///
+    /// @param interval number The seconds since its tree last ran.
+    /// @return nil
+    intention_update,
+    engine::update_now
+);
+forward!(
+    /// intention:InsertGroup(action[, me])
+    ///
+    /// Calls `engine.InsertGroup` on the bot this intention belongs to.
+    ///
+    /// @param action table The legs' root action, a table of hooks, or a native kind's config.
+    /// @param me any What its hooks are given first; the bot where none is given.
+    /// @return nil
+    intention_insert_group,
+    engine::insert_group
+);
+forward!(
+    /// intention:EndGroup()
+    ///
+    /// Calls `engine.EndGroup` on the bot this intention belongs to.
+    ///
+    /// @return nil
+    intention_end_group,
+    engine::end_group
+);
+forward!(
+    /// intention:GroupStack()
+    ///
+    /// Calls `engine.GroupStack` on the bot this intention belongs to.
+    ///
+    /// @return table frames The frames of its legs, outermost first.
+    intention_group_stack,
+    engine::group_stack
+);
+forward!(
+    /// intention:GroupPush()
+    ///
+    /// Calls `engine.GroupPush` on the bot this intention belongs to.
+    ///
+    /// @return number x The push along x.
+    /// @return number y The push along y.
+    intention_group_push,
+    engine::group_push
+);
 
 unsafe extern "C-unwind" fn intention_tostring(l: L) -> c_int {
     let actor = userdata::get::<CLuaIntention>(l, 1).0;
@@ -938,9 +1160,16 @@ pub(crate) unsafe fn attach(l: L, index: c_int, sees: bool) {
     l.setfield(index, c"intention");
 }
 
-/// engine.Components(actor[, sees]) -> actor, its body, vision and intention set: a
-/// CLuaNextBot's or a NextSoldier's (player.CreateNextBot2 sets them itself). `sees` false
-/// leaves its IVision unmade (base_nextbot2's ENT.Cut.vision); none or nil makes it.
+/// engine.Components(bot[, sees])
+///
+/// Sets a bot's `body`, `vision` and `intention`, the handles of its engine components, on its
+/// table: a CLuaNextBot's, or a bot player's, though `player.CreateNextBot2` sets a bot player's
+/// itself.
+///
+/// @param bot Entity A NextBot or a bot player made by `player.CreateNextBot2`.
+/// @param sees boolean False to leave its vision unmade, as `base_nextbot2` passes it: its own vision
+/// (CLuaNextBotVision) takes the place of the engine's IVision. Where none is given, or nil, it is made.
+/// @return Entity bot The bot.
 unsafe extern "C-unwind" fn components(l: L) -> c_int {
     let given = l.gettop() >= 2;
     let kind = given.then(|| l.type_of(2));
@@ -958,6 +1187,8 @@ unsafe extern "C-unwind" fn components(l: L) -> c_int {
 pub(crate) unsafe fn provide(l: L) {
     match &binding().components {
         Ok(_) => set_function(l, c"Components", components),
+        // Why there is no `engine.Components`: the engine's components were not found as the
+        // binary reads them. Where it is set, no bot's `body`, `vision` or `intention` is made.
         Err(why) => {
             foundation::lua::push_str(l, why);
             l.setfield(-2, c"ComponentsRefused");

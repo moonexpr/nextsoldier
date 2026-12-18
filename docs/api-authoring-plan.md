@@ -35,6 +35,8 @@ leaves port and object methods unread; `8c69e71` gave the hook its realms. None 
 | B15 | The binary's engine names are renamed where a name hides what it does or clashes with GMod's or NextBot's terms: `engine.Adopt (bot, action[, me])` becomes `engine.SetupNextBot2`, `engine.Adopted (bot)` becomes `engine.IsNextBot2` ("Player" stays the bot players'), `engine.AdoptFlight (bot, config)` becomes `engine.SetupFlight`, and `engine.Undrive` becomes `engine.StopDriving` (`engine.Drive` keeps its name). A survey proposes the rest (`.workbench/artifacts/api-plan/engine-names.md`), and its proposals are applied without a decision name by name. Task R-03, with R-01. |
 | B16 | `nextbot2.player.All ()` becomes the global `player.GetNextBots (bIncludeRegularNextBots)`, on GMod's player library beside `player.GetBots`, the server's alone as `nextbot2.player` is. It returns the bot players NextBot2 drives; with `true`, also the players GMod's own `player.CreateNextBot` made that NextBot2 does not drive. It returns a new table, a list, as `player.GetBots` does. Every entry is a Player; no NPC is listed. How a GMod NextBot player is told apart from an engine bot is found on a live server first, not assumed. Task R-03. |
 | B17 | Iterators after GMod's `player.Iterator` and `ents.Iterator`: `for i, value in X.Iterator () do`, `ipairs` over an array kept and rebuilt only when its set changes, so a loop builds no table. `nextbot2.NPCIterator ()` walks the live NextBot2 NPCs (`nextbot2.bots`, the `base_nextbot2` entities); `nextbot2.BotIterator ()` the bot players NextBot2 drives (those `player.GetNextBots ()` lists); `nextbot2.Iterator ()` both, the NPCs first, so a caller that needs one kind asks `IsPlayer`; `nav_notes.Iterator ()` walks the map annotator's notes (none with no annotator). A caller must not change the set inside the loop, as GMod's own iterators say. Task R-03. |
+| B18 | (2026-12-18) `nextbot2.bots` becomes `nextbot2.npc`, the collection for NPCs, beside `nextbot2.player`, the collection for bot players. The iterators go on their collections: the NPCs' is `nextbot2.npc.Iterator ()` and the bot players' `nextbot2.player.Iterator ()`, and `nextbot2.Iterator ()` still walks both, the NPCs first. `bots.md` becomes `npc.md` (the old URL is not redirected). No alias is kept. |
+| B19 | (2026-12-18) `nextbot2.player.actors` becomes the components on `nextbot2.player` itself. In NextBot the actor is the bot, so the tables that answer the engine as a bot player's `ILocomotion`, `IBody` and `IVision` are named for what they are: `nextbot2.player.Locomotion`, `Body` and `Vision`, and `COMPONENTS` by kind in place of `DEFAULTS`, set by `player/components.lua`, which builds no module of its own. On the input controller, `BOT:Actor (me, kind)` becomes `BOT:GetComponentClass (me, kind)`, `BOT:ActorOf (me, kind)` becomes `BOT:GetComponent (me, kind)`, `ActorComponents` becomes `SetupComponents` and `state.actors` becomes `state.components`. Natively, `nb_player::actors` becomes `nb_player::component_slots` and `actors_bind` becomes `override_bind`, `component::Actor` becomes `component::Implementation`, and the registry key `nextbot2.engine.actors` becomes `nextbot2.engine.components`; the engine's published names stay, and so does `actor_bind` (a CLuaNextBot's `actor.body`, `actor.vision`, `actor.intention`). `player-actors.md` goes into `player.md` (the old URL is not redirected). No alias is kept. |
 
 ## 2. The single-source design
 
@@ -96,7 +98,7 @@ function Battery:Level (now)
 | Port method | `---@field Name fun(...)` in the `---@class` above `Port.New` | a field for every name in the port's list, and none besides |
 | Returned object | `---@class` above the table, `---` above each method; the export's `@return` names the class | every method of a class that a public `@param` or `@return` names; the file-header listing is deleted in the same commit |
 | Action | `---@class` and a description at its `Extend` line; its responders in the description | one row an action; its hooks are the protocol of `action.md` and are owed no row |
-| Rust function | `///` whose first line stays the Lua call (`engine.SetupLook(bot, config)`), then prose, then `/// @param` and `/// @return` in the same tag syntax | the first line's parameters equal the tags; a macro's doc string (`body_value!`) is read as the first line with `-> type` |
+| Rust function | `///` whose first line stays the Lua call (`engine.SetupLook(bot, config)`), then prose, then `/// @param` and `/// @return` in the same tag syntax | the first line's parameters equal the tags; a macro's doc string (`body_value!`) is read as the first line with `-> type`, and a `///` block inside a macro's invocation before its first argument (`forward!`) as a function's |
 | Console command or convar | the help string given to `concommand.Add` or `CreateConVar`; a `COMMANDS` key takes `---` above it | a help string; the default and range are read from the call |
 
 Types are a closed vocabulary: Lua's primitives, the GMod classes the code uses (`Entity`,
@@ -153,7 +155,7 @@ source and the raw pages:
    `DirectRefused`, `attention.New`), `handle` for a Rust method table (`CLuaVision`, `CLuaBody`,
    `CLuaIntention`, `NextBotVision`, `NextBotBody`, `NextBotFlight`, `NodeRoutes`), `port` and `class`.
    Aliases and late assignments (`engine.CreateBotPlayer`, `host.current`, `nav_notes.Annotator`,
-   `nextbot2.bots`) take a `---` line where they are assigned.
+   `nextbot2.npc`) take a `---` line where they are assigned.
 6. `--report` prints the counts: sections contracted and legacy, functions annotated, parameters
    typed `any`, method calls in examples whose receiver could not be resolved.
 
@@ -214,7 +216,14 @@ pilot is the calibration: what the PROMPTER changes on it is folded into the pro
   harness that wraps annotated exports while the `nextsoldier` group runs and fails on a value
   whose `type ()` contradicts its tag (T-08). The witness reaches only what the tests reach and
   reports how many functions it saw. An undetermined type is written `any` and counted by
-  `--report`; the count may only fall.
+  `--report`; the count may only fall. One exception is recorded: 4005e40 raised it from 30 to 40,
+  where the witness found an Order's `member` (`Staged`, `StagedAt`, `Decoy`, `Breached`, `Lead`,
+  `Leave`, `Casualty`, `Seat`, `Hideout`) and `OwnedOrphan`'s `me` and `who` typed `table` while the
+  tests name a member by a string. The code keeps a member as a key and compares it by identity
+  alone, so `any` is what it takes. A soldier in the game is an Entity, a Player or a table; typing
+  the member so would change the tests' stand-ins, which the owner's instruction of 2026-12-18 (no
+  new tests and no test file changed) rules out for now. The count is 40 from that commit and may
+  only fall from there.
 
 ## 3. Existing facilities
 
@@ -361,7 +370,7 @@ legacy section on its pages, and `comment_only` on its Lua.
 | Id | Pages | Weight | After |
 |---|---|---|---|
 | D-03 | `senses`, `extensions`, `nav-notes`, `info-annotator`, `func-nav-prerequisite`, `bots` | 70 | G-01, A-01 |
-| D-04 | `nextbot2/body`, `components`, `player-actors` | 140 | G-01, A-06 |
+| D-04 | `nextbot2/body`, `components`, `player`'s components | 140 | G-01, A-06 |
 | D-05 | `nextbot2/locomotion`, `nextsoldier/locomotion` | 110 | G-01, A-01, A-04 |
 | D-06 | `debug`, `console` | 150 | G-01, A-07 |
 | D-07 | `action`, `action-registry`, `npc-pathfollower`, `nextbot-cscanner` | 135 | G-01 |
@@ -391,7 +400,7 @@ Count: 5 precondition (2 done), 10 tooling, 3 pilot, 14 build, 12 documentation 
 | Id | What | Role | Written first | Acceptance | After | Size |
 |---|---|---|---|---|---|---|
 | R-01 | B13: `nextbot2.senses` becomes `nextbot2.vision`, `senses.sight` lifted onto it, the contract field `Sight` becomes `Vision` on both bodies and every class, `senses.md` becomes `vision.md` with no redirect; every caller in the four repositories changed, no alias kept | programmer | a test that `nextbot2.vision` publishes `World`, `Factions`, `Vision` and `HeardLookAt` and that `nextbot2.senses` is gone; the contract test naming `Vision` | `LUA` with `ws features war`, `REF` and `RUST` pass; no old name left outside history | phase 3 | M |
-| R-03 | B15, B16, B17: the engine renames of `engine-names.md`; `player.GetNextBots (bIncludeRegularNextBots)` in place of `nextbot2.player.All`; `nextbot2.NPCIterator`, `BotIterator`, `Iterator` and `nav_notes.Iterator`, the debug loops on them | programmer | the registration test naming the new names and refusing the old; the iterators' tests (order, a set changed between loops, no table built by a loop); `GetNextBots`' cases | as R-01; a live probe first says how a GMod NextBot player is told from an engine bot | R-01 | L |
+| R-03 | B15, B16, B17: the engine renames of `engine-names.md`; `player.GetNextBots (bIncludeRegularNextBots)` in place of `nextbot2.player.All`; the iterators of B17 and `nav_notes.Iterator`, the debug loops on them (B18 then put the NPCs' and the bot players' on their collections) | programmer | the registration test naming the new names and refusing the old; the iterators' tests (order, a set changed between loops, no table built by a loop); `GetNextBots`' cases | as R-01; a live probe first says how a GMod NextBot player is told from an engine bot | R-01 | L |
 | R-02 | B14: `AIWAR` leaves `nextbot2.debug.model`; `GAME1`, `ADDON1` to `ADDON3` with `Claim`, `IsVacant`, `FirstVacant`, `Release`; Wetsands' overlay claims `GAME1`; NextSoldier's layer (squads, leaders, orders, the legs' mode) claims the first vacant addon slot | programmer | the slots' cases (claim, a second holder refused naming the first, the same holder replacing its claim, release); NextSoldier's layer model | as R-01 | R-03 | M |
 
 ## 7. Working beside daily commits
@@ -402,8 +411,9 @@ Count: 5 precondition (2 done), 10 tooling, 3 pilot, 14 build, 12 documentation 
   a file; the orchestrator regroups where it shows an overlap (388 functions feed 415 page slots).
 - A documentation commit changes comments in `lua/` and markers and prose in `docs/reference`,
   and nothing generated, so two batches never conflict over rendered text.
-  `.workbench/bin/comment_only.py BASE..HEAD` strips comments from both sides of each Lua file and
-  prints `comments only` when the rest is identical. A run of constants that needs a sentence a
+  `.workbench/bin/comment_only.py BASE..HEAD` strips comments from both sides of each Lua file,
+  sets aside the spacing between its tokens (a run of `=` realigned by `lua_format.py` once a
+  contract splits it), and prints `comments only` when the rest is identical. A run of constants that needs a sentence a
   name is split in a separate commit, which runs `LUA`.
 - Another session is working `base_nextbot_player.lua`, `sv_travel.lua` and `world/travel.lua`
   today (P-05). A contract it changes costs a batch nothing: the page follows the source.

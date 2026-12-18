@@ -31,7 +31,8 @@ const PATHS: &CStr = c"nextbot2.engine.paths";
 /// The offset of `PathFollower::Update` in a path's vtable, or why it was not read.
 static UPDATE: OnceLock<Result<usize, String>> = OnceLock::new();
 
-/// The binding's word on the follower's slot (`path_follow::read` over the running server).
+/// The binding's word on the follower's slot (`path_follow::read` over the running server), or
+/// why no path is followed, which names what was not read.
 pub(crate) fn set_update(offset: Result<usize, String>) {
     let _ = UPDATE.set(offset);
 }
@@ -40,7 +41,7 @@ pub(crate) fn set_update(offset: Result<usize, String>) {
 pub(crate) fn refused() -> Option<String> {
     match UPDATE.get() {
         Some(Ok(_)) => None,
-        Some(Err(why)) => Some(format!("PathFollower::Update is not read: {why}")),
+        Some(Err(why)) => Some(why.clone()),
         None => Some("the engine is not bound".to_owned()),
     }
 }
@@ -134,14 +135,32 @@ unsafe fn end_of(path: usize) -> Option<[f32; 3]> {
     path_segments::last_point(memory, count)
 }
 
+/// The path at `path` given up: its count of segments made none, as `Path::Invalidate` leaves
+/// it, so its follower runs no more on it and Lua's `IsValid` answers false until it is computed
+/// again.
+///
+/// # Safety
+/// `path` is a live PathFollower the registry keeps (`update`), on the game's thread, not
+/// computing.
+pub(crate) unsafe fn give_up(path: usize) {
+    // SAFETY: a PathFollower's count of segments is the int at COUNT (layout.toml's [path]),
+    // held to the binary as every path is read (`path_segments`); nothing reads it meanwhile.
+    (path as *mut u8)
+        .add(path_segments::COUNT)
+        .cast::<i32>()
+        .write_unaligned(0);
+}
+
 /// What a run of the engine's follower did.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Run {
     /// It was not run: the registry no longer keeps that path for the bot, or the build has no
     /// follower to call.
     Refused,
-    /// It was, and its path is still under way, or was let go of before this run.
+    /// It was, and its path is still under way.
     UnderWay,
+    /// It was, on a path let go of before this run, which it left as it was.
+    Idle,
     /// It was, and it let its path go, which ended at this point.
     LetGo([f32; 3]),
 }
@@ -181,6 +200,7 @@ pub(crate) unsafe fn update(entindex: usize, path: usize, entity: usize) -> Run 
         TIMERS.time(Span::Follow, || run(path, entity + PLAYER_INEXTBOT_OFFSET));
         done = match (end, end_of(path)) {
             (Some(end), None) => Run::LetGo(end),
+            (None, None) => Run::Idle,
             _ => Run::UnderWay,
         };
     }

@@ -1,14 +1,18 @@
 # nextbot2.engine
 
 **Realm:** server, and only where the binary module `gmsv_nextbot2` is installed and bound ·
-**Source:** `native/src/engine/` (Rust)
+**Source:** `native/src/engine/`, `native/src/nb_player/`, `native/src/nb_locomotion/` (Rust)
 
-The functions the binary module publishes for Lua. They are what the bases are built on:
-`base_nextbot2` and `base_nextbot_player` call them for you, and most bot classes never
-need to. Reach for them when you drive behaviour yourself: sending an event to a bot's
-actions, asking them a query, or walking a bot player along a path.
+The functions the binary module publishes for Lua, and the handles some of them give. They are
+what the bases are built on: `base_nextbot2` and `base_nextbot_player` call them for you, and
+most bot classes never need to. Reach for them when you drive behaviour yourself, as in sending
+an event to a bot's actions, asking them a query or walking a bot player along a path.
 
-Always check that the engine is bound before calling it:
+The contract of each function, field and handle method (its description, parameters and returns)
+is written in the Rust source beside the code that registers it, and the site fills it in under
+each section. Read on GitHub, this page holds only the overview and the examples.
+
+Check that the engine is bound before calling it:
 
 ```lua
 local engine = nextbot2.engine
@@ -18,137 +22,429 @@ if not (engine and engine.Insert) then
 end
 ```
 
-`nextbot2.engine.refused` is a string saying why the engine did not bind; when it is set,
-the functions below are absent. The binary binds win64 and linux64 (GMod's x86-64 branch)
-servers; on any other it loads and is refused.
+The binary binds win64 and linux64 servers, which are GMod's x86-64 branch. On any other it
+loads, sets `engine.refused` to say why it did not bind, and publishes none of the functions
+below. In the signatures, `bot` is a `base_nextbot2` entity or a bot player unless its contract
+says otherwise.
 
-!!! warning "Stub"
-    This page lists every function with its signature and a one-line description from the
-    Rust source's own comments. Parameters, returns and examples are not written yet, and
-    a function marked "undocumented in the source" has no comment there to read.
-
-<!-- reference: rust engine FUNCTIONS native/src/engine/binding.rs -->
-
-In the tables below `engine` is `nextbot2.engine`.
+<!-- reference: rust nextbot2.engine FUNCTIONS native/src/engine/binding.rs -->
 
 ## Running actions
 
-| Name | What |
-|---|---|
-| `engine.SetupNextBot2 (bot, action[, me])` | Puts `action` at the root of a NextBot's behaviour, in place of GMod's own, running from its next update. Its hooks are given `me` (the bot by default). The bot's `NEXTBOT` hooks keep firing |
-| `engine.IsNextBot2 (bot)` | Whether the NextBot's root is still one put there by `SetupNextBot2`; `false` once its intention was reset |
-| `engine.Insert (bot, action[, me])` | Makes `action` run from the bot's next update: under its root on a NextBot, or as the root on a bot player made by `player.CreateNextBot2` |
-| `engine.InsertGroup (bot, action[, me])` | Gives the bot its legs: a second tree run on the bot's turn after its main one, hearing the engine's events after it. Refused on a bot that already has one |
-| `engine.EndGroup (bot)` | Ends the legs tree while the bot is whole, so `InsertGroup` may give it another. Never call it from inside that tree's own hooks |
-| `engine.End (bot)` | Runs its actions' `OnEnd` now, while the bot is whole. An adopted root is not ended, only what it holds |
-| `engine.Event (bot, name, ...)` | Sends an event: each running action with a hook called `name` is called with these arguments, and its Try result is applied at the next update |
-| `engine.Query (bot, name, ...)` | Asks a query: the first answer from the innermost action outward, or `nil` |
-| `engine.Command (bot, text)` | Sends the bot a command string, as the console's `nb_command` does |
-| `engine.SetManualUpdate (bot)` | Takes the bot's main tree off the engine's schedule: it runs when `Update` says. Its legs stay on the engine's |
-| `engine.Update (bot, interval)` | Runs a paced bot's main tree now, as the engine's own update would |
-| `engine.SetDefaultHooks (hooks)` | Tells the engine the default hooks every action inherits, so a class that defines none of its own costs no call into Lua. Called once by `nextbot2.behavior.action`. Undocumented in the source |
-| `engine.Stack (bot)` | The actions the engine holds for the bot, read from its own objects, outermost first: frames `{ name, depth, started, suspended, action }`, `action` the action's own Lua table (`nil` for the engine's) |
-| `engine.GroupStack (bot)` | The actions of its legs tree; none on a bot without one |
-| `engine.ShouldHurry (bot)` | The engine's own answer to `ShouldHurry`, walked from the innermost action out |
-| `engine.GetActionCount ()` | How many Lua-backed actions the engine holds, the whole engine's count across every bot. It takes no bot |
-| `engine.DrainPanicPool ()` | The Rust panics the binary's hooks caught since last asked (each `"hook: message"`, oldest first), and how many more were caught and not kept. The pool is emptied as it is read, so a second reader sees only what came after. These are faults of the binary; a soldier's panic is NextLegs' `MODE.PANIC` |
-| `engine.SetActionObserver (fn)` | Has `fn (me, event, name, reason, other)` told each action's start, end, suspension and resumption; `engine.SetActionObserver (nil)` stops it |
+A NextBot's behaviour is the engine's own `Behavior`, and an action of ours is a table of hooks
+the engine runs as one of its `Action`s. `SetupNextBot2` puts one at a NextBot's root in place of
+GMod's `CLuaBehaviour`, and `Insert` puts one under the root, or at the root of a bot player.
+`InsertGroup` gives a bot its legs, a second tree beside its main one. Events and queries reach
+the actions through `Event` and `Query`, besides those the engine sends and asks itself
+([nextbot2.behavior.action](action.md#events) lists them).
+
+```lua
+local engine = nextbot2.engine
+
+engine.Insert (bot, Action ("GuardPatrol"):New ())
+engine.Event (bot, "OnHeard", noise)
+local hurry = engine.Query (bot, "ShouldHurry")
+```
+
+### `nextbot2.engine.SetupNextBot2 (bot, action[, me])`
+
+<!-- reference: entry nextbot2.engine.SetupNextBot2 -->
+
+### `nextbot2.engine.IsNextBot2 (bot)`
+
+<!-- reference: entry nextbot2.engine.IsNextBot2 -->
+
+### `nextbot2.engine.Insert (bot, action[, me])`
+
+<!-- reference: entry nextbot2.engine.Insert -->
+
+### `nextbot2.engine.InsertGroup (bot, action[, me])`
+
+<!-- reference: entry nextbot2.engine.InsertGroup -->
+
+### `nextbot2.engine.EndGroup (bot)`
+
+<!-- reference: entry nextbot2.engine.EndGroup -->
+
+### `nextbot2.engine.End (bot)`
+
+<!-- reference: entry nextbot2.engine.End -->
+
+### `nextbot2.engine.Event (bot, name, ...)`
+
+<!-- reference: entry nextbot2.engine.Event -->
+
+### `nextbot2.engine.Query (bot, name, ...)`
+
+<!-- reference: entry nextbot2.engine.Query -->
+
+### `nextbot2.engine.Command (bot, text)`
+
+<!-- reference: entry nextbot2.engine.Command -->
+
+### `nextbot2.engine.ShouldHurry (bot)`
+
+<!-- reference: entry nextbot2.engine.ShouldHurry -->
+
+### `nextbot2.engine.SetManualUpdate (bot)`
+
+<!-- reference: entry nextbot2.engine.SetManualUpdate -->
+
+### `nextbot2.engine.Update (bot, interval)`
+
+<!-- reference: entry nextbot2.engine.Update -->
+
+### `nextbot2.engine.Stack (bot)`
+
+<!-- reference: entry nextbot2.engine.Stack -->
+
+### `nextbot2.engine.GroupStack (bot)`
+
+<!-- reference: entry nextbot2.engine.GroupStack -->
+
+### `nextbot2.engine.SetDefaultHooks (hooks)`
+
+<!-- reference: entry nextbot2.engine.SetDefaultHooks -->
+
+### `nextbot2.engine.SetActionObserver (fn)`
+
+<!-- reference: entry nextbot2.engine.SetActionObserver -->
+
+### `nextbot2.engine.GetActionCount ()`
+
+<!-- reference: entry nextbot2.engine.GetActionCount -->
+
+### `nextbot2.engine.DrainPanicPool ()`
+
+<!-- reference: entry nextbot2.engine.DrainPanicPool -->
 
 ## A bot's group
 
-| Name | What |
-|---|---|
-| `engine.GroupPush (bot)` | `x, y`: which way its group pushes it apart from teammates, 0 to 1 long; none on a bot without a legs tree |
-| `engine.GroupSpacing ()` | How near a teammate pushes |
-| `engine.Separation (me, others, tie)` | `x, y`: the same push for a point `me` among a list of points `others`, for whoever has no tree of the engine's to run it |
+A bot player's legs push it apart from its teammates as it walks. `Separation` works out the same
+push for anything that has no tree of the engine's to run it.
+
+### `nextbot2.engine.GroupPush (bot)`
+
+<!-- reference: entry nextbot2.engine.GroupPush -->
+
+### `nextbot2.engine.GroupSpacing ()`
+
+<!-- reference: entry nextbot2.engine.GroupSpacing -->
+
+### `nextbot2.engine.Separation (me, others, tie)`
+
+<!-- reference: entry nextbot2.engine.Separation -->
 
 ## The head
 
-| Name | What |
-|---|---|
-| `engine.SetupLook (bot, config)` | Hands the bot's head to the binary: `config` is `{ settle, steady_rate, turn_rate, interval, sources = { { kind, priority, reason, seconds[, range, every] }, ... } }`. Configured once; Lua is asked nothing after |
-| `engine.LookWatch (bot, on)` | Whether its head logs, for the debug layer's `LOOK_AT` |
-| `engine.LookClock (bot)` | The head's own clock |
-| `engine.LookLines (bot, name, now)` | The `LOOK_AT` layer's lines |
+A bot player's head is the binary's once `SetupLook` configures it: the binary turns it every tick
+and asks Lua nothing. The other three are for the debug layer's `LOOK_AT`.
+
+### `nextbot2.engine.SetupLook (bot, config)`
+
+<!-- reference: entry nextbot2.engine.SetupLook -->
+
+### `nextbot2.engine.LookWatch (bot, on)`
+
+<!-- reference: entry nextbot2.engine.LookWatch -->
+
+### `nextbot2.engine.LookClock (bot)`
+
+<!-- reference: entry nextbot2.engine.LookClock -->
+
+### `nextbot2.engine.LookLines (bot, name, now)`
+
+<!-- reference: entry nextbot2.engine.LookLines -->
 
 ## Components: vision, body, flight
 
-| Name | What |
-|---|---|
-| `engine.SetupVision (bot, host)` | Makes the bot's vision and returns its handle. `host` is `{ cullByPVS, track = { alpha, beta, gamma }, ... }`. [`nextbot2.vision.Vision`](vision.md#nextbot2vision) wraps it |
-| `engine.SetupBody (bot, host)` | Makes the bot's body and returns its handle. `host` is `{ body = {...}, mins, maxs, crouchHeight, solidMask }` |
-| `engine.SetupFlight (bot, config)` | Replaces the bot's ground locomotion with a flyer's, which leaves its body to its physics object, and returns its handle. [`nextbot2.locomotion.flight`](locomotion.md#nextbot2locomotionflight) wraps it |
-| `engine.NodeRoutes (graph, medium, hull)` | A body's routes over a decoded node graph through `"air"`; `"water"` is refused as not implemented |
-| `engine.SetFactions (ent, factions)` | Sets the factions `ent` is in (a list, or `nil` for none), as every vision reads them. For anything that is not itself a bot with a vision |
-| `engine.SetCullByPVS (cull)` | Whether every bot's looks may skip tracing what their PVS leaves out. Server-wide; the convar `nextbot2_vision_pvs` sets it |
-| `engine.AddVisibleBody (entity, eyes, center, team)` | Keeps `entity` as a body every bot's vision may look at, with its eyes, centre and team, or brings it up to date |
-| `engine.RemoveVisibleBody (entity)` | `entity` is a body no more |
-| `engine.TraceLine (from, to[, ignore[, mask]])` | The engine's own line trace for what stops a bullet: `fraction, entity, startSolid, endPos, contents` |
-| `engine.InPVS (from, to)` | Whether the point `to` is in the PVS of the one `from` stands in |
+The binary's own components take a NextBot's place in the engine: `SetupVision`, `SetupBody` and
+`SetupFlight` each make one and give its handle, whose methods are listed with the handles
+further down this page. The library's own modules call them:
+[`nextbot2.vision.Vision`](vision.md#nextbot2vision) and
+[`nextbot2.locomotion.flight`](locomotion.md#nextbot2locomotionflight). Every bot's vision looks at
+the bodies the engine keeps a roster of, and reads the factions `SetFactions` sets.
+
+### `nextbot2.engine.SetupVision (bot, host)`
+
+<!-- reference: entry nextbot2.engine.SetupVision -->
+
+### `nextbot2.engine.SetupBody (bot, host)`
+
+<!-- reference: entry nextbot2.engine.SetupBody -->
+
+### `nextbot2.engine.SetupFlight (bot, config)`
+
+<!-- reference: entry nextbot2.engine.SetupFlight -->
+
+### `nextbot2.engine.NodeRoutes (graph, medium, hull)`
+
+<!-- reference: entry nextbot2.engine.NodeRoutes -->
+
+### `nextbot2.engine.AddVisibleBody (entity, eyes, center, team)`
+
+<!-- reference: entry nextbot2.engine.AddVisibleBody -->
+
+### `nextbot2.engine.RemoveVisibleBody (entity)`
+
+<!-- reference: entry nextbot2.engine.RemoveVisibleBody -->
+
+### `nextbot2.engine.SetFactions (ent, factions)`
+
+<!-- reference: entry nextbot2.engine.SetFactions -->
+
+### `nextbot2.engine.SetCullByPVS (cull)`
+
+<!-- reference: entry nextbot2.engine.SetCullByPVS -->
+
+### `nextbot2.engine.TraceLine (from, to[, ignore[, mask]])`
+
+<!-- reference: entry nextbot2.engine.TraceLine -->
+
+### `nextbot2.engine.InPVS (from, to)`
+
+<!-- reference: entry nextbot2.engine.InPVS -->
 
 ## Bot players
 
-| Name | What |
-|---|---|
-| `engine.IsNextBotPlayer (ply)` | Whether the entity is a NextBot player, read from its class: `true` for one GMod's `player.CreateNextBot` made and for one `player.CreateNextBot2` made, `false` for an engine bot (the `bot` command), a human, any other entity and `NULL`. Nothing in GMod's own Lua tells the first from an engine bot. [`player.GetNextBots`](player.md#playergetnextbots-bincluderegularnextbots) lists them |
-| `engine.OverrideComponent (ply, kind, table)` | Has the bot player's component of `kind` (`"locomotion"`, `"body"`, `"vision"`) answer from `table`, whose methods are called `(table, ply, ...)`. Returns the names it took. Only the methods the table defines now are taken |
-| `engine.RestoreComponent (ply, kind)` | The component answers for itself again. Returns whether it had an actor |
-| `engine.OverriddenComponents (ply)` | `{ locomotion = { names }, ... }`: what each component with an actor answers from Lua |
-| `engine.SetBodyMeasures (ply, measures)` | Tells the binary the bot player's legs and hull ([`BOT:GetBodyMeasures`](base-nextbot-player.md#paths)). Given once a life |
-| `engine.Drive (ply, orders)` | Has the bot player drive itself every tick by these orders until the next: `now`, `interval`, `speed`, `target`, `look`, `pan`, `path` and more. With `path`, it follows that path with the engine's follower |
-| `engine.StopDriving (ply)` | Its keys are its own again. Returns whether it was driven |
-| `engine.DriveReport (ply)` | `{ following, updates, counts }`, or `nil` for a bot not driven |
-| `engine.PathOutcome (ply)` | How the path its orders named ended: `"arrived"` or `"failed"`; `nil` while under way, with no path ordered, or for a bot not driven |
-| `engine.SetButtonScale (ply, forward, right)` | How far its move buttons push it, each -1 to 1, for the next 0.01 s; a mover sets it every tick |
+A bot player made by `player.CreateNextBot2` answers the engine through its own components, which
+a Lua table may stand in for (`OverrideComponent`). Its keys are its class's own until `Drive`
+has it drive itself every tick, along a path the engine's follower walks where its orders name
+one; `StopDriving` gives the keys back. `base_nextbot_player` drives its kept move this way.
+
+```lua
+local nb = nextbot2.engine
+
+-- measures: the bot's legs and hull, as base_nextbot_player's GetBodyMeasures gives them
+nb.SetBodyMeasures (ply, measures)
+nb.Drive (ply, { now = CurTime (), interval = engine.TickInterval (), speed = 200, path = path })
+
+-- in a later tick
+if nb.PathOutcome (ply) == "arrived" then nb.StopDriving (ply) end
+```
+
+### `nextbot2.engine.IsNextBotPlayer (ply)`
+
+<!-- reference: entry nextbot2.engine.IsNextBotPlayer -->
+
+### `nextbot2.engine.OverrideComponent (ply, kind, table)`
+
+<!-- reference: entry nextbot2.engine.OverrideComponent -->
+
+### `nextbot2.engine.RestoreComponent (ply, kind)`
+
+<!-- reference: entry nextbot2.engine.RestoreComponent -->
+
+### `nextbot2.engine.OverriddenComponents (ply)`
+
+<!-- reference: entry nextbot2.engine.OverriddenComponents -->
+
+### `nextbot2.engine.SetBodyMeasures (ply, measures)`
+
+<!-- reference: entry nextbot2.engine.SetBodyMeasures -->
+
+### `nextbot2.engine.Drive (ply, orders)`
+
+<!-- reference: entry nextbot2.engine.Drive -->
+
+### `nextbot2.engine.StopDriving (ply)`
+
+<!-- reference: entry nextbot2.engine.StopDriving -->
+
+### `nextbot2.engine.LettingGoOfLadder (ply)`
+
+<!-- reference: entry nextbot2.engine.LettingGoOfLadder -->
+
+### `nextbot2.engine.DriveReport (ply)`
+
+<!-- reference: entry nextbot2.engine.DriveReport -->
+
+### `nextbot2.engine.PathOutcome (ply)`
+
+<!-- reference: entry nextbot2.engine.PathOutcome -->
+
+### `nextbot2.engine.SetButtonScale (ply, forward, right)`
+
+<!-- reference: entry nextbot2.engine.SetButtonScale -->
 
 ## Debug builds only
 
-| Name | What |
-|---|---|
-| `engine.ProbeResponder (bot, event)` | Present only in a binary built with its `probe` feature: sends `"OnSound"` or `"OnWeaponFired"` through the bot's own responder slot. Never in a shipped build |
-| `engine.ProbeQuery (bot, name, subject)` | Present only in a `probe` build: asks the bot's own intention `"ShouldPickUp"` about the item `subject`, or `"ShouldAttack"` about what its vision knows of `subject` (refused when it knows nothing of it), through the query's slot, as the engine's code would. Returns the answer: 0 no, 1 yes, 2 no opinion |
-| `engine.ProbeComponent (ply, kind, null)` | Present only in a `probe` build: installs a test component written in Rust as the bot player's `kind` through `NextBot2Components001`, found in the registry as another binary finds it. It answers only `Update`. With `null` true, a null table goes in its place. Returns the names it took; raises the reason `install` refused it with |
-| `engine.ProbeComponentTally ()` | Present only in a `probe` build: `{ locomotion, body, vision, released }`, each kind's `Update` calls the test components answered and how many of them were released |
-| `engine.ProbeComponentsRelease ()` | Present only in a `probe` build: lets every test component go through `release_components`, as a binary does when it closes |
+The five functions below are present only in a binary built with its `probe` feature, and never
+in a shipped build. They check live that what the engine sends and asks reaches the binary's
+slots. `ShouldAttack` and `ShouldPickUp` were seen asked through `ProbeQuery` on linux64
+(`.workbench/bin/srcds_smoke/query_smoke.lua`); the same check on win64 is still owed.
+
+### `nextbot2.engine.ProbeResponder (bot, event)`
+
+<!-- reference: entry nextbot2.engine.ProbeResponder -->
+
+### `nextbot2.engine.ProbeQuery (bot, name, subject)`
+
+<!-- reference: entry nextbot2.engine.ProbeQuery -->
+
+### `nextbot2.engine.ProbeComponent (ply, kind[, null])`
+
+<!-- reference: entry nextbot2.engine.ProbeComponent -->
+
+### `nextbot2.engine.ProbeComponentTally ()`
+
+<!-- reference: entry nextbot2.engine.ProbeComponentTally -->
+
+### `nextbot2.engine.ProbeComponentsRelease ()`
+
+<!-- reference: entry nextbot2.engine.ProbeComponentsRelease -->
+
+<!-- reference: rest nextbot2.engine -->
+
+<!-- reference: rust-fn nextbot2.engine native/src/engine/binding.rs -->
+
+## A bot player's buttons
+
+A bot player's buttons are pressed and released through its own `INextBotPlayerInput`, with two
+functions for each button, one to press it and one to release it: `PressFireButton` and
+`ReleaseFireButton`, and so on for each button below. A command written in Lua for the same tick takes the place of the keys pressed this way.
+
+```lua
+nextbot2.engine.PressJumpButton (ply)
+nextbot2.engine.PressCrouchButton (ply, 0.5)
+```
+
+The two fields after the buttons say why the engine is not bound, and why `Drive` takes no path,
+where either is so.
+
+<!-- reference: rest nextbot2.engine -->
+
+<!-- reference: rust-fn nextbot2.engine native/src/nb_player/override_bind.rs -->
+
+### Components that cannot be overridden
+
+Where the binary cannot override a kind of component on this server, `OverrideComponent` refuses
+it, and the field below says why.
+
+<!-- reference: rest nextbot2.engine -->
+
+<!-- reference: rust-fn nextbot2.engine native/src/nb_locomotion/path_compute_bind.rs -->
+
+## Paths and walks
+
+`ComputePath` lays a path with the engine's own search, priced by a spec of data with no call into
+Lua for a link, and `Travel` walks the mesh by the same prices without laying one.
+[nextbot2.locomotion.path_cost](locomotion.md#nextbot2locomotionpath_cost) describes the spec,
+`base_nextbot_player`'s [`ComputePath`](base-nextbot-player.md#paths) computes a bot player's path
+under the tick's shared budget, and [nextbot2.world.travel](world.md#nextbot2worldtravel) asks the
+walk its questions.
+
+<!-- reference: rest nextbot2.engine -->
+
+<!-- reference: rust-fn nextbot2.engine native/src/debug/timers_bind.rs -->
+
+## Timings
+
+`FreePathClocks` times the binary's path work for a debug run, in four spans: `search`, the
+engine's search for `ComputePath` and its walk for `Travel`, each whole; `fit`, a computed path
+laid where its body fits, which is counted within the search as well; `clearance`, the hulls'
+clearances measured within a tick's budget; and `follow`, the engine's follower run once on a bot
+player. Nothing is counted until a run turns it on, and while it is off a span reads no clock.
+
+<!-- reference: rest nextbot2.engine -->
+
+<!-- reference: rust-fn nextbot2.engine native/src/engine/actor_bind.rs -->
+
+## A bot's engine components
+
+`Components` sets a bot's `body`, `vision` and `intention`, the handles of its engine components
+below, which are GMod's own `IBody` and `IVision` and the engine's `IIntention`. A bot player is
+given them as it is made. On `base_nextbot2`, `vision` is then replaced by the binary's own
+vision, a `CLuaNextBotVision`, so the `CLuaVision` handle is what a bot player and a NextBot that
+calls `Components` itself carry.
+
+<!-- reference: rest nextbot2.engine -->
+
+### The engine's vision: `CLuaVision`
+
+<!-- reference: handle CLuaVision native/src/engine/actor_bind.rs -->
+
+`actor.vision` is the engine's own `IVision` of the bot, read for debugging and by the live smoke.
+Its reads answer from whatever answers the engine's slots, the binary's vision among them. Five
+of its methods change it: `AddKnownEntity`, `ForgetEntity` and `ForgetAllKnownEntities` write the
+engine's known set, which the binary's vision does not read, and `SetFieldOfView` and
+`SetMaxVisionRange` its sight. Nothing in this addon, Sandcastle or wartactics calls them outside
+the smoke.
+
+<!-- reference: rest CLuaVision -->
+
+### The engine's body: `CLuaBody`
+
+<!-- reference: handle CLuaBody native/src/engine/actor_bind.rs -->
+
+`actor.body` is the engine's `IBody` of the bot. Its head is the binary's where `SetupLook`
+configured it, so `AimHeadTowards` asks the head by the name of one of its sources.
+
+<!-- reference: rest CLuaBody -->
+
+### The bot's intention: `CLuaIntention`
+
+<!-- reference: handle CLuaIntention native/src/engine/actor_bind.rs -->
+
+`actor.intention` holds the bot's behaviour trees: each of its methods is one of the engine's
+functions above, called on the bot, so `actor.intention:Insert (action)` is
+`engine.Insert (actor, action)`.
+
+<!-- reference: rest CLuaIntention -->
+
+## A NextBot2's vision: `CLuaNextBotVision`
+
+<!-- reference: handle CLuaNextBotVision native/src/engine/nextbot_bind.rs -->
+
+The handle `SetupVision` gives, which [`nextbot2.vision.Vision`](vision.md#nextbot2vision) wraps.
+It is the bot's whole vision: what it sees and hears, what it knows of others, its relations and
+factions, and where its head is asked to look. The class drives it and hears what changed through
+`Events`; it never calls into Lua.
+
+<!-- reference: rest CLuaNextBotVision -->
+
+## A NextBot2's body: `CLuaNextBotBody`
+
+<!-- reference: handle CLuaNextBotBody native/src/engine/nextbot_bind.rs -->
+
+The handle `SetupBody` gives. The body plays the bot's animation from its class's table each tick,
+and its head turns to what is attended.
+
+<!-- reference: rest CLuaNextBotBody -->
+
+## A flyer: `CLuaNextBotFlight`
+
+<!-- reference: handle CLuaNextBotFlight native/src/engine/flight_bind.rs -->
+
+The handle `SetupFlight` gives, which [`nextbot2.locomotion.flight`](locomotion.md#nextbot2locomotionflight)
+wraps. The engine steers it as it steers any locomotion, and its orders fly it where the engine
+asks nothing.
+
+<!-- reference: rest CLuaNextBotFlight -->
+
+## A flyer's routes: `NodeRoutes`
+
+<!-- reference: handle NodeRoutes native/src/engine/flight_bind.rs -->
+
+The handle `NodeRoutes` gives, a body's routes over the map's air nodes, which a flyer takes by
+`flight:SetRoutes`.
+
+<!-- reference: rest NodeRoutes -->
 
 <!-- reference: none -->
 
-## Also on the engine table
+## Also from the binary
 
-These are put on the table outside the function list above, so the check does not cover
-them.
-
-| Function | What |
-|---|---|
-| `engine.ComputePath (path, bot, goal, spec)` | Computes a path with the engine's own search, priced by `spec` without calling Lua for each link. Returns whether it found the goal, and, where `spec.fit` asked for the path to be laid to fit a bot player, how many points that moved or why none was |
-| `engine.Components (bot[, sees])` | Sets up a bot's body, vision and intention handles. `sees` false leaves its vision unmade |
-| `engine.FreePathClocks ([on])` | Returns the timings of the binary's path work and frees them: the call returns the readings it frees, each span a table `{ calls, ms, worst }`, and counting begins afresh. `on` (a boolean) starts or stops counting |
-| `engine.Press<X>Button (ply)` and `engine.Release<X>Button (ply)` | Presses or releases one of a bot player's buttons, for `X` in `Fire`, `AltFire`, `Melee`, `Use`, `Reload`, `Forward`, `Backward`, `Left`, `Right`, `Jump`, `Crouch`, `Walk`. Their exact arguments were not determined |
-| `engine.refused` | Why the engine did not bind (a string), when it did not |
-| `engine.OverrideComponentRefused` | By component kind, why this binary gives that kind no actor |
-| `engine.DrivePathRefused` | Why `engine.Drive` takes no `path` (a string), when it takes none: GMod's `Path:Update`, or on linux64 a path's layout, was not found in the running server as the binary expects it. `nil` where it follows paths. While it is set no bot player is made ([`nextbot2.player.Refused`](player.md#nextbot2playerrefused)) |
-| `engine.ComputePathRefused` | Why there is no `engine.ComputePath` (a string), when there is none |
-| `engine.HullClearance (mins, maxs, mask[, crouchHeight[, climb]])` | Where a hull fits the nav mesh: a handle a path's `spec.clearance` takes, with `clearance:Area (area)` and `clearance:Link (from, to)`, each `fits, measured`, and `clearance:IsWarm ()`. The same measures give the same clearance. [`nextbot2.locomotion.clearance`](locomotion.md#nextbot2locomotionclearance) makes it for an entity and keeps the four below in step with the map: use that |
-| `engine.ReadNavAreas (areas)` | Takes the mesh as it is now, `navmesh.GetAllNavAreas ()`. The verdicts of what is as it was are kept |
-| `engine.MeasureClearances (seconds)` | Measures for as long as `seconds` last, what searches met unmeasured first. Returns how many areas and links are left, and whether a search met a link the mesh as read lacks |
-| `engine.ForgetClearances ()` | Drops every verdict |
-| `engine.HullClearanceRefused` | Why there are none of these five (a string), when there are none. While it is set no bot player is made |
-
-`engine.CreateBotPlayer (name)` makes a bot player of no class, whose behaviour the engine
-runs once you [`Insert`](#also-on-the-engine-table) one. For a bot of a class use
-[`player.CreateNextBot2`](player.md#playercreatenextbot2-botname-class). The binary also
-publishes the native
-[`nextbot2.body.attention`](body.md#nextbot2bodyattention) and
+`engine.CreateBotPlayer (name)` makes a bot player of no class, whose behaviour the engine runs
+once one is put in with `Insert`; it is the binary's own maker, kept by `nextbot2/sh_init.lua`
+before [`player.CreateNextBot2`](player.md#playercreatenextbot2-botname-class) takes its name for
+a bot of a class. A hull's clearance on the mesh (`HullClearance`, `ReadNavAreas`,
+`MeasureClearances`, `ForgetClearances`) is
+[nextbot2.locomotion.clearance](locomotion.md#nextbot2locomotionclearance)'s to use. The binary
+also publishes the native [`nextbot2.body.attention`](body.md#nextbot2bodyattention) and
 [`nextbot2.locomotion.path_cost`](locomotion.md#nextbot2locomotionpath_cost).
 
-## Notes
-
-- In this page's signatures `bot` is a `base_nextbot2` entity or a bot player unless the
-  description says otherwise. The Rust comments call a bot player a
-  "soldier".
-- The engine delivers `OnInjured`, `OnStuck`, `OnCommandString`, `OnMoveToSuccess`,
-  `OnMoveToFailure`, `OnPickUp` and `OnDrop` to Lua actions itself, and asks them
-  `ShouldPickUp`, `ShouldHurry`, `ShouldRetreat`, `ShouldAttack` and `IsHindrance`. Everything
-  else goes through `Event` and `Query`. See [nextbot2.behavior.action](action.md#events).
-- `ShouldAttack` and `ShouldPickUp` were seen asked by the engine on linux64
-  (`.workbench/bin/srcds_smoke/query_smoke.lua`). The same check on win64 is still owed.
+The engine delivers `OnInjured`, `OnStuck`, `OnCommandString`, `OnMoveToSuccess`,
+`OnMoveToFailure`, `OnPickUp` and `OnDrop` to Lua actions itself, and asks them `ShouldPickUp`,
+`ShouldHurry`, `ShouldRetreat`, `ShouldAttack` and `IsHindrance`. Everything else goes through
+`Event` and `Query`.

@@ -156,18 +156,28 @@ Body.NATIVE = {
 -------------------------------------------------------------------------------
 -- The ENT's body (TF2's IBody and its posture, as NextBot's)
 
+--- Sets its model's scale (`SetModelScale`).
+---@param scale number The scale, 1 for its own size.
+---@return nil
 function ENT:SetScale(scale) self:SetModelScale(scale) end
 
--- Where its upper body aims, each tick before its animation: nowhere of its own (a class
--- that holds a gun aims it: base_nextsoldier's sv_aim).
+--- A hook: its body is being aimed, each tick before its animation. Nothing by default; a class that
+--- holds a gun aims it here, as `base_nextsoldier` does.
+---@param now number The time, in seconds.
+---@return nil
 function ENT:OnBodyAim(now) end
 
--- The hold type its acts are chosen for: none of its own (a class that holds a weapon says
--- which: base_nextsoldier's sv_aim).
+--- A hook for the hold type its animations are chosen for: `"normal"`, the hold with no weapon, by
+--- default. A class that holds a weapon says which.
+---@return string hold The hold type.
 function ENT:GetHoldType() return HOLD_DEFAULT end
 
--- Posture (IBody's): crouched, the hull a crouching player's.
+--- Whether it is crouched.
+---@return boolean crouching
 function ENT:IsCrouching() return self.body:IsCrouching() end
+--- Crouches it or stands it up. Its hull changes with it, to a crouching player's.
+---@param crouching boolean True to crouch, false to stand.
+---@return nil
 function ENT:SetCrouching(crouching)
 	crouching = crouching == true
 	if self.DebugTraced and crouching ~= self:IsCrouching() then
@@ -176,17 +186,20 @@ function ENT:SetCrouching(crouching)
 	self.body:SetCrouching(crouching)
 end
 
--- Where it looks from: its model's eyes, else a player's eye height (a
--- NextBot's EyePos is its hips).
+--- Where it looks from: its model's eyes, else a player's eye height.
+---@return Vector eyes The point.
+-- A NextBot's EyePos is its hips.
 function ENT:GetEyePosition()
 	local eyes = self.state.cache.eyes
 	if eyes then return self:GetAttachment(eyes).Pos end
 	return self:GetPos() + Vector(0, 0, self:IsCrouching() and CROUCH_EYE_HEIGHT or EYE_HEIGHT)
 end
 
--- Where its eyes are for others' looks (nextbot2.vision's snapshot, every tick for
--- every bot): its eyes attachment's offset from its origin, found once (EyeOffset), turned
--- with it, lowered as it crouches; no bone setup, as GetEyePosition's attachment costs.
+--- Where its eyes are for other bots' looks, computed cheaply: its eyes attachment's offset from its
+--- origin, found once, turned with it and lowered as it crouches.
+---@return Vector eyes The point.
+-- Every tick for every bot (nextbot2.vision's snapshot), so no bone setup, as GetEyePosition's
+-- attachment costs.
 function ENT:GetEyePoint()
 	local cache = self.state.cache
 	local offset = cache.eyeOffset
@@ -202,9 +215,10 @@ function ENT:GetEyePoint()
 	return self:LocalToWorld(offset)
 end
 
--- The act its model plays for this phase of a jump (sv_jump), holding
--- what it holds; nil for a model with none. Found once for each hold and
--- phase: its model does not change.
+--- The activity its model plays for a phase of a jump, holding what it holds, found once for each
+--- hold and phase.
+---@param phase string `"START"`, `"FLOAT"` or `"LAND"`.
+---@return integer? act The activity, or nil for a model with none.
 function ENT:GetJumpAct(phase)
 	local hold = HoldOf(self)
 	local known = self.state.cache.jumpActs
@@ -221,13 +235,17 @@ function ENT:GetJumpAct(phase)
 	return act or nil
 end
 
--- The sequence of that act, or nil.
+--- The sequence of the activity its model plays for a phase of a jump (`GetJumpAct`).
+---@param phase string `"START"`, `"FLOAT"` or `"LAND"`.
+---@return integer? sequence The sequence, or nil for a model with none.
 function ENT:GetJumpSequence(phase)
 	local act = self:GetJumpAct(phase)
 	return act and self:SelectWeightedSequence(act)
 end
 
--- Whether its feet off the ground are a jump: a class says when they are not.
+--- A hook for whether being off the ground counts as a jump, for its animation: true by default. A
+--- class says when it does not.
+---@return boolean jumps
 function ENT:ShouldPlayJump() return true end
 
 -- The act named prefix .. HOLD (ACT_HL2MP_RUN_AR2), or, for the plain hold
@@ -243,7 +261,10 @@ end
 -- Each prefix's act for each hold, found once: the ACT_ constants never change.
 local holdActs = {}
 
--- Its hold type's act named prefix .. HOLD (its GetHoldType's: NamedHoldAct).
+--- Its hold type's activity named with a prefix, `ACT_HL2MP_RUN_AR2` for `"ACT_HL2MP_RUN_"` and the
+--- hold `"ar2"`; for the plain hold, or one with no such activity, the plain hold's (`ACT_HL2MP_RUN`).
+---@param prefix string The activity's name up to its hold, ending in `_`.
+---@return integer? act The activity, or nil where none is named so.
 function ENT:GetHoldAct(prefix)
 	local hold = HoldOf(self)
 	local acts = holdActs[prefix]
@@ -259,9 +280,11 @@ function ENT:GetHoldAct(prefix)
 	return act
 end
 
--- Its own animation: a profile's IdleAnimation, WalkAnimation and
--- RunAnimation when it has them (a vortigaunt), else a player model's acts
--- for its hold type, crouched or standing, idle, walking or running.
+--- Its animation now: its profile's `IdleAnimation`, `WalkAnimation` or `RunAnimation` where it sets
+--- them (a vortigaunt), else a player model's activities for its hold type, crouched or standing,
+--- idle, walking or running.
+---@return integer act The activity.
+---@return number rate Its playback rate, 1.
 function ENT:GetDefaultAnimation()
 	local body = self.BodyDefaults
 	local speed = self.loco:GetVelocity():Length2D()

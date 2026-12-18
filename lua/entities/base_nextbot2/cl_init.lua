@@ -12,8 +12,9 @@ function ENT:Initialize()
 	self:SetupCache()
 end
 
--- Where its attention's focus is (sv_vision), or nil: an entity's eyes as they are now on this
--- client, else the point the server last saw.
+--- The point its attention is on, on a client: an entity's eyes as they are now on this client,
+--- else the point the server last saw.
+---@return Vector? point The point, or nil where it looks at nothing.
 function ENT:GetLookPoint()
 	local net = self.state.net
 	if not net.looking then return nil end
@@ -22,8 +23,11 @@ function ENT:GetLookPoint()
 	return net.lookAt
 end
 
--- Drawn where its samples say (body/cl_smooth.lua): the engine moves it only on its
--- NextBot update, a step longer than this client interpolates over.
+--- Sets where it is drawn, on a client, from its recent positions, which smooths the engine's
+--- coarser NextBot updates. The client convar `nextbot2_smooth` turns it off.
+---@return nil
+-- The engine moves it only on its NextBot update, a step longer than this client interpolates
+-- over (body/cl_smooth.lua).
 function ENT:SmoothRender()
 	if not SMOOTH:GetBool() then
 		self:SetRenderOrigin(nil)
@@ -43,7 +47,9 @@ function ENT:SmoothRender()
 	self:SetRenderAngles(Angle(angles.p, at.yaw, angles.r))
 end
 
--- Drawn as it is: a class turns its head first (base_nextsoldier's gaze).
+--- Draws it, on a client, where `SmoothRender` puts it, its cache built again where its model
+--- changed. A class turns its head first, as `base_nextsoldier` does, and calls it through.
+---@return nil
 function ENT:Draw()
 	self:SmoothRender()
 	self:RefreshCache()

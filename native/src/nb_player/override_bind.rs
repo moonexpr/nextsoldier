@@ -1,26 +1,26 @@
 //! `engine.OverrideComponent`: a bot player's `ILocomotion`, `IBody` or `IVision` answering from a
-//! `component::Actor`, through a copy of its vtable with the slots the actor answers taken
-//! (`actor`). What a CLuaNextBotPlayer (nextsoldier.player) gives its components, as the
-//! binding gives a NextSoldier's intention its Behavior.
+//! `component::Implementation`, through a copy of its vtable with the slots the implementation
+//! answers taken (`override_component`). What a CLuaNextBotPlayer (nextbot2.player) gives its
+//! components, as the binding gives a NextSoldier's intention its Behavior.
 //!
-//! This is the lifting only. Each slot an actor may take has a hook of its own, an instance
-//! of its shape's generic function named by its place in `actors::SLOTS`: it turns what the
-//! engine passed into a `component::Call`, asks the actor (`Actor::dispatch`, the
-//! component's typed method) and answers what it answered. None, or a panic (`hook::guard`),
-//! leaves the call to the component's own slot.
+//! This is the lifting only. Each slot an override may take has a hook of its own, an instance of
+//! its shape's generic function named by its place in `component_slots::SLOTS`: it turns what the
+//! engine passed into a `component::Call`, asks the implementation (`Implementation::dispatch`, the
+//! component's typed method) and answers what it answered. None, or a panic (`hook::guard`), leaves
+//! the call to the component's own slot.
 //!
-//! A Lua table is one kind of actor (`LuaActor`): it answers every slot by name, calling the
-//! table's method protected with the table, the player, then the call's arguments; nil (for a
-//! slot returning nothing: anything but true), a failure or a method gone is None. The
-//! actors are the binding's shared state's, borrowed only to clone one out, never across a
-//! call into it.
+//! A Lua table is one kind of implementation (`LuaComponent`): it answers every slot by name,
+//! calling the table's method protected with the table, the player, then the call's arguments;
+//! nil (for a slot returning nothing: anything but true), a failure or a method gone is None.
+//! The implementations are the binding's shared state's, borrowed only to clone one out, never
+//! across a call into it.
 
 use crate::engine::{binding, entity_at, push_entity, push_names, push_vector, Binding};
 use crate::memory::hook::guard;
 use crate::memory::image::Image;
 use crate::memory::layout::{COMPONENT_INTERVAL, PLAYER_INEXTBOT_OFFSET};
-use crate::nb_player::actors::{self, Kind, Shape, Slot, KINDS};
-use crate::nb_player::component::{self, Actor, Call, Entity, Reply, Returned, Vector, Want};
+use crate::nb_player::component_slots::{self, Kind, Shape, Slot, KINDS};
+use crate::nb_player::component::{self, Implementation, Call, Entity, Reply, Returned, Vector, Want};
 use foundation::lua::{api, push_str, raise_where, string_at, L, TFUNCTION, TNIL, TNUMBER, TTABLE};
 use nextbot2_api::memory::platform::{self, Destructors};
 use std::collections::HashMap;
@@ -28,17 +28,17 @@ use std::ffi::{c_char, c_int, CStr};
 use std::rc::Rc;
 
 const REGISTRY: c_int = -10000;
-/// The actors' Lua tables and players, two to an id, in the registry.
-const ACTORS: &CStr = c"nextbot2.engine.actors";
+/// The overriding Lua tables and their players, two to an id, in the registry.
+const COMPONENTS: &CStr = c"nextbot2.engine.components";
 
-/// A component taken by an actor.
+/// A component taken by an implementation.
 struct Entry {
     /// Its Lua table's id in the registry; none for a component in Rust.
     id: Option<u32>,
     kind: Kind,
     /// The player it belongs to.
     entity: usize,
-    /// Its vtable while an actor answers for it; the component points at it.
+    /// Its vtable while an implementation answers for it; the component points at it.
     vtable: Box<[usize]>,
     /// The component's own slots: what its class's vtable held, for the slots it left alone.
     base: Box<[usize]>,
@@ -47,15 +47,16 @@ struct Entry {
     /// The methods it took, in vtable order.
     names: Vec<&'static str>,
     /// What answers them.
-    actor: Actor,
+    implementation: Implementation,
     /// The destructor of the component in another binary answering them, by address
     /// (`engine::components_bind`); none for Lua's and this binary's own.
     owner: Option<usize>,
 }
 
-/// The binding's actors: by kind, its class's own slots as the running binary has them (or why
-/// that kind has no actor) and its vtable's address; and the components taken, by address.
-pub(crate) struct Actors {
+/// The binding's implementations: by kind, its class's own slots as the running binary has them (or
+/// why that kind has no implementation) and its vtable's address; and the components taken, by
+/// address.
+pub(crate) struct Overridden {
     tables: [Result<Box<[usize]>, String>; 3],
     vtable: [usize; 3],
     /// A CLuaNextBot's body and vision (`CLuaNextBotBody`, `CLuaNextBotVision`), as a bot
@@ -67,7 +68,7 @@ pub(crate) struct Actors {
     free_ids: Vec<u32>,
 }
 
-impl Actors {
+impl Overridden {
     pub(crate) fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
@@ -82,7 +83,7 @@ impl Actors {
 /// Reads each kind's class from the binary: a kind not yet read from it (`Kind::verified`), or
 /// whose slot count is not its kind's, is refused on its own, with the reason; the binding
 /// binds either way.
-pub(crate) fn read(image: &Image, base: u64) -> Actors {
+pub(crate) fn read(image: &Image, base: u64) -> Overridden {
     let mut vtable = [0; 3];
     let tables = KINDS.map(|kind| {
         if let Some(why) = kind.unverified() {
@@ -121,7 +122,7 @@ pub(crate) fn read(image: &Image, base: u64) -> Actors {
         npc_vtable[kind.index()] = base as usize + rva;
         Ok(own.iter().map(|rva| base as usize + rva).collect())
     });
-    Actors {
+    Overridden {
         tables,
         vtable,
         npc_tables,
@@ -138,14 +139,14 @@ pub(crate) unsafe fn keep(l: L, table: c_int, player: c_int) -> u32 {
     let b = binding();
     let api = api();
     let id = {
-        let mut actors = b.actors.borrow_mut();
-        actors.free_ids.pop().unwrap_or_else(|| {
-            actors.next_id += 1;
-            actors.next_id
+        let mut overridden = b.overridden.borrow_mut();
+        overridden.free_ids.pop().unwrap_or_else(|| {
+            overridden.next_id += 1;
+            overridden.next_id
         })
     };
     let top = (api.gettop)(l);
-    push_actors(l);
+    push_overridden(l);
     (api.pushvalue)(l, table);
     (api.rawseti)(l, -2, id as c_int * 2);
     (api.pushvalue)(l, player);
@@ -162,54 +163,55 @@ pub(crate) unsafe fn unkeep(id: u32) {
     };
     let (l, api) = (b.lua, api());
     let top = (api.gettop)(l);
-    push_actors(l);
+    push_overridden(l);
     for at in [id * 2, id * 2 + 1] {
         (api.pushnil)(l);
         (api.rawseti)(l, -2, at as c_int);
     }
     (api.settop)(l, top);
-    b.actors.borrow_mut().free_ids.push(id);
+    b.overridden.borrow_mut().free_ids.push(id);
 }
 
-/// The registry's table of actors.
+/// The registry's table of implementations.
 pub(crate) unsafe fn open(l: L) {
     (api().createtable)(l, 0, 0);
-    (api().setfield)(l, REGISTRY, ACTORS.as_ptr());
+    (api().setfield)(l, REGISTRY, COMPONENTS.as_ptr());
 }
 
-unsafe fn push_actors(l: L) {
-    (api().getfield)(l, REGISTRY, ACTORS.as_ptr());
+unsafe fn push_overridden(l: L) {
+    (api().getfield)(l, REGISTRY, COMPONENTS.as_ptr());
 }
 
 // The hooks ------------------------------------------------------------------------------
 
 fn slot_of(index: usize) -> &'static Slot {
-    &actors::SLOTS[index]
+    &component_slots::SLOTS[index]
 }
 
-/// The slot of the component at `this` as its class has it, to answer what its actor left
+/// The slot of the component at `this` as its class has it, to answer what its implementation left
 /// to it.
 unsafe fn base_slot(slot: &Slot, this: usize) -> usize {
-    match binding().actors.borrow().entries.get(&this) {
+    match binding().overridden.borrow().entries.get(&this) {
         Some(entry) => entry.base[slot.place()],
-        None => unreachable!("a hook is called only on a component taken by an actor"),
+        None => unreachable!("a hook is called only on a component overridden"),
     }
 }
 
-/// A Lua table answering as a component (`engine.OverrideComponent`): by its id, its table and player
-/// are in the registry; `defined`, the methods it had when it was made an actor.
-struct LuaActor {
+/// A Lua table answering as a component (`engine.OverrideComponent`): by its id, its table and
+/// player are in the registry; `defined`, the methods it had when it was made an implementation.
+struct LuaComponent {
     id: u32,
     defined: Vec<&'static str>,
 }
 
-impl LuaActor {
+impl LuaComponent {
     fn answers(&self, name: &str) -> bool {
         self.defined.contains(&name)
     }
 
     fn any(&self, name: &'static str, call: Call<'_>, want: Want) -> Option<Reply> {
-        // SAFETY: an actor is asked only from a hook, on Lua's thread, while the binding is open.
+        // SAFETY: an implementation is asked only from a hook, on Lua's thread, while the binding
+        // is open.
         unsafe {
             ask(
                 self.id,
@@ -230,25 +232,25 @@ impl LuaActor {
 
 macro_rules! lua_component {
     ($($trait:ident)*) => {$(
-        impl component::$trait for LuaActor {
+        impl component::$trait for LuaComponent {
             fn answers(&self, name: &str) -> bool {
-                LuaActor::answers(self, name)
+                LuaComponent::answers(self, name)
             }
             fn any(&self, name: &'static str, call: Call<'_>, want: Want) -> Option<Reply> {
-                LuaActor::any(self, name, call, want)
+                LuaComponent::any(self, name, call, want)
             }
         }
     )*};
 }
 lua_component!(Locomotion Body Vision);
 
-/// A Lua table as the actor of a component of `kind`.
-fn lua_actor(kind: Kind, id: u32, defined: Vec<&'static str>) -> Actor {
-    let table = Rc::new(LuaActor { id, defined });
+/// A Lua table as the implementation of a component of `kind`.
+fn lua_component(kind: Kind, id: u32, defined: Vec<&'static str>) -> Implementation {
+    let table = Rc::new(LuaComponent { id, defined });
     match kind {
-        Kind::Locomotion => Actor::Locomotion(table),
-        Kind::Body => Actor::Body(table),
-        Kind::Vision => Actor::Vision(table),
+        Kind::Locomotion => Implementation::Locomotion(table),
+        Kind::Body => Implementation::Body(table),
+        Kind::Vision => Implementation::Vision(table),
     }
 }
 
@@ -306,10 +308,12 @@ unsafe fn push_call(l: L, call: Call<'_>) -> c_int {
             push_entity(l, entity.map_or(0, Entity::raw));
             3
         }
+        // Lua has no value for an engine's ladder or area by its address: told nothing of which
+        Call::Ladder(_, _) => 0,
     }
 }
 
-/// Calls the method `name` of the Lua actor `id`, protected, with `args` pushed after the
+/// Calls the method `name` of the Lua component `id`, protected, with `args` pushed after the
 /// table and the player; then `read` reads its answer, nil being None. None as well when the
 /// method is gone or it failed (reported).
 pub(crate) unsafe fn ask<R>(
@@ -325,7 +329,7 @@ pub(crate) unsafe fn ask<R>(
     (api.getfield)(l, -1, c"traceback".as_ptr());
     (api.remove)(l, -2);
     let handler = (api.gettop)(l);
-    push_actors(l);
+    push_overridden(l);
     (api.rawgeti)(l, -1, id * 2);
     let table = (api.gettop)(l);
     push_str(l, name);
@@ -352,15 +356,15 @@ pub(crate) unsafe fn ask<R>(
     answer
 }
 
-/// The actor of the component at `this`, asked `call` for `slot`: cloned out of the actors
-/// first, so a component answering may re-enter the binding. None when it has none.
+/// The implementation of the component at `this`, asked `call` for `slot`: cloned out of the
+/// overrides first, so a component answering may re-enter the binding. None when it has none.
 unsafe fn dispatch<R: Returned>(this: usize, slot: &Slot, call: Call<'_>) -> Option<R> {
-    let actor = binding().actors.borrow().entries.get(&this)?.actor.clone();
-    actor.dispatch(slot.index, call).and_then(R::from_reply)
+    let implementation = binding().overridden.borrow().entries.get(&this)?.implementation.clone();
+    implementation.dispatch(slot.index, call).and_then(R::from_reply)
 }
 
-/// What a hook answers: its actor's (`asked`), else the component's own (`own`), which also
-/// answers for a panic.
+/// What a hook answers: its implementation's (`asked`), else the component's own (`own`), which
+/// also answers for a panic.
 unsafe fn answer<R>(
     slot: &'static Slot,
     asked: impl FnOnce() -> Option<R>,
@@ -385,7 +389,7 @@ unsafe fn push_number(l: L, n: f64) {
 
 unsafe extern "C" fn void<const I: usize>(this: usize) {
     let slot = slot_of(I);
-    let call = if slot.index == actors::UPDATE {
+    let call = if slot.index == component_slots::UPDATE {
         // what INextBot::Update computed for the component
         Call::Float(*((this + COMPONENT_INTERVAL) as *const f32))
     } else {
@@ -489,8 +493,8 @@ unsafe extern "C" fn bool_vector<const I: usize>(this: usize, at: *const [f32; 3
     )
 }
 
-/// One entity, and a pointer after it that an actor is not told (`visibleSpot`), passed on as
-/// it came: a slot without it ignores the register.
+/// One entity, and a pointer after it that an implementation is not told (`visibleSpot`), passed on
+/// as it came: a slot without it ignores the register.
 unsafe extern "C" fn bool_entity<const I: usize>(this: usize, entity: usize, extra: usize) -> bool {
     let slot = slot_of(I);
     let own = || {
@@ -554,7 +558,7 @@ unsafe extern "C" fn float_int<const I: usize>(this: usize, value: i32) -> f32 {
 }
 
 /// The aim's priority, duration and reason after what it aims at. A reply the caller waits on
-/// is the component's own to give: an actor that handles the aim gives none.
+/// is the component's own to give: an implementation that handles the aim gives none.
 unsafe fn push_aim(l: L, priority: i32, duration: f32, reason: Option<&CStr>) -> c_int {
     push_number(l, priority as f64);
     push_number(l, duration as f64);
@@ -611,7 +615,7 @@ unsafe extern "C" fn aim_vector<const I: usize>(
     answer(slot, || dispatch::<()>(this, slot, call), own)
 }
 
-/// A slot answering a reference: the actor's fixed vector, else the component's own.
+/// A slot answering a reference: the implementation's fixed vector, else the component's own.
 unsafe extern "C" fn vector_ref<const I: usize>(this: usize) -> *const [f32; 3] {
     let slot = slot_of(I);
     let own = || {
@@ -657,9 +661,30 @@ unsafe extern "C" fn bool_vector_vector_entity<const I: usize>(
     answer(slot, || dispatch(this, slot, call), own)
 }
 
-/// The hook for the slot at `I` in `actors::SLOTS`, by its shape.
+/// A slot told of a ladder and an area (`ClimbLadder`, `DescendLadder`): the implementation's
+/// answer, else the component's own.
+///
+/// # Safety
+/// The engine calls it through the component's vtable, `this` a component an implementation took,
+/// `ladder` and `area` the engine's (a `CNavLadder` and a `CNavArea`, or null), on the game's
+/// thread.
+unsafe extern "C" fn void_ladder<const I: usize>(this: usize, ladder: usize, area: usize) {
+    let slot = slot_of(I);
+    let own = || {
+        // SAFETY: `base_slot` is the slot the component's class had at this place before the
+        // implementation's hook took it, a `void (const CNavLadder *, const CNavArea *)` method
+        // (the slot's shape, `Shape::VoidLadder`, held to both binaries by component_slots' tests),
+        // called with the arguments the engine gave the hook
+        let own: unsafe extern "C" fn(usize, usize, usize) =
+            std::mem::transmute(base_slot(slot, this));
+        own(this, ladder, area)
+    };
+    answer(slot, || dispatch::<()>(this, slot, Call::Ladder(ladder, area)), own)
+}
+
+/// The hook for the slot at `I` in `component_slots::SLOTS`, by its shape.
 fn hook<const I: usize>() -> usize {
-    match actors::SLOTS[I].shape {
+    match component_slots::SLOTS[I].shape {
         Shape::Void => void::<I> as *const () as usize,
         Shape::Bool => boolean::<I> as *const () as usize,
         Shape::Float => float::<I> as *const () as usize,
@@ -679,6 +704,7 @@ fn hook<const I: usize>() -> usize {
         Shape::VectorRef => vector_ref::<I> as *const () as usize,
         Shape::VoidVectorVector => void_vector_vector::<I> as *const () as usize,
         Shape::BoolVectorVectorEntity => bool_vector_vector_entity::<I> as *const () as usize,
+        Shape::VoidLadder => void_ladder::<I> as *const () as usize,
     }
 }
 
@@ -686,43 +712,43 @@ macro_rules! hooks {
     ($($i:literal)*) => { [$(hook::<$i> as fn() -> usize),*] };
 }
 
-/// Every slot's hook, by its place in `actors::SLOTS`.
-const HOOKS: [fn() -> usize; 76] = hooks!(
+/// Every slot's hook, by its place in `component_slots::SLOTS`.
+const HOOKS: [fn() -> usize; 78] = hooks!(
     0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33
     34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64
-    65 66 67 68 69 70 71 72 73 74 75
+    65 66 67 68 69 70 71 72 73 74 75 76 77
 );
-const _: () = assert!(HOOKS.len() == actors::SLOTS.len());
+const _: () = assert!(HOOKS.len() == component_slots::SLOTS.len());
 
 /// The hooks of the slots `planned`, each at its place in the component's vtable.
 fn hooks_for(planned: &[&'static Slot]) -> Vec<(usize, usize)> {
     let hooked = |slot: &&'static Slot| {
-        let at = actors::SLOTS.iter().position(|s| s == *slot)?;
+        let at = component_slots::SLOTS.iter().position(|s| s == *slot)?;
         Some((slot.place(), HOOKS[at]()))
     };
     planned.iter().filter_map(hooked).collect()
 }
 
-/// An actor's vtable for a component whose class's own is at `class_vtable`: `composed`
+/// An override's vtable for a component whose class's own is at `class_vtable`: `composed`
 /// with our destructor over the class's, behind the words the class's has before its slots.
-unsafe fn actor_vtable(class_vtable: usize, mut composed: Box<[usize]>) -> Box<[usize]> {
+unsafe fn override_vtable(class_vtable: usize, mut composed: Box<[usize]>) -> Box<[usize]> {
     nextbot2_api::install_destructor!(composed, destructor, usize);
     platform::headed(class_vtable, &composed)
 }
 
-/// The component is being destroyed (~INextBot deletes its components): its actor goes, and
-/// its own destructor runs, freeing it when `flags` says so.
+/// The component is being destroyed (~INextBot deletes its components): its implementation goes,
+/// and its own destructor runs, freeing it when `flags` says so.
 unsafe fn destructor(this: usize, flags: u32) -> usize {
     let b = binding();
     let own = b
-        .actors
+        .overridden
         .borrow()
         .entries
         .get(&this)
         .map(|entry| Destructors::of(&entry.base));
-    guard("actor destructor", || release(b, this), || ());
+    guard("override destructor", || release(b, this), || ());
     let Some(own) = own else {
-        unreachable!("a destructor hook is called only on a component taken by an actor")
+        unreachable!("a destructor hook is called only on a component overridden")
     };
     own.run(this, flags);
     this
@@ -730,7 +756,7 @@ unsafe fn destructor(this: usize, flags: u32) -> usize {
 
 /// The component at `this` is its own again, its Lua table and player let go.
 unsafe fn release(b: &Binding, this: usize) {
-    let Some(entry) = b.actors.borrow_mut().entries.remove(&this) else {
+    let Some(entry) = b.overridden.borrow_mut().entries.remove(&this) else {
         return;
     };
     *(this as *mut usize) = entry.restore;
@@ -739,19 +765,19 @@ unsafe fn release(b: &Binding, this: usize) {
     };
     let (l, api) = (b.lua, api());
     let top = (api.gettop)(l);
-    push_actors(l);
+    push_overridden(l);
     for at in [id * 2, id * 2 + 1] {
         (api.pushnil)(l);
         (api.rawseti)(l, -2, at as c_int);
     }
     (api.settop)(l, top);
-    b.actors.borrow_mut().free_ids.push(id);
+    b.overridden.borrow_mut().free_ids.push(id);
 }
 
 /// A player is removed: its components are their own again before ~INextBot runs.
 pub(crate) unsafe fn entity_removed(b: &Binding, entity: usize) {
     let taken: Vec<usize> = b
-        .actors
+        .overridden
         .borrow()
         .entries
         .iter()
@@ -765,7 +791,7 @@ pub(crate) unsafe fn entity_removed(b: &Binding, entity: usize) {
 
 /// The code the hooks point at is about to unload: every component its own again.
 pub(crate) unsafe fn close(b: &Binding) {
-    let taken: Vec<usize> = b.actors.borrow().entries.keys().copied().collect();
+    let taken: Vec<usize> = b.overridden.borrow().entries.keys().copied().collect();
     for at in taken {
         release(b, at);
     }
@@ -780,10 +806,10 @@ unsafe fn component_at(l: L) -> (usize, usize, Kind) {
     let Some(kind) = string_at(l, 2).and_then(Kind::parse) else {
         raise_where(
             l,
-            "an actor is \"locomotion\", \"body\" or \"vision\"".into(),
+            "a component is \"locomotion\", \"body\" or \"vision\"".into(),
         )
     };
-    let refused = b.actors.borrow().tables[kind.index()]
+    let refused = b.overridden.borrow().tables[kind.index()]
         .as_ref()
         .err()
         .cloned();
@@ -791,7 +817,7 @@ unsafe fn component_at(l: L) -> (usize, usize, Kind) {
         raise_where(
             l,
             format!(
-                "a bot player's {} has no actor on this binary: {why}",
+                "a bot player's {} cannot be overridden on this binary: {why}",
                 kind.name()
             ),
         );
@@ -812,13 +838,13 @@ unsafe fn component_at(l: L) -> (usize, usize, Kind) {
     } else {
         *(component as *const usize)
     };
-    let actors = b.actors.borrow();
-    let ours = actors
+    let overridden = b.overridden.borrow();
+    let ours = overridden
         .entries
         .get(&component)
         .is_some_and(|e| platform::first_slot(&e.vtable) == vtable);
-    let plain = vtable == actors.vtable[kind.index()];
-    drop(actors);
+    let plain = vtable == overridden.vtable[kind.index()];
+    drop(overridden);
     if !plain && !ours {
         raise_where(
             l,
@@ -832,19 +858,24 @@ unsafe fn component_at(l: L) -> (usize, usize, Kind) {
     (entity, component, kind)
 }
 
-/// engine.OverrideComponent(ply, kind, table) -> the names it took: the bot player's component of `kind`
-/// ("locomotion", "body", "vision") answers from `table` (`actors::SLOTS`), whose methods are
-/// called (table, ply, ...). Only the methods `table` defines now are taken: actor it again
-/// after adding one. Giving it an actor again replaces its actor. A kind this binary has no
-/// actor for is refused, saying why (`engine.OverrideComponentRefused`).
-pub(crate) unsafe extern "C-unwind" fn actor(l: L) -> c_int {
+/// engine.OverrideComponent(ply, kind, table)
+///
+/// Has a bot player's component answer the engine from a Lua table, whose methods are called
+/// `(table, ply, ...)`. Only the methods the table defines now are taken, so a method added after
+/// needs the component overridden again. Overriding it again replaces the table.
+///
+/// @param ply Player A bot player.
+/// @param kind string "locomotion", "body" or "vision". A kind this binary cannot override is refused with a Lua error saying why, as `engine.OverrideComponentRefused` does.
+/// @param table table The table it answers from.
+/// @return table names The names of the methods it took.
+pub(crate) unsafe extern "C-unwind" fn override_component(l: L) -> c_int {
     let api = api();
     (api.settop)(l, 3);
     (api.checktype)(l, 3, TTABLE);
     let (entity, component, kind) = component_at(l);
     let b = binding();
     release(b, component);
-    let planned = actors::plan(kind, |name| {
+    let planned = component_slots::plan(kind, |name| {
         push_str(l, name);
         (api.gettable)(l, 3);
         let defined = (api.type_of)(l, -1) == TFUNCTION;
@@ -852,23 +883,23 @@ pub(crate) unsafe extern "C-unwind" fn actor(l: L) -> c_int {
         defined
     });
     let hooks = hooks_for(&planned);
-    let composed = match &b.actors.borrow().tables[kind.index()] {
-        Ok(table) => actors::compose(kind, table, &hooks).map(|vtable| (vtable, table.clone())),
+    let composed = match &b.overridden.borrow().tables[kind.index()] {
+        Ok(table) => component_slots::compose(kind, table, &hooks).map(|vtable| (vtable, table.clone())),
         Err(_) => None,
     };
     let Some((vtable, base)) = composed else {
         raise_where(l, format!("{}'s vtable is not as read", kind.class()))
     };
-    let restore = b.actors.borrow().vtable[kind.index()];
-    let vtable = actor_vtable(restore, vtable);
+    let restore = b.overridden.borrow().vtable[kind.index()];
+    let vtable = override_vtable(restore, vtable);
     let id = {
-        let mut actors = b.actors.borrow_mut();
-        actors.free_ids.pop().unwrap_or_else(|| {
-            actors.next_id += 1;
-            actors.next_id
+        let mut overridden = b.overridden.borrow_mut();
+        overridden.free_ids.pop().unwrap_or_else(|| {
+            overridden.next_id += 1;
+            overridden.next_id
         })
     };
-    push_actors(l);
+    push_overridden(l);
     (api.pushvalue)(l, 3);
     (api.rawseti)(l, -2, id as c_int * 2);
     (api.pushvalue)(l, 1);
@@ -876,7 +907,7 @@ pub(crate) unsafe extern "C-unwind" fn actor(l: L) -> c_int {
     (api.settop)(l, 3);
     let names: Vec<&'static str> = planned.iter().map(|s| s.name).collect();
     *(component as *mut usize) = platform::first_slot(&vtable);
-    b.actors.borrow_mut().entries.insert(
+    b.overridden.borrow_mut().entries.insert(
         component,
         Entry {
             id: Some(id),
@@ -886,7 +917,7 @@ pub(crate) unsafe extern "C-unwind" fn actor(l: L) -> c_int {
             base,
             restore,
             names: names.clone(),
-            actor: lua_actor(kind, id, names.clone()),
+            implementation: lua_component(kind, id, names.clone()),
             owner: None,
         },
     );
@@ -895,38 +926,38 @@ pub(crate) unsafe extern "C-unwind" fn actor(l: L) -> c_int {
 }
 
 /// A CLuaNextBot's body or vision, at `component` (`entity`'s `GetBodyInterface` or
-/// `GetVisionInterface`), answers from `actor`, a component in Rust, in every slot it answers;
-/// the rest stay the class's own (`CLuaNextBotBody`, `CLuaNextBotVision`). The names it took.
-/// Refused, saying why, when the kind is not read from this binary, the component is not the
-/// class's plain one, or the actor is of another kind.
+/// `GetVisionInterface`), answers from `implementation`, a component in Rust, in every slot it
+/// answers; the rest stay the class's own (`CLuaNextBotBody`, `CLuaNextBotVision`). The names it
+/// took. Refused, saying why, when the kind is not read from this binary, the component is not the
+/// class's plain one, or the implementation is of another kind.
 ///
 /// # Safety
 /// `component` must be the live component of `kind` of the CLuaNextBot at `entity`, on Lua's
-/// thread; the actor is let go with the entity (`entity_removed`) or unload (`close`).
+/// thread; the implementation is let go with the entity (`entity_removed`) or unload (`close`).
 pub(crate) unsafe fn adopt(
     b: &Binding,
     entity: usize,
     kind: Kind,
     component: usize,
-    actor: Actor,
+    implementation: Implementation,
 ) -> Result<Vec<&'static str>, String> {
-    if actor.kind() != kind {
+    if implementation.kind() != kind {
         return Err(format!(
-            "a {} actor cannot answer a {}",
-            actor.kind().name(),
+            "a {} implementation cannot answer a {}",
+            implementation.kind().name(),
             kind.name()
         ));
     }
     let (base, restore) = {
-        let actors = b.actors.borrow();
-        let table = actors.npc_tables[kind.index()]
+        let overridden = b.overridden.borrow();
+        let table = overridden.npc_tables[kind.index()]
             .as_ref()
             .map_err(Clone::clone)?;
-        (table.clone(), actors.npc_vtable[kind.index()])
+        (table.clone(), overridden.npc_vtable[kind.index()])
     };
     let vtable = *(component as *const usize);
     let ours = b
-        .actors
+        .overridden
         .borrow()
         .entries
         .get(&component)
@@ -939,15 +970,15 @@ pub(crate) unsafe fn adopt(
         ));
     }
     release(b, component);
-    let planned = actors::plan(kind, |name| actor.answers(name));
+    let planned = component_slots::plan(kind, |name| implementation.answers(name));
     let hooks = hooks_for(&planned);
     let (_, slots) = kind.npc().ok_or("a CLuaNextBot has no class read for it")?;
-    let composed = actors::compose_over(&base, slots, &hooks)
+    let composed = component_slots::compose_over(&base, slots, &hooks)
         .ok_or_else(|| format!("{}'s vtable is not as read", kind.npc_class_name()))?;
     let names: Vec<&'static str> = planned.iter().map(|s| s.name).collect();
-    let composed = actor_vtable(restore, composed);
+    let composed = override_vtable(restore, composed);
     *(component as *mut usize) = platform::first_slot(&composed);
-    b.actors.borrow_mut().entries.insert(
+    b.overridden.borrow_mut().entries.insert(
         component,
         Entry {
             id: None,
@@ -957,7 +988,7 @@ pub(crate) unsafe fn adopt(
             base,
             restore,
             names: names.clone(),
-            actor,
+            implementation,
             owner: None,
         },
     );
@@ -976,40 +1007,41 @@ pub(crate) unsafe fn player_component(entity: usize, kind: Kind) -> usize {
     get(nextbot)
 }
 
-/// A bot player's component of `kind`, at `component`, answers from `actor`, a component in
-/// Rust, in every slot it answers; the rest stay the plain component's own, as `engine.OverrideComponent`
-/// gives it a Lua actor. `owner` is the destructor's address of a component another binary
-/// installed (`engine::components_bind`), which `owned_by` finds it by; none for this binary's
-/// own. The names it took. Refused, saying why, when the kind is not read from this binary, the
-/// component is neither plain nor already ours, or the actor is of another kind.
+/// A bot player's component of `kind`, at `component`, answers from `implementation`, a component
+/// in Rust, in every slot it answers; the rest stay the plain component's own, as
+/// `engine.OverrideComponent` gives it a Lua component. `owner` is the destructor's address of a
+/// component another binary installed (`engine::components_bind`), which `owned_by` finds it by;
+/// none for this binary's own. The names it took. Refused, saying why, when the kind is not read
+/// from this binary, the component is neither plain nor already ours, or the implementation is of
+/// another kind.
 ///
 /// # Safety
 /// `component` must be the live component of `kind` of the bot player at `entity`
-/// (`player_component`), on Lua's thread; the actor is let go with the entity
+/// (`player_component`), on Lua's thread; the implementation is let go with the entity
 /// (`entity_removed`), on unload (`close`) or `unadopt`.
 pub(crate) unsafe fn adopt_player(
     b: &Binding,
     entity: usize,
     kind: Kind,
     component: usize,
-    actor: Actor,
+    implementation: Implementation,
     owner: Option<usize>,
 ) -> Result<Vec<&'static str>, String> {
-    if actor.kind() != kind {
+    if implementation.kind() != kind {
         return Err(format!(
-            "a {} actor cannot answer a {}",
-            actor.kind().name(),
+            "a {} implementation cannot answer a {}",
+            implementation.kind().name(),
             kind.name()
         ));
     }
     let (base, restore) = {
-        let actors = b.actors.borrow();
-        let table = actors.tables[kind.index()].as_ref().map_err(Clone::clone)?;
-        (table.clone(), actors.vtable[kind.index()])
+        let overridden = b.overridden.borrow();
+        let table = overridden.tables[kind.index()].as_ref().map_err(Clone::clone)?;
+        (table.clone(), overridden.vtable[kind.index()])
     };
     let vtable = *(component as *const usize);
     let ours = b
-        .actors
+        .overridden
         .borrow()
         .entries
         .get(&component)
@@ -1022,14 +1054,14 @@ pub(crate) unsafe fn adopt_player(
         ));
     }
     release(b, component);
-    let planned = actors::plan(kind, |name| actor.answers(name));
+    let planned = component_slots::plan(kind, |name| implementation.answers(name));
     let hooks = hooks_for(&planned);
-    let composed = actors::compose(kind, &base, &hooks)
+    let composed = component_slots::compose(kind, &base, &hooks)
         .ok_or_else(|| format!("{}'s vtable is not as read", kind.class()))?;
     let names: Vec<&'static str> = planned.iter().map(|s| s.name).collect();
-    let composed = actor_vtable(restore, composed);
+    let composed = override_vtable(restore, composed);
     *(component as *mut usize) = platform::first_slot(&composed);
-    b.actors.borrow_mut().entries.insert(
+    b.overridden.borrow_mut().entries.insert(
         component,
         Entry {
             id: None,
@@ -1039,16 +1071,17 @@ pub(crate) unsafe fn adopt_player(
             base,
             restore,
             names: names.clone(),
-            actor,
+            implementation,
             owner,
         },
     );
     Ok(names)
 }
 
-/// The components whose actors `owner` (a destructor's address, `adopt_player`'s) installed.
+/// The components whose implementations `owner` (a destructor's address, `adopt_player`'s)
+/// installed.
 pub(crate) fn owned_by(b: &Binding, owner: usize) -> Vec<usize> {
-    b.actors
+    b.overridden
         .borrow()
         .entries
         .iter()
@@ -1057,7 +1090,7 @@ pub(crate) fn owned_by(b: &Binding, owner: usize) -> Vec<usize> {
         .collect()
 }
 
-/// The component at `component` answers for itself again: its actor let go, if it has one.
+/// The component at `component` answers for itself again: its implementation let go, if it has one.
 ///
 /// # Safety
 /// On Lua's thread, `component` a live component or one the binding no longer holds.
@@ -1065,23 +1098,33 @@ pub(crate) unsafe fn unadopt(b: &Binding, component: usize) {
     release(b, component);
 }
 
-/// engine.RestoreComponent(ply, kind) -> whether it had an actor: the component answers for itself again.
-pub(crate) unsafe extern "C-unwind" fn unactor(l: L) -> c_int {
+/// engine.RestoreComponent(ply, kind)
+///
+/// Has a bot player's component answer for itself again.
+///
+/// @param ply Player A bot player.
+/// @param kind string "locomotion", "body" or "vision".
+/// @return boolean overridden Whether a table answered for it.
+pub(crate) unsafe extern "C-unwind" fn restore_component(l: L) -> c_int {
     let (_, component, _) = component_at(l);
     let b = binding();
-    let had = b.actors.borrow().entries.contains_key(&component);
+    let had = b.overridden.borrow().entries.contains_key(&component);
     release(b, component);
     (api().pushboolean)(l, had as c_int);
     1
 }
 
-/// engine.OverriddenComponents(ply) -> { locomotion = { names }, ... }: what each component with an actor of the
-/// player's answers from Lua.
-pub(crate) unsafe extern "C-unwind" fn actors(l: L) -> c_int {
+/// engine.OverriddenComponents(ply)
+///
+/// Lists what each overridden component of a bot player answers from Lua.
+///
+/// @param ply Player A bot player.
+/// @return table names The names each component answers from Lua, by its kind: `{ locomotion = { names }, ... }`.
+pub(crate) unsafe extern "C-unwind" fn overridden_components(l: L) -> c_int {
     let (entity, _) = entity_at(l, 1);
     let api = api();
     let taken: Vec<(Kind, Vec<&'static str>)> = binding()
-        .actors
+        .overridden
         .borrow()
         .entries
         .values()
@@ -1097,14 +1140,14 @@ pub(crate) unsafe extern "C-unwind" fn actors(l: L) -> c_int {
     1
 }
 
-/// On the engine table at the top: `OverrideComponentRefused`, by kind, why that kind has no actor on
-/// this binary; absent when every kind is.
-pub(crate) unsafe fn publish_refusal(l: L, actors: &Actors) {
+/// On the engine table at the top: `OverrideComponentRefused`, by kind, why that kind cannot be
+/// overridden on this binary; absent when every kind can.
+pub(crate) unsafe fn publish_refusal(l: L, overridden: &Overridden) {
     let api = api();
     let refused: Vec<(Kind, &str)> = KINDS
         .into_iter()
         .filter_map(|kind| {
-            actors.tables[kind.index()]
+            overridden.tables[kind.index()]
                 .as_ref()
                 .err()
                 .map(|why| (kind, why.as_str()))
@@ -1124,5 +1167,7 @@ pub(crate) unsafe fn publish_refusal(l: L, actors: &Actors) {
                 .as_ptr(),
         );
     }
+    // By component kind, why this binary cannot override that kind; absent where it can override
+    // every kind.
     (api.setfield)(l, -2, c"OverrideComponentRefused".as_ptr());
 }

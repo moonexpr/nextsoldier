@@ -7,32 +7,29 @@
 -- (responserules_script parses them into the defs System takes; the
 -- addon's autorun loads them), and what a line does (speak a sound, print)
 -- is the caller's. GMod's require("responserules") loads it.
---
--- System(defs) builds the rules once, refusing a definition that names
--- something it lacks; a speaker is { memory, contexts } (Memory(),
--- Contexts()), and speakers that share a memory share their groups'
--- repeats, as TF2's players do. Speak(speaker, concept, criteria, random,
--- now) -> { rule, response = { kind, value }, delay, soundLevel } or nil;
--- random is math.random's shape (random() in [0, 1), random(n) in 1..n).
 local error, format, ipairs, pairs, setmetatable = error, string.format, ipairs, pairs, setmetatable
 local lower, match, sort, tonumber, tostring, type = string.lower, string.match, table.sort, tonumber, tostring, type
 module ("responserules")
 
--- CAI_Expresser's weight for the concept in a speaker's criteria set: a
--- rule that matches it outranks one that only matches other criteria.
+--- The weight of the concept in a speaker's criteria set, so a rule that matches the concept outranks
+--- one that matches only other criteria.
+-- CAI_Expresser's
 CONCEPT_WEIGHT = 5
 -- FindBestMatchingRule's floor: a rule must score above it.
 local MIN_SCORE = 0.001
 -- Groups naming groups, and criteria holding criteria, this deep at most.
 local MAX_DEPTH = 8
 
--- The kinds of line a response group holds (response_rules.txt's
--- responsetype): a sound to speak, a sentence group (scripts/sentences.txt,
--- nextbot2.body.sentences) one of whose sentences is said, text to print
--- (a placeholder), another group by name. TF2's scene is not played here.
+--- The kinds of line a response group holds, by name: `speak`, a sound to speak; `sentence`, a sentence
+--- group of `scripts/sentences.txt` one of whose sentences is said; `print`, text to print, a
+--- placeholder; and `response`, another group by name. TF2's `scene` is not played here.
+-- response_rules.txt's responsetype; the sentences are nextbot2.body.sentences'
+---@type table
 KINDS = { speak = true, sentence = true, print = true, response = true }
 
--- soundflags.h's soundlevel_t names (SNDLVL_<n>dB is n).
+--- Sound levels by Source's names, `SNDLVL_NONE` to `SNDLVL_GUNFIRE`, in decibels.
+-- soundflags.h's soundlevel_t names
+---@type table
 SOUND_LEVELS =
 {
 	SNDLVL_NONE = 0, SNDLVL_IDLE = 60, SNDLVL_STATIC = 66, SNDLVL_NORM = 75,
@@ -43,13 +40,17 @@ local DEFAULT_SOUND_LEVEL = SOUND_LEVELS.SNDLVL_TALKING
 
 local function Refuse (text, ...) error ("response: " .. format (text, ...), 3) end
 
--- A sound level by name, or nil.
+--- A sound level by name: one of `SOUND_LEVELS`, or `SNDLVL_<n>dB`, which is n.
+---@param name string The level's name.
+---@return number? level The level in decibels, or nil for a name it does not know.
 function SoundLevel (name)
 	return SOUND_LEVELS [name] or tonumber (match (name, "^SNDLVL_(%d+)dB$"))
 end
 
 -- Criteria ---------------------------------------------------------------------
 
+--- A match of one key of a speaker's criteria set against a value.
+---@class responserules.Criterion
 local Criterion_ = {}
 Criterion_.__index = Criterion_
 
@@ -80,9 +81,16 @@ local function Matcher (text, enumerations)
 	return m
 end
 
--- A match of key against value (response_rules.txt's criterion: weight,
--- default 1; required: a rule fails when it does not match); value may
--- name an enumeration's member.
+--- Makes a match of a key against a value, as `response_rules.txt` writes a criterion. A value
+--- `>n` or `<n` bounds a number, with `=` making the bound inclusive in either order, `!` negates it, a
+--- comma joins two bounds, and `[enumeration::member]` is that member's number; anything else is a
+--- number or a word to equal. A key or value that is no string, or is empty, is refused with an error.
+---@param key string The key of the speaker's criteria set it matches, in any case.
+---@param value string What the key's value must match.
+---@param options? table `{ weight, required }`: its weight, 1 when unset, and whether a rule fails
+--- when it does not match.
+---@param enumerations? table The enumerations' members, `"[name::member]"` to a number, in lower case.
+---@return responserules.Criterion criterion The criterion.
 function Criterion (key, value, options, enumerations)
 	if type (key) ~= "string" or key == "" then Refuse ("a criterion needs a key") end
 	if type (value) ~= "string" or value == "" then Refuse ("criterion %s needs a value to match", key) end
@@ -96,8 +104,10 @@ function Criterion (key, value, options, enumerations)
 		}, Criterion_)
 end
 
--- CompareUsingMatcher, value being what the speaker's set holds (nil: it
--- lacks the key).
+--- Whether a value of the speaker's criteria set matches.
+-- CompareUsingMatcher
+---@param value any What the speaker's set holds for the key, or nil where it lacks it.
+---@return boolean matches True where it matches.
 function Criterion_:Matches (value)
 	local m = self.matcher
 	local text = value == nil and "" or lower (tostring (value))
@@ -117,7 +127,12 @@ end
 
 -- Contexts -----------------------------------------------------------------------
 
--- A rule's ApplyContext, "key:value" or "key:value:seconds" it lasts.
+--- Parses a context a rule applies to its speaker. Text of no such shape, or seconds that are no number,
+--- are refused with an error.
+-- a rule's ApplyContext
+---@param text string `"key:value"`, or `"key:value:seconds"` for one that lasts that long.
+---@return table context `{ key, value, duration }`, the key in lower case and `duration` nil for one
+--- that lasts.
 function Context (text)
 	local key, value, rest = match (text, "^([^:]+):([^:]+):?(.*)$")
 	if not key then Refuse ("context %q is not key:value[:seconds]", text) end
@@ -129,28 +144,39 @@ function Context (text)
 	return { key = lower (key), value = value, duration = duration }
 end
 
--- A rule's contexts, written as TF2 joins them: comma separated.
+--- Parses a rule's contexts, written as TF2 joins them, comma separated.
+---@param text string The contexts, each as `Context` takes one.
+---@return table contexts A list of them, in order.
 function ContextList (text)
 	local list = {}
 	for part in text:gmatch ("[^,]+") do list [#list + 1] = Context (part) end
 	return list
 end
 
+--- The contexts a speaker holds, each kept until it expires.
+---@class responserules.Contexts
 local Contexts_ = {}
 Contexts_.__index = Contexts_
 
--- A speaker's contexts: key -> { value, expires (nil: lasts) }.
+--- Makes a speaker's contexts, holding none.
+---@return responserules.Contexts contexts The contexts.
 function Contexts ()
 	return setmetatable ({ held = {} }, Contexts_)
 end
 
+--- Holds contexts, each in place of any of its key, until its duration from now has passed.
+---@param contexts table A list of contexts, as `Context` gives them.
+---@param now number The time, in seconds.
+---@return nil
 function Contexts_:Apply (contexts, now)
 	for _, c in ipairs (contexts) do
 		self.held [c.key] = { value = c.value, expires = c.duration and now + c.duration or nil }
 	end
 end
 
--- key -> value of the contexts not yet expired at now.
+--- The contexts it holds that have not expired.
+---@param now number The time, in seconds.
+---@return table active Each one's key to its value.
 function Contexts_:Active (now)
 	local active = {}
 	for key, c in pairs (self.held) do
@@ -161,10 +187,11 @@ end
 
 -- Response groups ------------------------------------------------------------------
 
--- What a set of speakers remembers of the groups: the lines said since a
--- group last started over, a sequential group's next line, the groups gone
--- silent (norepeat, speakonce), when a group may speak again
--- (respeakdelay), and the rules spent (matchonce).
+--- Makes what a set of speakers remembers of the response groups: the lines said since a group last
+--- started over, a sequential group's next line, the groups gone silent, when a group may speak again,
+--- and the rules spent. Speakers that share a memory share their groups' repeats, as TF2's players do.
+-- norepeat and speakonce silence a group, respeakdelay waits, matchonce spends a rule
+---@return table memory The memory, empty.
 function Memory ()
 	return { used = {}, cursor = {}, silent = {}, respeakAt = {}, spent = {} }
 end
@@ -272,6 +299,8 @@ end
 
 -- Systems ---------------------------------------------------------------------------
 
+--- A set of rules built once from their definitions, which speakers speak by.
+---@class responserules.System
 local System_ = {}
 System_.__index = System_
 
@@ -301,13 +330,17 @@ local function Criteria (defs)
 	return criteria
 end
 
--- defs (as responserules_script's Load gives them) = {
--- enumerations = "[name::member]" -> number, criteria = name -> { key,
--- value, weight, required } or { subcriteria = { names }, weight, required },
--- responses = name -> group { [i] = { kind, value, weight }, permitrepeats,
--- sequential, norepeat, params = { delay, odds, soundlevel, respeakdelay,
--- speakonce } }, rules = name -> { criteria = { names }, responses = {
--- names }, applyContext = { "key:value[:seconds],..." }, matchonce } }.
+--- Builds the rules once from their definitions. A definition that names something the definitions
+--- lack, a group or criterion that comes back round to itself or nests more than eight deep, a line of
+--- a kind not in `KINDS` and a group with no lines are each refused with an error naming it.
+---@param defs table The definitions, as `responserules_script.Load` gives them: `{ enumerations,
+--- criteria, responses, rules }`. `enumerations` maps `"[name::member]"` to a number; `criteria` maps a
+--- name to `{ key, value, weight, required }` or `{ subcriteria = { names }, weight, required }`;
+--- `responses` maps a name to a group, `{ [i] = { kind, value, weight }, permitrepeats, sequential,
+--- norepeat, params = { delay, odds, soundlevel, respeakdelay, speakonce } }`; and `rules` maps a name
+--- to `{ criteria = { names }, responses = { names }, applyContext = { "key:value[:seconds],..." },
+--- matchonce }`.
+---@return responserules.System system The rules.
 function System (defs)
 	local criteria, groups, rules = Criteria (defs), {}, {}
 	for name, def in pairs (defs.responses or {}) do groups [name] = Group (name, def) end
@@ -344,7 +377,9 @@ function System (defs)
 	return setmetatable ({ rules = rules, groups = groups }, System_)
 end
 
--- How many rules, groups the system holds.
+--- How many rules and groups the system holds.
+---@return number rules How many rules.
+---@return number groups How many response groups.
 function System_:Counts ()
 	local groups = 0
 	for _ in pairs (self.groups) do groups = groups + 1 end
@@ -387,7 +422,13 @@ local function CriteriaSet (concept, criteria, contexts)
 	return set
 end
 
--- FindBestMatchingRule over the speaker's set; a tie is broken at random.
+--- The rule that best matches a criteria set, of those its memory has not spent. A rule matches when no
+--- required criterion fails and it scores above a floor, and a tie is broken at random.
+-- FindBestMatchingRule
+---@param set table The criteria set, each key in lower case to its value, the concept included.
+---@param memory table The speakers' memory, as `Memory` makes it.
+---@param random function A draw of `math.random`'s shape: `random (n)` a whole number from 1 to n.
+---@return table? rule The rule, or nil where none matches.
 function System_:Best (set, memory, random)
 	local weights = { concept = CONCEPT_WEIGHT }
 	local best, bestScore = {}, MIN_SCORE
@@ -402,11 +443,17 @@ function System_:Best (set, memory, random)
 	return best [#best == 1 and 1 or random (#best)]
 end
 
--- The speaker speaks concept: the best rule's line (from one of its groups
--- at random; a group naming another says one of that one's), its contexts
--- applied to the speaker; nil when no rule matches or its group says
--- nothing. delay: the seconds it waits after the line (its group's, drawn
--- from the interval); soundLevel: how loud.
+--- Has a speaker speak a concept: the best rule's line, from one of its groups at random, a group naming
+--- another saying one of that one's. The rule's contexts are applied to the speaker.
+---@param speaker table `{ memory, contexts }`, as `Memory` and `Contexts` make them.
+---@param concept string The concept.
+---@param criteria table The speaker's criteria, each key in any case to its value.
+---@param random function A draw of `math.random`'s shape: `random ()` from 0 up to 1, `random (n)` a
+--- whole number from 1 to n.
+---@param now number The time, in seconds.
+---@return table? said `{ rule, response = { kind, value }, delay, soundLevel }`: the rule's name, the
+--- line, the seconds the speaker waits after it, drawn from its group's interval, and how loud it is.
+--- Nil where no rule matches or its group says nothing.
 function System_:Speak (speaker, concept, criteria, random, now)
 	local set = CriteriaSet (concept, criteria, speaker.contexts:Active (now))
 	local memory = speaker.memory

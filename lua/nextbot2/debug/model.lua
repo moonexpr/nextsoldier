@@ -12,7 +12,7 @@
 -- live nav annotations near it and what they brief it), the custom slots GAME1 (the gamemode's)
 -- and ADDON1 to ADDON3 (the addons'), each drawing what the library that claimed it draws, and
 -- MARKS (each time the system stepped in on the NPC's movement: recovered, hopped, sent
--- aside..., marked where it happened). An admin's
+-- aside..., marked where it happened). A superadmin's
 -- Subscription holds the layers, a filter and a selection; the controller
 -- watches an NPC only while some subscription wants it (PathWatch,
 -- WatchesBehavior), so nothing is recorded for NPCs nobody is looking at.
@@ -29,15 +29,40 @@ module ("nextbot2.debug.model")
 -------------------------------------------------------------------------------
 -- Layers (nb_debug)
 
-PATH, COST, BEHAVIOR, LOOK_AT, VISION, NAV, MARKS = "PATH", "COST", "BEHAVIOR", "LOOK_AT", "VISION", "NAV", "MARKS"
+--- The layer showing the selected bot's computed path by move type, its cost and the time its search
+--- took.
+PATH = "PATH"
+--- The layer showing every area the selected bot's search considered, coloured by its cost so far.
+COST = "COST"
+--- The layer showing the selected bot's action stack and its recent changes.
+BEHAVIOR = "BEHAVIOR"
+--- The layer showing the focus of the selected bot's attention: what its head turns to, and whether
+--- it snaps there.
+LOOK_AT = "LOOK_AT"
+--- The layer showing the selected bot's field of view, what near it is in sight, its enemy and where
+--- it believes the enemy is.
+VISION = "VISION"
+--- The layer showing the nav areas near the selected bot.
+NAV = "NAV"
+--- The layer marking each time the system stepped in on the selected bot's movement, where it
+--- happened (`MARK_KINDS`).
+MARKS = "MARKS"
 --- The layer showing the live nav annotations near the selected bot, and what they brief it.
 NOTES = "NOTES"
---- The custom slots: layers that draw nothing until a library above NextBot2 claims one with
---- `Claim`. `GAME1` is the gamemode's, and `ADDON1` to `ADDON3` are the addons'.
-GAME1, ADDON1, ADDON2, ADDON3 = "GAME1", "ADDON1", "ADDON2", "ADDON3"
+--- The gamemode's custom slot: a layer that draws nothing until the gamemode claims it with `Claim`.
+GAME1 = "GAME1"
+--- The first of the addons' custom slots: a layer that draws nothing until an addon claims it with
+--- `Claim`.
+ADDON1 = "ADDON1"
+--- The second of the addons' custom slots, claimed as `ADDON1` is.
+ADDON2 = "ADDON2"
+--- The third of the addons' custom slots, claimed as `ADDON1` is.
+ADDON3 = "ADDON3"
 --- The custom slots, in order.
+---@type table
 SLOTS = { GAME1, ADDON1, ADDON2, ADDON3 }
 --- Each custom slot's kind: `"game"` for the gamemode's, `"addon"` for an addon's.
+---@type table
 SLOT_KINDS =
 {
 	[GAME1] = "game",
@@ -46,11 +71,16 @@ SLOT_KINDS =
 	[ADDON3] = "addon"
 }
 --- The layers, in order. `NOTES` follows `NAV`, so the prefix `N` still names `NAV`.
+---@type table
 LAYERS = { PATH, COST, BEHAVIOR, LOOK_AT, VISION, NAV, NOTES, GAME1, ADDON1, ADDON2, ADDON3, MARKS }
 local LAYER = Sets.Named ("nb2_debug layer", LAYERS)
 
--- Tokens beside the layers' names: nb_debug's "*" means all.
-ALL_TOKEN, ALL_SHORTHAND, OFF_TOKEN = "ALL", "*", "OFF"
+--- The token of `nb2_debug` that turns every layer on.
+ALL_TOKEN = "ALL"
+--- The engine's `nb_debug` shorthand for `ALL_TOKEN`, which `nb2_debug` takes too.
+ALL_SHORTHAND = "*"
+--- The token of `nb2_debug` that turns every layer off.
+OFF_TOKEN = "OFF"
 --- The token that asks nb2_debug for its help, the claimed slots and their labels among it.
 HELP_TOKEN = "HELP"
 
@@ -69,11 +99,16 @@ local function LayerOf (token)
 	return LAYER:Match (token)
 end
 
--- The layers after a nb2_debug command: no token turns every layer
--- off; ALL (or *) turns every one on, OFF every one off; HELP, the whole word, asks
--- for the help and toggles nothing; a layer's name, or any prefix of it, toggles
--- it. Returns the new set (`current` is left alone), the tokens that named no
--- layer, and whether HELP was among them.
+--- The layers after an `nb2_debug` command. No token turns every layer off; `ALL` (or `*`) turns
+--- every one on and `OFF` every one off; `HELP`, the whole word, asks for the help and toggles
+--- nothing; any other token, but the empty one, toggles the first layer in `LAYERS`' order whose
+--- name begins with it, in any case, so `N` toggles `NAV` and never `NOTES`. The empty token names no
+--- layer.
+---@param current table The layers on now, layer -> true, which is left alone.
+---@param tokens table The command's arguments, a list of strings.
+---@return table layers The new set, layer -> true.
+---@return table unknown The tokens that named no layer, in order.
+---@return boolean help True where `HELP` was among the tokens.
 function ParseLayers (current, tokens)
 	if #tokens == 0 then return {}, {}, false end
 	local layers, unknown, help = Copy (current), {}, false
@@ -95,7 +130,9 @@ function ParseLayers (current, tokens)
 	return layers, unknown, help
 end
 
--- The layers that are on, in LAYERS' order.
+--- The layers that are on, in `LAYERS`' order.
+---@param layers table A set of layers, layer -> true.
+---@return table names A new list of the layers' names.
 function LayerNames (layers)
 	local names = {}
 	for _, layer in ipairs (LAYERS) do
@@ -104,6 +141,10 @@ function LayerNames (layers)
 	return names
 end
 
+--- The layers that are on, as text: their names in `LAYERS`' order with a space between, or
+--- `"off"` where none is.
+---@param layers table A set of layers, layer -> true.
+---@return string text
 function DescribeLayers (layers)
 	local names = LayerNames (layers)
 	if #names == 0 then return "off" end
@@ -128,6 +169,7 @@ end
 --- A set of custom slots and their claims. The layer's own functions (`Claim`, `IsVacant`,
 --- `FirstVacant`, `Release`, `Claims`, `Help`) are one set's; a test makes its own with `NewSlots`.
 ---@class nextbot2.debug.model.Slots
+---@type nextbot2.debug.model.Slots
 Slots = {}
 Slots.__index = Slots
 
@@ -206,8 +248,9 @@ end
 
 --- Claims a slot for a holder, which draws it from then on: on a client the drawer is called
 --- each frame the viewer shows the slot, in the world pass; on the server it is called each
---- tick of the layer with the players who show it, to send them what to draw. The same holder
---- claiming again replaces its own claim, so a live reload is safe.
+--- tick of the layer with the players who show it, to send them what to draw, and with an empty
+--- list while nobody shows it, from the tick it is claimed. The same holder claiming again
+--- replaces its own claim, so a live reload is safe.
 ---@param slot string A custom slot (`SLOTS`); an unknown one is refused.
 ---@param holder string The library claiming it.
 ---@param label string What `nb2_debug HELP` shows for it.
@@ -317,6 +360,8 @@ end
 -- see an NPC: { key (the controller's handle), index (entity index), class,
 -- variant (its model's module name) }.
 
+--- Makes an empty filter, which passes every bot.
+---@return table filter `{ indexes, names }`, both empty lists.
 function NewFilter ()
 	return
 	{
@@ -325,8 +370,12 @@ function NewFilter ()
 	}
 end
 
--- No token clears the filter; otherwise each token is added to it: a
--- positive integer as an entity index, anything else as a name.
+--- The filter after an `nb2_debug_filter` command. No token clears it; otherwise each token is
+--- added to it, a positive whole number as an entity index and anything else as a name, in lower
+--- case.
+---@param current table The filter now, which is left alone.
+---@param tokens table The command's arguments, a list of strings.
+---@return table filter A new filter.
 function ParseFilter (current, tokens)
 	if #tokens == 0 then return NewFilter () end
 	local filter =
@@ -360,7 +409,12 @@ local function NameMatches (name, bot)
 	return IsPrefix (name, bot.class) or IsPrefix (name, bot.variant) or IsPrefix (name, ShortName (bot.variant))
 end
 
--- NextBotManager::IsDebugFilterMatch: an empty filter matches every bot.
+--- Whether a bot passes a filter: its entity index is listed, or a name listed is a prefix of its
+--- class, its variant or the last part of its variant. An empty filter passes every bot.
+---@param filter table A filter, as `NewFilter` and `ParseFilter` make one.
+---@param bot table The bot as the layer sees it: `{ key, index, class, variant }`.
+---@return boolean passes
+-- NextBotManager::IsDebugFilterMatch.
 function FilterMatches (filter, bot)
 	if #filter.indexes == 0 and #filter.names == 0 then return true end
 	for _, index in ipairs (filter.indexes) do
@@ -372,6 +426,10 @@ function FilterMatches (filter, bot)
 	return false
 end
 
+--- A filter as text: its indexes as `#12`, then its names, or `"none (every NPC)"` where it is
+--- empty.
+---@param filter table A filter.
+---@return string text
 function DescribeFilter (filter)
 	local parts = {}
 	for _, index in ipairs (filter.indexes) do parts [#parts + 1] = "#" .. index end
@@ -383,9 +441,11 @@ end
 -------------------------------------------------------------------------------
 -- Selection (nb_select)
 
--- The entity index a command's first token names (the context menu's
--- commands name their NPC): nil without a token, NO_SELECTION for 0 (no
--- NPC); for a token that is no index, nil and the token.
+--- The entity index a command's first token names, as the context menu's commands name their bot.
+--- `0` is `NO_SELECTION`, no bot.
+---@param tokens table The command's arguments, a list of strings.
+---@return number? index Nil without a token, or for a token that is no index.
+---@return string? token The token, where it is no index.
 function ParseIndex (tokens)
 	local token = tokens [1]
 	if token == nil then return nil end
@@ -394,7 +454,10 @@ function ParseIndex (tokens)
 	return index
 end
 
--- The bot (as the filter sees an NPC) with this entity index, or nil.
+--- The bot with an entity index.
+---@param bots table The bots as the layer sees them, each `{ key, index, class, variant }`.
+---@param index number An entity index.
+---@return table? bot Nil where none has it.
 function BotAt (bots, index)
 	for _, bot in pairs (bots) do
 		if bot.index == index then return bot end
@@ -402,11 +465,16 @@ function BotAt (bots, index)
 	return nil
 end
 
--- CC_SelectBot's Selector: within this cosine of the crosshair.
+--- How near the crosshair a bot is picked: the cosine of the angle between the aim and the bot,
+--- as the engine's `nb_select` picks one.
+-- CC_SelectBot's Selector.
 SELECT_MIN_DOT = 0.98
 
--- The nearest live candidate within the crosshair's cone, or nil.
--- candidates: { center = {x, y, z}, alive, ... }; forward is a unit vector.
+--- The nearest live candidate within the crosshair's cone, whose cosine is `SELECT_MIN_DOT`.
+---@param eye table Where the player looks from, a `{ x, y, z }` point or a `Vector`.
+---@param forward table The way the player aims, a unit vector.
+---@param candidates table A list, each `{ center, alive, ... }`, `center` a point.
+---@return table? candidate Nil where none is alive within the cone.
 function Pick (eye, forward, candidates)
 	local pick, pickRange = nil, huge
 	for _, candidate in ipairs (candidates) do
@@ -424,11 +492,17 @@ function Pick (eye, forward, candidates)
 end
 
 -------------------------------------------------------------------------------
--- Subscriptions: one per admin
+-- Subscriptions: one per superadmin
 
+--- A superadmin's subscription to the layer: the layers they show, their filter and the bot they
+--- selected. The server keeps one for each superadmin, and draws for each what it wants.
+---@class nextbot2.debug.model.Subscription
+---@type nextbot2.debug.model.Subscription
 Subscription = {}
 Subscription.__index = Subscription
 
+--- Makes a subscription with no layer on, an empty filter and no bot selected.
+---@return nextbot2.debug.model.Subscription subscription
 function NewSubscription ()
 	return setmetatable (
 		{
@@ -438,37 +512,54 @@ function NewSubscription ()
 		}, Subscription)
 end
 
--- Returns the tokens that named no layer, and whether HELP was among the tokens.
+--- Sets its layers by an `nb2_debug` command, as `ParseLayers` reads one.
+---@param tokens table The command's arguments, a list of strings.
+---@return table unknown The tokens that named no layer.
+---@return boolean help True where `HELP` was among the tokens.
 function Subscription:SetLayers (tokens)
 	local layers, unknown, help = ParseLayers (self.layers, tokens)
 	self.layers = layers
 	return unknown, help
 end
 
+--- Sets its filter by an `nb2_debug_filter` command, as `ParseFilter` reads one.
+---@param tokens table The command's arguments, a list of strings.
+---@return nil
 function Subscription:SetFilter (tokens)
 	self.filter = ParseFilter (self.filter, tokens)
 end
 
--- A bot's key, or nil to clear the selection.
+--- Selects a bot, or clears the selection.
+---@param key any? The bot's key, its controller's handle, or nil to clear it.
+---@return nil
 function Subscription:Select (key)
 	self.selected = key
 end
 
--- An NPC was removed.
+--- Forgets a bot that was removed: the selection is cleared where it was that bot.
+---@param key any The bot's key.
+---@return nil
 function Subscription:Forget (key)
 	if self.selected == key then self.selected = nil end
 end
 
+--- Whether a layer is on.
+---@param layer string A layer, one of `LAYERS`.
+---@return boolean shows
 function Subscription:Shows (layer)
 	return self.layers [layer] == true
 end
 
+--- Whether it wants anything drawn: a bot selected, or a layer on.
+---@return boolean active
 function Subscription:IsActive ()
 	return self.selected ~= nil or #LayerNames (self.layers) > 0
 end
 
--- With a selection only the selected NPC is drawn, whatever the filter;
--- without one, every NPC the filter passes.
+--- Whether it draws a bot: with a selection, the selected bot alone, whatever the filter; without
+--- one, every bot the filter passes.
+---@param bot table The bot as the layer sees it: `{ key, index, class, variant }`.
+---@return boolean draws
 function Subscription:Draws (bot)
 	if self.selected ~= nil then return bot.key == self.selected end
 	return FilterMatches (self.filter, bot)
@@ -488,15 +579,26 @@ local SELECTED_ONLY =
 -- it happens (the hook WSNpcMark) with what happened (detail), where it was
 -- (from) and, when moved, where it was put (to).
 
-MARK_RECOVERED = "recovered" -- the observer put it back (stranded, off the mesh...)
-MARK_HOP = "hop" -- carried over what stopped it, toward its waypoint
-MARK_SIDESTEP = "sidestep" -- stuck: a step aside and a new route
-MARK_REPATH = "repath" -- stuck: its path planned afresh from where it stands
-MARK_PASS = "pass" -- let through something only NPCs collide with
-MARK_DETOUR = "detour" -- round a solid entity (a cart, a prop)
-MARK_GAVE_UP = "gave_up" -- stuck past every remedy: the trip ends
-MARK_DOOR = "door" -- held up by a door for too long
-MARK_CART = "cart" -- pulled out of a cart that drove over it
+--- A mark's kind: the bot was put back where it can walk, stranded or off the mesh.
+MARK_RECOVERED = "recovered"
+--- A mark's kind: the bot was carried over what stopped it, toward its waypoint.
+MARK_HOP = "hop"
+--- A mark's kind: the bot was stuck, and stepped aside onto a new route.
+MARK_SIDESTEP = "sidestep"
+--- A mark's kind: the bot was stuck, and its path was planned again from where it stands.
+MARK_REPATH = "repath"
+--- A mark's kind: the bot was let through something only NPCs collide with.
+MARK_PASS = "pass"
+--- A mark's kind: the bot was sent round a solid entity, a cart or a prop.
+MARK_DETOUR = "detour"
+--- A mark's kind: the bot was stuck past every remedy, and its trip ended.
+MARK_GAVE_UP = "gave_up"
+--- A mark's kind: the bot was held up by a door for too long.
+MARK_DOOR = "door"
+--- A mark's kind: the bot was pulled out of a cart that drove over it.
+MARK_CART = "cart"
+--- The kinds of mark, in the order above. Another kind is refused.
+---@type table
 MARK_KINDS = { MARK_RECOVERED, MARK_HOP, MARK_SIDESTEP, MARK_REPATH, MARK_PASS, MARK_DETOUR, MARK_GAVE_UP, MARK_DOOR, MARK_CART }
 local MARK_KIND = Sets.Named ("NPC mark", MARK_KINDS)
 
@@ -513,36 +615,51 @@ local MARK_LABELS =
 	[MARK_CART] = "PULLED OUT OF CART"
 }
 
--- How long a mark stays drawn, fading out.
+--- How long a mark stays drawn, in seconds, fading out.
 MARK_SECONDS = 15
 
+--- A mark kind's label, as the layer prints it: `"RECOVERED"`, `"STUCK: NEW PATH"`. A kind not in
+--- `MARK_KINDS` is refused.
+---@param kind string A mark's kind.
+---@return string label
 function MarkLabel (kind)
 	return MARK_LABELS [MARK_KIND:Check (kind)]
 end
 
--- mark = { index, kind, detail }: "#195 RECOVERED: stranded".
+--- A mark's line, its bot's index, its kind's label and its detail: `"#195 RECOVERED: stranded"`.
+---@param mark table `{ index, kind, detail }`, `detail` a string, empty for none.
+---@return string line
 function MarkLine (mark)
 	local line = "#" .. mark.index .. " " .. MarkLabel (mark.kind)
 	if mark.detail ~= "" then line = line .. ": " .. mark.detail end
 	return line
 end
 
--- How opaque a mark age seconds old is drawn, from 1 down; nil once gone.
+--- How opaque a mark is drawn, from `1` when new down toward `0` at `MARK_SECONDS`.
+---@param age number How long ago it was made, in seconds.
+---@return number? alpha Nil once it is gone.
 function MarkAlpha (age)
 	if age >= MARK_SECONDS then return nil end
 	return 1 - age / MARK_SECONDS
 end
 
+--- Whether it wants a layer drawn for a bot. A layer that draws the selected bot alone (`COST`,
+--- `NAV`, `NOTES` and `MARKS`) is wanted only for the bot selected.
+---@param bot table The bot as the layer sees it: `{ key, index, class, variant }`.
+---@param layer string A layer, one of `LAYERS`.
+---@return boolean wants
 function Subscription:Wants (bot, layer)
 	if not self:Shows (layer) then return false end
 	if SELECTED_ONLY [layer] then return bot.key == self.selected end
 	return self:Draws (bot)
 end
 
--- What to record of a bot's path searches: nil when no subscription draws
--- its PATH or COST or has it selected; otherwise { costs }, where costs
--- (the explored areas, for COST and nb2_dump) is true while some
--- subscription has it selected.
+--- What to record of a bot's path searches. Its costs, the areas explored for `COST` and
+--- `nb2_dump`, are recorded while some subscription has it selected.
+---@param subscriptions table The superadmins' subscriptions, a list.
+---@param bot table The bot as the layer sees it: `{ key, index, class, variant }`.
+---@return table? watch `{ costs }`, or nil where no subscription draws its `PATH` or has it
+--- selected.
 function PathWatch (subscriptions, bot)
 	local watched, costs = false, false
 	for _, sub in ipairs (subscriptions) do
@@ -556,6 +673,10 @@ function PathWatch (subscriptions, bot)
 	return { costs = costs }
 end
 
+--- Whether some subscription wants the bot's `LOOK_AT` layer drawn.
+---@param subscriptions table The superadmins' subscriptions, a list.
+---@param bot table The bot as the layer sees it.
+---@return boolean watched
 function WatchesLookAt (subscriptions, bot)
 	for _, sub in ipairs (subscriptions) do
 		if sub:Wants (bot, LOOK_AT) then return true end
@@ -563,6 +684,10 @@ function WatchesLookAt (subscriptions, bot)
 	return false
 end
 
+--- Whether some subscription wants the bot's `VISION` layer drawn.
+---@param subscriptions table The superadmins' subscriptions, a list.
+---@param bot table The bot as the layer sees it.
+---@return boolean watched
 function WatchesVision (subscriptions, bot)
 	for _, sub in ipairs (subscriptions) do
 		if sub:Wants (bot, VISION) then return true end
@@ -570,6 +695,10 @@ function WatchesVision (subscriptions, bot)
 	return false
 end
 
+--- Whether some subscription wants the bot's `BEHAVIOR` layer drawn, so its changes are logged.
+---@param subscriptions table The superadmins' subscriptions, a list.
+---@param bot table The bot as the layer sees it.
+---@return boolean watched
 function WatchesBehavior (subscriptions, bot)
 	for _, sub in ipairs (subscriptions) do
 		if sub:Wants (bot, BEHAVIOR) then return true end
@@ -584,15 +713,24 @@ end
 -- (SIGHT_RANGE, 15000) is too far to draw, so the cone is CONE_LENGTH long and
 -- the bodies drawn are those within SIGHTINGS_RADIUS of it.
 
+--- The native vision's field of view, in degrees, the whole cone: what a bot's cone is drawn with
+--- where its class sets none.
 FIELD_OF_VIEW = 150
+--- The native vision's notice range, in units, within which a bot notices a body wherever it
+--- faces: what is drawn where its class sets none.
 NOTICE_NEAR = 200
+--- How long the field-of-view cone is drawn, in units. A bot's sight range is too far to draw.
 CONE_LENGTH = 400
+--- How far from a bot the bodies in its sight are drawn, in units.
 SIGHTINGS_RADIUS = 1500
 
--- A bot's field of view and notice: its class's (ENT.Vision's fieldOfView and
--- noticeNear, which base_nextbot2 gives its vision) where set, else the native
--- vision's.
-function Sight (overrides)
+--- A bot's field of view and notice range, which its cone is drawn with: those its class sets,
+--- where it sets them, else the native vision's `FIELD_OF_VIEW` and `NOTICE_NEAR`.
+---@param overrides table? What its subject's `GetVisionParameters ()` answers: its class's
+--- `fieldOfView` and `noticeNear` among the keys its vision is made with; nil for none.
+---@return number fieldOfView In degrees, the whole cone.
+---@return number noticeNear In units.
+function GetVisionCone (overrides)
 	overrides = overrides or {}
 	local fov, notice = overrides.fieldOfView, overrides.noticeNear
 	if fov == nil then fov = FIELD_OF_VIEW end
@@ -600,8 +738,13 @@ function Sight (overrides)
 	return fov, notice
 end
 
--- The ends of a field of view's two edges from eyes, facing yaw (degrees), fov
--- (degrees, the whole cone) wide, length long, level with its eyes.
+--- The ends of a field of view's two edges, level with the eyes.
+---@param eyes table Where the bot sees from, a `{ x, y, z }` point.
+---@param yaw number The way it faces, in degrees.
+---@param fov number Its field of view, in degrees, the whole cone.
+---@param length number How long each edge is drawn.
+---@return table left The end of the edge to its left, a point.
+---@return table right The end of the edge to its right, a point.
 function ConeEdges (eyes, yaw, fov, length)
 	local function Edge (degrees)
 		local radians = (yaw + degrees) * pi / 180
@@ -614,9 +757,16 @@ end
 -- COST: the cost recorder wraps a search's cost function while the NPC is
 -- selected. A negative cost is impassable (Path.IMPASSABLE, IPathCost).
 
+--- What records a path search's costs while its bot is selected: each call of the search's cost
+--- function, kept as each area's cheapest cost so far. A negative cost is impassable.
+---@class nextbot2.debug.model.CostRecorder
+---@type nextbot2.debug.model.CostRecorder
 CostRecorder = {}
 CostRecorder.__index = CostRecorder
 
+--- Makes a cost recorder with nothing recorded. It is what a host's `PathDebug ()` answers
+--- `NewCostRecorder ()` with, where the host shows NextBot2's own layer.
+---@return nextbot2.debug.model.CostRecorder recorder
 function NewCostRecorder ()
 	return setmetatable (
 		{
@@ -627,9 +777,12 @@ function NewCostRecorder ()
 		}, CostRecorder)
 end
 
--- One call of the cost function: the move from fromId (nil for the start)
--- into areaId cost `cost`. An area keeps its cheapest cost so far; it is
--- impassable only if every move into it was.
+--- Records one call of the cost function: the move into an area from another cost `cost`. An area
+--- keeps its cheapest cost so far, and is impassable only where every move into it was.
+---@param areaId number The area moved into.
+---@param fromId number? The area moved from, nil for the start.
+---@param cost number The cost so far; negative where the move is impassable.
+---@return nil
 function CostRecorder:Record (areaId, fromId, cost)
 	if fromId ~= nil and not self.expandedFrom [fromId] then
 		self.expandedFrom [fromId] = true
@@ -650,7 +803,8 @@ function CostRecorder:Record (areaId, fromId, cost)
 	end
 end
 
--- How many areas the search expanded (moved out of).
+--- How many areas the search expanded, those it moved out of.
+---@return number expanded
 function CostRecorder:Expanded ()
 	return self.expanded
 end
@@ -661,8 +815,8 @@ local function CheaperFirst (a, b)
 	return a.id < b.id
 end
 
--- The areas considered, { id, cost, impassable }, cheapest first and the
--- impassable last.
+--- The areas the search considered, cheapest first and the impassable last.
+---@return table explored A new list, each `{ id, cost, impassable }`.
 function CostRecorder:Explored ()
 	local explored = {}
 	for i, area in ipairs (self.order) do
@@ -679,33 +833,59 @@ end
 
 -- The field widths of the nbdebug feature's game events
 -- (features/nbdebug/sh.lua), and the most a list of each width holds.
-INDEX_BITS = 16 -- entity indexes
-NO_SELECTION = 0 -- the selected index when nothing is
+--- Bits of an entity index on the wire.
+INDEX_BITS = 16
+--- The index sent where no bot is selected.
+NO_SELECTION = 0
+--- Bits of a count of layers.
 LAYER_COUNT_BITS = 4
+--- Bits of a count of path points.
 POINT_COUNT_BITS = 12
+--- Bits of a move type.
 MOVE_BITS = 3
+--- Bits of a count of areas.
 AREA_COUNT_BITS = 16
+--- Bits of the count of areas a search explored in all, before they were cut to `MAX_COST_AREAS`.
 TOTAL_BITS = 32
+--- Bits of a nav area's id.
 AREA_ID_BITS = 32
+--- Bits of a count of bots.
 NPC_COUNT_BITS = 8
+--- Bits of a count of text lines.
 LINE_COUNT_BITS = 6
+--- Bits of a count of an area's attributes.
 ATTRIBUTE_COUNT_BITS = 4
-CORNER_COUNT_BITS = 3 -- a nav area's four corners
+--- Bits of a count of corners, a nav area's four.
+CORNER_COUNT_BITS = 3
+--- The most path points sent, the most `POINT_COUNT_BITS` counts.
+---@type number
 MAX_POINTS = 2 ^ POINT_COUNT_BITS - 1
+--- The most bots sent, the most `NPC_COUNT_BITS` counts.
+---@type number
 MAX_NPCS = 2 ^ NPC_COUNT_BITS - 1
+--- The most lines sent, the most `LINE_COUNT_BITS` counts.
+---@type number
 MAX_LINES = 2 ^ LINE_COUNT_BITS - 1
 
 -- A snapshot must fit one net message (64 KB). An area on the wire: its id
 -- (4 bytes), cost (4), impassable flag, and four corners as net vectors
 -- (about 9 bytes each).
+--- The size a snapshot must fit, in bytes: one net message, with room to spare.
 NET_BUDGET_BYTES = 48000
+--- The size of one area on the wire, in bytes: its id, its cost, its impassable flag and its four
+--- corners.
 COST_AREA_BYTES = 45
+--- The most cost areas a snapshot carries.
+---@type number
 MAX_COST_AREAS = floor (NET_BUDGET_BYTES / COST_AREA_BYTES)
 
--- At most `limit` of the explored areas (given cheapest first): the path's
--- own areas (keepIds), then an even spread over the rest, so every part of
--- the cost range stays in view. Returns the kept areas and how many were
--- dropped.
+--- At most `limit` of the explored areas: the path's own areas, then an even spread over the rest,
+--- so every part of the cost range stays in view.
+---@param explored table The areas explored, cheapest first, as `CostRecorder:Explored` gives them.
+---@param keepIds table The ids of the path's own areas, a list.
+---@param limit number The most areas kept.
+---@return table kept A new list of the areas kept.
+---@return number dropped How many were dropped.
 function Decimate (explored, keepIds, limit)
 	local kept = {}
 	if #explored <= limit then
@@ -726,8 +906,9 @@ function Decimate (explored, keepIds, limit)
 	return kept, #explored - #kept
 end
 
--- The cost ramp, cheapest to dearest (blue, cyan, green, yellow), and red
--- for an impassable area, which no cost can reach.
+--- The colours of the cost ramp, cheapest to dearest: blue, cyan, green, yellow, each
+--- `{ r, g, b }`.
+---@type table
 COST_RAMP =
 {
 	{ 40, 90, 255 },
@@ -735,9 +916,14 @@ COST_RAMP =
 	{ 60, 230, 90 },
 	{ 255, 230, 40 }
 }
+--- Red, `{ r, g, b }`, for an impassable area, a colour no cost reaches on the ramp.
+---@type table
 IMPASSABLE_COLOR = { 255, 0, 0 }
 
--- The lowest and highest cost of the passable areas.
+--- The lowest and highest cost of the passable areas.
+---@param areas table A list, each `{ cost, impassable }`.
+---@return number lo `0` where none is passable.
+---@return number hi `0` where none is passable.
 function CostRange (areas)
 	local lo, hi = huge, -huge
 	for _, area in ipairs (areas) do
@@ -750,7 +936,14 @@ function CostRange (areas)
 	return lo, hi
 end
 
--- r, g, b for a cost within lo..hi.
+--- The colour of a cost on `COST_RAMP`, from its first colour at `lo` to its last at `hi`. A cost
+--- outside the range takes the colour of its nearer end.
+---@param cost number The cost.
+---@param lo number The lowest cost, as `CostRange` gives it.
+---@param hi number The highest cost.
+---@return number r
+---@return number g
+---@return number b
 function CostColor (cost, lo, hi)
 	local t = 0
 	if hi > lo then t = (cost - lo) / (hi - lo) end
@@ -768,14 +961,21 @@ end
 -------------------------------------------------------------------------------
 -- PATH: what a search computed, reported by whoever ran it
 
--- Who searched: the engine's Path:Compute (with our cost function) for a
--- NextBot, or foundation.graph.pathfinder for an NPC that cannot use it.
-SOURCE_ENGINE, SOURCE_ROUTE = "Path:Compute", "foundation.graph.pathfinder"
+--- A path report's source where the engine's `Path:Compute` searched, priced by NextBot2's cost
+--- function.
+SOURCE_ENGINE = "Path:Compute"
+--- A path report's source where foundation's `graph.pathfinder` searched, for a body that cannot use
+--- the engine's search.
+SOURCE_ROUTE = "foundation.graph.pathfinder"
 
--- Path::SegmentType (NextBotPath.h), as GMod's path segments carry it.
+--- A path segment's type, as GMod's path segments carry it and the engine's `Path::SegmentType`
+--- numbers it.
 SEGMENT_ON_GROUND, SEGMENT_DROP_DOWN, SEGMENT_CLIMB_UP, SEGMENT_JUMP_OVER_GAP, SEGMENT_LADDER_UP, SEGMENT_LADDER_DOWN = 0, 1, 2, 3, 4, 5
 
+--- A move type the `PATH` layer colours a path by. Both ladder segments are one move.
 MOVE_GROUND, MOVE_DROP, MOVE_CLIMB, MOVE_JUMP, MOVE_LADDER = 0, 1, 2, 3, 4
+--- Each move type's name, as a dump writes it.
+---@type table
 MOVE_NAMES =
 {
 	[MOVE_GROUND] = "ground",
@@ -784,7 +984,9 @@ MOVE_NAMES =
 	[MOVE_JUMP] = "jump",
 	[MOVE_LADDER] = "ladder"
 }
--- Path::Draw's colours, so ours read like the engine's.
+--- Each move type's colour, `{ r, g, b }`: the engine's own `Path::Draw` colours, so the layer reads
+--- like the engine's.
+---@type table
 MOVE_COLORS =
 {
 	[MOVE_GROUND] = { 255, 77, 0 },
@@ -804,6 +1006,9 @@ local MOVE_OF_SEGMENT =
 	[SEGMENT_LADDER_DOWN] = MOVE_LADDER
 }
 
+--- The move type of a path segment type. Another type is refused.
+---@param segmentType number A path segment's type, one of the `SEGMENT_` constants.
+---@return number move One of the `MOVE_` constants.
 function MoveOfSegment (segmentType)
 	local move = MOVE_OF_SEGMENT [segmentType]
 	if move == nil then error ("not a path segment type: " .. tostring (segmentType), 0) end
@@ -831,8 +1036,9 @@ local REPORT_OPTIONAL =
 	explored = "table" -- the cost recorder's, when costs were recorded
 }
 
--- Whether v is a position: a { x, y, z } table, or an engine vector, which
--- GMod's type() names "Vector".
+--- Whether a value is a position: a `{ x, y, z }` table, or an engine `Vector`.
+---@param v any The value.
+---@return boolean position
 function IsVector (v)
 	local kind = type (v)
 	return (kind == "table" or kind == "userdata" or kind == "Vector") and type (v.x) == "number"
@@ -846,8 +1052,12 @@ local function Checked (fields, name, kind, optional)
 	return value
 end
 
--- A path report from its reporter's fields; a missing or ill-typed field is
--- the reporter's bug, and an error.
+--- Makes a path report from its reporter's fields. A field missing or of the wrong type is the
+--- reporter's bug, and refused with an error naming it.
+---@param fields table `source`, `strategy`, `start`, `goal`, `found`, `points` (each `{ pos, move }`,
+--- start to end), `areaIds`, `microseconds` and `computedAt`; and where known `limits`,
+--- `totalCost`, `nodesExpanded` and `explored` (the cost recorder's, where costs were recorded).
+---@return table report A new table holding those fields alone.
 function NewPathReport (fields)
 	local report = {}
 	for name, kind in pairs (REPORT_FIELDS) do report [name] = Checked (fields, name, kind, false) end
@@ -861,7 +1071,11 @@ end
 
 local MICROSECONDS_PER_MS = 1000
 
--- The PATH layer's lines for a report, at time `now`.
+--- The `PATH` layer's lines for a report: the strategy and source, whether the goal was found with
+--- its points and cost, the search's time and areas expanded, and its age.
+---@param report table A path report, as `NewPathReport` makes it.
+---@param now number The time, in seconds.
+---@return table lines A new list of four strings.
 function PathLines (report, now)
 	local outcome = report.found and "Found" or "Goal out of reach, to the closest area"
 	local cost = report.totalCost and tostring (Round (report.totalCost)) or "?"
@@ -879,9 +1093,11 @@ end
 -- BEHAVIOR: a Behavior's watcher (games.npc.nextbot Behavior:Watch) that keeps
 -- the last few changes and events, worded as nb_debug BEHAVIOR prints them.
 
+--- How many entries a behaviour log keeps, the newest.
 BEHAVIOR_LOG_SIZE = 6
 
--- ActionResultType's names (Action::GetTypeName).
+--- The name of each type of an action's result, as the engine's `Action::GetTypeName` gives it.
+---@type table
 RESULT_NAMES =
 {
 	[Npc.CONTINUE] = "CONTINUE",
@@ -891,10 +1107,17 @@ RESULT_NAMES =
 	[Npc.SUSTAIN] = "SUSTAIN"
 }
 
+--- A behaviour's watcher, which keeps its last few changes and events, worded as the `BEHAVIOR`
+--- layer prints them. A change told again at once is folded into one entry, counted.
+---@class nextbot2.debug.model.BehaviorLog
+---@type nextbot2.debug.model.BehaviorLog
 BehaviorLog = {}
 BehaviorLog.__index = BehaviorLog
 
--- clock:Now() stamps each entry.
+--- Makes a behaviour log, empty.
+---@param clock table What stamps each entry: `clock:Now ()`, the time in seconds.
+---@param capacity number How many entries it keeps, `BEHAVIOR_LOG_SIZE` for the layer's.
+---@return nextbot2.debug.model.BehaviorLog log
 function NewBehaviorLog (clock, capacity)
 	return setmetatable (
 		{
@@ -922,6 +1145,13 @@ local function Append (log, text)
 	)
 end
 
+--- Logs a change of the stack: an action starting, or an action's result.
+---@param resultType number? The result's type, a key of `RESULT_NAMES`; unread for a start.
+---@param fromName string The action the result is of, or the one starting.
+---@param toName string? The action it changes to or suspends for, where there is one.
+---@param reason string? The reason its result gave.
+---@param starting boolean? True for an action starting.
+---@return nil
 function BehaviorLog:Transition (resultType, fromName, toName, reason, starting)
 	local text
 	if starting then
@@ -934,11 +1164,15 @@ function BehaviorLog:Transition (resultType, fromName, toName, reason, starting)
 	Append (self, text)
 end
 
+--- Logs an event the behaviour heard.
+---@param name string The event's name.
+---@return nil
 function BehaviorLog:Event (name)
 	Append (self, "EVENT " .. name)
 end
 
--- { time, text }, oldest first.
+--- Its entries, oldest first.
+---@return table entries A new list, each `{ time, text }`.
 function BehaviorLog:Entries ()
 	local list = {}
 	for i, entry in ipairs (self.entries:Ordered ()) do
@@ -953,9 +1187,13 @@ end
 
 local INDENT = "  "
 
--- The BEHAVIOR layer's lines: the Behavior's name, its stack (frames from
--- Behavior:Stack, indented by depth), then the log's entries, each with
--- how long ago it was.
+--- The `BEHAVIOR` layer's lines: the behaviour's name, its stack indented by depth, then the log's
+--- entries, each with how long ago it was.
+---@param name string The behaviour's name.
+---@param frames table Its stack, as a bot's `DebugStack` gives it: each `{ name, depth, suspended }`.
+---@param entries table The log's entries, as `BehaviorLog:Entries` gives them.
+---@param now number The time, in seconds.
+---@return table lines A new list of strings.
 function BehaviorLines (name, frames, entries, now)
 	local lines = { "Behavior: " .. name }
 	for _, frame in ipairs (frames) do
@@ -981,6 +1219,7 @@ end
 -- DefendPoint<SquadRaid>. A superseded passthrough is shown in TDBN, as is
 -- the terminal, whatever it is.
 
+--- What either notation shows for a bot whose stack is empty.
 EMPTY_STACK = "(empty)"
 
 -- The active line's levels, outermost first: each a list of frames, top
@@ -1025,6 +1264,11 @@ local function PassesThrough (level)
 	return #level == 1 and level [1].passthrough
 end
 
+--- A stack in OBN, Outermost Behavior Notation, Source's own order: every level of its active line,
+--- outermost first, in full names, as `NextSoldier ( StrategyMonitor ( ... ) )`. A level whose top
+--- action suspended others reads from its bottom up, as `DefendPoint<SquadRaid>`.
+---@param frames table The stack, as a bot's `DebugStack` gives it.
+---@return string notation `EMPTY_STACK` for an empty stack.
 function Obn (frames)
 	local levels = ActiveLevels (frames)
 	if #levels == 0 then return EMPTY_STACK end
@@ -1033,6 +1277,11 @@ function Obn (frames)
 	return Nest (tokens)
 end
 
+--- A stack in TDBN, Terminal-Directed Behavior Notation: the terminal action first, then back out,
+--- leaving out the levels that only pass through to the next, in short names. A passthrough root
+--- prefixes the first level shown, as `DefendPoint ( CPDefender ( WarSoldier::SquadLeader ) )`.
+---@param frames table The stack, as a bot's `DebugStack` gives it.
+---@return string notation `EMPTY_STACK` for an empty stack.
 function Tdbn (frames)
 	local levels = ActiveLevels (frames)
 	if #levels == 0 then return EMPTY_STACK end
@@ -1048,11 +1297,18 @@ function Tdbn (frames)
 	return Nest (tokens)
 end
 
--- Where the recent changes would be when nobody watches the Behavior.
+--- What `nb2_behavior_print` shows where the recent changes would be, when nobody watches the
+--- behaviour.
 UNWATCHED = "Recent: not recorded; turn the BEHAVIOR layer on to keep them"
 
--- nb2_behavior_print's lines: the NPC, both notations, then the
--- BEHAVIOR layer's lines; entries is nil while nobody watches the Behavior.
+--- `nb2_behavior_print`'s lines: the title, the stack in TDBN and in OBN, then the `BEHAVIOR`
+--- layer's lines, and `UNWATCHED` where nobody watches the behaviour.
+---@param title string The first line, which names the bot.
+---@param name string The behaviour's name.
+---@param frames table Its stack, as a bot's `DebugStack` gives it.
+---@param entries table? The log's entries, nil while nobody watches the behaviour.
+---@param now number The time, in seconds.
+---@return table lines A new list of strings.
 function BehaviorReport (title, name, frames, entries, now)
 	local lines =
 	{
@@ -1068,10 +1324,15 @@ end
 -------------------------------------------------------------------------------
 -- NAV: the areas near the selected NPC
 
+--- How far from the selected bot the `NAV` layer shows nav areas, in units.
 NAV_RADIUS = 600
+--- The most nav areas the `NAV` layer shows, the nearest.
 MAX_NAV_AREAS = 48
 
--- The first `limit` items by distance.
+--- The nearest items, by their distance.
+---@param items table A list, each with a `distance`, which is left alone.
+---@param limit number The most items kept.
+---@return table nearest A new list, nearest first.
 function NearestFirst (items, limit)
 	local sorted = {}
 	for i, item in ipairs (items) do sorted [i] = item end
@@ -1081,8 +1342,10 @@ function NearestFirst (items, limit)
 	return nearest
 end
 
--- An area's label: its id, then its attributes' names (the controller's
--- attribute source; TF2's area attributes will come from a sidecar).
+--- An area's label: its id, then its attributes' names, as `#5` for an area with none.
+---@param id number The area's id.
+---@param attributes table Its attributes' names, a list of strings.
+---@return string label
 function NavLabel (id, attributes)
 	if #attributes == 0 then return "#" .. id end
 	return "#" .. id .. " " .. concat (attributes, " ")
@@ -1100,11 +1363,15 @@ MAX_NOTES = 32
 --- The most briefed areas the NOTES layer yields, the nearest.
 MAX_BRIEFED_AREAS = 64
 
---- Why a briefed area is drawn: closed to the bot, its cost multiplied by a factor, or judged
---- into the parts the props on it leave.
-BRIEF_CLOSED, BRIEF_FACTOR, BRIEF_PARTS = "closed", "factor", "parts"
+--- Why a briefed area is drawn: it is closed to the bot.
+BRIEF_CLOSED = "closed"
+--- Why a briefed area is drawn: its cost is multiplied by a factor.
+BRIEF_FACTOR = "factor"
+--- Why a briefed area is drawn: it is judged into the parts the props on it leave.
+BRIEF_PARTS = "parts"
 
 --- Each annotation kind's colour, `{ r, g, b }`.
+---@type table
 NOTE_COLORS =
 {
 	no_pass     = { 255, 40, 40 },
@@ -1113,6 +1380,7 @@ NOTE_COLORS =
 	must_pass   = { 80, 160, 255 }
 }
 --- Each brief's colour, `{ r, g, b }`, the closed as `no_pass`'s.
+---@type table
 BRIEF_COLORS =
 {
 	[BRIEF_CLOSED] = NOTE_COLORS.no_pass,
@@ -1272,8 +1540,14 @@ end
 -- The dump (nb2_dump): the selected NPC's last search as JSON, under
 -- the data folder.
 
+--- The folder under `garrysmod/data/` that `nb2_dump` writes to.
 DUMP_DIR = "nb2"
 
+--- The file a dump is written to: `nb2/<map>_<index>_<stamp>.json`, under the data folder.
+---@param map string The map's name.
+---@param entIndex number The bot's entity index.
+---@param stamp number When it is written, as `os.time ()` gives it.
+---@return string path
 function DumpPath (map, entIndex, stamp)
 	return format ("%s/%s_%d_%d.json", DUMP_DIR, map, entIndex, stamp)
 end
@@ -1296,7 +1570,13 @@ local function PlainFields (t)
 	return plain
 end
 
--- npc: { map, index, class, variant }.
+--- What `nb2_dump` writes of the selected bot's last path search, a table to encode as JSON: the map,
+--- the bot, the request (start, goal, strategy, source, limits), the result (whether found, its
+--- cost, its points with their moves by name, its areas), the search (its time, the areas expanded
+--- and those explored, where its costs were recorded) and when it was computed.
+---@param npc table The bot: `{ map, index, class, variant }`.
+---@param report table Its last path report, as `NewPathReport` makes it.
+---@return table document A new table of plain values.
 function DumpDocument (npc, report)
 	local points = {}
 	for i, point in ipairs (report.points) do

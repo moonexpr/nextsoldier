@@ -10,13 +10,6 @@
 -- from an enemy within FLEE_RANGE: to where the mesh lets it get FLEE_CLEAR from it (LegsWayFrom), and
 -- once clear on to a new spot, its last known. An enemy farther off it stands to fight, not bored.
 -- Its main tree reads the order (Holding: standing to snipe, Home, Mission) and scopes and fires.
---
--- Snipe{ point, claims } -> an order: point its first, claims a world.lease the side's snipers share
--- so no two hold one spot; Offer(missions, odds) (each field, its spots found so far), Mission(),
--- Home(), Holding(). Draw(odds, r) -> a mission's name; Pick(spots, prior, failed, taken, r) -> a
--- spot: bored fewer than twice since its last enemy, one near its prior (within NEAR_SPOT, the enemy
--- was about there), nil with none free there; else any free one but its prior, all taken any (TF2's
--- snipers double up), drawn by r in [0, 1).
 local Action = nextbot2.behavior.action
 local Orders = nextsoldier.squad.orders
 local GIB = nextsoldier.behavior.gib_behaviors
@@ -24,15 +17,24 @@ local Geometry = math.geometry
 local floor, ipairs = math.floor, ipairs
 module ("nextsoldier.squad.behaviors.snipe")
 
--- tf_bot_sniper_patience_duration, a roamer's shorter; home within HOME_REACH (a bot player's route
--- ends short of TF2's 25); a near spot; tf_bot_sniper_flee_range, and how far it gets before it
--- stops running; a spot claimed CLAIM_TERM at a time, again while it holds it.
+--- How long, in seconds, a sniper holds a spot without an enemy before it is bored (`PATIENCE`, TF2's
+--- `tf_bot_sniper_patience_duration`) and a roamer's shorter wait (`ROAM_PATIENCE`); how near its spot
+--- counts as home (`HOME_REACH`, in units, since a bot player's route ends short of TF2's 25); and
+--- how near its prior spot another counts as near it (`NEAR_SPOT`).
 PATIENCE, ROAM_PATIENCE, HOME_REACH, NEAR_SPOT = 10, 4, 48, 500
+--- An enemy within `FLEE_RANGE` makes a sniper run away (TF2's `tf_bot_sniper_flee_range`), until it is
+--- `FLEE_CLEAR` from it, in units. A spot is claimed `CLAIM_TERM` seconds at a time, again while the
+--- sniper holds it.
 FLEE_RANGE, FLEE_CLEAR, CLAIM_TERM = 400, 800, 3
 
--- The missions in the order the odds are read in.
+--- The missions, in the order the odds are read in: `dominate`, `roam` and `objective`.
+---@type string[]
 MISSIONS = { "dominate", "roam", "objective" }
 
+--- Draws a mission by the odds.
+---@param odds table Each mission's odds by its name; a mission left out has none.
+---@param r number A random number from 0 to 1.
+---@return string mission The mission's name; the last of `MISSIONS` where no odds are given.
 function Draw (odds, r)
 	local total = 0
 	for _, name in ipairs (MISSIONS) do total = total + (odds [name] or 0) end
@@ -44,6 +46,15 @@ function Draw (odds, r)
 	return MISSIONS [#MISSIONS]
 end
 
+--- Picks a spot to snipe from. A sniper bored fewer than twice since its last enemy keeps near its
+--- prior spot, within `NEAR_SPOT`, where the enemy was about. Otherwise it takes any free spot but its
+--- prior one, and with all taken any spot, as TF2's snipers double up.
+---@param spots table The mission's spots, `{ vantage, theater }`s.
+---@param prior table|nil Its prior spot, or nil for none.
+---@param failed number How many times it was bored since its last enemy.
+---@param taken function `taken (spot)`, whether another sniper holds the spot.
+---@param r number A random number from 0 to 1, which draws among the spots left.
+---@return table|nil spot The spot, or nil where none is free near its prior one, or there are no spots.
 function Pick (spots, prior, failed, taken, r)
 	local candidates = {}
 	if prior and failed < 2 then
@@ -68,14 +79,30 @@ function Pick (spots, prior, failed, taken, r)
 	return candidates [floor (r * #candidates) + 1]
 end
 
+--- A sniper's order, a squad order of one: the missions offered to it, the one it drew, and its spot.
+--- `Snipe` makes one.
+---@class nextsoldier.squad.behaviors.snipe.Snipe : nextsoldier.behavior.group_identity.Order
 local Mission = Orders.Kind ()
 
+--- Offers the sniper its missions and their odds, which `LegsSnipe` draws from as it starts.
+---@param missions table Each mission by its name, `{ spots, point? }`: its spots found so far
+--- (`{ vantage, theater }`s), and where the sniper walks while it has found none.
+---@param odds table Each mission's odds by its name.
+---@return nil
 function Mission:Offer (missions, odds) self.missions, self.odds = missions, odds end
+--- The mission the sniper drew.
+---@return string|nil mission Its name, or nil before its legs action starts.
 function Mission:Mission () return self.drawn end
+--- The spot the sniper holds or walks to.
+---@return table|nil spot `{ vantage, theater }`, or nil while it has none.
 function Mission:Home () return self.home end
+--- Whether the sniper stands to snipe: at its spot, or fighting an enemy beyond `FLEE_RANGE`.
+---@return boolean holding True while it does.
 function Mission:Holding () return self.holding == true end
 
--- What its drawn mission offers now.
+--- What its drawn mission offers now.
+---@return table offered `{ spots, point? }`, as `Offer` was given it; no spots where its mission
+--- offers none.
 function Mission:Offered ()
 	return self.missions [self.drawn] or { spots = {} }
 end
@@ -85,10 +112,20 @@ local function ClaimKey (spot)
 	return "snipe:" .. floor (v.x) .. ":" .. floor (v.y) .. ":" .. floor (v.z or 0)
 end
 
+--- Makes a sniper's order.
+---@param fields table `{ point, claims }`: its first point, and a `world.lease` the side's snipers
+--- share, so that no two hold one spot.
+---@return nextsoldier.squad.behaviors.snipe.Snipe order The order.
 function Snipe (fields)
 	return Orders.New (Mission, { kind = "Snipe", point = fields.point, claims = fields.claims, missions = {}, odds = {} })
 end
 
+--- A sniper's legs action. It draws its mission as it starts, walks to a spot of it and holds there,
+--- and is bored after its patience without an enemy and moves on. An enemy farther off than
+--- `FLEE_RANGE` it stands to fight; from one nearer it runs to where the mesh lets it get `FLEE_CLEAR`
+--- away, then on to a new spot. Its claim on a spot is released as it ends.
+---@class nextsoldier.squad.behaviors.snipe.LegsSnipe
+---@type nextsoldier.squad.behaviors.snipe.LegsSnipe
 LegsSnipe = Action.Extend ("LegsSnipe", "Legs")
 
 function LegsSnipe:InitialContainedAction () return nil end

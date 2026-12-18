@@ -11,13 +11,6 @@
 -- told to defend or attack, it acknowledges and waits stacked for the order that brings. Contact
 -- while stacked up, the squad fights where it is. Stacking up raises the room's alarms (the mode
 -- hosting it, on the STACK_UP call).
---
--- Occupy(room) -> an order (room: with watched(point, entrance) and its exits): Places(members,
--- spacing, admit, admitAt) (the first, its leader to be, never on patrol); PatrolOf(place) (the stop
--- a guard starts from, or nil); a guard's reports: OnPatrol(member, at, stop), Ask(member, now),
--- Asked(member), Answered(member, at), Silent(now, timeout), Miss(member), LastHeard(member); the
--- alarm: Alarm(at, spacing, admit) (true the once), StackAt(member), StandDown(), Appoint(member),
--- AppointedTo(member).
 local Action = nextbot2.behavior.action
 local Orders = nextsoldier.squad.orders
 local Radio = nextsoldier.squad.comms.radio
@@ -31,12 +24,17 @@ local ipairs, pairs, error, floor, min, max, sort = ipairs, pairs, error, math.f
 local getmetatable = getmetatable
 module ("nextsoldier.squad.behaviors.occupy")
 
--- The loop PATROL_OUT outside the room, a guard for each GUARD_SPAN of it.
+--- How far outside the room the guards' loop runs (`PATROL_OUT`), and the length of loop each guard
+--- covers (`GUARD_SPAN`), in units.
 PATROL_OUT, GUARD_SPAN = 160, 1200
--- A guard stops PATROL_STOP at each corner; its leader asks each for a status report every
--- CHECK_INTERVAL, and takes one silent CHECK_TIMEOUT after as missing.
+--- How long, in seconds, a guard stops at each corner (`PATROL_STOP`), how often the leader asks each
+--- guard for a status report (`CHECK_INTERVAL`), and how long a guard may stay silent after it is
+--- asked before it is missing (`CHECK_TIMEOUT`).
 PATROL_STOP, CHECK_INTERVAL, CHECK_TIMEOUT = 4, 20, 6
 
+--- An occupation's order: an order on a room, whose guards walk a loop round it and report to the
+--- leader, and whose squad stacks up by an exit when a guard goes missing. `Occupy` makes one.
+---@class nextsoldier.squad.behaviors.occupy.Occupy : nextsoldier.behavior.group_identity.Order
 local Hold = Orders.Kind ()
 
 -- The loop round the room PATROL_OUT outside its block: its corners, where a guard stops, and its
@@ -55,8 +53,17 @@ local function Loop (room, admitAt)
 	return loop
 end
 
--- Each member's place: its guards' first stops on the loop, evenly round it (the members furthest
--- from the room's middle, never the first), the rest's a muster's at the room's middle.
+--- Gives each member a place. A guard for each `GUARD_SPAN` of the loop, up to half the squad, starts
+--- from a stop evenly round it: the members furthest from the room's middle, never the first, who is
+--- to lead. The rest take a muster's places at the room's middle. Without `admitAt` it raises an error,
+--- blamed on the caller.
+---@param members table The members' positions, a list of points.
+---@param spacing number How far apart the places are, in units.
+---@param admit function|nil `admit (slot)`, where a body would stand for a slot in the room, or nil
+--- where none can. Every slot is admitted where it is nil.
+---@param admitAt function `admitAt (around)`, the map's word on ground around a point, for the loop
+--- outside the room.
+---@return table places Each member's place by its index in `members`, a point.
 function Hold:Places (members, spacing, admit, admitAt)
 	if not admitAt then error ("an occupation patrols round its room as well as holding it: admitAt", 2) end
 	self.size, self.spacing = #members, spacing
@@ -84,22 +91,41 @@ function Hold:Places (members, spacing, admit, admitAt)
 	return places
 end
 
+--- The stop a guard starts its round from, by its place.
+---@param place table A member's place, as `Places` gave it.
+---@return number|nil stop The stop's number on the loop, or nil for a place inside the room.
 function Hold:PatrolOf (place) return self.patrol and self.patrol [place] end
 
--- member holding inside (holding its place or stacked up, not on patrol) from now on, or not;
--- gone from the squad, neither.
+--- Marks a member as holding inside from now on (holding its place or stacked up, not on patrol), or
+--- as not.
+---@param member table The member.
+---@param holding boolean|nil Whether it holds inside.
+---@return nil
 function Hold:Holding (member, holding) self.holding [member] = holding or nil end
 
+--- Takes a member out of the squad, as the base order's `Leave` does, and out of those holding inside.
+---@param member table The member.
+---@return nil
 function Hold:Leave (member)
 	self.holding [member] = nil
 	return getmetatable (Hold).Leave (self, member)
 end
 
+--- Tells the order a guard is on its round, and which stop it walks to. The first time, the guard
+--- counts as heard from where it stands.
+---@param member table The guard.
+---@param at table Where it stands, a point.
+---@param stop number The stop it walks to, its number on the loop.
+---@return nil
 function Hold:OnPatrol (member, at, stop)
 	if not self.guards [member] then self.guards [member] = { heard = at } end
 	self.guards [member].stop = stop
 end
 
+--- Counts a silent guard as missing: it is no longer a guard, and the first missing is kept with where
+--- it was last heard from and its stop.
+---@param member table The guard.
+---@return nil
 function Hold:Miss (member)
 	local guard = self.guards [member]
 	self.guards [member] = nil
@@ -107,14 +133,29 @@ function Hold:Miss (member)
 	self.missing = self.missing or { member = member, heard = guard.heard, stop = guard.stop }
 end
 
+--- Notes that the leader asked a guard for a status report.
+---@param member table The guard.
+---@param now number The time, in seconds.
+---@return nil
 function Hold:Ask (member, now) self.guards [member].asked = now end
+--- Whether a guard has been asked for a status report it has not answered yet.
+---@param member table The member.
+---@return boolean asked True while its answer is awaited.
 function Hold:Asked (member) return self.guards [member] ~= nil and self.guards [member].asked ~= nil end
 
+--- Notes that a guard answered its status report, and where it was heard from.
+---@param member table The guard.
+---@param at table Where it stands, a point.
+---@return nil
 function Hold:Answered (member, at)
 	local guard = self.guards [member]
 	guard.asked, guard.heard = nil, at
 end
 
+--- A guard that has not answered its status report in time.
+---@param now number The time, in seconds.
+---@param timeout number How long an answer is awaited, in seconds.
+---@return table|nil member The guard, or nil where none is silent.
 function Hold:Silent (now, timeout)
 	for member, guard in pairs (self.guards) do
 		if guard.asked and now - guard.asked > timeout then return member end
@@ -122,13 +163,21 @@ function Hold:Silent (now, timeout)
 	return nil
 end
 
+--- Where a guard, or the first guard missing, was last heard from.
+---@param member table The guard.
+---@return table at The point.
 function Hold:LastHeard (member)
 	local guard = self.guards [member] or (self.missing and self.missing.member == member and self.missing)
 	return guard.heard
 end
 
--- A guard missing, last heard from at: the spots to stack on inside, out of sight from outside the
--- exit nearest it, spacing apart, nearest that exit, where admit lets.
+--- Raises the alarm for a guard missing, once. The squad's spots to stack on are inside the room, out
+--- of sight from outside the exit nearest where the guard was last heard from, `spacing` apart and
+--- nearest that exit.
+---@param at table Where the guard was last heard from, a point.
+---@param spacing number How far apart the spots are, in units.
+---@param admit function `admit (slot)`, where a body would stand for a spot, or nil where none can.
+---@return boolean raised True the one time it is raised, false while it is raised already.
 function Hold:Alarm (at, spacing, admit)
 	if self.alarm then return false end
 	local exit = Select.Nearest (self.exits or {}, at)
@@ -140,6 +189,9 @@ function Hold:Alarm (at, spacing, admit)
 	return true
 end
 
+--- The spot a member stacks up on, the alarm raised: its own once taken, else the first free.
+---@param member table The member.
+---@return table|nil spot The spot, a point, or nil where none is left.
 function Hold:StackAt (member)
 	local alarm = self.alarm
 	if alarm.taken [member] then return alarm.taken [member] end
@@ -154,27 +206,61 @@ function Hold:StackAt (member)
 	return nil
 end
 
--- Told to stand by: the alarm let go, none stacked, the request and its answer forgotten.
+--- Stands the squad down, as told to stand by: the alarm is let go, none is stacked, and the request
+--- and its answer are forgotten.
+---@return nil
 function Hold:StandDown ()
 	self.alarm, self.stagedAt, self.engaged = nil, nil, nil
 	Director.Forget (self)
 end
 
+--- Appoints a member to take up the missing guard's round, from its stop.
+---@param member table The member.
+---@return nil
 function Hold:Appoint (member)
 	self.appointed = self.appointed or {}
 	self.appointed [member] = self.missing and self.missing.stop or 1
 end
 
+--- The round a member was appointed to.
+---@param member table The member.
+---@return number|nil stop The stop it starts from, or nil where it was appointed to none.
 function Hold:AppointedTo (member) return self.appointed and self.appointed [member] end
 
+--- Makes an occupation's order on a room. A room without `watched` raises an error, blamed on the
+--- caller.
+---@param room table The room: `{ lo, hi, center, exits, watched }`, its block's corners, its middle, its
+--- ways out (a list of points), and `watched (point, exit)` whether one outside the exit sees the
+--- point.
+---@return nextsoldier.squad.behaviors.occupy.Occupy order The order.
 function Occupy (room)
 	if not room.watched then error ("an occupation stacks up out of sight from outside: the room's watched", 2) end
 	return Orders.New (Hold, { kind = "Occupy", point = room.center, room = room, exits = room.exits })
 end
 
+--- An occupation's legs action. It contains `LegsGuard` for a member placed on the loop, else
+--- `LegsHold`. Its leader asks each guard for a status report every `CHECK_INTERVAL`, tells its
+--- director of each guard silent `CHECK_TIMEOUT` after, and raises the alarm, calling the squad to
+--- stack up. It then asks its director for clearance and does as it answers.
+---@class nextsoldier.squad.behaviors.occupy.LegsOccupy
+---@type nextsoldier.squad.behaviors.occupy.LegsOccupy
 LegsOccupy = Action.Extend ("LegsOccupy", "Legs")
+--- A guard on its round: it walks the loop one way from its stop, standing `PATROL_STOP` at each
+--- corner, and answers its leader's status report, telling of any contact. The alarm raised, it
+--- stacks up.
+---@class nextsoldier.squad.behaviors.occupy.LegsGuard
+---@type nextsoldier.squad.behaviors.occupy.LegsGuard
 LegsGuard = Action.Extend ("LegsGuard", "Legs")
+--- A member holding inside, at its place and ready. The alarm raised, it stacks up.
+---@class nextsoldier.squad.behaviors.occupy.LegsHold
+---@type nextsoldier.squad.behaviors.occupy.LegsHold
 LegsHold = Action.Extend ("LegsHold", "Legs")
+--- A member stacked up by an exit on a missing guard's alarm, out of sight from outside. On contact
+--- the squad fights where it is. On its leader's word it runs to where the guard was last heard
+--- from. Stood down, it holds again, or walks the round it was appointed to, and falling back it
+--- evacuates.
+---@class nextsoldier.squad.behaviors.occupy.LegsStackUp
+---@type nextsoldier.squad.behaviors.occupy.LegsStackUp
 LegsStackUp = Action.Extend ("LegsStackUp", "Legs")
 
 function LegsOccupy:InitialContainedAction (me)

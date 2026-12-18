@@ -4,7 +4,7 @@ local CLASS = "nextbot_ttt_player"
 
 -- Calls fn (inputController, bot) for every live bot of the class.
 local function EachBot (fn)
-	for _, bot in nextbot2.BotIterator () do
+	for _, bot in nextbot2.player.Iterator () do
 		if nextbot2.player.Of (bot) == CLASS then fn (nextbot2.player.InputController (bot), bot) end
 	end
 end

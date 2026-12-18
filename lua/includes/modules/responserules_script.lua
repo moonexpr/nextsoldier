@@ -10,16 +10,16 @@
 -- cannot play (a scene, predelay, world contexts), an unknown option, a
 -- second definition of a name, or a file that cannot be read is refused,
 -- naming the file and line. A file included twice is read once.
---
--- Load(path, read) -> defs; read(path) -> the file's text, or nil. Paths
--- are as #include writes them: relative to the scripts folder.
 local error, format, lower, setmetatable, tonumber = error, string.format, string.lower, setmetatable, tonumber
 -- GMod's require returns nothing: the module is the global module() made
 require ("responserules")
 local Response = responserules
 module ("responserules_script")
 
--- defaultdelay: AIS_DEF_MIN_DELAY, AIS_DEF_MAX_DELAY.
+--- The seconds a speaker waits after a line whose group sets `defaultdelay`, Source's interval
+--- `{ min, max }`.
+-- AIS_DEF_MIN_DELAY, AIS_DEF_MAX_DELAY
+---@type table
 DEFAULT_DELAY = { 2.8, 3.2 }
 
 local ROOT = { ["#include"] = true, response = true, enumeration = true, criteria = true, criterion = true, rule = true }
@@ -315,6 +315,13 @@ function Loader:File (path, token, from)
 	self.reading [path], self.loaded [path] = nil, true
 end
 
+--- Loads a talker script and the files it includes into the definitions `responserules.System` takes.
+--- A file included twice is read once. What the script cannot be played by, an unknown option, a second
+--- definition of a name, and a file that cannot be read are refused with an error naming the file and
+--- the line.
+---@param path string The script's path, as `#include` writes one: relative to the scripts folder.
+---@param read function `read (path)`, the file's text, or nil where it cannot be read.
+---@return table defs `{ criteria, responses, rules, enumerations }`, each by name.
 function Load (path, read)
 	local loader = setmetatable (
 		{

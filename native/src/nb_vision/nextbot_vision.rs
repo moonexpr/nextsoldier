@@ -724,9 +724,8 @@ impl CLuaNextBotVision {
         };
         let (eye, facing) = (me.eyes, me.facing);
         let cos_half = fov.cos_half();
-        let culls = self.settings.cull_by_pvs
-            && self.world.culls_by_pvs()
-            && !looks.is_multiple_of(FULL_LOOK);
+        let culls =
+            self.settings.cull_by_pvs && self.world.culls_by_pvs() && looks % FULL_LOOK != 0;
         // the PVS it stands in, made once for the look, if the look uses it
         let pvs = if culls {
             self.world.pvs_from(me.center)

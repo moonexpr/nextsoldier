@@ -75,7 +75,7 @@ nav:
       - nextbot2.behavior: nextbot2/behavior.md
       - nextbot2.behavior.action: nextbot2/action.md
       - nextbot2.body: nextbot2/body.md
-      - nextbot2.bots: nextbot2/bots.md
+      - nextbot2.npc: nextbot2/npc.md
       - nextbot2.components: nextbot2/components.md
       - nextbot2.contract: nextbot2/contract.md
       - nextbot2.debug: nextbot2/debug.md
@@ -83,7 +83,6 @@ nav:
       - nextbot2.host: nextbot2/host.md
       - nextbot2.locomotion: nextbot2/locomotion.md
       - nextbot2.player: nextbot2/player.md
-      - nextbot2.player.actors: nextbot2/player-actors.md
       - nextbot2.player.usercmd: nextbot2/usercmd.md
       - nextbot2.vision: nextbot2/vision.md
       - nextbot2.world: nextbot2/world.md

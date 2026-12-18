@@ -47,6 +47,12 @@
 # the names-only comparison, so a tree migrated part of the way passes at every commit. Markers
 # inside a fenced block are text. Everything the check reads is the source and the raw pages.
 #
+#   <!-- reference: lacks ENT lua/entities/base_nextbot2 -->
+#       in a methods section: the build lists the public members of ENT under that path that the
+#       section's own source does not define for its class (B1's NPC-only list, on the bot
+#       player's page), less GMod's registration fields and what only clients define; the check
+#       holds its source to exist and to define members of ENT
+#
 # D3, the examples (plan section 2.4, point 3), is held only under --examples until D-14 turns it on:
 # every fenced `lua` block of every page compiles under `luajit -b`, and every nextbot2.* and
 # nextsoldier.* name it uses (directly, or through a local bound to one) is an export some section
@@ -89,6 +95,7 @@ __all__ = [
 
 KINDS = {"module": 2, "methods": 2, "rust": 3, "rust-fn": 2, "handle": 2, "port": 2, "class": 2, "console": 1, "none": 0}
 FILLS = ("entry", "rest")
+LACKS = "lacks"
 QUOTE = "quote"
 FENCE = re.compile(r"^(\s*)```")
 LUA_FENCE = re.compile(r"^\s*```\s*lua(\s|$)", re.IGNORECASE)  # its first word is lua; attributes may follow
@@ -133,6 +140,16 @@ class Fill:
 
 
 @dataclass(frozen=True)
+class Lack:
+    """A `lacks` marker as written: the class whose members it lists (`ENT`), the source they are
+    read from, its line. It stands in a methods section, and lists what that section's source does
+    not define (plan section 1, B1: what a bot player does not answer of base_nextbot2)."""
+    prefix: str
+    path: str
+    line: int
+
+
+@dataclass(frozen=True)
 class Section:
     """A section of a page: its marker's kind, arguments and line, the entries written in it,
     and what makes it contracted or holds it to that: its fill markers, the first line of each
@@ -147,6 +164,7 @@ class Section:
     tables: Tuple[int, ...] = ()
     examples: int = 0
     receivers: Tuple[str, ...] = ()
+    lacks: Tuple[Lack, ...] = ()
 
     @property
     def contracted(self):
@@ -236,6 +254,11 @@ def _name_member_entry(code, kind, args):
 def _name_entry(code, kind, args):
     if kind in ("rust-fn", "handle", "port", "class"):
         return _name_member_entry(code, kind, args)
+    shown = args[0].partition("=")[2] if kind == "methods" else ""
+    if "." in shown and code.startswith(shown + "."):
+        # a prefix shown as a dotted collection (`Player=nextbot2.player`): the name after it, as shown
+        rest = parse_entry_name(code[len(shown) + 1:], "")
+        return rest and "%s.%s" % (shown, rest)
     return parse_entry_name(code, _section_prefix(kind, args))
 
 
@@ -244,12 +267,12 @@ class _SectionReader:
 
     def __init__(self, page, kind, args, line):
         self.page, self.kind, self.args, self.line = page, kind, args, line
-        self.entries, self.fills, self.tables, self.receivers = [], [], [], []
+        self.entries, self.fills, self.tables, self.receivers, self.lacks = [], [], [], [], []
         self.examples = 0
 
     def close(self):
         return Section(self.page, self.kind, self.args, tuple(self.entries), self.line, tuple(self.fills),
-                       tuple(self.tables), self.examples, tuple(self.receivers))
+                       tuple(self.tables), self.examples, tuple(self.receivers), tuple(self.lacks))
 
 
 def read_page_sections(page, text):
@@ -285,6 +308,12 @@ def read_page_sections(page, text):
                 if current.kind == "none":
                     raise ReferenceFault("%s:%d: %s stands in no section" % (page, number, line.strip()))
                 current.fills.append(Fill(words[0], words[1].replace(":", "."), number))
+                continue
+            if words and words[0] == LACKS:
+                if len(words) != 3 or current.kind != "methods":
+                    raise ReferenceFault("%s:%d: a lacks marker names a class and its source, in a methods section: %s"
+                                         % (page, number, line.strip()))
+                current.lacks.append(Lack(words[1], words[2], number))
                 continue
             close_section()
             if not words or words[0] not in KINDS or len(words) - 1 != KINDS[words[0]]:
@@ -378,11 +407,11 @@ def _read_sources(layout, path):
 @dataclass(frozen=True)
 class SectionSource:
     """What a section's source exports: the contracts a page owes an entry, by the name an entry
-    gives them (`Install`, `ENT.Hop`, `GetKnown`), the names it may give an entry besides, and
-    the port's fields that name no method it lists."""
+    gives them (`Install`, `ENT.Hop`, `GetKnown`), those it may give an entry besides, and the
+    port's fields that name no method it lists."""
     module: str
     required: Dict[str, Contract]
-    allowed: FrozenSet[str]
+    allowed: Dict[str, Contract]
     strays: Tuple[Contract, ...] = ()
 
 
@@ -396,9 +425,10 @@ def _keep_first_described(contracts):
 
 
 def _split_visible(pairs):
-    """(name, contract) pairs as the public ones by name and the names of the others."""
+    """(name, contract) pairs as the public ones by name and the others by name."""
+    pairs = list(pairs)
     required = _keep_first_described((name, c) for name, c in pairs if c.visibility is Visibility.PUBLIC)
-    return required, frozenset(name for name, c in pairs if c.visibility is not Visibility.PUBLIC)
+    return required, _keep_first_described((name, c) for name, c in pairs if c.visibility is not Visibility.PUBLIC)
 
 
 def _find_lua_class(source, section, kind):
@@ -416,7 +446,7 @@ def _read_port(section, source):
     fields = {field.name: field for field in port.fields}
     required = {name: fields.get(name) or Contract(name, Kind.METHOD, port.file, port.line, owner=port.name)
                 for name in port.listed}
-    return SectionSource(section.args[0], required, frozenset(),
+    return SectionSource(section.args[0], required, {},
                          tuple(field for field in port.fields if field.name not in port.listed))
 
 
@@ -443,16 +473,17 @@ def _read_section_source(layout, section):
         globals_ = [(c.name, c) for c in source.contracts if not c.owner]
         members = [(c.name, c) for c in source.contracts if c.owner and c.visibility is not Visibility.PRIVATE]
         required, _ = _split_visible(globals_)
-        return SectionSource(source.module, required, frozenset(name for name, _ in members))
+        return SectionSource(source.module, required, _keep_first_described(members))
     if section.kind == "methods":
         prefix = section.args[0].split("=")[0]
         members = [(c.name, c) for file, text in _read_sources(layout, path)
                    for c in read_lua_source(file, text).contracts if c.owner]
         required, _ = _split_visible((name, c) for name, c in members if c.owner == prefix)
-        return SectionSource(prefix, required, frozenset(name for name, c in members if c.visibility is not Visibility.PRIVATE))
+        return SectionSource(prefix, required, _keep_first_described(
+            (name, c) for name, c in members if c.visibility is not Visibility.PRIVATE))
     if section.kind == "rust":
         return SectionSource(section.args[1], _keep_first_described(
-            (c.name, c) for c in read_rust_table(layout.root, path, section.args[1])), frozenset())
+            (c.name, c) for c in read_rust_table(layout.root, path, section.args[1])), {})
     if section.kind == "rust-fn":
         required, allowed = _split_visible([(c.name, c) for c in read_rust_registered(layout.root, path)])
         return SectionSource(section.args[0], required, allowed)
@@ -460,7 +491,7 @@ def _read_section_source(layout, section):
         required, allowed = _split_visible([(c.name, c) for c in read_rust_handle(layout.root, path, section.args[0])])
         return SectionSource(section.args[0], required, allowed)
     contracts = [(c.name, c) for file, text in _read_sources(layout, path) for c in read_console_contracts(file, text)]
-    return SectionSource("console", _keep_first_described(contracts), frozenset())
+    return SectionSource("console", _keep_first_described(contracts), {})
 
 
 def _read_section_exports(layout, section):
@@ -528,10 +559,52 @@ def _compare_names(section, exports, path, missing=True):
     return problems
 
 
+# The fields of GMod's scripted entity structure (the wiki's Structures/ENT): what registers an
+# entity class with the game, not what a behaviour asks of a body. A bot class has its own (its Base).
+ENTITY_STRUCTURE = frozenset({
+    "AdminOnly", "Author", "AutomaticFrameAdvance", "Base", "Category", "ClassName", "ClassNameOverride",
+    "Contact", "DisableDuplicator", "DoNotDuplicate", "Editable", "Folder", "IconOverride", "Instructions",
+    "PhysicsSolidMask", "PhysicsSounds", "PrintName", "Purpose", "RenderGroup", "ScriptedEntityType",
+    "Spawnable", "Type", "WantsTranslucency"})
+
+
+def _client_only(file):
+    """Whether a source file runs on clients alone, by GMod's naming (`cl_init.lua`, `cl_*.lua`)."""
+    return Path(file).name.startswith("cl_")
+
+
+def list_lacking(layout, section, lack):
+    """The public members of `lack.prefix` in its source that the methods section's own source does
+    not define for its prefix, each once, by name: what one body answers and the other does not.
+    GMod's registration fields (ENTITY_STRUCTURE) are left out, and so is a member only clients
+    define, since a behaviour runs on the server."""
+    prefix = section.args[0].split("=")[0]
+    own = {c.name.rpartition(".")[2] for file, text in _read_sources(layout, section.args[-1])
+           for c in read_lua_source(file, text).contracts if c.owner == prefix}
+    found = _keep_first_described(
+        (c.name, c) for file, text in _read_sources(layout, lack.path) if not _client_only(file)
+        for c in read_lua_source(file, text).contracts if c.owner == lack.prefix and c.visibility is Visibility.PUBLIC)
+    return tuple(found[name] for name in sorted(found)
+                 if name.rpartition(".")[2] not in own | ENTITY_STRUCTURE)
+
+
+def _check_lacks(layout, section):
+    """Each lacks marker names a source that defines members of its class."""
+    problems = []
+    for lack in section.lacks:
+        at = "%s:%d" % (section.page, lack.line)
+        if not (layout.root / lack.path).exists():
+            problems.append(Problem(at, "no such source: %s" % lack.path))
+        elif not any(c.owner == lack.prefix for file, text in _read_sources(layout, lack.path)
+                     for c in read_lua_source(file, text).contracts):
+            problems.append(Problem(at, "%s defines no member of %s" % (lack.path, lack.prefix)))
+    return problems
+
+
 def _compare_section(layout, section, vocabulary):
     exports = _read_section_exports(layout, section)
     path = section.args[-1]
-    problems = []
+    problems = _check_lacks(layout, section)
     if section.kind == "module" and exports.module != section.args[0]:
         problems.append(Problem(section.page, "section says %s but %s is module %s" % (section.args[0], path, exports.module)))
     if not section.contracted:

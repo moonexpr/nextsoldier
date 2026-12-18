@@ -115,10 +115,11 @@ local function Looked(bot, quickness)
 	bot:SpendBattery("ScanCost", quickness ^ curve)
 end
 
--- A class's own vision, each key in place of the native vision's where set (nextbot2.vision's
--- Vision): reaction and memory (seconds), range and noticeNear (units), fieldOfView
--- (degrees). A class that notices nothing out of sight sets noticeNear = 0. A key the vision
--- does not know, or a value out of range, refuses the bot at its spawn, naming it.
+--- A class's own vision, each key replacing the vision's default where set: `reaction` and `memory`
+--- in seconds, `range` and `noticeNear` in units, and `fieldOfView` in degrees. A class that notices
+--- nothing out of sight sets `noticeNear` to 0. An unknown key, or a value out of range, refuses the
+--- bot at its spawn, naming it. Nil by default.
+---@type table?
 ENT.Vision = nil
 
 -- Its vision as CLuaNextBotVision, which it needs: an error where the binary has none or
@@ -300,22 +301,38 @@ end
 -------------------------------------------------------------------------------
 -- The ENT's vision (TF2's IVision, as NextBot's)
 
--- Its attention strategy (see the top of this file): the base's, unless the
--- class has its own.
+--- Its attention strategy, what asks its head to look and how pressing each is: the base's, unless
+--- the class returns its own. A strategy has `interval`, the seconds between its looks round;
+--- `urgent`, the priority from which its head snaps to its focus; `requests`, the base's own requests
+--- by kind (`"path"`, `"hurt"`), each `{ priority, seconds }`; and either `Notice (bot, now)`, called
+--- at each look round, or `Watch (bot, now)`, a coroutine of its own that yields how long until it
+--- wants another say.
+---@return table strategy The strategy.
 function ENT:GetAttentionStrategy() return DefaultAttention end
 
--- Asks its head to look at ent's eyes, following them, at priority, for at least seconds.
+--- Asks its head to look at an entity's eyes, following them, for a while.
+---@param ent Entity What it looks at.
+---@param priority integer How pressing the request is; the most pressing holds its head.
+---@param seconds number How long, at least.
+---@return nil
 function ENT:Attend(ent, priority, seconds)
 	self.state.attention:Follow(ent, priority, seconds)
 end
 
--- Asks its head to look at a place, at priority, for at least seconds.
+--- Asks its head to look at a place for a while.
+---@param pos Vector The place.
+---@param priority integer How pressing the request is; the most pressing holds its head.
+---@param seconds number How long, at least.
+---@return nil
 function ENT:AttendTo(pos, priority, seconds)
 	self.vision:Attend(PLACE, pos, priority, seconds)
 end
 
--- One of the base's own requests to look at target (an entity or a place),
--- as pressing as its strategy has that kind; none when it has no such kind.
+--- Makes one of the base's own named requests to look at an entity or a place, as pressing and as
+--- long as its strategy has that kind. A kind its strategy lacks is not looked at.
+---@param kind string The request's kind, such as `"hurt"` or `"path"`.
+---@param target Entity|Vector What it looks at.
+---@return nil
 function ENT:AttendAs(kind, target)
 	local request = self.state.attention.strategy.requests[kind]
 	if not request then return end
@@ -326,28 +343,50 @@ function ENT:AttendAs(kind, target)
 	end
 end
 
--- Its runs due at the next tick, not their next look round: something pressing just asked.
+--- Has its attention reconsider at the next tick, in place of its next look round: something
+--- pressing just asked.
+---@return nil
 function ENT:Refocus() self.state.attention.runs:Wake() end
 
--- How much ground it is exposed to and has not yet looked at, in square units (its pace reads
--- it: a leader exposed to much walks), and the areas themselves, newest last.
+--- How much ground it is exposed to and has not looked at yet: the areas completely visible from
+--- where it stands. A squad's leader exposed to much walks.
+---@return number area In square units.
 function ENT:GetExposedArea() return self.state.attention.areaExposure:ExposedArea() end
+--- The areas it is exposed to and has not looked at yet.
+---@return table areas A list of the areas, the newest last.
 function ENT:GetExposedAreas() return self.state.attention.areaExposure.areas end
 
--- What its vision says of ent, as of its last look: in sight; in sight for its reaction time,
--- or was; where it believes ent is at time at, and how fast it goes ({ x, y, z } x 2), or nil.
--- And how stressed it is now, from 0 to 1.
+--- Whether an entity is in sight, as of its vision's last look.
+---@param ent Entity The entity asked of.
+---@return boolean visible
 function ENT:CanSeeEntity(ent) return self.vision:Visible(ent) end
+--- Whether an entity has been in sight for its vision's reaction time, or was.
+---@param ent Entity The entity asked of.
+---@param now number The time, in seconds.
+---@return boolean recognized
 function ENT:CanRecallEntity(ent, now) return self.vision:Recognized(ent, now) end
+--- Where its vision believes an entity is at a time, and how fast it goes.
+---@param ent Entity The entity asked of.
+---@param at number The time, in seconds.
+---@return table? position Where it believes it is, `{ x, y, z }`, or nil for an entity it does not
+--- know.
+---@return table? velocity How fast it goes, `{ x, y, z }`.
 function ENT:PredictEntityMotion(ent, at) return self.vision:Estimate(ent, at) end
+--- How stressed it is now: the most of what an enemy fought in sight, being hurt lately and a
+--- hostile heard lately each give, never their sum.
+---@param now number The time, in seconds.
+---@return number stress From 0 to 1.
 function ENT:GetStress(now) return self.vision:Stress(now) end
 
--- The enemy it settled on (its vision's contact), while it is there.
+--- The enemy its vision has settled on, while that entity is valid.
+---@return Entity? enemy The enemy, or nil for none.
 function ENT:GetEnemy()
 	local enemy = self.vision:Enemy()
 	return IsValid(enemy) and enemy or nil
 end
 
+--- Whether it has an enemy.
+---@return boolean has True while `GetEnemy` answers one.
 function ENT:HasEnemy() return self:GetEnemy() ~= nil end
 
 -- Its relations, its vision's, which its looks read with no call into Lua (TF2's INextBot
@@ -357,37 +396,78 @@ function ENT:HasEnemy() return self:GetEnemy() ~= nil end
 -- what its looks and its hearing go by, only the hostile (D_HT, D_FR) seen or heard. Its own
 -- relation toward another first, then its factions' (the highest priority), then an ally's
 -- where they share one, then its default (Setup).
+--- Sets how it regards one entity. Only what it hates or fears is seen or heard as a threat.
+---@param other Entity The entity.
+---@param disposition? number GMod's `D_HT` (hate), `D_FR` (fear), `D_LI` (like) or `D_NU` (neutral),
+--- or nil to clear it.
+---@param priority integer How much it matters, 0 where none.
+---@return nil
 function ENT:AddEntityRelationship(other, disposition, priority)
 	self.vision:SetRelation(other, disposition, priority)
 end
+--- Sets how it regards everyone in a faction.
+---@param faction string The faction's name.
+---@param disposition? number GMod's `D_*`, or nil to clear it.
+---@param priority integer How much it matters, 0 where none.
+---@return nil
 function ENT:SetFactionRelationship(faction, disposition, priority)
 	self.vision:SetFactionRelation(faction, disposition, priority)
 end
+--- Puts it in a faction. Bots sharing a faction like each other.
+---@param faction string The faction's name.
+---@return nil
 function ENT:JoinFaction(faction) self.vision:Join(faction) end
+--- Takes it out of a faction.
+---@param faction string The faction's name.
+---@return nil
 function ENT:LeaveFaction(faction) self.vision:Leave(faction) end
+--- The factions it is in.
+---@return table factions A list of faction names.
 function ENT:GetFactions() return self.vision:Factions() end
+--- How it regards another: its own relation toward it first, then its factions', then liking an
+--- ally that shares a faction, then its default (`NextBotDefaults.DefaultRelationship`, `D_NU` where
+--- none).
+---@param other Entity The body regarded.
+---@return number disposition GMod's `D_*`.
+---@return number priority How much it matters.
 function ENT:GetDisposition(other) return self.vision:Disposition(other) end
 
--- What its looks' interval is of, each from 0 to 1: hurry, its behaviour's ShouldHurry
--- answer; stress, its mode's (GetAmbientStress; its own fighting its vision adds); adherence,
--- full here (a class in a squad has its director's: base_nextsoldier).
+--- What sets how often it looks, each from 0 to 1. A class in a squad gives its director's
+--- adherence, as `base_nextsoldier` does.
+---@param now number The time, in seconds.
+---@return number hurry 1 where its behaviour answers yes to `ShouldHurry`, else 0.
+---@return number stress Its mode's, `GetAmbientStress`'s; its vision adds its own fighting.
+---@return number adherence 1 here.
 function ENT:ShouldWorry(now)
 	local engine, hurry = nextbot2.engine, 0
 	if self.state.debug and engine and engine.ShouldHurry(self) == ANSWER_YES then hurry = 1 end
 	return hurry, self:GetAmbientStress(now), 1
 end
 
--- How stressful its mode reckons the fight about it, from 0 to 1: none here.
+--- A hook for the stress the gamemode reckons about it, apart from its own (`GetStress`). 0 by
+--- default.
+---@param now number The time, in seconds.
+---@return number stress From 0 to 1.
 function ENT:GetAmbientStress(now) return 0 end
 
+--- A hook for whether it is deaf: false by default.
+---@return boolean deaf
 function ENT:IsDeaf() return false end
+--- How well it hears: 0 when deaf, else 1.
+---@return number coefficient
 function ENT:GetHearingCoefficient() return self:IsDeaf() and 0 or 1 end
 
+--- Its distance to a point, or to a body where it stands.
+---@param target Vector|Entity The point or the body.
+---@return number distance In units.
 function ENT:DistanceTo(target)
 	if isentity(target) then target = target:GetPos() end
 	return self:GetPos():Distance(target)
 end
 
+--- Sets or clears `FL_NOTARGET` on it.
+---@param none boolean True to set it, false to clear it.
+---@return nil
 function ENT:SetNoTarget(none)
 	if none then self:AddFlags(FL_NOTARGET) else self:RemoveFlags(FL_NOTARGET) end
 end
@@ -397,7 +477,10 @@ local Tell
 -- Its class told of what its vision found since its last look (the engine updates it too).
 local function Drain(bot) Tell(bot, bot.vision:Events()) end
 
--- A look now, if one is due, and its class told of what it found. True.
+--- Takes a look now, if one is due, and tells the class what it found. The engine's vision looks
+--- each update and the base's think tells the class what it found, so a class calls this only to look
+--- at its own time, as base_nextsoldier's intention does each update.
+---@return boolean true
 function ENT:PerformLook()
 	self.vision:Look()
 	Drain(self)
@@ -459,11 +542,13 @@ function Tell(bot, events)
 	end
 end
 
--- A noise heard (DrGBase's OnSound: soundData = { Entity, Pos, SoundLevel,
--- Volume }): a hostile source is known where it was heard, noticed for its
--- next looks wherever it stands, and one with no enemy turns toward it. Whether
--- it is heard at its range, and how long it takes to be recognized, are the
--- vision's rules (L4D2's) over two draws made here, the one place chance enters.
+--- A hook: it heard a noise. The default makes a hostile source known where it was heard, noticed by
+--- its next looks wherever it stands, and turns a bot with no enemy toward it.
+---@param ent Entity The noise's source.
+---@param soundData table `{ Entity, Pos, SoundLevel, Volume }`.
+---@return nil
+-- DrGBase's OnSound. Whether it is heard at its range, and how long it takes to be recognized, are
+-- the vision's rules (L4D2's) over two draws made here, the one place chance enters.
 function ENT:OnSoundHeard(ent, soundData)
 	if not IsValid(ent) or not Hostile(self:GetDisposition(ent)) then return end
 	if not self:HasEnemy() then self:FaceTowards(soundData.Pos) end

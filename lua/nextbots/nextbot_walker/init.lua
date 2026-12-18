@@ -2,13 +2,10 @@
 -- base_nextbot_player), which walks where it is sent, by the engine: its path searched for by
 -- NextBot2's native search and laid where its body fits (engine.ComputePath's spec.fit), followed
 -- by the engine's own PathFollower (engine.Drive's orders.path), its keys made natively. Nothing
--- of the walk runs in Lua: no route planned, no steering, no command composed; WalkStatus reads
--- how its path stands when it is asked.
---
---   inputController:WalkTo(me, goal) -> its path's points, or nil (WalkStatus UNREACHABLE)
---   inputController:WalkStatus(me) -> MOVING, REACHED, STUCK, UNREACHABLE, or nil (sent nowhere,
---     or its walk ended by a death or a new life)
--- where inputController is the bot's (nextbot2.player.InputController(me)) and me the player.
+-- of the walk runs in Lua: no route planned, no steering, no command composed; WalkStatus asks
+-- the engine how its path stands (engine.PathOutcome) when it is asked. A mode sends it with
+-- WalkTo and asks how its walk stands with WalkStatus, on the bot's input controller
+-- (nextbot2.player.InputController(me)).
 --
 -- Its file is a folder of init.lua alone in NextBot2's nextbots/: the server's, no client has it.
 -- Its constants are its class's fields (nextbot2.player.Get("nextbot_walker").UNREACHABLE).
@@ -20,19 +17,27 @@
 local Player = nextbot2.player
 local G, ipairs, pairs, tonumber = _G, ipairs, pairs, tonumber
 
--- Its class's name.
 local NAME = "nextbot_walker"
+--- The class's name, `"nextbot_walker"`.
+---@type string
 BOT.NAME = NAME
 
--- How a walk stands (WalkStatus): under way, at its goal, let go of short of it, and no path to
--- where it was sent.
-local MOVING, REACHED, STUCK, UNREACHABLE = "moving", "reached", "stuck", "unreachable"
-BOT.MOVING, BOT.REACHED, BOT.STUCK, BOT.UNREACHABLE = MOVING, REACHED, STUCK, UNREACHABLE
+--- What `WalkStatus` answers while a walk is under way.
+---@type string
+BOT.MOVING = "moving"
+--- What `WalkStatus` answers once a walk has come to its goal.
+---@type string
+BOT.REACHED = "reached"
+--- What `WalkStatus` answers once a walk was let go of short of its goal.
+---@type string
+BOT.STUCK = "stuck"
+--- What `WalkStatus` answers where there was no path to where it was sent.
+---@type string
+BOT.UNREACHABLE = "unreachable"
+local MOVING, REACHED, STUCK, UNREACHABLE = BOT.MOVING, BOT.REACHED, BOT.STUCK, BOT.UNREACHABLE
 
--- How near its goal a path let go of is a walk reached (across the ground, and in height).
-local FOLLOW_ARRIVE_RANGE, FOLLOW_ARRIVE_HEIGHT = 64, 80
-BOT.FOLLOW_ARRIVE_RANGE, BOT.FOLLOW_ARRIVE_HEIGHT = FOLLOW_ARRIVE_RANGE, FOLLOW_ARRIVE_HEIGHT
-
+--- `"base_nextbot_player"`, NextBot2's root class.
+---@type string
 BOT.Base = Player.ROOT_CLASS
 
 -------------------------------------------------------------------------------
@@ -41,7 +46,9 @@ BOT.Base = Player.ROOT_CLASS
 -- Its path follower (NewPath), its hull's clearance (PathClearance) and its drive's pan (DrivePan) are
 -- the base's.
 
--- Its drive and the path it followed are let go: its keys its class's again.
+--- Lets go of its drive and of the path it followed, so its keys are its class's again.
+---@param me Player The bot player.
+---@return nil
 function BOT:StopFollowing (me)
 	local state = self.state
 	if not state.follow then return end
@@ -49,8 +56,12 @@ function BOT:StopFollowing (me)
 	Player.current.Engine.StopDriving (me)
 end
 
--- Sent to goal by the engine's follower: its path's points, or nil where the search found no
--- way there. Its measures are given the binary as it sets out (its hull is its life's).
+--- What `WalkTo` calls: searches for its path to a goal and has the engine's follower drive it
+--- along it. Its body's measures are given the binary as it sets out, since its hull is its life's.
+---@param me Player The bot player.
+---@param goal Vector|table Where it goes: a Vector, or a table of `x`, `y` and `z`.
+---@return table|nil points Its path's points, each `{ x, y, z }`, or nil where the search found no way
+--- there.
 function BOT:FollowTo (me, goal)
 	local state, engine, profile = self.state, Player.current.Engine, self.LocomotionDefaults
 	local measures = self:GetBodyMeasures (me)
@@ -93,25 +104,59 @@ function BOT:FollowTo (me, goal)
 	return points
 end
 
--- How a followed walk stands: under way while its path holds; let go by its follower, reached
--- where it stands at its goal, else stuck.
+-- How the engine's follower let its path go (engine.PathOutcome), as a walk's status.
+local OUTCOMES = { arrived = REACHED, failed = STUCK, stuck = STUCK }
+
+--- What `WalkStatus` calls while it follows a path: how the walk stands by the engine's word
+--- (`nextbot2.engine.PathOutcome`). It is under way until the follower lets the path go, then
+--- reached where the follower arrived at the path's end, and stuck where it let the path go short
+--- of it or gave it up stuck. A path no longer valid that the engine has no word on was let go of
+--- by something else, such as Lua or the mesh changing under it, and that walk is stuck too. Where
+--- the walker stands is not asked: at a ladder's foot it may be within a step of a goal above it.
+---@param me Player The bot player.
+---@return string status `MOVING`, `REACHED` or `STUCK`.
 function BOT:FollowStatus (me)
-	local follow = self.state.follow
-	if follow.path:IsValid () then return MOVING end
-	local pos, goal = me:GetPos (), follow.goal
-	local across = math.sqrt ((pos.x - goal.x) ^ 2 + (pos.y - goal.y) ^ 2)
-	local there = across <= FOLLOW_ARRIVE_RANGE and math.abs (pos.z - goal.z) <= FOLLOW_ARRIVE_HEIGHT
-	return there and REACHED or STUCK
+	local outcome = OUTCOMES [Player.current.Engine.PathOutcome (me)]
+	if outcome then return outcome end
+	return self.state.follow.path:IsValid () and MOVING or STUCK
 end
 
--- While the engine's follower walks it, its keys are its drive's: no command is composed.
+--- Every path it follows (the core contract's): the path of the walk it was last sent on, as its
+--- locomotion's, then each action's. That path is held from `WalkTo` until the walk is let go of
+--- (`StopFollowing`: a walk with no path there, a death or a new life), so it is still answered
+--- after the engine's follower has let it go. With no walk held, the base's.
+---@param me Player The bot player.
+---@return table paths A list of `{ path, owner }`s.
+function BOT:GetPaths (me)
+	local follow = self.state.follow
+	if not follow then return Player.Get (Player.ROOT_CLASS).GetPaths (self, me) end
+	return nextbot2.behavior.action.PathsOf (me, follow.path)
+end
+
+--- Each tick's command: none is composed while it holds a walk, since its keys are its drive's;
+--- otherwise the base's. A walk is held from `WalkTo` until it is let go of (`StopFollowing`: a walk
+--- with no path there, a death or a new life), so one the engine's follower has ended, reached or
+--- stuck, still keeps the base's command from being composed.
+---@param me Player The bot player.
+---@param cmd CUserCmd The engine's command for this tick.
+---@return nil
 function BOT:StartCommand (me, cmd)
 	if self.state.follow then return end
 	return Player.Get (Player.ROOT_CLASS).StartCommand (self, me, cmd)
 end
 
+--- Sends it to a goal, walked by the engine's follower.
+---@param me Player The bot player.
+---@param goal Vector|table Where it goes: a Vector, or a table of `x`, `y` and `z`.
+---@return table|nil points Its path's points, each `{ x, y, z }`, or nil where there is no path there,
+--- and `WalkStatus` then answers `UNREACHABLE`.
 function BOT:WalkTo (me, goal) return self:FollowTo (me, goal) end
 
+--- How its walk stands. A followed walk's status is the engine's word on its path, wherever the
+--- bot stands (`FollowStatus`).
+---@param me Player The bot player.
+---@return string|nil status `MOVING`, `REACHED`, `STUCK` or `UNREACHABLE`, or nil where it was sent
+--- nowhere or its walk was ended by a death or a new life.
 function BOT:WalkStatus (me)
 	if self.state.follow then return self:FollowStatus (me) end
 	return self.state.walked
@@ -123,8 +168,15 @@ local function Halt (inputController, me)
 	inputController.state.walked = nil
 end
 
+--- Dead: its walk ends.
+---@param me Player The bot player.
+---@param dmg CTakeDamageInfo The damage that killed it.
+---@return nil
 function BOT:OnDeath (me, dmg) Halt (self, me) end
 
+--- A life begins: the base's, then its walk ends.
+---@param me Player The bot player.
+---@return nil
 function BOT:OnSpawn (me)
 	Player.Get (Player.ROOT_CLASS).OnSpawn (self, me)
 	Halt (self, me)
@@ -135,15 +187,20 @@ end
 
 local function Walkers ()
 	local list = {}
-	for _, ply in nextbot2.BotIterator () do
+	for _, ply in nextbot2.player.Iterator () do
 		if Player.Of (ply) == NAME then list [#list + 1] = ply end
 	end
 	return list
 end
 
 local COMMANDS = {}
+--- Its console commands by name, `nb2_walker_add` and `nb2_walker_goto`, each run as
+--- `(ply, args, tell)`.
+---@type table
 BOT.COMMANDS = COMMANDS
 
+--- Puts a `nextbot_walker` in the game, named as given, or says why none was made: no binary
+--- module, or no free slot.
 function COMMANDS.nb2_walker_add (ply, args, tell)
 	local name = args [1] or ("Walker " .. (#Walkers () + 1))
 	local bot, why = Player.Create (NAME, name)
@@ -154,6 +211,7 @@ function COMMANDS.nb2_walker_add (ply, args, tell)
 	tell (ply, "nb2_walker_add: " .. bot:Nick () .. " is in the game")
 end
 
+--- Sends every walker to the point, or, with no arguments, to where the caller looks.
 function COMMANDS.nb2_walker_goto (ply, args, tell)
 	local goal
 	if #args > 0 then
@@ -176,9 +234,14 @@ function COMMANDS.nb2_walker_goto (ply, args, tell)
 	tell (ply, "nb2_walker_goto: " .. routed .. " of " .. #walkers .. " walkers have a route")
 end
 
--- Adds each command (add: concommand.Add's), run only for a caller allowed(ply), its answers
--- told to the caller (tell(ply, text)). The server's console calls with no player (GMod's NULL
--- entity), which reaches a command as nil.
+--- Adds each of its console commands, run only for a caller it allows, its answers told to the
+--- caller. NextBot2 calls it once the classes are loaded, for superadmins and the server's console.
+--- It is called with a dot, on the class. The server's console calls with no player (GMod's NULL
+--- entity), which reaches a command as nil.
+---@param add function Adds a console command: GMod's `concommand.Add`.
+---@param allowed function `allowed (ply)`: whether a caller may run the commands.
+---@param tell function `tell (ply, text)`: tells a caller a command's answer.
+---@return nil
 function BOT.InstallCommands (add, allowed, tell)
 	for name, run in pairs (COMMANDS) do
 		add (name, function (ply, _, args)

@@ -288,7 +288,15 @@ unsafe fn answer(l: L, fits: bool, measured: Option<bool>) -> c_int {
     2
 }
 
-/// clearance:Area(area) -> fits, measured
+/// clearance:Area(area)
+///
+/// Whether the body stands in a nav area, answered as a search is answered: an area not measured
+/// yet fits, and is measured first in the ticks after. Anything that is no nav area is refused
+/// with a Lua error.
+///
+/// @param area CNavArea The area.
+/// @return boolean fits Whether the body stands in it.
+/// @return boolean measured Whether that has been measured yet.
 unsafe extern "C-unwind" fn clearance_area(l: L) -> c_int {
     let state = state(l);
     let hull = userdata::get::<HullClearance>(l, 1).0;
@@ -299,7 +307,16 @@ unsafe extern "C-unwind" fn clearance_area(l: L) -> c_int {
     answer(l, fits, measured)
 }
 
-/// clearance:Link(from, to) -> fits, measured
+/// clearance:Link(from, to)
+///
+/// Whether the body crosses from one nav area into the next, answered as a search is answered: a
+/// link not measured yet fits, and is measured first in the ticks after. Anything that is no nav
+/// area is refused with a Lua error.
+///
+/// @param from CNavArea The area it leaves.
+/// @param to CNavArea The area it enters.
+/// @return boolean fits Whether the body crosses the link.
+/// @return boolean measured Whether that has been measured yet.
 unsafe extern "C-unwind" fn clearance_link(l: L) -> c_int {
     let state = state(l);
     let hull = userdata::get::<HullClearance>(l, 1).0;
@@ -311,7 +328,12 @@ unsafe extern "C-unwind" fn clearance_link(l: L) -> c_int {
     answer(l, fits, measured)
 }
 
-/// clearance:IsWarm() -> whether every area and link of the mesh is measured
+/// clearance:IsWarm()
+///
+/// Whether every area and link of the mesh has been measured for the body, so that a path found
+/// now leads only where it fits.
+///
+/// @return boolean warm True once all are measured.
 unsafe extern "C-unwind" fn clearance_is_warm(l: L) -> c_int {
     let hull = userdata::get::<HullClearance>(l, 1).0;
     let warm = state(l).clearances.borrow().is_warm(hull);

@@ -14,18 +14,21 @@
 --
 -- What it does as a soldier is the mode's to run: it has no root of its own (GetRootAction), its
 -- tree inserted by whoever enlists it (Enlisted, with an entry { soldier, intention }); its
--- components are the engine's own (Actor). Its port walks on base_nextbot_player's kept move
--- (FollowPath), judges threats on the vision its class opts into (BOT.Vision, A-05's) and is armed
--- by the player's own class (EquipKit). Nothing in the class looks or steers on its own: each look
--- (WetSands' LookAround, run by its war's calendar), the mode calls the port's Steer (now), which lays
--- its kept move, then its vision's Look () and hands TellSight (me, vision:Events ()) what it saw;
--- a mode that makes neither call leaves the vision unread and the bot standing.
+-- components are the engine's own (GetComponentClass). Its port walks on base_nextbot_player's kept
+-- move (FollowPath), judges threats on the vision its class opts into (BOT.Vision, A-05's) and is
+-- armed by the player's own class (EquipKit). Nothing in the class looks or steers on its own: each
+-- look (WetSands' LookAround, run by its war's calendar), the mode calls the port's Steer (now),
+-- which lays its kept move, then its vision's Look () and hands TellSight (me, vision:Events ())
+-- what it saw; a mode that makes neither call leaves the vision unread and the bot standing.
 local Player = nextbot2.player
 local CLASS_NAME = "nextsoldier_bot"
 
 -- What its vision tells of the contact it settled on and lost (the binary's names).
 local CONTACT, CONTACT_LOST, LOOKED = "OnContact", "OnContactLost", "OnLooked"
 
+--- `"base_nextbot_player"`, NextBot2's root class, which gives it `base_nextbot2`'s interface on a
+--- player.
+---@type string
 BOT.Base = Player.ROOT_CLASS
 
 --- A soldier's sight, the vision its class opts into (base_nextbot_player's `BOT.Vision`): TF2's
@@ -45,6 +48,11 @@ for key in pairs (SoldierPort) do SoldierPort [key] = nil end
 ---@type table
 BOT.soldierPort = SoldierPort
 
+--- The keys its vision is made with, as its debug subject's `GetVisionParameters` answers them:
+--- its class's `Vision`. A derived class whose vision is made otherwise sets its port's own.
+---@type table|false
+SoldierPort.VISION = BOT.Vision
+
 include ("sv_port.lua").Extend (SoldierPort)
 include ("sv_walk.lua").Extend (SoldierPort)
 include ("sv_legs.lua").Extend (SoldierPort)
@@ -59,7 +67,7 @@ function BOT:GetRootAction (me) end
 ---@param me Player The bot player.
 ---@param kind string The component.
 ---@return nil
-function BOT:Actor (me, kind) end
+function BOT:GetComponentClass (me, kind) end
 
 -------------------------------------------------------------------------------
 -- Enlisting: the entry it was enlisted with, while it is a soldier, kept in its state
@@ -149,7 +157,7 @@ function BOT:StartCommand (me, cmd)
 end
 
 -- A bot soldier as the nb2_debug layer shows it (nextbot2.debug.subjects' SUBJECT): its behaviour
--- its intention's, its vision its port's, its sight its port class's.
+-- its intention's, its vision its port's, its vision parameters its port class's.
 local DebugSubject = {}
 DebugSubject.__index = DebugSubject
 
@@ -157,7 +165,7 @@ function DebugSubject:Stack () return self.entry.intention:Stack () end
 function DebugSubject:Watch (log) self.entry.intention:Watch (log) end
 function DebugSubject:PathWatch () end
 function DebugSubject:Vision () return self.entry.soldier.vision end
-function DebugSubject:Sight () return self.sight end
+function DebugSubject:GetVisionParameters () return self.visionParameters end
 function DebugSubject:Look () return nil end
 
 --- Its subject for the debug layer while it is enlisted, one an enlistment.
@@ -166,7 +174,7 @@ function DebugSubject:Look () return nil end
 function BOT:DebugSubject (me)
 	local entry = self:Enlistment (me)
 	if not entry then return nil end
-	local subject = { entry = entry, sight = self.soldierPort.SIGHT }
+	local subject = { entry = entry, visionParameters = self.soldierPort.VISION }
 	entry.debugSubject = entry.debugSubject or setmetatable (subject, DebugSubject)
 	return entry.debugSubject
 end

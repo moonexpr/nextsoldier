@@ -10,7 +10,8 @@ local Host = nextbot2.host
 local HOLD_DEFAULT = "normal"
 -- Its hold with no enemy: a long gun carried low, a pistol or a melee weapon as no weapon, as
 -- DrGBase's soldiers carry them.
-local CALM_HOLDS = {
+local CALM_HOLDS =
+{
 	ar2 = "passive",
 	smg = "passive",
 	shotgun = "passive",
@@ -20,64 +21,71 @@ local CALM_HOLDS = {
 	melee2 = "normal",
 	fist = "normal",
 	knife = "normal",
-	duel = "normal",
+	duel = "normal"
 }
 
--- The hold type it carries its weapon in, as its acts are chosen: calm with no enemy.
-function ENT:GetHoldType()
-	local weapon = self:GetActiveWeapon()
-	local hold = IsValid(weapon) and weapon:GetHoldType() or HOLD_DEFAULT
-	if not self:HasEnemy() then hold = CALM_HOLDS[hold] or hold end
+--- The hold type it carries its weapon in, as its acts are chosen. With no enemy it is calm: a long gun
+--- carried low, and a pistol or a melee weapon as no weapon.
+---@return string hold The hold type, `"normal"` with no weapon.
+function ENT:GetHoldType ()
+	local weapon = self:GetActiveWeapon ()
+	local hold = IsValid (weapon) and weapon:GetHoldType () or HOLD_DEFAULT
+	if not self:HasEnemy () then hold = CALM_HOLDS [hold] or hold end
 	return hold
 end
 
--- Its upper body aims as a hand does (nextbot2.body.player_body's Pan, its host's
--- marksmanship): at the enemy in sight, panned onto where it believes the enemy's centre is
--- (its vision's estimate, of the centre; a projectile's meeting point, Weapons.Lead), shown apart from its
--- legs by the model's aim_yaw and aim_pitch (held to their ranges); with none, straight
--- ahead, its hand at rest. Its gun fires along it (RangeAttack). The clients turn its head to
--- the enemy where it really is (the networked enemy).
-function ENT:OnBodyAim(now)
+--- Aims its upper body as a hand does, panned by the host's `Marksmanship ()`, at the enemy in sight:
+--- onto where its vision believes the enemy's centre is, or for a projectile where it will meet the
+--- enemy. The aim shows apart from its legs by the model's `aim_yaw` and `aim_pitch`. With no enemy in
+--- sight it aims straight ahead, its hand at rest. Its gun fires along this aim, and the clients turn
+--- its head to the enemy where the enemy really is.
+-- nextbot2.body.player_body's Pan; the projectile's point is nextsoldier.body.weapons.Lead's
+---@param now number The time, in seconds.
+---@return nil
+function ENT:OnBodyAim (now)
 	local body = self.state.body
-	local enemy = self:GetEnemy()
-	local fighting = enemy ~= nil and self:CanSeeEntity(enemy)
-	local facing = self:GetAngles().y
+	local enemy = self:GetEnemy ()
+	local fighting = enemy ~= nil and self:CanSeeEntity (enemy)
+	local facing = self:GetAngles ().y
 	local aim, hand = body.aim, body.hand
 	if fighting then
-		local eye = self:GetEyePosition()
+		local eye = self:GetEyePosition ()
 		-- the vision tracks the enemy's centre (nextbot2.vision's roster): its
 		-- estimate is the point to aim at, whatever the enemy's size
-		local at, moving = self:PredictEntityMotion(enemy, now)
+		local at, moving = self:PredictEntityMotion (enemy, now)
 		local point = { x = at.x, y = at.y, z = at.z }
-		local projectile = self:ProjectileOf(self:GetActiveWeapon())
-		if projectile then point = Weapons.Lead(eye, point, moving, projectile.speed) end
-		local own = self.loco:GetVelocity()
-		local relative = {
+		local projectile = self:ProjectileOf (self:GetActiveWeapon ())
+		if projectile then point = Weapons.Lead (eye, point, moving, projectile.speed) end
+		local own = self.loco:GetVelocity ()
+		local relative =
+		{
 			x = moving.x - own.x,
 			y = moving.y - own.y,
-			z = moving.z - own.z,
+			z = moving.z - own.z
 		}
-		local to = (Vector(point.x, point.y, point.z) - eye):Angle()
-		local pitchRate, yawRate = PlayerBody.AngularRate(eye, point, relative)
-		aim.pitch, aim.yaw = PlayerBody.Pan(hand, aim.pitch, aim.yaw, math.NormalizeAngle(to.p), to.y, pitchRate, yawRate,
-			engine.TickInterval(), Host.current:Marksmanship().pan)
+		local to = (Vector (point.x, point.y, point.z) - eye):Angle ()
+		local pitchRate, yawRate = PlayerBody.AngularRate (eye, point, relative)
+		aim.pitch, aim.yaw = PlayerBody.Pan (hand, aim.pitch, aim.yaw, math.NormalizeAngle (to.p), to.y, pitchRate, yawRate,
+			engine.TickInterval (), Host.current:Marksmanship ().pan)
 		aim.at = point
 	else
 		hand.pitch, hand.yaw = 0, 0
 		aim.pitch, aim.yaw, aim.at = 0, facing, nil
 	end
-	self:SetPoseParameter("aim_yaw", math.NormalizeAngle(aim.yaw - facing))
-	self:SetPoseParameter("aim_pitch", aim.pitch)
+	self:SetPoseParameter ("aim_yaw",   math.NormalizeAngle (aim.yaw - facing))
+	self:SetPoseParameter ("aim_pitch", aim.pitch)
 	local net = self.state.net
 	net.fighting = fighting
 	net.enemy = fighting and enemy or NULL
 end
 
--- Where its gun, at src, points: at the point its eyes aim at, at the range it believes the
--- enemy is.
-function ENT:AimedFrom(src)
+--- Where its gun points: at the point its eyes aim at, at the range it believes the enemy is. It is
+--- read while it aims at something.
+---@param src Vector Where the gun is, its muzzle.
+---@return Vector dir The direction from `src`, of length 1.
+function ENT:AimedFrom (src)
 	local aim = self.state.body.aim
-	local eye = self:GetEyePosition()
-	local reach = eye:Distance(Vector(aim.at.x, aim.at.y, aim.at.z))
-	return (eye + Angle(aim.pitch, aim.yaw, 0):Forward() * reach - src):GetNormalized()
+	local eye = self:GetEyePosition ()
+	local reach = eye:Distance (Vector (aim.at.x, aim.at.y, aim.at.z))
+	return (eye + Angle (aim.pitch, aim.yaw, 0):Forward () * reach - src):GetNormalized ()
 end

@@ -219,6 +219,18 @@ class CheckTest(unittest.TestCase):
         (layout.root / "lua/fixture/path.lua").write_text("local path = {}\nfunction path.SharedBudget () end\n")
         self.assertEqual([problem.render() for problem in rc.check_reference(layout)], [])
 
+    def test_a_methods_section_may_show_its_prefix_as_a_dotted_collection(self):
+        layout = self.make_tree(PAGE.replace("| Plain cell |", "| `HIGH` |") + """
+<!-- reference: methods Player=nextbot2.player lua/fixture/parts.lua -->
+
+### `nextbot2.player.Body`
+
+<!-- reference: entry nextbot2.player.Body -->
+""")
+        (layout.root / "lua/fixture/parts.lua").write_text(
+            "local Player = nextbot2.player\n--- A body.\n---@type table\nPlayer.Body = {}\n")
+        self.assertEqual([problem.render() for problem in rc.check_reference(layout)], [])
+
     def test_a_quote_that_matches_its_file_passes_and_one_that_strays_is_listed(self):
         quoted = "function Install (host)\n\tcurrent = host\n\treturn current\nend\n"
         guide = "# A guide\n\n<!-- reference: quote lua/fixture/host.lua -->\n\n```lua\n%s```\n"
@@ -699,6 +711,97 @@ EXAMPLED_PAGE = """\
 
 ### `BOT:OnSpawn (me)`
 """
+
+
+LACKS_FILES = {
+    "lua/entities/base_door/init.lua": (
+        "ENT.Type = \"nextbot\"\nENT.Base = \"base_nextbot\"\nENT.Tuned = true\nfunction ENT:Hop (p) end\n"
+        "function ENT:Rest () end\nfunction ENT:_Hidden () end\nfunction ENT:Think () end\n"
+        "if SERVER then\n\tfunction ENT:Nested () end\nend\n"),
+    "lua/entities/base_door/cl_init.lua": "function ENT:Draw () end\nfunction ENT:Think () end\n",
+    "lua/nextbots/base_door_player.lua": "--- Rests.\n---@param me Player The bot.\n---@return nil\nfunction BOT:Rest (me) end\n",
+}
+
+LACKS_PAGE = """\
+# base_door_player
+
+<!-- reference: methods BOT lua/nextbots/base_door_player.lua -->
+
+<!-- reference: rest BOT -->
+
+## What it lacks
+
+<!-- reference: lacks ENT lua/entities/base_door -->
+"""
+
+
+ENT_SECTION = """\
+<!-- reference: methods ENT lua/entities/base_door -->
+
+### `ENT.Type`
+### `ENT.Base`
+### `ENT.Tuned`
+### `ENT:Hop (p)`
+### `ENT:Rest ()`
+### `ENT:Think ()`
+### `ENT:Draw ()`
+
+"""
+
+
+class LacksTest(unittest.TestCase):
+    """B1's NPC-only list: a `lacks` marker in a methods section names another class's members that
+    the section's source does not define, and the build lists them."""
+
+    def make_tree(self, page, files=LACKS_FILES):
+        holder = tempfile.TemporaryDirectory()
+        self.addCleanup(holder.cleanup)
+        root = Path(holder.name)
+        for path, text in files.items():
+            (root / path).parent.mkdir(parents=True, exist_ok=True)
+            (root / path).write_text(text)
+        (root / "docs/reference").mkdir(parents=True)
+        (root / "docs/reference/door.md").write_text(page)
+        return rc.Layout(root=root, pages=root / "docs/reference", module_roots=(),
+                         folder_roots=("lua/entities", "lua/nextbots"))
+
+    def check(self, page, files=LACKS_FILES):
+        return [problem.render() for problem in rc.check_reference(self.make_tree(ENT_SECTION + page, files))]
+
+    def test_a_lacks_marker_is_read_with_its_section(self):
+        section, = rc.read_page_sections("door.md", LACKS_PAGE)
+        self.assertEqual(section.lacks, (rc.Lack("ENT", "lua/entities/base_door", 9),))
+        self.assertTrue(section.contracted)
+
+    def test_a_lacks_marker_outside_a_methods_section_or_of_another_shape_is_refused(self):
+        for page in ("<!-- reference: lacks ENT lua/entities/base_door -->\n",
+                     "<!-- reference: module fix.doors lua/fix/doors.lua -->\n<!-- reference: lacks ENT lua/entities/base_door -->\n",
+                     LACKS_PAGE + "<!-- reference: lacks ENT -->\n"):
+            with self.assertRaises(rc.ReferenceFault):
+                rc.read_page_sections("door.md", page)
+
+    def test_the_members_lacking_are_the_other_classs_public_ones_the_source_does_not_define(self):
+        layout = self.make_tree(LACKS_PAGE)
+        section, = rc.read_page_sections("door.md", LACKS_PAGE)
+        lacking = rc.list_lacking(layout, section, section.lacks[0])
+        self.assertEqual([(contract.name, contract.receiver) for contract in lacking],
+                         [("ENT.Hop", True), ("ENT.Think", True), ("ENT.Tuned", False)])
+
+    def test_the_members_lacking_leave_out_gmods_registration_fields_and_what_only_clients_define(self):
+        layout = self.make_tree(LACKS_PAGE)
+        section, = rc.read_page_sections("door.md", LACKS_PAGE)
+        names = [contract.name for contract in rc.list_lacking(layout, section, section.lacks[0])]
+        for name in ("ENT.Type", "ENT.Base", "ENT.Draw"):
+            self.assertNotIn(name, names)
+
+    def test_a_page_whose_lacks_marker_names_real_members_passes(self):
+        self.assertEqual(self.check(LACKS_PAGE), [])
+
+    def test_a_lacks_marker_naming_no_source_or_no_member_is_a_problem(self):
+        self.assertIn("docs/reference/door.md:19: no such source: lua/entities/base_window",
+                      self.check(LACKS_PAGE.replace("base_door -->", "base_window -->")))
+        self.assertIn("docs/reference/door.md:19: lua/entities/base_door defines no member of NPC",
+                      self.check(LACKS_PAGE.replace("lacks ENT", "lacks NPC")))
 
 
 class ExamplesTest(unittest.TestCase):

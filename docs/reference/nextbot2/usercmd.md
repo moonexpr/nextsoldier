@@ -33,21 +33,15 @@ player's eyes as they are.
 A user command is a value: assigning to one of its fields raises an error. Make another
 with `With` or `New`.
 
+The contract of each export (its description, parameters and returns) is written in the source
+beside the code, and the site fills it in under each section. On GitHub, where nothing is
+filled in, the page shows only the overview and the examples.
+
 <!-- reference: module nextbot2.player.usercmd lua/nextbot2/player/usercmd.lua -->
 
 ### `nextbot2.player.usercmd.New (fields)`
 
-Makes a user command from a table of the fields above.
-
-| Parameter | Type | |
-|---|---|---|
-| `fields` | table | Any of the fields; the rest take their defaults |
-
-**Returns** the user command.
-
-**Errors** on an unknown field, a field of the wrong type (a mask that is negative or not
-whole, an impulse outside 0 to 255, a button name that does not exist, a weapon that is not
-a string, a number that is NaN), or a `pitch` without a `yaw`.
+<!-- reference: entry nextbot2.player.usercmd.New -->
 
 ```lua
 local Usercmd = nextbot2.player.usercmd
@@ -65,15 +59,7 @@ print (command.buttons) --> 5
 
 ### `nextbot2.player.usercmd.With (cmd, mask, impulse)`
 
-Makes a copy of `cmd` with more buttons pressed.
-
-| Parameter | Type | |
-|---|---|---|
-| `cmd` | user command | |
-| `mask` | number | Buttons to press as well as its own |
-| `impulse` | number or `nil` | Its impulse, or `nil` to keep the command's own |
-
-**Returns** the new user command.
+<!-- reference: entry nextbot2.player.usercmd.With -->
 
 ```lua
 local running = Usercmd.With (command, Usercmd.BUTTONS.speed)
@@ -81,17 +67,7 @@ local running = Usercmd.With (command, Usercmd.BUTTONS.speed)
 
 ### `nextbot2.player.usercmd.Apply (cmd, target, angle)`
 
-Writes a user command onto the engine's `CUserCmd`, replacing what it held: its buttons,
-moves and impulse, and its eyes when the command has them.
-
-| Parameter | Type | |
-|---|---|---|
-| `cmd` | user command | |
-| `target` | CUserCmd | As GMod's `StartCommand` hook hands it |
-| `angle` | function | `angle (pitch, yaw, roll)` → an Angle. Pass GMod's `Angle` |
-
-The command's `weapon` is not applied here: selecting it is the player's
-(`ply:SelectWeapon`), which `BOT:StartCommand` does.
+<!-- reference: entry nextbot2.player.usercmd.Apply -->
 
 ```lua
 hook.Add ("StartCommand", "example", function (ply, cmd)
@@ -102,7 +78,7 @@ end)
 
 ### `nextbot2.player.usercmd.BUTTONS`
 
-Source's button bits (`in_buttons.h`), by the name of their `+` console command:
+<!-- reference: entry nextbot2.player.usercmd.BUTTONS -->
 
 | Button | Bit | Button | Bit | Button | Bit |
 |---|---|---|---|---|---|
@@ -116,64 +92,30 @@ Source's button bits (`in_buttons.h`), by the name of their `+` console command:
 | left | 128 | score | 65536 | | |
 | right | 256 | speed | 131072 | | |
 
-### `nextbot2.player.usercmd.Buttons (names)`
-
-**Returns** a mask of the buttons in the list `names`.
-
-**Errors** on a name that is not a button.
+A mask is made of names by `Buttons`, and read and changed a button at a time by `Has`, `Press`
+and `Release`:
 
 ```lua
 local mask = Usercmd.Buttons ({ "attack", "jump" }) --> 3
+mask = Usercmd.Release (mask, "jump")
+print (Usercmd.Has (mask, "jump")) --> false
 ```
-
-### `nextbot2.player.usercmd.Has (mask, name)`
-
-**Returns** whether `mask` has the button `name` pressed.
-
-### `nextbot2.player.usercmd.Press (mask, name)`
-
-**Returns** `mask` with the button `name` pressed.
-
-### `nextbot2.player.usercmd.Release (mask, name)`
-
-**Returns** `mask` with the button `name` let go.
-
-```lua
-local mask = Usercmd.Press (0, "jump")
-print (Usercmd.Has (mask, "jump"))                         --> true
-print (Usercmd.Has (Usercmd.Release (mask, "jump"), "jump")) --> false
-```
-
-`Has`, `Press` and `Release` do not check the name: an unknown one is a Lua error from the
-bit operation.
-
-### `nextbot2.player.usercmd.Steer (eyeYaw, moveYaw, speed)`
-
-Works out the forward and side moves that carry a player along `moveYaw` at `speed` while
-its eyes look along `eyeYaw`. A player's moves are relative to where it looks, so walking
-one way while looking another needs both.
-
-| Parameter | Type | |
-|---|---|---|
-| `eyeYaw` | number | Degrees |
-| `moveYaw` | number | Degrees |
-| `speed` | number | Units a second |
-
-**Returns** `forward`, `side`.
 
 ### `nextbot2.player.usercmd.AnglesTo (eye, at)`
 
-**Returns** `pitch`, `yaw`, in degrees, from the point `eye` to the point `at`. Both are
-anything with `x`, `y` and `z` (a Vector, or a plain table).
+<!-- reference: entry nextbot2.player.usercmd.AnglesTo -->
+
+With `Steer`, it walks a bot toward a goal while it looks at an enemy:
 
 ```lua
--- walk toward a goal while looking at an enemy
 local pitch, yaw = Usercmd.AnglesTo (me:EyePos (), enemy:WorldSpaceCenter ())
 local _, moveYaw = Usercmd.AnglesTo (me:GetPos (), goal)
 local forward, side = Usercmd.Steer (yaw, moveYaw, 200)
 
 controller:SetUserCmd (me, { pitch = pitch, yaw = yaw, forward = forward, side = side })
 ```
+
+<!-- reference: rest nextbot2.player.usercmd -->
 
 ## nextbot2.player.commands
 
@@ -184,33 +126,12 @@ Splits console text the way the engine does, for the commands a bot runs
 
 <!-- reference: module nextbot2.player.commands lua/nextbot2/player/commands.lua -->
 
-### `nextbot2.player.commands.Parse (text)`
-
-Splits a line into its commands: at semicolons and line ends that are outside double
-quotes, leaving out blank ones.
-
-**Returns** a list of `{ name, args, argStr }`: the command's name, the words after it, and
-the text after it as given.
-
 ```lua
-local commands = nextbot2.player.commands.Parse ('say "hello; there"; +duck')
-print (#commands)            --> 2
-print (commands [1].name)    --> say
-print (commands [2].name)    --> +duck
+local Commands = nextbot2.player.commands
+
+local commands = Commands.Parse ('say "hello; there"; +duck')
+print (#commands, commands [1].name, commands [2].name) --> 2 say +duck
+print (Commands.Hold (0, "+jump"))                      --> 2
 ```
 
-### `nextbot2.player.commands.Hold (held, name)`
-
-Applies a `+` or `-` key command to a mask of held keys.
-
-| Parameter | Type | |
-|---|---|---|
-| `held` | number | The mask of keys held now |
-| `name` | string | A command name, such as `"+attack"` or `"-attack"`; case does not matter |
-
-**Returns** the new mask, or `nil` when `name` is not a `+`/`-` command of a button in
-`usercmd.BUTTONS`.
-
-```lua
-local held = nextbot2.player.commands.Hold (0, "+jump") --> 2
-```
+<!-- reference: rest nextbot2.player.commands -->

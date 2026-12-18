@@ -10,31 +10,6 @@
 -- results and answers are (Continue, ChangeTo, ...) is the root class's, Action, which
 -- nextbot2.behavior.action registers.
 --
---   Register(name, class, base[, owner])
---                                class derives from base (by name: Action, unless it is
---                                Action). Returns the class: the one table the name keeps,
---                                so register first, then define its hooks on what it returns.
---                                owner: the file the name is (the caller's, by default)
---   Get(name)                    the class, or an error naming the unknown name
---   New(name[, fields])          an instance: fields, read through the class
---   Exists(name), GetAll()       whether one is registered; name -> class, a copy
---   BaseOf(name)                 the name its class derives from, or nil
---   Pending()                    name -> the base it waits for, of those not registered yet
---   Responders(name, events[, owner])
---                                the events (On<Event>) and queries (Should<Query>,
---                                Select<Query>) every class deriving from name, and name itself,
---                                must answer: its family's own, beyond those any action may answer
---                                (nextbot2.behavior.EVENTS and QUERIES), such as the legs'
---                                OnLegsHold or a scanner's ShouldFollow. Each file's list adds to
---                                the others' and
---                                replaces its own (owner: the caller's file, by default); {} takes
---                                it back
---   Unanswered()                 name -> the responders, sorted, a registered class leaves
---                                unanswered (a family's abstract base left out: below)
---   Check([name])                refuses the class (every class, with no name) leaving one of its
---                                families' responders unanswered, naming each and the events;
---                                returns the class
---
 -- A class answers a responder by a hook of its own or one it reads through to from a class in the
 -- family (the one declaring it, or one deriving from it): a hook above the family, which knows
 -- nothing of its state, is no answer. A family's base with no hook of its own makes each class of
@@ -61,7 +36,8 @@ local coroutine = coroutine
 local concat, sort = table.concat, table.sort
 module ("action_registry")
 
--- Every action derives from this one unless it is it.
+--- The name of the class every action derives from but itself. NextBot2 registers it
+--- (`nextbot2.behavior.action`), and it carries the results and answers (`Continue`, `ChangeTo`, ...).
 ROOT = "Action"
 
 -- By name: the class, what it derives from, and whether it is registered; by a base's name, the
@@ -102,6 +78,21 @@ local function Wire (name, class, base)
 	for _, waiter in ipairs (waiting or {}) do coroutine.resume (waiter) end
 end
 
+--- Registers a class under a name, deriving from the class named as its base. The class becomes its
+--- instances' metatable, reads through to its base, takes the base's metamethods it does not define
+--- (`__tostring`, `__eq`, ...), and is given `name` (unless it has one) and `ThisClass`, both the
+--- name registered. Registering a name again, as a live reload does, refills the table the name
+--- already keeps, so the classes deriving from it and the bots running it read the new hooks. A class
+--- whose base is not registered yet waits for it: hooks may be defined on the table returned, but
+--- `Get` and `New` refuse the name until the base arrives. It raises an error where the name is no
+--- string or empty, the class is no table, the class would derive from itself, the name is another
+--- file's, or the name is registered already with another base.
+---@param name string The class's name, which the engine's stack shows.
+---@param class table The class's hooks. It may be empty, the hooks then defined on what is returned.
+---@param base string? The name of the class it derives from, `ROOT` where it is nil.
+---@param owner string? The file the name belongs to, the calling file where it is nil. A helper that
+--- registers for other files passes its caller's file.
+---@return table class The one table the name keeps, which differs from `class` on a reload.
 function Register (name, class, base, owner)
 	if type (name) ~= "string" or name == "" then error ("action_registry.Register: a name is a string", 2) end
 	owner = owner or getinfo (2, "S").short_src
@@ -146,6 +137,9 @@ function Register (name, class, base, owner)
 	return target
 end
 
+--- The classes waiting for a base that is not registered yet. It is empty when everything is wired,
+--- and tells why `New` fails with "no action" for a name that was registered.
+---@return table pending Each waiting class's name to the name of its base.
 function Pending ()
 	local pending = {}
 	for name, base in next, Base do
@@ -154,6 +148,10 @@ function Pending ()
 	return pending
 end
 
+--- The class registered under a name. A name not registered, or one still waiting for its base, is
+--- refused with an error.
+---@param name string The class's name.
+---@return table class The class.
 function Get (name)
 	if not Registered [name] then error ("action_registry: no action " .. tostring (name), 2) end
 	return Type [name]
@@ -170,6 +168,16 @@ local function IsResponder (name)
 	return false
 end
 
+--- Declares the events and queries that a class, and every class deriving from it, must answer,
+--- beyond those any action may answer. Each file's declaration for a family replaces that file's
+--- last one and adds to other files'; declaring `{}` takes a file's declaration back. It raises an
+--- error where the name is no string or empty, the events are no table, or a name among them is
+--- shaped as neither an event nor a query.
+---@param name string The family's base class.
+---@param events table The hooks' names, each an event's (`On...`) or a query's (`Should...`,
+--- `Select...`).
+---@param owner string? The file declaring them, the calling file where it is nil.
+---@return nil
 function Responders (name, events, owner)
 	if type (name) ~= "string" or name == "" then error ("action_registry.Responders: a name is a string", 2) end
 	if type (events) ~= "table" then
@@ -236,6 +244,10 @@ local function Describe (name, missing, family)
 	return name .. " does not answer " .. concat (parts, "; ")
 end
 
+--- The registered classes that leave one of their families' responders unanswered, as data: the
+--- same finding as `Check ()`. A family's abstract base is left out.
+---@return table unanswered Each such class's name to a sorted list of the hooks it leaves
+--- unanswered. It is empty where every class answers.
 function Unanswered ()
 	local unanswered = {}
 	for name in next, Registered do
@@ -245,6 +257,12 @@ function Unanswered ()
 	return unanswered
 end
 
+--- Checks that classes answer their families' responders. Given a name, it checks that class, and
+--- raises an error where it is not registered or leaves a responder unanswered, naming each hook and
+--- the family requiring it. Given none, it checks every registered class but a family's abstract
+--- base, and raises one error listing every class that falls short.
+---@param name string? The class to check, or nil for every class.
+---@return table? class The class checked, or nil where every class was.
 function Check (name)
 	if name == nil then
 		local refused = {}
@@ -267,15 +285,30 @@ function Check (name)
 	return Type [name]
 end
 
+--- Makes an instance of a registered class, its fields the instance itself. It does not call the
+--- class's `Init`, which the class's own `Class:New (fields)` does. A name not registered, or a class
+--- leaving a responder unanswered, is refused with an error.
+---@param name string The class's name.
+---@param fields table? The instance, whose metatable becomes the class.
+---@return table instance The instance.
 function New (name, fields)
 	if not Registered [name] then error ("action_registry: no action " .. tostring (name), 2) end
 	if not Answering [name] then Check (name) end
 	return setmetatable (fields or {}, Type [name])
 end
 
+--- Whether a class is registered under a name.
+---@param name string The class's name.
+---@return boolean registered True where one is, and false for one still waiting for its base.
 function Exists (name) return Registered [name] == true end
+--- The name of the class a class derives from, as `Register` was given it. A class still waiting
+--- for its base, which `Exists` calls not registered, has its base's name already.
+---@param name string The class's name.
+---@return string? base The base's name, or nil for the root or a name `Register` was never given.
 function BaseOf (name) return Base [name] end
 
+--- Every registered class.
+---@return table classes A new table of each class's name to the class.
 function GetAll ()
 	local all = {}
 	for name in next, Registered do all [name] = Type [name] end

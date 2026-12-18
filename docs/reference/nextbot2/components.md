@@ -14,26 +14,49 @@ the interface can stand in:
 - **given**: a class's own (`ENT.NextBotOverrideComponents = { vision = { make = MyVision.New } }`).
 
 Behaviour has no object: it is the root action the bot adopts, or not when that is off, and a class
-swaps it by name (`ENT.Behavior`).
+swaps it by name (`ENT.Behavior`). No component calls another. Each asks the bot, which asks the
+other, so an implementation answers only its own interface.
 
-!!! warning "Stub"
-    This page lists every exported name with its signature and a one-line description from
-    the source. Parameters, returns and examples are not written yet.
+The contract of each export (its description, parameters and returns) is written in the source
+beside the code, and the site fills it in under each section. On GitHub, where nothing is
+filled in, the page shows only the overview and the examples.
 
 ## nextbot2.components
 
 <!-- reference: module nextbot2.components lua/nextbot2/components.lua -->
 
-| Name | What |
-|---|---|
-| `BEHAVIOR` | `"behavior"` |
-| `LOCOMOTION` | `"locomotion"` |
-| `BODY` | `"body"` |
-| `VISION` | `"vision"` |
-| `NAMES` | Every component's name, in the order a refusal lists them |
-| `INTERFACES` | By component, the methods the bot asks of it (`self.state.loco`, `self.body`, `self.vision`), and the only ones |
-| `Conforms (name, object)` | Whether `object` answers every method of `name`'s interface: `true`, or `nil` and the first method it lacks |
-| `Parts (declared)` | Works out what a bot is built of from `{ features, given, needed, native, standin }`. Returns the parts (with `Kept (name)` and `Make (name, bot)`), or `nil` and why they are refused |
+`base_nextbot2` works out what a bot is built of as it spawns, and a class seldom calls this
+module itself. A test of a class's declarations asks it the same way:
+
+```lua
+local Components = nextbot2.components
+local Standins = nextbot2.components.standins
+
+local parts, why = Components.Parts (
+	{
+		features = { vision = false },
+		needed = {},
+		native = Standins.SPECS,
+		standin = Standins.SPECS
+	}
+)
+print (parts and parts:Kept (Components.VISION), why) -- false nil
+```
+
+An implementation is a spec, `{ make = function (bot), needs = { ... } }`: `make` returns the
+component's object for a bot, and `needs` names the components it cannot run without.
+
+<!-- reference: rest nextbot2.components -->
+
+### The parts
+
+<!-- reference: class nextbot2.components.BotParts lua/nextbot2/components.lua -->
+
+The parts do not change once built: setting a key on them is an error.
+
+<!-- reference: rest nextbot2.components.BotParts -->
+
+<!-- reference: none -->
 
 ## Turning a component off
 
@@ -65,9 +88,16 @@ off and given, or where what an implementation makes does not answer its interfa
 
 <!-- reference: module nextbot2.components.standins lua/nextbot2/components/standins.lua -->
 
-| Name | What |
-|---|---|
-| `BLIND` | The vision stand-in: sees and hears no one, holds no relations, regards everyone as neutral |
-| `HEADLESS` | The body stand-in: plays nothing and never crouches |
-| `Still` | The locomotion stand-in: follows no path and makes no climb; asked to, it raises an error |
-| `SPECS` | The stand-ins' implementations by component, as `Parts` takes them |
+Each stand-in answers its component's whole interface and does nothing, so the bot asks it as it
+asks any other and never checks whether it is there. Its methods are the interface's, listed in
+`INTERFACES` under [nextbot2.components](#nextbot2components):
+
+```lua
+local Components = nextbot2.components
+local Standins = nextbot2.components.standins
+
+print (Components.Conforms (Components.VISION, Standins.BLIND)) -- true
+print (Standins.BLIND:Enemy ()) -- nil
+```
+
+<!-- reference: rest nextbot2.components.standins -->

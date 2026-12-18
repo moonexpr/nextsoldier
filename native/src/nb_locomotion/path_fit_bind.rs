@@ -17,9 +17,9 @@ use crate::engine::{binding, eye_position};
 use crate::memory::layout::{locomotion_slot, ENTITY_FLAGS};
 use crate::nb_locomotion::path_fit::{self, Ground, P3};
 use crate::nb_locomotion::path_segments;
-use crate::nb_player::actors::Kind;
-use crate::nb_player::actors_bind::player_component;
+use crate::nb_player::component_slots::Kind;
 use crate::nb_player::measures::Measures;
+use crate::nb_player::override_bind::player_component;
 use std::sync::OnceLock;
 
 /// `FL_CLIENT | FL_NPC` of an entity's `m_fFlags`: a player or an NPC, which walks about.
@@ -156,7 +156,7 @@ pub(crate) unsafe fn fit(
     }
     let b = binding();
     let traversable = locomotion_slot("IsEntityTraversable")
-        .and_then(|slot| b.actors.borrow().class_slot(Kind::Locomotion, slot))
+        .and_then(|slot| b.overridden.borrow().class_slot(Kind::Locomotion, slot))
         .ok_or("the plain ILocomotion's IsEntityTraversable is not read")?;
     let body = Body {
         entity,

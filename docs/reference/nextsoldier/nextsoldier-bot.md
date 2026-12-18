@@ -33,32 +33,88 @@ the vision saw. A mode that makes none leaves the vision unread and the bot stan
 checks are owed (the API plan's C5, `docs/api-authoring-plan.md`): a full 8v8 match of these bots, and a
 plain `nextsoldier_bot` walking on the kept move under a mode that makes these calls.
 
-!!! warning "Stub"
-    This page lists every exported name with its signature and a one-line description from
-    the source. Parameters, returns and examples are not written yet.
+The contract of each method and field (its description, parameters and returns) is written in the
+source beside the code, and the site fills it in below. On GitHub, where nothing is filled in, the
+page shows only the overview and the example.
+
+A mode that enlists a bot inserts its tree, makes its port and hands it the entry; each look it
+then makes the three calls:
+
+```lua
+local Player = nextbot2.player
+
+local bot = Player.Create ("nextsoldier_bot", "Rifleman")
+local class = Player.InputController (bot)
+local soldier = class:CreateSoldierPort (bot, bot:Team ())
+-- intention: the tree the mode inserted for this life
+class:Enlisted (bot, { soldier = soldier, intention = intention })
+
+-- each look, from the mode's own schedule
+soldier:Steer (CurTime ())
+soldier.vision:Look ()
+class:TellSight (bot, soldier.vision:Events ())
+```
 
 <!-- reference: methods BOT lua/nextbots/nextsoldier_bot -->
 
 ## Its class
 
-| Name | What |
-|---|---|
-| `BOT.Base` | `"base_nextbot_player"` |
-| `BOT.Vision` | A soldier's vision, the one it opts into: 4000 units across 90 degrees, noticing an enemy within 256 whichever way it faces |
-| `BOT.soldierPort` | Its port class, `nextsoldier.behavior.PORT` whole, filled again in place on a reload |
-| `BOT:GetRootAction (me)` | None: whoever enlists it inserts each life's tree |
-| `BOT:Actor (me, kind)` | None: its components are the engine's own |
+### `BOT.Base`
+
+<!-- reference: entry BOT.Base -->
+
+### `BOT.Vision`
+
+<!-- reference: entry BOT.Vision -->
+
+### `BOT.soldierPort`
+
+<!-- reference: entry BOT.soldierPort -->
+
+### `BOT:GetRootAction (me)`
+
+<!-- reference: entry BOT.GetRootAction -->
+
+### `BOT:GetComponentClass (me, kind)`
+
+<!-- reference: entry BOT.GetComponentClass -->
 
 ## Enlisting and its life
 
-| Name | What |
-|---|---|
-| `BOT:Enlisted (me, entry)` | Keeps the entry it was enlisted with, `{ soldier, intention }` |
-| `BOT:Discharged (me)` | Lets its entry go |
-| `BOT:Enlistment (me)` | The entry it was enlisted with, or `nil` |
-| `BOT:CreateSoldierPort (me, team)` | Its port over the player: its vision, the host's marksmanship |
-| `BOT:EquipKit (me)` | Armed anew by the player's own class (`SetModel`, `Loadout`) |
-| `BOT:OnHurt (me, attacker, healthLeft, damage)` | Enlisted, its vision notices the attacker and its orders hear `OnInjured` |
-| `BOT:TellSight (me, events)` | Tells its orders what its vision saw, and the response rules its contacts |
-| `BOT:StartCommand (me, cmd)` | Enlisted and alive, its command is left as its drive made it; else it presses nothing |
-| `BOT:DebugSubject (me)` | Its subject for the `nb2_debug` layer while it is enlisted |
+### `BOT:Enlisted (me, entry)`
+
+<!-- reference: entry BOT.Enlisted -->
+
+### `BOT:Discharged (me)`
+
+<!-- reference: entry BOT.Discharged -->
+
+### `BOT:Enlistment (me)`
+
+<!-- reference: entry BOT.Enlistment -->
+
+### `BOT:CreateSoldierPort (me, team)`
+
+<!-- reference: entry BOT.CreateSoldierPort -->
+
+### `BOT:EquipKit (me)`
+
+<!-- reference: entry BOT.EquipKit -->
+
+### `BOT:OnHurt (me, attacker, healthLeft, damage)`
+
+<!-- reference: entry BOT.OnHurt -->
+
+### `BOT:TellSight (me, events)`
+
+<!-- reference: entry BOT.TellSight -->
+
+### `BOT:StartCommand (me, cmd)`
+
+<!-- reference: entry BOT.StartCommand -->
+
+### `BOT:DebugSubject (me)`
+
+<!-- reference: entry BOT.DebugSubject -->
+
+<!-- reference: rest BOT -->

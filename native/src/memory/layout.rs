@@ -12,6 +12,13 @@ include!(concat!(env!("OUT_DIR"), "/layout.rs"));
 
 pub const FL_ONGROUND: u8 = 1;
 pub const EFL_DIRTY_ABSVELOCITY: u32 = 1 << 12;
+/// The move type the game holds a player on a ladder by (MoveType_t).
+pub const MOVETYPE_LADDER: u8 = 9;
+/// The move type a player walks by (MoveType_t).
+pub const MOVETYPE_WALK: u8 = 2;
+/// The move type of a player moved by the game alone (MoveType_t): HL2's ladders move a player
+/// onto a ladder or off it by it (`CHL2GameMovement::StartForcedMove`).
+pub const MOVETYPE_NONE: u8 = 0;
 
 /// CLuaNextBotVision's range, a float.
 pub const VISION_RANGE: usize = 0x260;

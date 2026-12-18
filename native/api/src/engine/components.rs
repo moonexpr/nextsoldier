@@ -1,9 +1,9 @@
 //! Components: a bot player's `ILocomotion`, `IBody` or `IVision` answered by a component another
-//! binary writes in Rust, as `engine.OverrideComponent` has one answered by a Lua table. The slots are the
-//! same (NextBot2's `nb_player::actors::SLOTS`): the component says which it answers by their
-//! Lua names (`"GetRunSpeed"`), and the engine calls it at those, native to native, with the
-//! slot's index (MSVC's, as `SLOTS` numbers it) and its arguments (`SlotCall`); every other slot
-//! stays the component's own.
+//! binary writes in Rust, as `engine.OverrideComponent` has one answered by a Lua table. The slots
+//! are the same (NextBot2's `nb_player::component_slots::SLOTS`): the component says which it
+//! answers by their Lua names (`"GetRunSpeed"`), and the engine calls it at those, native to
+//! native, with the slot's index (MSVC's, as `SLOTS` numbers it) and its arguments (`SlotCall`);
+//! every other slot stays the component's own.
 //!
 //! The registration is a table of its own (`Components`, under `KEY` in Lua's registry), apart
 //! from the engine's (`crate::engine::interface`, which it leaves as it is) and the path
@@ -11,9 +11,9 @@
 //! only on a server NextBot2 binds, so the table is there only on one. It is versioned as they
 //! are: `#[repr(C)]`, a later one may append (`size`), and what changes it bumps `VERSION`.
 //!
-//! An installed component is released exactly once: when NextBot2 lets it go (its player
-//! removed, another actor given the same component, `engine.RestoreComponent`, NextBot2 closing), when
-//! its binary closes (`release_all`, before its code unloads), or at once where `install`
+//! An installed component is released exactly once: when NextBot2 lets it go (its player removed,
+//! another implementation given the same component, `engine.RestoreComponent`, NextBot2 closing),
+//! when its binary closes (`release_all`, before its code unloads), or at once where `install`
 //! refuses it, whichever is first.
 
 use crate::engine::interface::REGISTRY;
@@ -341,7 +341,7 @@ mod tests {
     }
 
     #[test]
-    fn test_kinds_are_the_names_engine_actor_takes() {
+    fn test_kinds_are_the_names_override_component_takes() {
         let names: Vec<_> = KINDS.iter().map(|k| k.to_str().unwrap_or("")).collect();
         assert_eq!(names, ["locomotion", "body", "vision"]);
     }

@@ -2,6 +2,7 @@
 name = "nextbot2"
 version = "0.1.0"
 edition = "2021"
+rust-version.workspace = true
 description = "NextBot2, native: the engine binding behind gmsv_nextbot2, actions as the engine's own Action<CLuaNextBot>s, run by its Behavior and IIntention"
 publish = false
 
@@ -17,8 +18,9 @@ foundation = { path = "../../foundation/native", default-features = false }
 nextbot2_api = { path = "api" }
 
 [build-dependencies]
-# reads layout.toml in build.rs (layout/generate.rs); nothing of it is in the binary
-toml = { version = "0.9", default-features = false, features = ["parse", "serde"] }
+# reads layout.toml in build.rs (layout/generate.rs); nothing of it is in the binary. 0.8, not
+# 0.9: 0.9 without std calls core's f64::copysign and its parser is edition 2024, Rust 1.85
+toml = { version = "0.8", default-features = false, features = ["parse"] }
 
 [profile.release]
 panic = "unwind"
@@ -28,3 +30,7 @@ lto = true
 # the engine (this crate, gmsv_nextbot2), the interface it shares with the binaries that add
 # kinds to it, and NextSoldier's (gmsv_nextsoldier)
 members = [".", "api", "nextsoldier"]
+
+# the oldest stable Rust the crates build on (CLAUDE.md's MSRV)
+[workspace.package]
+rust-version = "1.82"

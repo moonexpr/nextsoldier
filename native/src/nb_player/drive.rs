@@ -487,6 +487,35 @@ pub struct Presses {
     pub reload: bool,
 }
 
+/// How far along a way its move must lie for a ladder's key that way to be held: within 60
+/// degrees of it.
+pub const LADDER_KEY: f64 = 0.5;
+
+/// The keys a player held on a ladder moves by: `IN_FORWARD`, `IN_BACK`, `IN_MOVELEFT` and
+/// `IN_MOVERIGHT` (the game's ladder move reads its buttons, not its move's scale).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LadderKeys {
+    /// `IN_FORWARD`: into the ladder's face, up it.
+    pub forward: bool,
+    /// `IN_BACK`.
+    pub back: bool,
+    /// `IN_MOVELEFT`.
+    pub left: bool,
+    /// `IN_MOVERIGHT`.
+    pub right: bool,
+}
+
+/// The ladder's keys for the move `presses` makes: each way's held where the move lies within
+/// [`LADDER_KEY`] of it.
+pub fn ladder_keys(presses: &Presses) -> LadderKeys {
+    LadderKeys {
+        forward: presses.forward >= LADDER_KEY,
+        back: presses.forward <= -LADDER_KEY,
+        left: presses.right <= -LADDER_KEY,
+        right: presses.right >= LADDER_KEY,
+    }
+}
+
 /// What `cmd` presses.
 pub fn presses(cmd: &Command) -> Presses {
     let (forward, right) = match cmd.move_yaw {
@@ -510,6 +539,41 @@ pub fn presses(cmd: &Command) -> Presses {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::f64::consts::FRAC_1_SQRT_2;
+
+    fn moving(forward: f64, right: f64) -> Presses {
+        Presses {
+            forward,
+            right,
+            crouch: false,
+            jump: false,
+            use_ahead: false,
+            fire: false,
+            reload: false,
+        }
+    }
+
+    #[test]
+    fn test_ladder_keys_hold_the_way_the_move_lies_along() {
+        assert_eq!(
+            ladder_keys(&moving(1.0, 0.0)),
+            LadderKeys {
+                forward: true,
+                ..LadderKeys::default()
+            }
+        );
+        assert_eq!(
+            ladder_keys(&moving(-0.9, 0.3)),
+            LadderKeys {
+                back: true,
+                ..LadderKeys::default()
+            }
+        );
+        // half left, half ahead: both
+        let both = ladder_keys(&moving(FRAC_1_SQRT_2, -FRAC_1_SQRT_2));
+        assert!(both.forward && both.left && !both.right && !both.back);
+        assert_eq!(ladder_keys(&moving(0.0, 0.0)), LadderKeys::default(), "no move");
+    }
 
     const TICK: f64 = 0.015;
     /// How it pans its aim: a quick, steady hand following fully.

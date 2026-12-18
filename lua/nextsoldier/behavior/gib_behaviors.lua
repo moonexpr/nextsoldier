@@ -69,49 +69,65 @@ module ("nextsoldier.behavior.gib_behaviors")
 
 local MODE = GroupIdentity.MODE
 
--- How a member heads for a spot: walking, running, or to rest there.
+--- How a member heads for a spot, a `core.enum` from 0: `WALK`, `RUN`, or `REST`, to rest there.
+---@type table
 GAIT = Enum.New ("LegsGait", 0, { "WALK", "RUN", "REST" })
 
 -- The war's own: a defender's rounds near its post, an attacker's wander in setup.
+--- A patrol's spots lie within `PATROL_RADIUS` units of the squad's point, and it rests `PATROL_REST`
+--- seconds at each, drawn about that time.
 PATROL_RADIUS, PATROL_REST = 384, 6
+--- A wanderer's spots lie within `WANDER_RADIUS` units of its place, and it rests `WANDER_REST`
+--- seconds at each, drawn about that time.
 WANDER_RADIUS, WANDER_REST = 300, 12
--- How far from the threat an evacuating member runs with no way out known, and how far past a
--- way out it runs, clear of the room.
+--- How far from the threat an evacuating member runs with no way out known (`EVACUATE_DISTANCE`), and
+--- how far past a way out it runs, clear of the room (`EXIT_CLEARANCE`). In units.
 EVACUATE_DISTANCE, EXIT_CLEARANCE = 768, 192
--- How far apart the members of a squad hide, evacuated.
+--- How far apart the members of an evacuated squad hide, in units.
 HIDE_APART = 72
--- How far from its place a member looks for a seat.
+--- How far from its place a member looks for a seat, in units.
 REST_RADIUS = 192
--- How far from its leader a member staying close lets itself be, and how near it runs back.
+--- How far from its leader a member staying close lets itself be (`STAY_CLOSE_RANGE`), and how near
+--- its leader it runs back to (`STAY_CLOSE_RADIUS`). In units.
 STAY_CLOSE_RANGE, STAY_CLOSE_RADIUS = 256, 128
--- How far from its squad's point a member has strayed, and how near its place it has regrouped.
+--- How far from its squad's point a member has strayed (`REGROUP_RANGE`), and how near its place it
+--- has regrouped (`REGROUP_NEAR`). In units.
 REGROUP_RANGE, REGROUP_NEAR = 1024, 96
+--- The line a leader calls the fall back by.
 FALL_BACK_LINE = "Fall back!"
--- An assault: how near its place in the stack a member is staged, how long its leader waits there
--- for the rest before it signals with those it has, the line it signals by, and how near its place
--- in the room a member going in has arrived.
+--- An assault's staging: how near its place in the stack a member is staged (`STAGE_REACH`, in units),
+--- how long a staged leader waits for the rest before it signals with those it has (`STACK_PATIENCE`,
+--- in seconds), and how near its place in the room a member going in has arrived (`ENTER_REACH`, in
+--- units).
 STAGE_REACH, STACK_PATIENCE, ENTER_REACH = 24, 10, 48
+--- The line a leader signals the assault by.
 SIGNAL_LINE = "Move in!"
--- Going in: the room is clear once every member holds its assault point and none has met the
--- enemy for CLEAR_GRACE; its leader calls it so.
+--- How long, in seconds, no member may have met the enemy for the room to be clear, once every member
+--- holds its assault point. Its leader then calls it clear.
 CLEAR_GRACE = 5
+--- The line a leader calls the room clear by.
 CLEAR_LINE = "Room clear!"
--- Shown at the front and drawing no one for DECOY_PATIENCE, the decoy takes the enemy as drawn
--- (or never there) and hides again.
+--- How long, in seconds, a decoy shows itself drawing no one before it takes the enemy as drawn, or
+--- never there, and hides again.
 DECOY_PATIENCE = 4
--- Hopping door to door on its way to its stack, how long a member waits crouched on the near side
--- of a doorway before it runs across.
+--- How long, in seconds, a member hopping from door to door on its way to its stack waits crouched on
+--- the near side of a doorway before it runs across.
 HOP_PAUSE = 1.5
 -- How many spots a member draws before it keeps to its place.
 local TRIES = 6
--- A timer is drawn between (1 - TIMER_SPREAD) and (1 + TIMER_SPREAD) times its constant.
+--- How far a rest, a patience or a pause is drawn about its constant: between (1 - `TIMER_SPREAD`)
+--- and (1 + `TIMER_SPREAD`) times it, so a squad never moves in lockstep.
 TIMER_SPREAD = 0.5
--- A retreat: done this many ranges off the threat, or the threat out of sight this long; the threat
--- moved this far, or its spot reached (within RETREAT_REACH) and the danger still near, it plans
--- again from where it stands (L4D2's SurvivorLegsRetreat, whose search is bounded by the range
--- from the walker, so each plan carries it a range further).
+--- A retreat is done `RETREAT_CLEAR` ranges off the threat, or once the threat has been out of sight
+--- `RETREAT_UNSEEN` seconds. It plans again from where it stands once the threat has moved
+--- `RETREAT_MOVED` units, or once its spot is reached (within `RETREAT_REACH` units) with the danger
+--- still near.
+-- L4D2's SurvivorLegsRetreat, whose search is bounded by the range from the walker, so each plan
+-- carries it a range further.
 RETREAT_CLEAR, RETREAT_UNSEEN, RETREAT_MOVED, RETREAT_REACH = 1.5, 1, 50, 32
--- Why a move failed (NextBot's MoveToFailureType), told to OnMoveToFailure: NextBot2's own.
+--- Why a move failed, as `OnMoveToFailure` is told: NextBot2's own (`nextbot2.locomotion.move`), after
+--- NextBot's `MoveToFailureType`.
+---@type number
 FAIL_NO_PATH_EXISTS, FAIL_STUCK = Move.FAIL_NO_PATH_EXISTS, Move.FAIL_STUCK
 
 -- seconds drawn about itself by TIMER_SPREAD.
@@ -119,9 +135,13 @@ local function DrawnTimer (me, seconds)
 	return seconds * (1 - TIMER_SPREAD + 2 * TIMER_SPREAD * me:LegsDraw ())
 end
 
--- What every legs action derives from: held by its main tree (Held, below), it waits. Being held
--- and let go are the family's responders, which every legs action answers (action_registry
--- refuses one that does not as it is made); a file adding to the legs' state adds its own.
+--- The action every legs action derives from. Being held and let go by a main tree's action, being
+--- stuck and a move's failure are the family's responders, which every legs action answers, as
+--- `action_registry` refuses one that does not as it is made. Held, a legs action lets the body go
+--- and waits (`LegsWait`); stuck, it asks its route afresh and stands; resumed, it asks its route
+--- afresh; ended, it lets the body go. A file adding to the legs' state adds its own responders.
+---@class nextsoldier.behavior.gib_behaviors.Legs
+---@type nextsoldier.behavior.gib_behaviors.Legs
 Legs = Action.Extend ("Legs")
 if Registry then
 	Registry.Responders ("Legs", { Action.LEGS_HOLD, Action.LEGS_RELEASE, "OnStuck", "OnMoveToFailure" })
@@ -149,11 +169,12 @@ function Legs:OnEnd (me)
 	me:LegsRelease ()
 end
 
--- Held by a main tree's action (Action's HoldLegs): stands its ground, issuing nothing, until
--- every action holding it has let go. Holders are counted, not stacked: an event reaches only
--- the top of the legs' stack, so a second hold joins this wait rather than burying it. With no
--- holders (`holders` nil) it is a plain wait, a member with no group, which a hold suspends as
--- it would any legs action.
+--- Stands its ground, issuing nothing, until every main tree's action holding the legs has let go
+--- (`nextbot2.behavior.action.HoldsLegs`). Holders are counted rather than stacked: an event reaches
+--- only the top of the legs' stack, so a second hold joins this wait. With no holders it is a plain
+--- wait, a member with no group, which a hold suspends as it would any legs action.
+---@class nextsoldier.behavior.gib_behaviors.LegsWait
+---@type nextsoldier.behavior.gib_behaviors.LegsWait
 LegsWait = Action.Extend ("LegsWait", "Legs")
 
 function LegsWait:Update ()
@@ -187,24 +208,92 @@ function Legs:OnLegsRelease ()
 	return self:TryContinue ()
 end
 
+--- A member with no order. It waits for one, and retreats from a danger near it.
+---@class nextsoldier.behavior.gib_behaviors.LegsAtEase
+---@type nextsoldier.behavior.gib_behaviors.LegsAtEase
 LegsAtEase = Action.Extend ("LegsAtEase", "Legs")
+--- A muster order's action. It contains its squad's mode's action, and its leader calls the fall
+--- back when the squad routs or a danger nears its point.
+---@class nextsoldier.behavior.gib_behaviors.LegsMuster
+---@type nextsoldier.behavior.gib_behaviors.LegsMuster
 LegsMuster = Action.Extend ("LegsMuster", "Legs")
+--- A fall back order's action. It contains its squad's mode's action, as `LegsMuster` does.
+---@class nextsoldier.behavior.gib_behaviors.LegsFallBack
+---@type nextsoldier.behavior.gib_behaviors.LegsFallBack
 LegsFallBack = Action.Extend ("LegsFallBack", "Legs")
+--- The stationary mode's action: the member rests at a seat near its place that no other member
+--- holds, or at its place where its seat is out of reach.
+---@class nextsoldier.behavior.gib_behaviors.LegsStationary
+---@type nextsoldier.behavior.gib_behaviors.LegsStationary
 LegsStationary = Action.Extend ("LegsStationary", "Legs")
+--- The alert mode's action: the member patrols spots round the squad's point on its own side,
+--- walking, and rests at each.
+---@class nextsoldier.behavior.gib_behaviors.LegsPatrol
+---@type nextsoldier.behavior.gib_behaviors.LegsPatrol
 LegsPatrol = Action.Extend ("LegsPatrol", "Legs")
+--- The cautious mode's action: the member wanders to spots near its own place, walking, and rests
+--- at each.
+---@class nextsoldier.behavior.gib_behaviors.LegsWander
+---@type nextsoldier.behavior.gib_behaviors.LegsWander
 LegsWander = Action.Extend ("LegsWander", "Legs")
+--- The panic mode's action: the member runs out of the room by the way out furthest from the
+--- threat, to hide out of its sight where its room is known, or else past the door. A way out
+--- it cannot reach is given up for another.
+---@class nextsoldier.behavior.gib_behaviors.LegsEvacuate
+---@type nextsoldier.behavior.gib_behaviors.LegsEvacuate
 LegsEvacuate = Action.Extend ("LegsEvacuate", "Legs")
+--- The close mode's action: the member keeps near its leader, and runs to it when too far or
+--- covered by no teammate it can see. The leader keeps to its place.
+---@class nextsoldier.behavior.gib_behaviors.LegsStayClose
+---@type nextsoldier.behavior.gib_behaviors.LegsStayClose
 LegsStayClose = Action.Extend ("LegsStayClose", "Legs")
+--- Runs a member strayed far from its squad's point, or out of sight of its squad, back to its
+--- place. It is done near its place, as its squad evacuates, or where its place is out of reach.
+---@class nextsoldier.behavior.gib_behaviors.LegsRegroup
+---@type nextsoldier.behavior.gib_behaviors.LegsRegroup
 LegsRegroup = Action.Extend ("LegsRegroup", "Legs")
+--- An assault order's action. Its members stage around the entrance, out of the room's sight,
+--- and go in on its leader's signal. The leader gives it once all are staged, or once it has been
+--- staged itself for `STACK_PATIENCE`. Where the room has a decoy, the leader also waits until the
+--- decoy has drawn the enemy. A leader whose squad is in the panic mode gives no signal.
+---@class nextsoldier.behavior.gib_behaviors.LegsAssault
+---@type nextsoldier.behavior.gib_behaviors.LegsAssault
 LegsAssault = Action.Extend ("LegsAssault", "Legs")
+--- Stages a member at its place in the stack, out of the room's sight, hopping from door to door
+--- on the way, and waits there until the signal. A member with no place in the stack, or one out
+--- of reach, is staged where it stands.
+---@class nextsoldier.behavior.gib_behaviors.LegsStage
+---@type nextsoldier.behavior.gib_behaviors.LegsStage
 LegsStage = Action.Extend ("LegsStage", "Legs")
+--- Runs a member going in to its assault point, then holds it (`LegsClear`). With no point, the
+--- member goes straight to its place and its squad's mode's action.
+---@class nextsoldier.behavior.gib_behaviors.LegsEnter
+---@type nextsoldier.behavior.gib_behaviors.LegsEnter
 LegsEnter = Action.Extend ("LegsEnter", "Legs")
+--- Holds a member's assault point, telling of any enemy met, until every member holds its own and
+--- none has met one for `CLEAR_GRACE`. The leader then calls the room clear, and each member goes
+--- on to its squad's mode's action.
+---@class nextsoldier.behavior.gib_behaviors.LegsClear
+---@type nextsoldier.behavior.gib_behaviors.LegsClear
 LegsClear = Action.Extend ("LegsClear", "Legs")
+--- The decoy's part in an assault on a room with more than one entrance. Hidden beside the front
+--- until the rest are staged, it shows itself there until it draws the enemy or `DECOY_PATIENCE`
+--- passes, and then hides again until the room is clear.
+---@class nextsoldier.behavior.gib_behaviors.LegsDecoy
+---@type nextsoldier.behavior.gib_behaviors.LegsDecoy
 LegsDecoy = Action.Extend ("LegsDecoy", "Legs")
+--- Retreats a member from a danger near it, after L4D2's `SurvivorLegsRetreat`: it runs to where
+--- the retreat search says (`LegsWayFrom`), or else straight away, until it is `RETREAT_CLEAR`
+--- ranges off, the threat is gone, or the threat has been out of sight `RETREAT_UNSEEN`.
+---@class nextsoldier.behavior.gib_behaviors.LegsRetreat
+---@type nextsoldier.behavior.gib_behaviors.LegsRetreat
 LegsRetreat = Action.Extend ("LegsRetreat", "Legs")
 
 local ORDER_ACTIONS = { Muster = LegsMuster, FallBack = LegsFallBack, Assault = LegsAssault }
 
+--- The action of each squad mode, by its `group_identity.MODE` number: `LegsStationary`, `LegsPatrol`,
+--- `LegsWander`, `LegsEvacuate` and `LegsStayClose`.
+---@type table
 MODE_ACTIONS =
 {
 	[MODE.STATIONARY] = LegsStationary,
@@ -220,8 +309,13 @@ local function ActionFor (order)
 	return (ORDER_ACTIONS [order.kind] or SquadOrders.Action (order.kind)):New ({ order = order })
 end
 
--- A danger near the member (LegsThreat, within its range): a suspension for a retreat from it, else
--- nil. The order's action or ease asks each update, as L4D2's StayClose asks for its contained action.
+--- A suspension for a retreat (`LegsRetreat`) where a danger is near the member, within the danger's
+--- range (`LegsThreat`). An order's action, or a member at ease, asks it each update, as L4D2's
+--- `StayClose` asks for its contained action.
+---@param self table The action asking.
+---@param me table The member.
+---@return table|nil result The action's result suspending it for the retreat, or nil where no danger
+--- is near.
 function DangerRetreat (self, me)
 	local threat = me:LegsThreat ()
 	if not threat or Geometry.Distance2D (me:LegsAt (), threat.at) > threat.range then return nil end
@@ -259,7 +353,8 @@ LegsMuster.Update, LegsMuster.InitialContainedAction = OnOrders, ModeAction
 LegsFallBack.Update, LegsFallBack.InitialContainedAction = OnOrders, ModeAction
 
 -- An assault: its members stage around the entrance, out of the room's sight, then go in on its
--- leader's signal, given once all are staged, or STACK_PATIENCE after the leader is.
+-- leader's signal, given once all are staged, or STACK_PATIENCE after the leader is, and with a
+-- decoy once it has drawn the enemy; never in the panic mode.
 function LegsAssault:Update (me)
 	local result = OnOrders (self, me)
 	if result.type ~= Action.CONTINUE then return result end

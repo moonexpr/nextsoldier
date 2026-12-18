@@ -202,7 +202,7 @@ mod tests {
                 method: 0x10D_AB10,
                 cost_vtable: 0x19E_1910,
                 operator: 0x10D_AC50,
-                ladder_length: 0x18,
+                ladder_length: crate::nb_player::ladder::LADDER_LENGTH,
             })
         );
     }

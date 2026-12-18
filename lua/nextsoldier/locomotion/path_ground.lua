@@ -1,19 +1,13 @@
 -- A walker's path cost: the body CZombiePathCost and CHeadlessHatmanPathCost
--- share. A path strategy, as each of nextsoldier.locomotion.path_<name> is:
---   StepCost(step, limits, bot) -> cost or IMPASSABLE, where
---     step   = { hasFrom, traversable, ladderLength, length, centerDistance,
---                heightChange, fromCostSoFar, areaId } for the move into an area,
---     limits = the walker's (stepHeight, jumpHeight, deathDropHeight, and
---              whether it crouches and climbs ladders),
---     bot    = { entIndex, now };
---   WalkerModel(limits, bot) -> the same cost as a walker's parameters, what
---     nextsoldier.locomotion.path_walker prices a step with.
--- WeightedCost(step, limits, preference) is the body with the distance weighed
--- by a preference; StepCost uses none.
+-- share. A path strategy, as each of nextsoldier.locomotion.path_<name> is: a
+-- StepCost, a step's cost in Lua, and a WalkerModel, the same cost as the
+-- parameters nextsoldier.locomotion.path_walker prices a step with.
 local PathWalker = nextsoldier.locomotion.path_walker
 local IsWalkable = graph.meshsearch.IsWalkable
 module ("nextsoldier.locomotion.path_ground")
 
+--- What a jump adds to a step's cost, as a multiple of its distance: a jump is slower than flat
+--- ground.
 JUMP_PENALTY = 5 -- jumping is slower than flat ground
 
 local IMPASSABLE = PathWalker.IMPASSABLE
@@ -25,6 +19,14 @@ local function StepDistance (step)
 	return step.centerDistance
 end
 
+--- The cost of a step with its distance weighed by a preference, or impassable. A step up as high as
+--- `limits.stepHeight` is a jump, its distance raised by `JUMP_PENALTY` times itself.
+---@param step table The move into an area: `{ hasFrom, traversable, ladderLength, length,
+--- centerDistance, heightChange, fromCostSoFar, areaId }`.
+---@param limits table The walker's body: `stepHeight`, `jumpHeight`, `deathDropHeight`, and whether
+--- it `crouches` and climbs `ladders`.
+---@param preference number What the step's distance is multiplied by.
+---@return number cost The cost, the cost so far included, or `path_walker.IMPASSABLE`.
 function WeightedCost (step, limits, preference)
 	if not step.hasFrom then return 0 end
 	if not step.traversable then return IMPASSABLE end
@@ -35,11 +37,22 @@ function WeightedCost (step, limits, preference)
 	return dist * preference + step.fromCostSoFar
 end
 
+--- The cost of a step, or impassable, weighed by no preference.
+---@param step table The move into an area: `{ hasFrom, traversable, ladderLength, length,
+--- centerDistance, heightChange, fromCostSoFar, areaId }`.
+---@param limits table The walker's body: `stepHeight`, `jumpHeight`, `deathDropHeight`, and whether
+--- it `crouches` and climbs `ladders`.
+---@param bot table `{ entIndex, now }`, which this strategy does not read.
+---@return number cost The cost, the cost so far included, or `path_walker.IMPASSABLE`.
 function StepCost (step, limits, bot)
 	return WeightedCost (step, limits, NO_PREFERENCE)
 end
 
--- WeightedCost's walker, its jump penalty added to the distance.
+--- The same cost as a walker model, its jump penalty added to the distance.
+---@param limits table The walker's body: `stepHeight`, `jumpHeight`, `deathDropHeight`, and whether
+--- it `crouches` and climbs `ladders`.
+---@param bot table `{ entIndex, now }`, which this strategy does not read.
+---@return table model The walker model, for `path_walker.New`.
 function WalkerModel (limits, bot)
 	return PathWalker.LimitsModel (limits, { jumpAdded = JUMP_PENALTY })
 end

@@ -23,7 +23,9 @@ local floor, huge = math.floor, math.huge
 local Enum = core.enum
 module ("nextbot2.body.attention")
 
---- How much a thing draws the head, as IAttention's `SignificanceLevel` numbers them.
+--- How much a thing draws the head, as IAttention's `SignificanceLevel` numbers them: `BORING` (0),
+--- `INTERESTING` (1), `COMPELLING` (2) and `IRRESISTIBLE` (3), a `core.enum`.
+---@type table
 SIGNIFICANCE = Enum.New ("AttentionSignificance", 0, { "BORING", "INTERESTING", "COMPELLING", "IRRESISTIBLE" })
 
 -- nb_body::look's priority for each significance, by name as look's config reads one

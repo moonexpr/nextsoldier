@@ -2,30 +2,22 @@
 -- L4D2's RetreatPathBuilder (SurvivorLegsRetreat). Dijkstra out from where it stands, since the
 -- goal is not known: the reachable area farthest from the threat is the goal, and the walk there
 -- the cheapest by its length, its climbs and how near the threat it passes.
---
---   PlanRetreat(mesh, from, threat, range, limits) -> the goal's point (the area's centre) and the walk's
---     areas (ids, from's first), or nil where the mesh has nowhere to go: the areas within range of
---     from, never the threat's own area nor one beyond the threat (on its far side from the
---     walker: that way lies through it), each step held to limits.climb, the most it rises from
---     one area onto the next where they meet, and limits.drop, the most it falls
---
--- The mesh is the caller's port (MESH):
---   AreaAt(p)         the id of the area p stands in or over, or nil
---   Neighbors(id)     the ids of the areas it walks onto from id
---   Center(id)        id's centre, { x, y, z }
---   Closest(id, p)    the point of id nearest p, { x, y, z }
 local Heap = tree.heap
 local Geometry = math.geometry
 local Distance, Distance2D, ClosestOnSegment = Geometry.Distance, Geometry.Distance2D, Geometry.ClosestOnSegment
 local error, ipairs, type, abs = error, ipairs, type, math.abs
 module ("nextbot2.locomotion.retreat_search")
 
--- What a mesh answers.
+--- The methods a mesh must answer, as the caller's port: `AreaAt (p)`, the id of the area `p` stands
+--- in or over, or nil; `Neighbors (id)`, the ids of the areas a walker steps onto from it;
+--- `Center (id)`, its centre as `{ x, y, z }`; and `Closest (id, p)`, its point nearest `p`.
+---@type table
 MESH = { "AreaAt", "Neighbors", "Center", "Closest" }
 
--- A step within DANGER_RANGE of the threat costs DANGER_WEIGHT at the threat, falling off to
--- nothing at the range (L4D2's maxThreatRange and dangerDensity); each unit of height a step
--- climbs or drops costs CLIMB_WEIGHT (its climbCost: it keeps its level).
+-- L4D2's maxThreatRange, dangerDensity and climbCost.
+--- What a step of a retreat costs beyond its length. A step within `DANGER_RANGE` units of the
+--- threat costs up to `DANGER_WEIGHT` more, the most at the threat and nothing at the range, and
+--- each unit of height a step climbs or drops costs `CLIMB_WEIGHT`, so the walker keeps its level.
 DANGER_RANGE, DANGER_WEIGHT, CLIMB_WEIGHT = 500, 1000, 10
 
 -- Where area a meets area b: the point of a nearest b's centre, and the point of b nearest that.
@@ -47,6 +39,19 @@ local function BeyondThreat (p, threat, toward)
 	return (p.x - threat.x) * toward.x + (p.y - threat.y) * toward.y > 0
 end
 
+--- Plans a retreat from a threat: the goal, the reachable area farthest from the threat, and the
+--- cheapest walk there. Only the areas within `range` of `from` are considered, never the threat's
+--- own area nor one beyond the threat, since that way lies through it. An error is raised where
+--- `mesh` lacks a method of `MESH`.
+---@param mesh table The mesh, answering the methods of `MESH`.
+---@param from table Where the walker stands, as `{ x, y, z }`.
+---@param threat table Where the threat stands, as `{ x, y, z }`.
+---@param range number How far from `from` an area may lie, in units.
+---@param limits table `{ climb, drop }`: the most a step rises, and falls, from one area onto the
+--- next where they meet.
+---@return table|nil goal The goal's centre, as `{ x, y, z }`, or nil where there is nowhere to go.
+---@return table|nil areas The ids of the walk's areas, `from`'s first, or nil where there is
+--- nowhere to go.
 function PlanRetreat (mesh, from, threat, range, limits)
 	for _, method in ipairs (MESH) do
 		if type (mesh [method]) ~= "function" then error ("a retreat's mesh has no " .. method, 2) end

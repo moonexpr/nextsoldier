@@ -8,12 +8,12 @@
 --
 -- A vision is made for a CLuaNextBot (base_nextbot2's) or a NextSoldier bot player
 -- (engine.CreateBotPlayer: the AI war's) alike. A bot's vision is its IVision; a bot player's
--- leaves its IVision to its actor and is read and driven by its mode.
+-- leaves its IVision to its component (nextbot2.player.Vision) and is read and driven by its mode.
 local FL_NOTARGET = FL_NOTARGET
 local ents, ipairs, pairs, IsValid, error = ents, ipairs, pairs, IsValid, error
 local hook, timer, math, engine = hook, timer, math, engine
 local nextbot2 = nextbot2
-local Bots = nextbot2.bots
+local NPCs = nextbot2.npc
 
 module ("nextbot2.vision")
 
@@ -23,10 +23,17 @@ module ("nextbot2.vision")
 -- shooter. An ally's: HEARING_AIM_REACH along its aim, toward what it fights.
 -- A listener is { team, pos }; a shot is { team (nil: no side), pos, dir
 -- (a unit vector) }.
+--- How far away a shot is heard, in units.
 HEARING_RANGE = 3000
+--- How far along an ally's shot a listener looks on hearing it, toward what the ally fights, in units.
 HEARING_AIM_REACH = 1000
 
--- Where the listener looks on hearing the shot, or nil when out of earshot.
+--- Where a listener looks on hearing a shot. At an enemy's shot, or one from no side, it looks at the
+--- shooter; at an ally's, `HEARING_AIM_REACH` along the shot's aim.
+---@param listener table The one who hears, as `{ team, pos }`.
+---@param shot table The shot, as `{ team, pos, dir }`: `team` nil for a shot from no side, `dir` a unit
+--- vector.
+---@return table? look The point it looks at, as `{ x, y, z }`, or nil where the shot is out of earshot.
 function HeardLookAt (listener, shot)
 	local dx, dy, dz = shot.pos.x - listener.pos.x, shot.pos.y - listener.pos.y, shot.pos.z - listener.pos.z
 	if dx * dx + dy * dy + dz * dz > HEARING_RANGE * HEARING_RANGE then return nil end
@@ -66,10 +73,10 @@ local function EyesOf (other)
 	return other:EyePos ()
 end
 
---- The factions an entity is in, as every vision reads them: a bot player's its own (its input
---- controller's GetFactions: its mode's, then those it joined), another player's as its mode says
---- (a soldier's host's PlayerFactions; a mode hosting no soldiers puts players in none), any other
---- body's its own (GetFactions).
+--- The factions an entity is in, as every vision reads them. A bot player's are its own, from its
+--- input controller's `GetFactions`: its mode's, then those it joined. Another player's are what its
+--- mode says through a soldier's host's `PlayerFactions`, and a mode that hosts no soldiers puts
+--- players in none. Any other body's are its own `GetFactions ()`.
 ---@param ent Entity The body asked of.
 ---@return table? factions A list of faction names, or nil for a body in none.
 function Factions (ent)
@@ -86,7 +93,7 @@ end
 -- The factions it is in, for the one book every vision's relations read (engine.SetFactions). A
 -- bot on base_nextbot2 writes its own, its vision's Join and Leave.
 local function FactionsOf (ent)
-	if Bots [ent] then return nil end
+	if NPCs [ent] then return nil end
 	return Factions (ent)
 end
 
@@ -141,13 +148,17 @@ end)
 -- Those already here as this loads (a reload mid-map): gathered this once.
 for _, ent in ents.Iterator () do Admit (ent) end
 
--- The vision of bot (a CLuaNextBot, or a bot player engine.CreateBotPlayer made), as sight
--- says: every key of sight is the host's (engine.SetupVision parses them once,
--- and refuses a key it does not know or a value out of range, naming it): track, cullByPVS,
--- reaction and memory (seconds), range and noticeNear (units), fieldOfView (degrees), hostility
--- ("relations", the vision's own, with defaultDisposition and allyDisposition; or "teams").
--- The vision never calls into Lua: its class sets it (relations, Pin, SetUrgency) and hears
--- what changed from its Events. An error where the binary has no vision or refuses it.
+-- engine.SetupVision parses sight's keys once, and refuses a key it does not know or a value out
+-- of range, naming it.
+--- Makes a bot's vision, the binary's `CLuaNextBotVision`. The vision never calls into Lua: the bot's
+--- class sets it (its relations, `Pin`, `SetUrgency`) and hears what changed from its events. It is
+--- an error where the binary has no vision, and where it refuses `sight`.
+---@param bot Entity A `base_nextbot2` entity, or a bot player `nextbot2.engine.CreateBotPlayer` made.
+---@param sight table How it sees: `track`, `cullByPVS`, `reaction` and `memory` (seconds), `range` and
+--- `noticeNear` (units), `fieldOfView` (degrees), and `hostility`, either `"relations"` (with
+--- `defaultDisposition` and `allyDisposition`) or `"teams"`. A key it does not know, or a value out of
+--- range, is refused by name.
+---@return userdata vision The vision's handle.
 function Vision (bot, sight)
 	local engine = nextbot2.engine
 	if not (engine and engine.SetupVision) then

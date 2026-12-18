@@ -513,6 +513,12 @@ mod tests {
         );
         let team = image.send_prop_offsets("m_iTeamNum");
         assert!(team.contains(&(ENTITY_TEAM as u32)), "{team:x?}");
+        let move_type = image.send_prop_offsets("movetype");
+        assert_eq!(
+            move_type,
+            [crate::memory::layout::ENTITY_MOVE_TYPE as u32],
+            "m_MoveType, sent as movetype"
+        );
     }
 
     #[test]
@@ -648,6 +654,36 @@ mod tests {
                 2,
                 "CGMOD_Player and the bot player"
             );
+        }
+
+        /// CBaseEntity's SendProp of m_MoveType, as GCC wrote it: the offset loaded into edx
+        /// (`mov edx, imm32`) within the 32 bytes before the name's `lea rsi, [rip + name]`.
+        #[test]
+        fn test_the_send_table_puts_the_move_type_where_the_binding_reads_it() {
+            let Some(binary) = crate::memory::image::ServerBinary::find() else {
+                return;
+            };
+            let image = binary.image();
+            let names = image.strings("movetype");
+            let Some(code) = image.code(0x91_EA00, 0x200) else {
+                panic!("CBaseEntity's send table is code at 0x91EA00");
+            };
+            let mut offsets = Vec::new();
+            for at in 32..code.len() - 7 {
+                if code[at..at + 3] != [0x48, 0x8D, 0x35] {
+                    continue;
+                }
+                let disp = i32::from_le_bytes([code[at + 3], code[at + 4], code[at + 5], code[at + 6]]);
+                let target = (0x91_EA00 + at + 7) as i64 + disp as i64;
+                if !names.contains(&(target as usize)) {
+                    continue;
+                }
+                let before = &code[at - 32..at];
+                if let Some(mov) = before.windows(5).rev().find(|w| w[0] == 0xBA) {
+                    offsets.push(u32::from_le_bytes([mov[1], mov[2], mov[3], mov[4]]));
+                }
+            }
+            assert_eq!(offsets, [crate::memory::layout::ENTITY_MOVE_TYPE as u32]);
         }
 
         #[test]

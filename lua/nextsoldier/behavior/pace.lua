@@ -5,31 +5,40 @@
 -- strayed past SEPARATION_DANGER makes it run after it; a buddy within SEPARATION_RANGE running
 -- for longer than its reaction makes it run too, one sneaking makes it walk. L4D2's STOP (a
 -- leader exposed to much more) is in the enum, chosen by no rule yet.
---
---   Choose(situation) -> PACE, situation a plain table:
---     hurry           its mode says to hurry (ShouldHurry answered yes)
---     movingBackward  its ground motion runs against its view
---     leading         it leads its group
---     exposedArea     the ground it is exposed to and has not looked at, in square units
---     buddyRange      how far its buddy is (the leader, or the one ahead), or nil for none
---     buddyRunningFor seconds its buddy has been running, or nil
---     buddySneaking   its buddy walks crouched or slowly
---     reaction        its reaction time, seconds
---   GaitOf(pace) -> the legs' GAIT for it (gib_behaviors: RUN, WALK, REST)
 local Enum = core.enum
 local GIB = nextsoldier.behavior.gib_behaviors
 module ("nextsoldier.behavior.pace")
 
+--- The paces, a `core.enum` from 0: `STOP`, `WALK` and `RUN`. No rule chooses `STOP` yet.
+---@type table
 PACE = Enum.New ("LegsPace", 0, { "STOP", "WALK", "RUN" })
 
+--- A leader exposed to more than this much ground it has not looked at, in square units, walks to look
+--- it over.
 -- L4D2's sb_threat_exposure_walk, sb_separation_range and sb_separation_danger_min_range.
 EXPOSURE_WALK = 50000
+--- A buddy within `SEPARATION_RANGE` units sets a member's pace by its own, and one strayed past
+--- `SEPARATION_DANGER` units makes the member run after it.
 SEPARATION_RANGE, SEPARATION_DANGER = 200, 200
 
 local GAITS = { [PACE.STOP] = GIB.GAIT.REST, [PACE.WALK] = GIB.GAIT.WALK, [PACE.RUN] = GIB.GAIT.RUN }
 
+--- The legs' gait for a pace: `STOP` is a rest, `WALK` a walk and `RUN` a run.
+---@param pace number The pace, one of `PACE`.
+---@return number gait Its gait, one of `gib_behaviors.GAIT`.
 function GaitOf (pace) return GAITS [pace] end
 
+--- The pace for a member's situation. Told to hurry, it runs. Moving against its view, it walks, as
+--- does a leader exposed to more than `EXPOSURE_WALK`. A buddy strayed past `SEPARATION_DANGER` makes
+--- it run; a buddy within `SEPARATION_RANGE` running for longer than its reaction makes it run too,
+--- and one sneaking makes it walk.
+---@param situation table `{ hurry, movingBackward, leading, exposedArea, buddyRange, buddyRunningFor,
+--- buddySneaking, reaction }`: whether its mode says to hurry (`ShouldHurry` answered yes); whether its
+--- ground motion runs against its view; whether it leads its group; the ground it is exposed to and has
+--- not looked at, in square units; how far its buddy is (the leader, or the one ahead), or nil for none;
+--- the seconds its buddy has been running, or nil; whether its buddy walks crouched or slowly; and its
+--- reaction time, in seconds.
+---@return number pace The pace, one of `PACE`.
 function Choose (situation)
 	if situation.hurry then return PACE.RUN end
 	local pace = PACE.RUN

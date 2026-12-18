@@ -41,6 +41,9 @@ pub(crate) struct Soldier {
     /// Its keys, made each tick in its Upkeep from its mode's standing orders (`engine.Drive`),
     /// or none: its keys are its mode's own.
     pub(crate) drive: Option<crate::nb_player::drive_bind::Driven>,
+    /// Whether its drive ended by a ladder (held on it, or moved onto it or off it), so that it
+    /// jumps off it until free (`drive_bind::let_go`).
+    pub(crate) letting_go: bool,
     /// What its locomotion and body answer of its legs and hull (`engine.SetBodyMeasures`).
     pub(crate) measures: crate::nb_player::measures::Measures,
 }
@@ -138,9 +141,9 @@ unsafe fn upkeep(this: usize) {
     // every bot's upkeep runs once a tick: what tells the roster a new one has begun
     binding().roster.borrow_mut().upkeep(this);
     let set_eye_angles = binding().set_eye_angles;
-    let Some((entity, headed, driven)) =
-        with_soldier(this, |s| (s.entity, s.head.is_some(), s.drive.is_some()))
-    else {
+    let Some((entity, headed, driven, letting_go)) = with_soldier(this, |s| {
+        (s.entity, s.head.is_some(), s.drive.is_some(), s.letting_go)
+    }) else {
         return;
     };
     if !is_alive(entity) {
@@ -150,6 +153,9 @@ unsafe fn upkeep(this: usize) {
     if driven {
         crate::nb_player::drive_bind::upkeep(this, entity);
         return;
+    }
+    if letting_go {
+        crate::nb_player::drive_bind::let_go(this, entity);
     }
     if !headed {
         return;
@@ -266,6 +272,7 @@ pub(crate) unsafe extern "C-unwind" fn create_next_bot2(l: L) -> c_int {
             paced: false,
             push: [0.0, 0.0],
             drive: None,
+            letting_go: false,
             measures: crate::nb_player::measures::Measures::PLAYER,
         },
     );

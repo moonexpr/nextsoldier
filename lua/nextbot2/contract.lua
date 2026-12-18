@@ -2,12 +2,13 @@
 -- input controller (BOT), whose every method takes the player first (me), so a behaviour written
 -- against these names runs on either. Beyond them each body has its own: an entity's other
 -- methods are an NPC's alone (docs/reference/nextbot2/base-nextbot2.md), and a bot player's user
--- command, actors and paths are a player's. tests/nextbot2_body_contract_test.lua (jaycemod) holds
+-- command, components and paths are a player's. tests/nextbot2_body_contract_test.lua (jaycemod) holds
 -- both bodies to it.
 local Port = core.port
 module ("nextbot2.contract")
 
---- The methods both bodies answer, as a port: the move intents (FollowPath, ChasePath and
+--- The methods both bodies answer, as a `core.port` named `"NextBot2 body"`, whose `Check (value)`
+--- refuses a value lacking one, naming each it lacks: the move intents (FollowPath, ChasePath and
 --- PrecisePath keep one move, nextbot2.locomotion.move's; GetMove, StopMoving, IsMoving,
 --- HasArrivedAt, DistanceTo, FaceTowards), enemies and sight (GetEnemy, HasEnemy, CanSeeEntity),
 --- relations (JoinFaction, LeaveFaction, GetFactions, GetDisposition) and the spatial queries
@@ -27,6 +28,6 @@ CORE = Port.New (
 )
 
 --- The class fields both bodies read, each nil until a class sets it: `Vision`, the class's own
---- vision, the keys its vision is made with.
+--- vision, the keys its vision is made with (`ENT.Vision`, `BOT.Vision`).
 ---@type table
 FIELDS = { "Vision" }

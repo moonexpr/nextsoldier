@@ -711,7 +711,7 @@ folder: `pursuit.lua` (rules that `path.lua` copies onto `Path`) and `nav_gaps.l
   Done 2026-12-01: the four and `deprecated.lua` are gone. WetSands' bot players
   follow their routes through `nextbot2.locomotion.path_delegate` (TF2's
   PathFollower as a walker's delegate) and steer by base_nextbot2's locomotion
-  model, which a bot player's locomotion shares (`nextbot2.player.actors`'
+  model, which a bot player's locomotion shares (`nextbot2.player.Locomotion`'
   `Steer`, `StandOnRoute`, `RoundCorners`).
 - The probe: `npc_pathfollower/behavior/sv_probe.lua` (pure). The old probe's
   rules and seven tests carry over unchanged, now in the function style

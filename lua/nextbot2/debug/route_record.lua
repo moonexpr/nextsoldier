@@ -15,18 +15,6 @@
 --     prices = { to, from (area ids), soFar (from's cost so far), cost (the generator's answer,
 --       negative: refused) } in the order asked,
 --     result = { found, route (area ids) } }
---
---   New(map) -> a record; Add(record, search)
---   NewSearch({ t, bot, strategy, start, goal, goalPos }) -> a search to record into
---   Area(search, id, centre, blocked[, neighbors]): an area met; told again, it keeps what it
---     was first told, and gains its neighbours once
---   Price(search, to, from, soFar, cost): a price the generator answered
---   Finish(search, found, areaIds): the path's areas (RouteOf folds them)
---   RouteOf(areaIds) -> the route, each run of one area folded to one
---   Write(record) -> bytes; Read(bytes) -> record (refuses another format or version)
---   Replay(search) -> { found, route, asked (prices used), stray ({ from, to }: the first
---     question no price answered, nil for none) }
---   Matches(search, replayed) -> whether both searches did the same, and why not
 local Buffer = file.buffer
 local Pathfinder = graph.pathfinder
 local error, format, ipairs, pairs, pcall, sqrt = error, string.format, ipairs, pairs, pcall, math.sqrt
@@ -34,17 +22,32 @@ local tonumber, tostring = tonumber, tostring
 local huge = math.huge
 module ("nextbot2.debug.route_record")
 
-FORMAT, VERSION = "nb2_route_record", 1
+--- The name of the format a written record begins with. `Read` refuses a record that begins with
+--- any other.
+FORMAT = "nb2_route_record"
+--- The format's version, written after `FORMAT`. `Read` refuses a record of any other.
+VERSION = 1
 
 local TRUE, FALSE = 1, 0
 
 -------------------------------------------------------------------------------
 -- Recording
 
+--- Makes a record of a map's path searches, with none in it.
+---@param map string The map's name.
+---@return table record `{ map, searches }`.
 function New (map) return { map = map, searches = {} } end
 
+--- Adds a search to a record, after those in it.
+---@param record table A record.
+---@param search table A search, as `NewSearch` makes it.
+---@return nil
 function Add (record, search) record.searches [#record.searches + 1] = search end
 
+--- Makes a search to record into, with no area and no price in it yet.
+---@param fields table `{ t, bot, strategy, start, goal, goalPos }`: the time, the bot as
+--- `{ index, class }`, its strategy's name, its start and goal area ids, and its goal's point.
+---@return table search The fields, with `areas` and `prices` empty.
 function NewSearch (fields)
 	return
 	{
@@ -59,6 +62,15 @@ function NewSearch (fields)
 	}
 end
 
+--- Records an area the search met. Told again, it keeps what it was first told, and takes its
+--- neighbours once.
+---@param search table The search.
+---@param id number The area's id.
+---@param centre table Its centre, a `{ x, y, z }` point or a `Vector`.
+---@param blocked boolean Whether the engine treats it as blocked.
+---@param neighbors table? Its neighbours' ids, in the order the engine's search walks them; given
+--- only for an area priced from.
+---@return nil
 function Area (search, id, centre, blocked, neighbors)
 	local area = search.areas [id]
 	if not area then
@@ -68,10 +80,21 @@ function Area (search, id, centre, blocked, neighbors)
 	if neighbors and not area.neighbors then area.neighbors = neighbors end
 end
 
+--- Records a price the bot's cost function answered, after those recorded, in the order the engine
+--- asked.
+---@param search table The search.
+---@param to number The area moved into.
+---@param from number The area moved from.
+---@param soFar number The cost so far of `from`.
+---@param cost number The answer; negative where the move is refused.
+---@return nil
 function Price (search, to, from, soFar, cost)
 	search.prices [#search.prices + 1] = { to = to, from = from, soFar = soFar, cost = cost }
 end
 
+--- A path's route, each run of one area folded to one.
+---@param areaIds table The path's areas' ids, in order.
+---@return table route A new list of area ids.
 function RouteOf (areaIds)
 	local route = {}
 	for _, id in ipairs (areaIds) do
@@ -80,6 +103,11 @@ function RouteOf (areaIds)
 	return route
 end
 
+--- Records the search's result: whether it found the goal, and its route.
+---@param search table The search.
+---@param found boolean Whether it found the goal.
+---@param areaIds table The path's areas' ids, which `RouteOf` folds.
+---@return nil
 function Finish (search, found, areaIds)
 	search.result = { found = found, route = RouteOf (areaIds) }
 end
@@ -133,6 +161,9 @@ local function WriteSearch (w, search)
 	WriteIds (w, search.result.route)
 end
 
+--- A record as bytes, to write to a file.
+---@param record table A record.
+---@return string bytes
 function Write (record)
 	local w = Buffer.Writer ()
 	w:String (FORMAT)
@@ -195,6 +226,9 @@ local function ReadSearch (r)
 	return search
 end
 
+--- A record read from bytes. Bytes of another format, or another version, are refused.
+---@param bytes string What `Write` wrote.
+---@return table record
 function Read (bytes)
 	local r = Buffer.Reader (bytes)
 	local ok, header = pcall (r.String, r)
@@ -243,6 +277,12 @@ local function Graph (search, replay)
 	return graph
 end
 
+--- Replays a search through `graph.pathfinder`, its recorded prices played back in turn. The replay
+--- stops at the first question no price answers.
+---@param search table A recorded search.
+---@return table replay `{ found, route, asked, stray }`: whether it found the goal, its route, how
+--- many prices it used, and the first question no price answered (`{ from, to, expected }`), nil
+--- for none.
 function Replay (search)
 	local replay = { asked = 0, stray = nil }
 	local run = Pathfinder.New (Graph (search, replay), search.start, search.goal, huge)
@@ -257,6 +297,12 @@ end
 
 local function Link (from, to) return from .. " -> " .. to end
 
+--- Whether a search and its replay did the same: the same prices asked in the same order, and the
+--- same result and route.
+---@param search table The recorded search.
+---@param replayed table Its replay, as `Replay` gives it.
+---@return boolean same
+---@return string? why Where they part, nil where they are the same.
 function Matches (search, replayed)
 	local stray = replayed.stray
 	if stray then

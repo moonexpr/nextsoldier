@@ -9,7 +9,8 @@
 --   vision      what a bot perceives: its vision, the bodies it looks at, gunfire heard
 --   behavior    what behaviours hear and are asked; actions, battery, intention
 --   components  a bot's components and their stand-ins
---   player      the CLuaNextBotPlayer
+--   npc         the live NPCs on base_nextbot2
+--   player      the CLuaNextBotPlayer, and the bot players it drives
 --   debug       the nb2_* debug layer
 -- The mode hosting it gives what it needs through nextbot2.host. One line a file, never a
 -- loop; a collection comes after the ones its files read.
@@ -37,11 +38,14 @@ if not CLIENT then require ("action_registry") end
 -- the server's alone, where paths are priced.
 if not CLIENT then require ("nav_notes") end
 
--- The live bots on this base, which others' noises reach; and, read through its metatable so
+-- The live NPCs on this base, which others' noises reach; and, read through its metatable so
 -- it is no key among them, ACTIVE_TARGET: how many agents active at once NextBot2 is built and
 -- measured for, the reference its per-agent budgets are set against (docs/PERFORMANCE.md §3.2).
--- Nothing is refused past it.
-nextbot2.bots = nextbot2.bots or setmetatable ({}, { __mode = "k", __index = { ACTIVE_TARGET = 32 } })
+-- Nothing is refused past it. Its Add, Remove and Iterator are nextbot2/npc.lua's, the server's.
+--- The live NPCs on `base_nextbot2`: a set keyed by entity, with weak keys. Its `Add`, `Remove`,
+--- `Iterator` and `ACTIVE_TARGET` are read through its metatable, so they are no keys among the NPCs.
+---@type table
+nextbot2.npc = nextbot2.npc or setmetatable ({}, { __mode = "k", __index = { ACTIVE_TARGET = 32 } })
 
 -- A file clients run too: only what a client's own files read (it draws bots, hears their steps,
 -- shows the nb2_* view), since clients simulate no bot's input controller and what is sent them can be read
@@ -128,7 +132,7 @@ LoadClient ("nextbot2/debug/cl.lua")
 LoadClient ("nextbot2/debug/cl_menu.lua")
 
 -- A base_nextbot2 bot's components: their interfaces, which implementation of each a class
--- builds (ENT.Cut, ENT.NextBotOverrideComponents), and the stand-ins for those cut; on the server alone: no
+-- builds (ENT.NextBotFeatures, ENT.NextBotOverrideComponents), and the stand-ins for those cut; on the server alone: no
 -- client builds a bot
 LoadServer ("nextbot2/components.lua")
 LoadServer ("nextbot2/components/standins.lua")
@@ -138,10 +142,10 @@ LoadServer ("nextbot2/components/standins.lua")
 LoadServer ("nextbot2/player.lua")
 LoadServer ("nextbot2/player/usercmd.lua")
 LoadServer ("nextbot2/player/commands.lua")
-LoadServer ("nextbot2/player/actors.lua")
--- nextbot2.NPCIterator, BotIterator and Iterator over the live bots, after GMod's player.Iterator;
--- nextbot2.bots' Add and Remove; the server's alone, where the bots are
-LoadServer ("nextbot2/iterators.lua")
+LoadServer ("nextbot2/player/components.lua")
+-- nextbot2.npc's Add, Remove and Iterator, and nextbot2.Iterator over the NPCs and the bot players,
+-- after GMod's player.Iterator; the server's alone, where the bots are
+LoadServer ("nextbot2/npc.lua")
 
 -- What its bots reach the game through, on the server: the engine's bot players. Where the binary
 -- is not bound none is made (nextbot2.player.Refused says why)
@@ -157,8 +161,13 @@ if SERVER then
 		}
 	)
 
-	-- A bot player called botName of the class named, nextbot_walker where none is: as
-	-- player.CreateNextBot makes GMod's own. nextbot2.player.Create's answers: the player, or nil and why
+	--- Makes a bot player, as GMod's own `player.CreateNextBot` makes one of GMod's: the short way to
+	--- call `nextbot2.player.Create`, the bot's name first and its class optional. It answers as
+	--- `Create` does, and is refused with an error where `Create` is.
+	---@param botName string The player's name in the game.
+	---@param class? string A registered class, `"nextbot_walker"` where none is given.
+	---@return Player|nil bot The player, or nil where none was made.
+	---@return string|nil why Why none was made, as `nextbot2.player.Create` gives it.
 	function player.CreateNextBot2 (botName, class)
 		return nextbot2.player.Create (class or "nextbot_walker", botName)
 	end
@@ -168,7 +177,7 @@ if SERVER then
 	--- `player.CreateNextBot` made, which NextBot2 does not drive, as the binary's
 	--- `nextbot2.engine.IsNextBotPlayer` tells them (`nextbot2.player.NextBots`); `true` is refused,
 	--- naming why, where the binary is missing or unbound. The server's alone, as `nextbot2.player` is.
-	---@param bIncludeRegularNextBots boolean? Whether GMod's own NextBot players are listed too.
+	---@param bIncludeRegularNextBots? boolean Whether GMod's own NextBot players are listed too.
 	---@return table bots A new list of players.
 	function player.GetNextBots (bIncludeRegularNextBots)
 		return nextbot2.player.NextBots (player.GetBots (), bIncludeRegularNextBots)

@@ -3,7 +3,7 @@
 //! kind's `Update` and tallying each call and its release. What a live run installs through the
 //! registry (the `probe` feature's `engine.ProbeComponent`) to show the interface end to end.
 
-use crate::nb_player::actors::{Kind, KINDS};
+use crate::nb_player::component_slots::{Kind, KINDS};
 use nextbot2_api::engine::components::{Answer, SlotCall, SlotReply};
 use std::cell::Cell;
 use std::rc::Rc;
@@ -64,8 +64,8 @@ impl Drop for ComponentProbe {
 mod tests {
     use super::*;
     use crate::engine::components::accept;
-    use crate::nb_player::actors::plan;
     use crate::nb_player::component::{Call, Reply};
+    use crate::nb_player::component_slots::plan;
     use nextbot2_api::engine::components::lifted;
 
     #[test]
@@ -82,19 +82,25 @@ mod tests {
                 Ok(accepted) => accepted,
                 Err(refusal) => panic!("refused: {refusal:?}"),
             };
-            let taken: Vec<_> = plan(kind, |n| accepted.actor.answers(n))
+            let taken: Vec<_> = plan(kind, |n| accepted.implementation.answers(n))
                 .iter()
                 .map(|s| (s.name, s.index))
                 .collect();
             assert_eq!(taken.len(), 1, "{taken:?}");
             assert_eq!(taken[0].0, "Update");
             assert_eq!(
-                accepted.actor.dispatch(taken[0].1, Call::Float(0.1)),
+                accepted
+                    .implementation
+                    .dispatch(taken[0].1, Call::Float(0.1)),
                 Some(Reply::Handled)
             );
             assert_eq!(tally.updates(kind), 1);
         }
-        assert_eq!(tally.released(), 3, "each released with its actor, once");
+        assert_eq!(
+            tally.released(),
+            3,
+            "each released with its implementation, once"
+        );
     }
 
     #[test]

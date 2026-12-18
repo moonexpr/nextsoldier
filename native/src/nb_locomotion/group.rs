@@ -17,7 +17,7 @@ pub const SEPARATION_PHASES: u64 = 4;
 
 /// Whether `key` (a soldier's) has its turn on `tick`, of `phases`.
 pub fn phased(tick: u64, key: usize, phases: u64) -> bool {
-    phases <= 1 || tick.wrapping_add(key as u64).is_multiple_of(phases)
+    phases <= 1 || tick.wrapping_add(key as u64) % phases == 0
 }
 
 /// Which way, and how hard from 0 to 1, a soldier at `me` is pushed by the teammates at

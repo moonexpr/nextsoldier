@@ -96,6 +96,9 @@ RUST_FOR = re.compile(r"\bfor\s+\(?\s*([A-Za-z_]\w*)[^{]*?\bin\s+([^{]+)\{")
 RUST_TABLE_PATH = re.compile(r"\b((?:[A-Za-z_]\w*::)*[A-Z][A-Z0-9_]*)\b")
 RUST_FORMAT = re.compile(r'\bformat!\s*\(\s*"((?:[^"\\]|\\.)*)"\s*\)')
 RUST_SET_FIELD = re.compile(r'\bsetfield\)?\s*\([^;]*?c"([A-Za-z_]\w*)"')
+RUST_GLOBAL_FETCH = re.compile(r'\bgetfield\)?\s*\(\s*\w+\s*,\s*GLOBALSINDEX\s*,\s*c"[A-Za-z_]\w*"[^;]*;\s*$')
+RUST_CONSTANT_PATH = re.compile(r"^(?:[A-Za-z_]\w*::)*[A-Z][A-Z0-9_]*$")
+RUST_PATTERN_CALL = re.compile(r"^[A-Za-z_][\w.]*[.:]\w*<\w+>\w*\s*\(")
 RUST_ACT = re.compile(r'\bimpl\s+Act\s+for\s+([A-Za-z_]\w*)\s*\{[^}]*?\bconst\s+NAME\s*:[^=]*=\s*c"([A-Za-z_]\w*)"')
 RUST_MACRO = re.compile(r"^[A-Za-z_]\w*!\s*\(", re.MULTILINE)
 LUA_CALL = re.compile(r"^([A-Za-z_][\w.]*)([.:])([A-Za-z_]\w*)\s*\(")
@@ -791,9 +794,28 @@ def _count_line(text, index):
     return text.count("\n", 0, index) + 1
 
 
+LUA_BLOCK_OPENS = re.compile(r"\b(?:function|if|do|repeat)\b")
+LUA_BLOCK_CLOSES = re.compile(r"\b(?:end|until)\b")
+
+
+def _join_lua_blocks(parts):
+    """A call's arguments with each function body whole: the scanner splits at every comma no
+    bracket holds, so a part that opens a block (`function`, `if`, `do`, `repeat`) takes the parts
+    after it until its `end` or `until`. Strings and comments open and close nothing."""
+    joined, depth = [], 0
+    for part in parts:
+        if depth > 0:
+            joined[-1] += "," + part
+        else:
+            joined.append(part)
+        words = re.sub(r"--[^\n]*", "", re.sub(STRING, "", part))
+        depth += len(LUA_BLOCK_OPENS.findall(words)) - len(LUA_BLOCK_CLOSES.findall(words))
+    return joined
+
+
 def _read_console_call(file, text, found):
     call = found.group(1)
-    arguments = [part for part, _ in _scan_arguments(text, found.end(), "--", "\"'") or []]
+    arguments = _join_lua_blocks([part for part, _ in _scan_arguments(text, found.end(), "--", "\"'") or []])
     name = _read_string(arguments[0]) if arguments else None
     if name is None:
         name, arguments = re.match(r'"([^"]+)"', text[found.end():]).group(1), []
@@ -951,14 +973,30 @@ def _list_rust_struct_docs(text):
     return _list_rust_item_docs(text, RUST_STRUCT)
 
 
+def _list_doc_lines(text, start, end):
+    """The `///` lines between two offsets, each (line number, text): a doc block written inside a
+    macro's invocation before its first argument, which the macro hands its function."""
+    found, at = [], start
+    for line in text[start:end].splitlines():
+        doc = RUST_DOC.match(line)
+        if doc:
+            found.append((_count_line(text, at), doc.group(1).strip()))
+        at += len(line) + 1
+    return tuple(found)
+
+
 def _list_rust_docs(text):
     """A Rust file's documented functions in line order: each `fn` under a `///` block, and each
     macro invoked at column 0 whose first argument is the function's name and whose last is its
-    doc string."""
+    doc string, or which holds a `///` block before its first argument."""
     docs = _list_rust_item_docs(text, RUST_FUNCTION)
     for invoked in RUST_MACRO.finditer(text):
         arguments = _scan_arguments(text, invoked.end(), "//", "\"")
         if not arguments or len(arguments) < 2 or not IDENTIFIER.match(arguments[0][0]):
+            continue
+        inside = _list_doc_lines(text, invoked.end(), arguments[0][1])
+        if inside:
+            docs.append(_RustDoc(arguments[0][0], _count_line(text, invoked.start()), inside))
             continue
         doc = _read_string(arguments[-1][0])
         if doc is None:
@@ -971,7 +1009,7 @@ def _list_rust_docs(text):
 def read_rust_source(file, text):
     """A Rust file's documented functions, every one held to the grammar: each `fn` under a `///`
     block, and each macro invoked at column 0 whose first argument is the function's name and
-    whose last is its doc string."""
+    whose last is its doc string, or which holds a `///` block before its first argument."""
     return RustSource(file, tuple(
         (doc.symbol, _make_rust_contract(file, doc.symbol, doc.line, list(doc.entries))) for doc in _list_rust_docs(text)
     ))
@@ -1185,18 +1223,57 @@ class _LoopNames:
         return fill
 
 
+def _list_pattern_docs(text):
+    """A file's docs whose first line is a call named by a pattern (`engine.Press<X>Button(ply)`),
+    each (the pattern as a regular expression of a name, the doc): the doc of every name a loop
+    registers that the pattern matches, which no `///` of its own can reach."""
+    found = []
+    for doc in _list_rust_docs(text):
+        call = RUST_PATTERN_CALL.match(doc.entries[0][1])
+        if call:
+            named = re.match(r"^[A-Za-z_][\w.]*[.:](\w*<\w+>\w*)", call.group(0)).group(1)
+            pattern = re.compile("^%s$" % re.sub(r"<\w+>", r"\\w+", named))
+            found.append((named, pattern, doc))
+    return found
+
+
+def _make_loop_contract(path, line, name, patterns):
+    """A name a loop registers, as a contract: the doc of the first pattern matching it, its
+    pattern written as the name, else a contract with no doc, at its call."""
+    for named, pattern, doc in patterns:
+        if pattern.match(name):
+            entries = [(doc.entries[0][0], doc.entries[0][1].replace(named, name, 1))] + list(doc.entries[1:])
+            made = _make_rust_contract(path, doc.symbol, doc.line, entries)
+            return replace(made, name=name, file=path, line=line, visibility=_visibility_of(name))
+    return Contract(name, Kind.FUNCTION, path, line, signature=name, visibility=_visibility_of(name))
+
+
 def _read_loop_rows(root, path, text):
     """The names a file registers in loops, each ((loop, element, offset), contract): an element's
     names in the order the loop body registers them, element by element. Lua calls a function no
-    `///` of which the reader can reach, so each is a contract with no doc, at its call."""
+    `///` of which the reader can reach, so each takes the doc whose first line names a pattern it
+    matches (`engine.Press<X>Button(ply)`), at its call, or none."""
     rows = []
+    patterns = _list_pattern_docs(text)
     for registered in RUST_SET_LOOP_NAME.finditer(text):
         reading = _LoopNames(root, path, text, registered)
         loop = reading.find_loop()
         for index, name in enumerate(reading.list_names()):
-            rows.append(((loop.start(), index, registered.start()),
-                         Contract(name, Kind.FUNCTION, path, reading.line, signature=name, visibility=_visibility_of(name))))
+            rows.append(((loop.start(), index, registered.start()), _make_loop_contract(path, reading.line, name, patterns)))
     return rows
+
+
+def _is_row(text, row):
+    """Whether a `(c"Name", symbol)` is a row of an array registering a function: it opens an
+    element (after `[` or `,`), not a call's arguments, and its symbol is no constant."""
+    before = text[:row.start()].rstrip()
+    return before.endswith(("[", ",")) and not RUST_CONSTANT_PATH.match(row.group(2))
+
+
+def _sets_a_global(text, registered):
+    """Whether a `set_function` sets a field of a global the statement before it fetched
+    (`getfield(l, GLOBALSINDEX, c"player")`), which is that global's and not the table's."""
+    return RUST_GLOBAL_FETCH.search(text[:registered.start()]) is not None
 
 
 def _read_registered_file(root, path, text):
@@ -1214,9 +1291,11 @@ def _read_registered_file(root, path, text):
             contract = Contract(kind.group(2), Kind.FUNCTION, path, line, signature=kind.group(2))
         found.append(((kind.start(2), 0, 0), replace(contract, name=kind.group(2), file=path)))
     for registered in RUST_SET_FUNCTION.finditer(text):
+        if _sets_a_global(text, registered):
+            continue
         rows.append((registered.start(), Registration(registered.group(1), registered.group(2), _count_line(text, registered.start()))))
     for row in RUST_ROW.finditer(text):
-        if not any(start <= row.start() < end for start, end in tables):
+        if _is_row(text, row) and not any(start <= row.start() < end for start, end in tables):
             rows.append((row.start(), Registration(row.group(1), row.group(2), _count_line(text, row.start()))))
     rows.sort(key=lambda pair: pair[0])
     joined = _join_registrations(root, path, [registration for _, registration in rows])
@@ -1233,8 +1312,9 @@ def _read_registered_file(root, path, text):
 
 def read_rust_registered(root, path):
     """The names a Rust file, or every `.rs` file under a folder, registers one by one: a
-    `set_function(l, c"Name", function)`, a row `(c"Name", function)` of an array that is no
-    `const` table, a kind an `impl Act for T` names (`const NAME: &CStr = c"Name"`, its doc the
+    `set_function(l, c"Name", function)` (but one setting a global's field, fetched just before),
+    a row `(c"Name", function)` of an array that is no `const` table (but a call's arguments, or a
+    row naming a constant), each name a loop registers (`_read_loop_rows`), a kind an `impl Act for T` names (`const NAME: &CStr = c"Name"`, its doc the
     `///` above `struct T`), each joined to its doc; and the fields set by a literal name
     (`setfield(l, at, c"Name")`), their `//` comment their description, a refusal (`refused`,
     `<Name>Refused`) public and any other allowed only (NESTED). In file order."""

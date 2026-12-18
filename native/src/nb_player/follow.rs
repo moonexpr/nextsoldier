@@ -26,6 +26,32 @@ pub enum Outcome {
     Arrived,
     /// Short of it.
     Failed,
+    /// Given up where its bot was stuck on the way ([`StuckJudge`]).
+    Stuck,
+}
+
+/// How long a bot's locomotion may say it is stuck (the engine's `ILocomotion::IsStuck`) before
+/// the path it follows is given up, in seconds: TF2's bots do something drastic once
+/// `GetStuckDuration` passes 3 (`CTFBotMainAction::OnStuck`). The engine's follower gives a bot
+/// player's path no failure for being stuck, so the drive judges it.
+pub const STUCK_LIMIT: f64 = 3.0;
+
+/// Whether a followed path is to be given up for being stuck: the locomotion's word held for
+/// [`STUCK_LIMIT`] seconds, counted afresh each time it stops saying so.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct StuckJudge {
+    since: Option<f64>,
+}
+
+impl StuckJudge {
+    /// The locomotion says `stuck` at `now`: whether it has said so for the limit.
+    pub fn judge(&mut self, now: f64, stuck: bool) -> bool {
+        if !stuck {
+            self.since = None;
+            return false;
+        }
+        now - *self.since.get_or_insert(now) >= STUCK_LIMIT
+    }
 }
 
 /// How near a path's end, across the ground, its follower lets it go as reached: the engine's
@@ -100,6 +126,17 @@ impl Leash {
         self.outcome = ended;
     }
 
+    /// The follower was run once more on a path already let go of, which it left as it was: how
+    /// that path ended is kept until it is laid again.
+    pub fn count_idle(&mut self) {
+        self.updates += 1;
+    }
+
+    /// Its path is given up, its bot stuck on the way: it ended [`Outcome::Stuck`].
+    pub fn give_up(&mut self) {
+        self.outcome = Some(Outcome::Stuck);
+    }
+
     /// How the path it names ended, once its follower has let it go; none while it is under way,
     /// and for a leash on nothing.
     pub fn outcome(&self) -> Option<Outcome> {
@@ -115,6 +152,55 @@ impl Leash {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_stuck_judge_gives_up_once_stuck_is_held_past_the_limit() {
+        let mut judge = StuckJudge::default();
+        assert!(!judge.judge(10.0, true), "stuck only now");
+        assert!(!judge.judge(10.0 + STUCK_LIMIT - 0.1, true));
+        assert!(judge.judge(10.0 + STUCK_LIMIT, true), "held past the limit");
+    }
+
+    #[test]
+    fn test_stuck_judge_counts_again_once_unstuck() {
+        let mut judge = StuckJudge::default();
+        judge.judge(0.0, true);
+        assert!(!judge.judge(STUCK_LIMIT - 0.5, false), "unstuck");
+        assert!(!judge.judge(STUCK_LIMIT, true), "stuck anew");
+        assert!(judge.judge(2.0 * STUCK_LIMIT, true));
+    }
+
+    #[test]
+    fn test_give_up_is_stuck_until_its_path_is_laid_again() {
+        let (mut leash, mut keeper) = (Leash::new(), Noted::default());
+        leash.hold(Some(0x1000), &mut keeper);
+        leash.give_up();
+        assert_eq!(leash.outcome(), Some(Outcome::Stuck));
+        leash.count_idle();
+        assert_eq!(leash.outcome(), Some(Outcome::Stuck), "let go: the word kept");
+        leash.count_update(None);
+        assert_eq!(leash.outcome(), None, "laid again and under way");
+    }
+
+    #[test]
+    fn test_count_idle_keeps_how_the_path_ended() {
+        let (mut leash, mut keeper) = (Leash::new(), Noted::default());
+        leash.hold(Some(0x1000), &mut keeper);
+        leash.count_update(Some(Outcome::Arrived));
+        leash.count_idle();
+        leash.count_idle();
+        assert_eq!(leash.outcome(), Some(Outcome::Arrived));
+        assert_eq!(leash.updates(), 3);
+    }
+
+    #[test]
+    fn test_hold_another_path_forgets_how_the_last_ended() {
+        let (mut leash, mut keeper) = (Leash::new(), Noted::default());
+        leash.hold(Some(0x1000), &mut keeper);
+        leash.give_up();
+        leash.hold(Some(0x2000), &mut keeper);
+        assert_eq!(leash.outcome(), None);
+    }
 
     /// A keeper that notes what it was told, in order.
     #[derive(Default)]

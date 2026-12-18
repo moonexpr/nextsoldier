@@ -15,6 +15,7 @@ pub mod elf;
 #[cfg_attr(not(engine_bound), allow(dead_code))]
 pub(crate) mod hook;
 pub mod image;
+pub mod last_area;
 pub mod layout;
 pub mod physics_layout;
 pub mod x86;

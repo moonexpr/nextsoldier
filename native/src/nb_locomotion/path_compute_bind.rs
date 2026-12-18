@@ -6,7 +6,9 @@
 //! the C API, the rise as the engine computes it. Lua is called only for a laid sprint jump the
 //! bot was not asked of before (`sprintJump`, of a spec that has one), and only protected: an
 //! error must not unwind through the engine's frames, so it refuses the link and is raised once
-//! the search is done.
+//! the search is done. Before the search, a bot player's position and, where its last known area
+//! is stale (`path_start`: in water, off the mesh), the area nearest it are asked of Lua too
+//! (`GetPos`, `navmesh.GetNearestNavArea`), that area its last known one for the search alone.
 //!
 //! The spec is `nextbot2.locomotion.path_cost`'s, without `cost` or `extra`: what calls Lua a
 //! link is the Lua cost's to price (`Path:Compute` with path_cost or its twin), refused here.
@@ -36,7 +38,7 @@
 //! operator, so `Path:Compute` with a Lua generator, or with none, runs as it did.
 
 use crate::debug::timers::{Span, TIMERS};
-use crate::engine::{binding, entity_at};
+use crate::engine::{binding, entity_at, Binding};
 use crate::memory::hook::guard;
 use crate::memory::layout::{INEXTBOT_OFFSET, PLAYER_INEXTBOT_OFFSET};
 use crate::nb_locomotion::clearance::HullId;
@@ -49,12 +51,13 @@ use crate::nb_locomotion::path_cost_bind::{direct, Direct};
 use crate::nb_locomotion::path_fit_bind;
 use crate::nb_locomotion::path_pricer_bind::{self, handle_at};
 use crate::nb_locomotion::path_pricers;
+use crate::nb_locomotion::path_start;
 use crate::nb_locomotion::clearance::Area;
 use crate::nb_locomotion::travel::{self, Walks};
 use std::collections::HashMap;
 use crate::nb_player::drive_bind::measures_at;
 use crate::nb_player::measures::Measures;
-use foundation::lua::{api, push_str, raise_where, L, TBOOLEAN, TFUNCTION, TNIL, TNUMBER, TTABLE};
+use foundation::lua::{api, push_str, raise_where, tostring, GLOBALSINDEX, L, TBOOLEAN, TFUNCTION, TNIL, TNUMBER, TTABLE};
 use nextbot2_api::nb_locomotion::path_pricer::{PathPricer, NO_ROOM};
 use std::ffi::{c_int, c_void, CStr};
 use std::sync::OnceLock;
@@ -924,9 +927,154 @@ unsafe fn read_cost(l: L, engine: &Engine, direct: &'static Direct, who: &str) -
     }
 }
 
-/// engine.ComputePath(path, bot, goal, spec) -> whether it found the goal, and, where
-/// `spec.fit` asked for the path laid to fit its bot player, how many points that moved (a
-/// number) or why none was (a string).
+/// Where the bot at 2 is a bot player whose last known area is stale (`path_start`), the
+/// area nearest it written as its last known one for the search to start from, the area it
+/// held put back as what this answers is dropped. The engine's own count of the bots in each
+/// area (`IncrementPlayerCount`) is left as it was, since the area is back before its next
+/// update. Nothing where the area holds, no area is near, or the start is not read on this
+/// server (`engine.PathStartRefused`, published by `provide`); a Lua call that raised, or an
+/// area that could not be read, is an error naming why.
+///
+/// # Safety
+/// Called by `ComputePath` on the game's thread, the entity at 2 alive while what this answers
+/// is held, `engine` and `direct` the bound engine's; what it answers is dropped before
+/// `ComputePath` returns.
+unsafe fn start_area(
+    l: L,
+    engine: &Engine,
+    direct: &Direct,
+) -> Result<Option<path_start::Substituted<*const u8>>, String> {
+    let api = api();
+    let (entity, _) = entity_at(l, 2);
+    let b = binding();
+    if *(entity as *const usize) != b.player_vtable {
+        return Ok(None);
+    }
+    let Some(last_area) = start_read(b) else {
+        return Ok(None);
+    };
+    let field = (entity + last_area.field) as *mut *const u8;
+    let top = (api.gettop)(l);
+    let started = start_from(l, engine, direct, *field, top);
+    (api.settop)(l, top);
+    // SAFETY: `field` is the player's CBaseCombatCharacter::m_lastNavArea, a pointer, found
+    // through NextBot:GetLastKnownArea in each binary (`memory::last_area`, held to both by its
+    // tests); the player is alive until `ComputePath` drops what this answers, before it returns
+    Ok(started?.map(|nearest| path_start::Substituted::write(field, nearest)))
+}
+
+/// Where a bot player's last known area is, with what copies an area for `path_start` to
+/// measure, or nothing where either was not read on this server.
+fn start_read(b: &Binding) -> Option<&crate::memory::last_area::LastArea> {
+    b.clearance.as_ref().ok()?;
+    b.last_area.as_ref().ok()
+}
+
+/// Why a bot player's search starts where the engine says, however stale its last known area:
+/// the field was not read, or an area is not copied as a hull's clearance copies it.
+fn start_refused(b: &Binding) -> Option<String> {
+    let why = b.last_area.as_ref().err().or(b.clearance.as_ref().err())?;
+    Some(format!("searches start from the last known area: {why}"))
+}
+
+/// The area the search from the bot at 2 starts from in place of `last`, its last known area
+/// (null for none), or nothing where `last` holds or no area is near. What it pushed is left
+/// above `top`.
+///
+/// # Safety
+/// As `start_area`, `last` null or a live CNavArea.
+unsafe fn start_from(
+    l: L,
+    engine: &Engine,
+    direct: &Direct,
+    last: *const u8,
+    top: c_int,
+) -> Result<Option<*const u8>, String> {
+    let feet = feet_of(l, engine)?;
+    let last = if last.is_null() {
+        None
+    } else {
+        Some(clearance_bind::around(last)?.0)
+    };
+    let nearest = || nearest_area(l, direct, top + 1).transpose();
+    path_start::start(last.as_ref(), feet, nearest).transpose()
+}
+
+/// The feet of the entity at 2 (`GetPos`), its Vector left at the top.
+///
+/// # Safety
+/// `l` is the game's Lua state, in a call whose argument 2 is an entity, and `engine` the bound
+/// engine's (its `get_vector` reads a Vector off the stack).
+unsafe fn feet_of(l: L, engine: &Engine) -> Result<[f64; 3], String> {
+    let api = api();
+    (api.getfield)(l, 2, c"GetPos".as_ptr());
+    (api.pushvalue)(l, 2);
+    if (api.pcall)(l, 1, 1, 0) != 0 {
+        let why = tostring(l, -1);
+        return Err(format!("the bot's GetPos raised: {why}"));
+    }
+    let at = (engine.get_vector)((api.gettop)(l));
+    if at.is_null() {
+        let answer = tostring(l, -1);
+        return Err(format!("the bot's GetPos answered {answer}, not a Vector"));
+    }
+    let at = *at;
+    Ok([f64::from(at[0]), f64::from(at[1]), f64::from(at[2])])
+}
+
+/// The area nearest the Vector at `feet` on the ground within `NEAREST_AREA_REACH`
+/// (`navmesh.GetNearestNavArea`), or nothing where none is. What it pushed is left on the stack.
+///
+/// # Safety
+/// `l` is the game's Lua state, `feet` a Vector's index on its stack, and `direct` the bound
+/// engine's (its `get_area` reads a nav area off the stack).
+unsafe fn nearest_area(l: L, direct: &Direct, feet: c_int) -> Result<Option<*const u8>, String> {
+    let api = api();
+    (api.getfield)(l, GLOBALSINDEX, c"navmesh".as_ptr());
+    if (api.type_of)(l, -1) != TTABLE {
+        return Err("there is no navmesh library".to_owned());
+    }
+    (api.getfield)(l, -1, c"GetNearestNavArea".as_ptr());
+    (api.pushvalue)(l, feet);
+    (api.pushboolean)(l, 0);
+    (api.pushnumber)(l, path_start::NEAREST_AREA_REACH);
+    (api.pushboolean)(l, 0);
+    (api.pushboolean)(l, 1);
+    if (api.pcall)(l, 5, 1, 0) != 0 {
+        let why = tostring(l, -1);
+        return Err(format!("navmesh.GetNearestNavArea raised: {why}"));
+    }
+    if (api.type_of)(l, -1) == TNIL {
+        return Ok(None);
+    }
+    let area = (direct.get_area)((api.gettop)(l));
+    if area.is_null() {
+        let answer = tostring(l, -1);
+        return Err(format!(
+            "navmesh.GetNearestNavArea answered {answer}, not a nav area"
+        ));
+    }
+    Ok(Some(area))
+}
+
+/// engine.ComputePath(path, bot, goal, spec)
+///
+/// Computes a path with the engine's own search, priced by `spec` with no call into Lua for a link.
+/// The search starts from the bot's last known area. For a bot player whose last known area is gone,
+/// or more than 100 units from its feet (in water, or carried off the mesh), it starts from the area
+/// nearest the bot within 500 units, and the last known area is put back after, even where the
+/// search raises an error. Where `engine.PathStartRefused` is set, the last known area was not
+/// found in this server and every search starts from it, however stale. Where the bot's `GetPos`
+/// or `navmesh.GetNearestNavArea` raises, or answers neither a Vector nor a nav area (nil, for no
+/// area near, is an answer), this raises a Lua error naming why.
+/// `nextbot2.locomotion.path_cost` describes the spec.
+///
+/// @param path PathFollower The path to lay; one computing already is refused with a Lua error.
+/// @param bot Entity A NextBot or a bot player.
+/// @param goal Vector Where the path goes.
+/// @param spec table How each link is priced, `nextbot2.locomotion.path_cost`'s spec.
+/// @return boolean found Whether it found the goal.
+/// @return number|string fitted Where `spec.fit` asked for the path laid to fit a bot player, how many points that moved, or why none was.
 unsafe extern "C-unwind" fn compute_path(l: L) -> c_int {
     let api = api();
     let (Some(Ok(engine)), Some(direct)) = (ENGINE.get(), direct()) else {
@@ -948,9 +1096,16 @@ unsafe extern "C-unwind" fn compute_path(l: L) -> c_int {
         raise_where(l, "ComputePath: argument 3 is not a Vector".into());
     }
     let mut cost = read_cost(l, engine, direct, "ComputePath");
+    let started = match start_area(l, engine, direct) {
+        Ok(started) => started,
+        Err(why) => raise_where(l, format!("ComputePath: {why}")),
+    };
     let found = TIMERS.time(Span::Search, || {
         gmod::search(l, engine, path, bot, goal, &mut cost)
     });
+    // the bot's own last known area, as the engine keeps it, back for its next update (dropped
+    // as well where the search raised, as the error unwinds through this frame)
+    drop(started);
     // where the search itself does not lay the path to fit (linux64's, GMod's whole method), it
     // is laid here
     fit_path(path, &mut cost);
@@ -1023,13 +1178,19 @@ impl Walks for LiveMesh<'_> {
     }
 }
 
-/// engine.Travel(start, bot, query, spec): a walk from the nav area `start` that lays no path,
-/// each move priced for `bot` by `spec` as `ComputePath` prices it (a ladder not walked), cut
-/// at `query.range` (none: no cut) and at `spec.bound`. By the query:
-///   query.goal (a nav area)  -> the cost of reaching it, or nil
-///   query.near (a Vector)    -> the id of the area reached nearest it, its cost and how far its
-///                               floor's nearest point is; nil where none was reached
-///   neither                  -> area id -> cost, of every area reached (the start's 0)
+/// engine.Travel(start, bot, query, spec)
+///
+/// Walks the mesh from a nav area and lays no path. Each move is priced for the bot by its spec, as
+/// `engine.ComputePath` prices it, and no ladder is walked. The walk is cut at `query.range` and at
+/// `spec.bound`. `nextbot2.world.travel` calls it.
+///
+/// @param start CNavArea The area the walk starts from.
+/// @param bot Entity The bot each move is priced for.
+/// @param query table What is asked: `goal`, a nav area, for the cost of reaching it; `near`, a Vector, for the area reached nearest it; neither, for every area reached; and `range`, where the walk is cut, or nil for none.
+/// @param spec table How each move is priced, as `engine.ComputePath` takes it.
+/// @return any answer For `goal`, the cost of reaching it, or nil. For `near`, the id of the area reached nearest it, or nil where none was reached. For neither, a table of each area reached's cost by its id, the start's 0.
+/// @return number cost For `near`, the cost of reaching that area.
+/// @return number distance For `near`, how far that area's floor's nearest point is from `query.near`.
 unsafe extern "C-unwind" fn travel(l: L) -> c_int {
     let api = api();
     let (Some(Ok(engine)), Some(direct)) = (ENGINE.get(), direct()) else {
@@ -1150,7 +1311,18 @@ pub(crate) unsafe fn provide(l: L) {
         (_, None) => Some("the areas are not read directly (path_cost.DirectRefused)".to_owned()),
     };
     match refused {
-        None => foundation::lua::set_function(l, c"ComputePath", compute_path),
+        None => {
+            foundation::lua::set_function(l, c"ComputePath", compute_path);
+            // Why a bot player's search starts from its last known area however stale: the
+            // field was not found in this server, or an area is not copied as a hull's
+            // clearance copies it.
+            if let Some(why) = start_refused(binding()) {
+                push_str(l, &why);
+                (api.setfield)(l, -2, c"PathStartRefused".as_ptr());
+            }
+        }
+        // Why there is no `engine.ComputePath`: GMod's `Path:Compute` was not read, or the areas
+        // are not read directly (`nextbot2.locomotion.path_cost.DirectRefused`).
         Some(ref why) => {
             push_str(l, why);
             (api.setfield)(l, -2, c"ComputePathRefused".as_ptr());
@@ -1160,6 +1332,8 @@ pub(crate) unsafe fn provide(l: L) {
     let travel_refused = refused.or_else(|| binding().clearance.as_ref().err().cloned());
     match travel_refused {
         None => foundation::lua::set_function(l, c"Travel", travel),
+        // Why there is no `engine.Travel`: as for `ComputePathRefused`, or the areas' connections
+        // were not read as a hull's clearance reads them.
         Some(why) => {
             push_str(l, &format!("no walk over the mesh: {why}"));
             (api.setfield)(l, -2, c"TravelRefused".as_ptr());

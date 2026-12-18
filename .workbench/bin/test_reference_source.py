@@ -151,7 +151,7 @@ const FUNCTIONS: &[(&CStr, CFunction)] = &[
     (c"SetManualUpdate", pace),
     (
         c"OverrideComponent",
-        crate::nb_player::actors_bind::actor,
+        crate::nb_player::override_bind::override_component,
     ),
     #[cfg(feature = "probe")]
     (c"Bare", bare),
@@ -196,11 +196,11 @@ body_value!(
 );
 '''
 
-RUST_ACTORS = '''\
+RUST_OVERRIDE = '''\
 /// engine.OverrideComponent(ply, kind) -> table
 /// @param ply Player The bot player.
 /// @param kind string Which of its components.
-pub(crate) unsafe extern "C-unwind" fn actor(l: L) -> c_int {
+pub(crate) unsafe extern "C-unwind" fn override_component(l: L) -> c_int {
     0
 }
 '''
@@ -442,10 +442,21 @@ class RustTest(unittest.TestCase):
         self.assertEqual((activity.kind, activity.name, activity.owner, activity.receiver), (Kind.METHOD, "body.GetActivity", "body", True))
         self.assertEqual((activity.arguments, activity.returns, activity.line), ((), (Return("number", "", ""),), 46))
 
+    def test_a_doc_block_inside_a_macro_before_its_first_argument_is_its_functions(self):
+        text = ("forward!(\n    /// intention:Insert(action[, me])\n    ///\n    /// Runs it.\n    ///\n"
+                "    /// @param action table The action.\n    /// @param me any Its hooks' first argument.\n"
+                "    /// @return nil\n    intention_insert,\n    engine::insert\n);\nforward!(intention_end, engine::end);\n")
+        source = rs.read_rust_source("b.rs", text)
+        insert = source.find_function("intention_insert")
+        self.assertEqual((insert.name, insert.receiver, insert.arguments, insert.description, insert.line),
+                         ("intention.Insert", True, ("action", "me?"), "Runs it.", 1))
+        self.assertEqual([p.name for p in insert.parameters], ["action", "me"])
+        self.assertIsNone(source.find_function("intention_end"))
+
     def test_a_table_is_its_registrations_in_order(self):
         registrations = rs.read_rust_registrations("b.rs", RUST_BINDING, "FUNCTIONS")
         self.assertEqual([(r.name, r.symbol, r.line) for r in registrations], [
-            ("SetupLook", "look_config", 6), ("SetManualUpdate", "pace", 7), ("OverrideComponent", "crate::nb_player::actors_bind::actor", 9), ("Bare", "bare", 13),
+            ("SetupLook", "look_config", 6), ("SetManualUpdate", "pace", 7), ("OverrideComponent", "crate::nb_player::override_bind::override_component", 9), ("Bare", "bare", 13),
         ])
 
     def test_a_tables_row_keeps_the_cfg_it_is_registered_under(self):
@@ -475,14 +486,14 @@ class RustTest(unittest.TestCase):
         (root / "native/src/engine").mkdir(parents=True)
         (root / "native/src/nb_player").mkdir(parents=True)
         (root / "native/src/engine/binding.rs").write_text(RUST_BINDING)
-        (root / "native/src/nb_player/actors_bind.rs").write_text(RUST_ACTORS)
+        (root / "native/src/nb_player/override_bind.rs").write_text(RUST_OVERRIDE)
         contracts = rs.read_rust_table(root, "native/src/engine/binding.rs", "FUNCTIONS")
         self.assertEqual([c.name for c in contracts], ["SetupLook", "SetManualUpdate", "OverrideComponent", "Bare"])
-        look, pace, actor, bare = contracts
+        look, pace, overriding, bare = contracts
         self.assertEqual((look.owner, look.arguments, look.line), ("engine", ("bot", "config", "now?"), 24))
         self.assertEqual(pace.description, "its main tree runs when engine.Update says.")
-        self.assertEqual((actor.file, actor.line, actor.returns), ("native/src/nb_player/actors_bind.rs", 4, (Return("table", "", ""),)))
-        self.assertEqual([p.name for p in actor.parameters], ["ply", "kind"])
+        self.assertEqual((overriding.file, overriding.line, overriding.returns), ("native/src/nb_player/override_bind.rs", 4, (Return("table", "", ""),)))
+        self.assertEqual([p.name for p in overriding.parameters], ["ply", "kind"])
         self.assertEqual((bare.description, bare.arguments, bare.file, bare.line), ("", None, "native/src/engine/binding.rs", 13))
 
     def make_crate(self, helper):
@@ -492,23 +503,23 @@ class RustTest(unittest.TestCase):
         (root / "native/src/engine").mkdir(parents=True)
         (root / "native/src/nb_player").mkdir(parents=True)
         (root / "native/src/engine/binding.rs").write_text(RUST_BINDING)
-        (root / "native/src/nb_player/actors_bind.rs").write_text(RUST_ACTORS + helper)
+        (root / "native/src/nb_player/override_bind.rs").write_text(RUST_OVERRIDE + helper)
         return root
 
     def test_a_table_holds_only_the_functions_it_registers_to_the_grammar(self):
-        root = self.make_crate("\n/// Reads the kind.\n/// @see actor\nfn kind_at(l: L) -> Kind {\n}\n")
+        root = self.make_crate("\n/// Reads the kind.\n/// @see override_component\nfn kind_at(l: L) -> Kind {\n}\n")
         contracts = rs.read_rust_table(root, "native/src/engine/binding.rs", "FUNCTIONS")
         self.assertEqual([c.name for c in contracts], ["SetupLook", "SetManualUpdate", "OverrideComponent", "Bare"])
         with self.assertRaises(rs.SourceFault):
-            rs.read_rust_source("a.rs", RUST_ACTORS + "\n/// @see actor\nfn kind_at(l: L) -> Kind {\n}\n")
+            rs.read_rust_source("a.rs", RUST_OVERRIDE + "\n/// @see override_component\nfn kind_at(l: L) -> Kind {\n}\n")
 
     def test_a_table_refuses_a_malformed_doc_of_a_function_it_registers(self):
         root = self.make_crate("")
-        path = root / "native/src/nb_player/actors_bind.rs"
-        path.write_text(RUST_ACTORS.replace("/// @param kind string Which of its components.", "/// @param kind"))
+        path = root / "native/src/nb_player/override_bind.rs"
+        path.write_text(RUST_OVERRIDE.replace("/// @param kind string Which of its components.", "/// @param kind"))
         with self.assertRaises(rs.SourceFault) as caught:
             rs.read_rust_table(root, "native/src/engine/binding.rs", "FUNCTIONS")
-        self.assertEqual((caught.exception.file, caught.exception.line), ("native/src/nb_player/actors_bind.rs", 3))
+        self.assertEqual((caught.exception.file, caught.exception.line), ("native/src/nb_player/override_bind.rs", 3))
 
 
 class ConsoleTest(unittest.TestCase):
@@ -535,6 +546,17 @@ class ConsoleTest(unittest.TestCase):
         read = self.read()
         self.assertEqual((read["nb2_reload"].kind, read["nb2_reload"].description, read["nb2_reload"].line), (Kind.COMMAND, "Read the rules again", 8))
         self.assertEqual(read["nb2_print"].description, "")
+
+    def test_a_command_whose_callback_holds_commas_has_its_help_string(self):
+        text = (
+            'concommand.Add ("nb2_load", function (ply, _, args)\n'
+            '\tlocal ok, err = pcall (Load, args [1])\n'
+            '\tif not ok then Tell (ply, "refused: " .. err, 1) else Tell (ply, "done") end\n'
+            '\tfor i, v in ipairs (args) do print (i, v) end\n'
+            'end, nil, "Load the rules, " .. "and say how it went")\n'
+        )
+        read = rs.read_console_contracts("lua/fixture/console.lua", text)
+        self.assertEqual([(c.name, c.description) for c in read], [("nb2_load", "Load the rules, and say how it went")])
 
     def test_a_commands_key_takes_the_block_above_it(self):
         read = self.read()
@@ -901,6 +923,33 @@ class SectionKindReaderTest(unittest.TestCase):
         with self.assertRaises(rs.SourceFault) as raised:
             rs.read_rust_registered(root, "native/src/engine/binding.rs")
         self.assertEqual(raised.exception.line, 2)
+
+    def test_loop_names_take_the_doc_whose_first_line_names_their_pattern(self):
+        root = self.make_root({"native/src/engine/binding.rs": RUST_BUTTON_LOOP, "native/src/nb_player/input.rs": RUST_BUTTON_TABLE})
+        found = {c.name: c for c in rs.read_rust_registered(root, "native/src/engine/binding.rs")}
+        press = found["PressAltFireButton"]
+        self.assertEqual((press.signature, press.arguments, press.description),
+                         ("engine.PressAltFireButton(ply[, seconds])", ("ply", "seconds?"), "presses one."))
+        self.assertEqual((press.file, press.line), ("native/src/engine/binding.rs", 12))
+        self.assertEqual((found["ReleaseFireButton"].description, found["ReleaseFireButton"].arguments), ("", None))
+
+    def test_a_pair_in_a_calls_arguments_is_no_row(self):
+        text = 'unsafe fn name(l: L) {\n    let name = string_at(l, -1).map_or(c"Action", intern).as_ptr();\n}\n'
+        root = self.make_root({"native/src/a.rs": text})
+        self.assertEqual(rs.read_rust_registered(root, "native/src/a.rs"), ())
+
+    def test_a_row_naming_a_constant_is_no_function(self):
+        text = ('unsafe fn known(l: L) {\n    let flags: [(&CStr, usize); 2] = [\n        (c"posSeen", KNOWN_POSITION_SEEN),\n'
+                '        (c"visible", crate::layout::KNOWN_VISIBLE),\n    ];\n}\n')
+        root = self.make_root({"native/src/a.rs": text})
+        self.assertEqual(rs.read_rust_registered(root, "native/src/a.rs"), ())
+
+    def test_a_name_set_on_a_global_fetched_just_before_is_that_globals(self):
+        text = ('pub unsafe fn open(l: L) {\n    set_function(l, c"Insert", insert);\n'
+                '    (api.getfield)(l, GLOBALSINDEX, c"player".as_ptr());\n    set_function(l, c"CreateNextBot2", create);\n'
+                '    (api.settop)(l, -2);\n}\n')
+        root = self.make_root({"native/src/a.rs": text})
+        self.assertEqual([c.name for c in rs.read_rust_registered(root, "native/src/a.rs")], ["Insert"])
 
     def test_a_handles_methods_are_its_table_joined_to_their_docs(self):
         root = self.make_root({"native/src/actor.rs": RUST_HANDLES})

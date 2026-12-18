@@ -15,36 +15,50 @@
 -- graph.meshsearch's told.parts, plain data, component (id, pos) -> the component a position
 -- in the judged area id takes (the host's to say: WetSands' the one under it, else the nearest),
 -- nil where the area has none (wholly covered). A told is not plain data: its component is a
--- function, kept in Lua; only its parts cross to the native cost. Parted (told, start,
--- startPos, goal, goalPos) -> what a compute's path cost takes of them (its spec's parts,
--- start, from, goal, to, refused), nil with none told.
+-- function, kept in Lua; only its parts cross to the native cost.
 local error, ipairs, pairs, setmetatable, tostring, type = error, ipairs, pairs, setmetatable, tostring, type
 local ANY = graph.meshsearch.ANY
 local table_remove, table_sort = table.remove, table.sort
 module ("nav_notes")
 
+--- The kinds of annotation, a set: `no_pass`, `avoid_pass`, `prefer_pass` and `must_pass`.
+---@type table
 KINDS = { no_pass = true, avoid_pass = true, prefer_pass = true, must_pass = true }
+--- The keys a filter may have, a set: `classes`, `entities`, `players` and `teams`.
+---@type table
 FILTER_KEYS = { classes = true, entities = true, players = true, teams = true }
 
--- a drop's factor when it gives none and the annotator says none (the lanes' LANE_PENALTY)
+-- The lanes' LANE_PENALTY.
+--- The factor of an `avoid_pass` and of a `prefer_pass` that gives none, where the annotator sets none.
 AVOID_FACTOR, PREFER_FACTOR = 8, 8
 
--- how far round a point FindAt looks when it is told no radius
+--- How far round a point `FindAt` looks when it is given no radius, in units.
 FIND_RADIUS = 32
 
 local FACTORED = { avoid_pass = true, prefer_pass = true }
 
+--- A set of annotations, the map's held by its `info_annotator`. Each annotation covers the nav areas
+--- found within its radius as it is dropped, binds the bots its filter names, and lasts for its life
+--- or until it is removed. The clock is the caller's.
+---@class nav_notes.Set
 local Set = {}
 Set.__index = Set
 
+--- An annotation, as the set's `Drop` made it: its `kind`, `pos`, `radius`, `factor`, `filter`,
+--- `name`, `reason`, `expires` and the `areas` it covers.
+---@class nav_notes.Note
 local Note = {}
 Note.__index = Note
 
--- The notes FindAt found, iterated with for note in found do.
+--- The annotations `FindAt` found, in order: iterated with `for note in found do`. A loop starts again
+--- from the first, and loops over the same found notes nest. Each filter returns new found notes and
+--- leaves these whole, so filters chain.
+---@class nav_notes.Found
 local Found = {}
 Found.__index = Found
 
--- A refusal of a drop that is not one: the caller's mistake, blamed on its line.
+-- A refusal of a drop that is not one: the caller's mistake, blamed on its line where Drop refuses it
+-- itself, and on a line here where a filter's parse refuses it.
 local function Refuse (why) error ("an annotation " .. why, 3) end
 
 -- A set of nav ids or names from a filter's list.
@@ -88,9 +102,13 @@ end
 
 local function Same (audience) return audience end
 
--- New{ areasNear(pos, radius) -> area ids, audienceOf(bot) -> { class, ent, player, team }?,
--- defaults{ avoid, prefer } } -> an empty set, enabled. audienceOf reads what Filter is handed
--- (an entity, where the annotator reads one); with none, Filter is handed an audience.
+--- Makes an empty set of annotations, enabled.
+---@param ports table `{ areasNear, audienceOf, defaults }`: `areasNear (pos, radius)` returns the ids of
+--- the nav areas within a radius; `audienceOf (value)` reads what `Filter` is handed as an audience,
+--- `{ class, ent, player, team }`, and with none `Filter` is handed an audience; `defaults` is
+--- `{ avoid, prefer }`, the factors a drop gives none of, `AVOID_FACTOR` and `PREFER_FACTOR` where
+--- it is nil.
+---@return nav_notes.Set set The set.
 function New (ports)
 	local defaults = ports.defaults or {}
 	return setmetatable (
@@ -109,13 +127,23 @@ function New (ports)
 	)
 end
 
+--- Marks the set changed: its version rises, and the tolds kept for its bots are dropped. Every
+--- method that changes the set calls it.
+---@return nil
 function Set:Changed ()
 	self.version = self.version + 1
 	self.told = {}
 end
 
--- Drop(spec, now) -> the annotation, or refused: spec { kind, pos, radius, life?, factor?,
--- filter?, name?, reason?, areas? (given: not found by radius) }.
+--- Drops an annotation. A spec that is not one is refused with an error naming what is wrong. Its
+--- error is blamed on the caller's line, but a filter's is blamed on a line of nav_notes.
+---@param spec table `{ kind, pos, radius, life?, factor?, filter?, name?, reason?, areas? }`: `kind` one
+--- of `KINDS`; `pos` required, its centre; `radius` above 0; `life` in seconds above 0, lasting
+--- until removed where it is nil; `factor` above 1, an `avoid_pass`'s or a
+--- `prefer_pass`'s alone; `filter` a table of `FILTER_KEYS`, binding every bot where it is nil;
+--- `areas` the nav area ids it covers, given in place of those found within its radius.
+---@param now number The time, in seconds, its life is counted from.
+---@return nav_notes.Note note The annotation.
 function Set:Drop (spec, now)
 	if type (spec) ~= "table" then Refuse ("is a table") end
 	local kind = spec.kind
@@ -155,7 +183,9 @@ function Set:Drop (spec, now)
 	return note
 end
 
--- Removes the annotation (once: again is nothing).
+--- Removes an annotation. Removing it again does nothing.
+---@param note nav_notes.Note The annotation.
+---@return boolean removed True where the set held it.
 function Set:Remove (note)
 	for i, held in ipairs (self.notes) do
 		if held == note then
@@ -167,9 +197,13 @@ function Set:Remove (note)
 	return false
 end
 
+--- Removes the annotation from its set. Removing it again does nothing.
+---@return boolean removed True where its set still held it.
 function Note:Remove () return self.set:Remove (self) end
 
--- Removes every annotation named name; how many.
+--- Removes every annotation of a name.
+---@param name string The name the annotations were dropped with.
+---@return number removed How many it removed.
 function Set:RemoveByName (name)
 	local kept, removed = {}, 0
 	for _, note in ipairs (self.notes) do
@@ -182,13 +216,17 @@ function Set:RemoveByName (name)
 	return removed
 end
 
+--- Removes every annotation.
+---@return nil
 function Set:RemoveAll ()
 	if #self.notes == 0 then return end
 	self.notes = {}
 	self:Changed ()
 end
 
--- The annotations whose life ended by now, removed; each once.
+--- Removes the annotations whose life is over. Each is removed once.
+---@param now number The time, in seconds.
+---@return table expired The annotations removed, a list.
 function Set:Expire (now)
 	local kept, expired = {}, {}
 	for _, note in ipairs (self.notes) do
@@ -201,7 +239,9 @@ function Set:Expire (now)
 	return expired
 end
 
--- A disabled set binds no bot.
+--- Turns the whole set on or off. A disabled set binds no bot, though the props' parts are still told.
+---@param enabled boolean True to turn it on.
+---@return nil
 function Set:SetEnabled (enabled)
 	if self.enabled == enabled then return end
 	self.enabled = enabled
@@ -214,10 +254,12 @@ local function NewFound (set, notes)
 	return setmetatable ({ set = set, notes = notes, place = place }, Found)
 end
 
--- FindAt(origin[, radius]) -> the notes whose sphere (pos, radius) comes within radius
--- (FIND_RADIUS) of origin, measured in three dimensions, touching included, nearest centre first
--- and in drop order at one distance: every note held, bound or not, as found notes to iterate
--- (for note in found do) and filter (Filter, Where). A scan of the notes: a map holds tens.
+-- A scan of the notes: a map holds tens.
+--- The annotations whose sphere (`pos`, `radius`) comes within a radius of a point, measured in three
+--- dimensions, touching included. They come nearest centre first, and in drop order at one distance.
+---@param origin Vector The point.
+---@param radius number? How far round the point to look, `FIND_RADIUS` where it is nil.
+---@return nav_notes.Found found Every annotation held there, bound or not.
 function Set:FindAt (origin, radius)
 	radius = radius or FIND_RADIUS
 	local found, distances, order = {}, {}, {}
@@ -243,7 +285,9 @@ function Found:__call (_, previous)
 	return self.notes [self.place [previous] + 1]
 end
 
--- Where(keep) -> those keep(note) keeps, in order.
+--- The annotations a test keeps, in order.
+---@param keep function `keep (note)`, true for an annotation to keep.
+---@return nav_notes.Found found Those kept.
 function Found:Where (keep)
 	local kept = {}
 	for _, note in ipairs (self.notes) do
@@ -252,17 +296,22 @@ function Found:Where (keep)
 	return NewFound (self.set, kept)
 end
 
--- Filter(audience) -> those binding audience ({ class, ent, player, team }, or what the set's
--- audienceOf reads); none where the set is disabled, which binds no bot.
+--- The annotations that bind an audience, in order. A disabled set binds no bot, so none are kept.
+---@param audience table|Entity An audience, `{ class, ent, player, team }`, or what the set's `audienceOf`
+--- reads as one: a bot, on the map's annotator.
+---@return nav_notes.Found found Those that bind it.
 function Found:Filter (audience)
 	if not self.set.enabled then return NewFound (self.set, {}) end
 	local who = self.set.audienceOf (audience)
 	return self:Where (function (note) return Binds (note.filter, who) end)
 end
 
+--- How many annotations were found.
+---@return number count Their count.
 function Found:Count () return #self.notes end
 
--- List() -> the notes found, a fresh list.
+--- The annotations found, as a list.
+---@return table notes A new list.
 function Found:List ()
 	local list = {}
 	for i, note in ipairs (self.notes) do list [i] = note end
@@ -310,8 +359,14 @@ function Parted (told, start, startPos, goal, goalPos)
 	}
 end
 
+--- How many annotations the set holds.
+---@return number count Their count.
 function Set:Count () return #self.notes end
+--- A number that rises whenever the set changes.
+---@return number version The set's version.
 function Set:Version () return self.version end
+--- The annotations the set holds, in drop order.
+---@return table notes The set's own list, which the caller must not change.
 function Set:Notes () return self.notes end
 
 -- The told of the annotations in notes that bind (bind(filter) true), and the set's parts.
@@ -345,8 +400,11 @@ local function Tell (set, notes, bind)
 	return told
 end
 
--- What binds who ({ class, ent, player, team }), as one told. Bots alike share a told until an
--- annotation changes; a bot an entity filter names is told apart.
+--- What binds an audience, as one told: `{ version, closed, factors, must, parts, component }`. Bots
+--- alike share a told until an annotation changes, and a bot an entity filter names is told apart.
+---@param who table The audience, `{ class, ent, player, team }`.
+---@return table told The areas it may not enter (`closed`), each area's factor (`factors`), the
+--- `must_pass` annotations it goes through (`must`), and the props' parts.
 function Set:BriefBot (who)
 	if not self.enabled then return Tell (self, {}, nil) end
 	for _, note in ipairs (self.notes) do
