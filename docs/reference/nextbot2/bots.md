@@ -34,9 +34,9 @@ measured for. It is a reference figure for budgets, and nothing is refused past 
 
 ### Adding and removing
 
-`base_nextbot2` calls these as a bot spawns and as it is removed. Do not set keys yourself: the
-iterators see a change only through them. A bot whose spawn was refused (no binary module, a
-component refused) is never added.
+`base_nextbot2` calls these as a bot spawns and as it is removed. Do not set keys yourself: a
+key set by hand is not seen by the iterators until an entity is made or removed. A bot whose
+spawn was refused (no binary module, a component refused) is never added.
 
 <!-- reference: rest nextbot2.bots -->
 

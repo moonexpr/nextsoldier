@@ -15,12 +15,12 @@ A bot's vision component, made by the binary module, and the world it looks at. 
 looks, remembers, ranks and reports, and never calls into Lua: a bot's class sets it up and
 reads what changed from its events. [`base_nextbot2`](base-nextbot2.md#vision-and-enemies)
 wraps it in the entity's own methods, which is where most code should reach it. The methods of
-the handle `Vision` returns are the binary's, listed under
-[nextbot2.engine](engine.md).
+the handle `Vision` returns are the binary's, and no page lists them yet.
 
 The bodies a vision may look at are kept by this module as they come and go: every player,
-and every NPC, NextBot or body its mode marks `Combatant` while the engine counts it as
-someone's target. Nothing needs to register them.
+and every NPC, NextBot or body its mode marks `Combatant` whose `FL_NOTARGET` flag is unset.
+Each body is judged once, the tick after it is created, and a flag set or cleared later does not
+change it. Nothing needs to register them.
 
 A bot also hears gunfire, as TF2's bots do: one that hears a shot within earshot turns to look,
 and its vision does the rest.

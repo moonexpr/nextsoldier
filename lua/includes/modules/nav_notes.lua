@@ -137,7 +137,8 @@ end
 --- Drops an annotation. A spec that is not one is refused with an error naming what is wrong, blamed
 --- on the caller's line.
 ---@param spec table `{ kind, pos, radius, life?, factor?, filter?, name?, reason?, areas? }`: `kind` one
---- of `KINDS`; `radius` above 0; `life` in seconds; `factor` above 1, an `avoid_pass`'s or a
+--- of `KINDS`; `pos` required, its centre; `radius` above 0; `life` in seconds above 0, lasting
+--- until removed where it is nil; `factor` above 1, an `avoid_pass`'s or a
 --- `prefer_pass`'s alone; `filter` a table of `FILTER_KEYS`, binding every bot where it is nil;
 --- `areas` the nav area ids it covers, given in place of those found within its radius.
 ---@param now number The time, in seconds, its life is counted from.
