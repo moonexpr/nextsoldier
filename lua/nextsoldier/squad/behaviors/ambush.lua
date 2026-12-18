@@ -73,9 +73,9 @@ function Ambush (room)
 	return Orders.New (Lurk, { kind = "Ambush", point = room.center, entrance = entrance.pos, room = room, exits = room.exits })
 end
 
---- An ambush's legs action. A member runs to its place and crouches there. The member that sees an
+--- An ambush's legs action. A member runs to its place and stands there. The member that sees an
 --- enemy near the entrance, or is hurt, reports it, and the leader springs the ambush, calling "Now!".
---- Sprung, the members fight from where they lie, and falling back they evacuate.
+--- Sprung, the members fight from where they wait, and falling back they evacuate.
 ---@class nextsoldier.squad.behaviors.ambush.LegsAmbush
 ---@type nextsoldier.squad.behaviors.ambush.LegsAmbush
 LegsAmbush = Action.Extend ("LegsAmbush", "Legs")
