@@ -88,6 +88,17 @@ function BOT:Discharged (me) self.state.enlisted = nil end
 ---@return table? entry Nil while it is not enlisted.
 function BOT:Enlistment (me) return self.state.enlisted end
 
+--- Its body's measures, which its base gives the engine once a life before its first search or drive:
+--- enlisted, its soldier port's (its stair step, its crouch jump, the fall it survives, its hulls);
+--- else the base's.
+---@param me Player The bot player.
+---@return table measures As base_nextbot_player's `GetBodyMeasures` answers them.
+function BOT:GetBodyMeasures (me)
+	local entry = self:Enlistment (me)
+	if entry then return entry.soldier:GetBodyMeasures () end
+	return Player.Get (Player.ROOT_CLASS).GetBodyMeasures (self, me)
+end
+
 --- Makes its half of the soldier port over the player: the vision its class opted into, the
 --- host's marksmanship (`nextbot2.host`'s `Marksmanship`), its reaction its sight's.
 ---@param me Player The bot player.
