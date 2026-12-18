@@ -432,9 +432,9 @@ put in a precise move's place, it settled 12.8 to 17.3 units away.
 
 <!-- reference: entry BOT.CHASE_DRIFT -->
 
-### `BOT.DrivePan`
+### `BOT.VInputsPan`
 
-<!-- reference: entry BOT.DrivePan -->
+<!-- reference: entry BOT.VInputsPan -->
 
 ## Enemies, sight and relations
 

@@ -43,8 +43,8 @@ BOT.Base = Player.ROOT_CLASS
 -------------------------------------------------------------------------------
 -- Its walk
 
--- Its path follower (NewPath), its hull's clearance (PathClearance) and its VInputs' pan (DrivePan) are
--- the base's.
+-- Its path follower (NewPath), its hull's clearance (PathClearance) and its VInputs' pan (VInputsPan)
+-- are the base's.
 
 --- Stops dispatching its VInputs and lets go of the path it followed, so its keys are its class's again.
 ---@param me Player The bot player.
@@ -95,7 +95,7 @@ function BOT:FollowTo (me, goal)
 			now = Player.current.Now (),
 			interval = G.engine.TickInterval (),
 			speed = profile.RunSpeed,
-			pan = self.DrivePan,
+			pan = self.VInputsPan,
 			path = path
 		}
 	)
@@ -136,17 +136,19 @@ function BOT:GetPaths (me)
 	return nextbot2.behavior.action.PathsOf (me, follow.path)
 end
 
---- Each tick's command: a pending goal is asked for again first (`FollowTo`); none is composed while
---- it holds a walk or a pending goal, since its keys are its drive's; otherwise the base's. A walk is held from `WalkTo` until it is let go of (`StopFollowing`: a walk
---- with no path there, a death or a new life), so one the engine's follower has ended, reached or
---- stuck, still keeps the base's command from being composed.
+--- Each tick's command: a pending goal is asked for again first (`FollowTo`). While it holds a walk,
+--- none is composed: the engine makes its keys from the VInputs dispatched. Otherwise, a goal still
+--- pending included, the base's, so a bot waiting for a search's budget stands as its class makes it.
+--- A walk is held from `WalkTo` until it is let go of (`StopFollowing`: a walk with no path there, a
+--- death or a new life), so one the engine's follower has ended, reached or stuck, still keeps the
+--- base's command from being composed.
 ---@param me Player The bot player.
 ---@param cmd CUserCmd The engine's command for this tick.
 ---@return nil
 function BOT:StartCommand (me, cmd)
 	local state = self.state
 	if state.pending then self:FollowTo (me, state.pending) end
-	if state.follow or state.pending then return end
+	if state.follow then return end
 	return Player.Get (Player.ROOT_CLASS).StartCommand (self, me, cmd)
 end
 

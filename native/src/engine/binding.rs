@@ -3029,7 +3029,7 @@ pub unsafe extern "C-unwind" fn gmod13_open(l: L) -> c_int {
             // are still dispatched. While it is set, no bot player is made.
             if let Some(why) = crate::nb_player::follow_bind::refused() {
                 foundation::lua::push_str(l, &why);
-                (api.setfield)(l, -2, c"DispatchVInputsRefused".as_ptr());
+                (api.setfield)(l, -2, c"DispatchVInputsPathRefused".as_ptr());
             }
             let bound = crate::nb_player::input::BOUND_BUTTONS
                 .iter()
@@ -3264,10 +3264,12 @@ mod tests {
     }
 
     /// Every name a bound `gmod13_open` sets on `nextbot2.engine`, as the reference reader reads
-    /// them: `FUNCTIONS`, then each file it calls that sets a name on the table itself.
+    /// them: `FUNCTIONS`, then the fields it sets itself (`DispatchVInputsPathRefused`), then each
+    /// file it calls that sets a name on the table itself.
     fn read_engine_names() -> Result<Vec<String>, Box<dyn Error>> {
         let mut names = read_reference_functions(Some("FUNCTIONS"))?;
         for file in [
+            "native/src/engine/binding.rs",
             "native/src/engine/actor_bind.rs",
             "native/src/nb_player/override_bind.rs",
             "native/src/debug/timers_bind.rs",
@@ -3287,6 +3289,8 @@ mod tests {
         ("Drive", "DispatchVInputs"),
         ("StopDriving", "StopDispatchingVInputs"),
         ("DriveReport", "VInputsReport"),
+        ("DrivePathRefused", "DispatchVInputsPathRefused"),
+        ("DispatchVInputsRefused", "DispatchVInputsPathRefused"),
         ("Panics", "DrainPanicPool"),
         ("PathTimers", "FreePathClocks"),
         ("Live", "GetActionCount"),

@@ -109,7 +109,8 @@ local function RecordPlayer (kind, ply, botMethods, engineBotKeys)
 	if not Engine or Engine.refused then
 		Say (kind, "nextbot2.engine", "absent", tostring (Engine and Engine.refused))
 	else
-		for _, name in ipairs ({ "IsNextBotPlayer", "IsNextBot2", "Stack", "GroupStack", "VInputsReport", "PathOutcome" }) do
+		local asked = { "IsNextBotPlayer", "IsNextBot2", "Stack", "GroupStack", "VInputsReport", "PathOutcome" }
+		for _, name in ipairs (asked) do
 			Say (kind, "engine." .. name, Engine [name] and Ask (Engine [name], ply) or "no such function")
 		end
 	end

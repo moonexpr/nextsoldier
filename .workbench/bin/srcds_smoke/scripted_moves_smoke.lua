@@ -334,7 +334,7 @@ local function StartWalk (case, now)
 			now = now,
 			interval = engine.TickInterval (),
 			speed = inputController.LocomotionDefaults.RunSpeed,
-			pan = inputController.DrivePan,
+			pan = inputController.VInputsPan,
 			audit = true
 		}
 	)

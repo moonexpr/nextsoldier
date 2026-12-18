@@ -110,9 +110,9 @@ unload).
    `PlayerLocomotion`, in Rust, on a copy of the component's vtable
    (`engine.OverrideComponent`; ARCHITECTURE §1.1).
 3. ~~The engine's `PathFollower` driving a bot player~~: done.
-   `engine.Drive`'s `orders.path` runs the follower on the bot each tick and
-   `engine.PathOutcome` says how the path ended; nothing of the walk runs in
-   Lua. No `actor.locomotion` object was built: the `"locomotion"` actor kind
+   `engine.DispatchVInputs`' `commands.path` runs the follower on the bot
+   each tick and `engine.PathOutcome` says how the path ended; nothing of the
+   walk runs in Lua. No `actor.locomotion` object was built: the `"locomotion"` actor kind
    and the kept move took its place. The `"body"` actor answers `IBody` from
    Lua (`engine.Actor`); whether `look.rs` should answer it natively is not
    decided.

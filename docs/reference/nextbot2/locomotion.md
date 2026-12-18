@@ -74,12 +74,12 @@ Notes on those calls:
 - The engine's calls are on [`nextbot2.engine`](engine.md) and exist only where the binary is
   bound, on win64 and linux64 servers. On linux64, following a path has been checked live on two
   maps, `ctf_2fort` and `gm_construct`.
-- `engine.DispatchVInputsRefused` is set when the binary could not read GMod's own `Path:Update`
-  in the running server, or when that server's path cost reads a nav ladder's length at another
-  offset than a bot's climb reads it. It says why, and `engine.DispatchVInputs` then takes no
-  `path`; it refuses only the path, and commands with a `target` are still dispatched. No bot
-  player is made on such a server ([`nextbot2.player.Refused`](player.md#nextbot2playerrefused)), so a
-  bot's class need not check it.
+- `engine.DispatchVInputsPathRefused` is set when the binary could not read GMod's own
+  `Path:Update` in the running server, or when that server's path cost reads a nav ladder's length
+  at another offset than a bot's climb reads it. It says why, and `engine.DispatchVInputs` then
+  takes no `path`; it refuses only the path, and commands with a `target` are still dispatched. No
+  bot player is made on such a server ([`nextbot2.player.Refused`](player.md#nextbot2playerrefused)),
+  so a bot's class need not check it.
 - `engine.ComputePath` returns a second value where `fit` was given: how many points were
   moved to fit the body, or a string saying why the path was left as the engine laid it.
 - While a bot's VInputs are dispatched, its class must not write its own user command: `nextbot_walker`

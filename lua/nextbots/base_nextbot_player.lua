@@ -584,9 +584,9 @@ end
 --- else what `ComposeUserCmd` returns; adds the keys its console commands hold and any impulse
 --- asked; lets `OnUserCmd` replace it; writes it onto the engine's command; and selects the weapon
 --- it names. While its kept move's VInputs are dispatched, the keys are the engine's and nothing is
---- written. Where a dispatch ended with the bot held on a ladder, jump is pressed over what `OnUserCmd` returns until the
---- ladder lets it go (`engine.LettingGoOfLadder`): GMod's ladders hold a player for as long as its
---- ladder is set, and only the jump key clears it.
+--- written. Where a dispatch ended with the bot held on a ladder, jump is pressed over what
+--- `OnUserCmd` returns until the ladder lets it go (`engine.LettingGoOfLadder`): GMod's ladders hold
+--- a player for as long as its ladder is set, and only the jump key clears it.
 ---@param me Player The bot player.
 ---@param cmd CUserCmd The engine's command for this tick.
 ---@return nil
@@ -628,7 +628,7 @@ BOT.CHASE_REPLAN, BOT.CHASE_DRIFT = CHASE_REPLAN, CHASE_DRIFT
 --- the rate its eyes turn at, in hertz, their damping (1: critically) and the share of the way's
 --- own turn they pursue. Its moves aim at nothing.
 ---@type table
-BOT.DrivePan = { frequency = 2, damping = 1, pursuit = 1 }
+BOT.VInputsPan = { frequency = 2, damping = 1, pursuit = 1 }
 
 -- How the follower let a path go (engine.PathOutcome), and what each settles: arrived, failed (its
 -- follower fails a path only where its body cannot go on along it) or stuck (the dispatch gave the
@@ -760,7 +760,7 @@ function BOT:UpdateMove (me)
 			now = now,
 			interval = engine.TickInterval (),
 			speed = state.loco.pace or self:GetDesiredSpeed (me),
-			pan = self.DrivePan,
+			pan = self.VInputsPan,
 			path = moving.path
 		}
 	)

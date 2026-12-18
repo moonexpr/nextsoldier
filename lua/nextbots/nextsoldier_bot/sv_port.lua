@@ -143,7 +143,8 @@ function Part.Extend (Port)
 
 	-- What its locomotion and body answer the engine of its legs and hull (its input controller's
 	-- GetBodyMeasures, which its base gives the engine and its route's fit): its hulls, a stair step,
-	-- its crouch jump, the fall it survives. One table a soldier.
+	-- its crouch jump, the fall it survives. One table a life: its input controller's Reset lets it
+	-- go.
 	function Port:GetBodyMeasures ()
 		if self.bodyMeasures then return self.bodyMeasures end
 		local ply = self.ent

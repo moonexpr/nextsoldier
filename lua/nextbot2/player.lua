@@ -357,21 +357,24 @@ NO_SLOT = "the game made no player (no slot free)"
 
 --- Why no bot player can be made on this server. A bot player's tree, keys and walks are the
 --- engine's, so none can be made where the binary is not installed or did not bind (the reason is
---- `nextbot2.engine`'s `refused`), where the engine lacks `Insert` or `DispatchVInputs`, searches for no path
---- (its `ComputePathRefused`), follows none (its `DispatchVInputsRefused`) or measures no hull against the
---- mesh (its `HullClearanceRefused`). A full server is not among them: only `Create` finds that out.
+--- `nextbot2.engine`'s `refused`), where the engine lacks `Insert` or `DispatchVInputs`, searches
+--- for no path (its `ComputePathRefused`), follows none (its `DispatchVInputsPathRefused`) or
+--- measures no hull against the mesh (its `HullClearanceRefused`). A full server is not among them:
+--- only `Create` finds that out.
 --- Refused with an error where no services are installed.
 ---@return string|nil why The reason, or nil where a bot player can be made.
 function Refused ()
 	local services = current or error ("no NextBotPlayer services installed (nextbot2.player.Install)", 2)
 	local engine = services.Engine
 	if engine.refused then return "nextbot2.engine is not bound: " .. tostring (engine.refused) end
-	if not (engine.Insert and engine.DispatchVInputs) then return "nextbot2.engine dispatches no bot player's VInputs" end
+	if not (engine.Insert and engine.DispatchVInputs) then
+		return "nextbot2.engine dispatches no bot player's VInputs"
+	end
 	if not engine.ComputePath then
 		return "nextbot2.engine searches for no path: " .. tostring (engine.ComputePathRefused)
 	end
-	if engine.DispatchVInputsRefused then
-		return "nextbot2.engine follows no path: " .. tostring (engine.DispatchVInputsRefused)
+	if engine.DispatchVInputsPathRefused then
+		return "nextbot2.engine follows no path: " .. tostring (engine.DispatchVInputsPathRefused)
 	end
 	if engine.HullClearanceRefused then
 		return "nextbot2.engine measures no hull's clearance: " .. tostring (engine.HullClearanceRefused)
