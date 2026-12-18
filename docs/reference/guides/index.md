@@ -10,6 +10,6 @@ read is what runs.
 
 | Page | Example addon | What it builds |
 |---|---|---|
-| [Creating a bot player: a simple TTT bot](ttt-bot.md) | `examples/nextbot2_ttt_bot` | A bot player for a TTT-style gamemode. |
+| [Creating a bot player: a simple TTT bot](ttt-bot.md) | `examples/nextbot2_troublebot` | A bot player for a TTT-style gamemode. |
 | [Creating an NPC: a haunted doll](haunted-doll.md) | `examples/nextbot2_haunted_doll` | An NPC on `base_nextbot2`, with latency handled. |
 | [Shaping routes: the cost calculator and nav annotations](route-costs.md) | `examples/nextbot2_route_courier` | Changes to where actors walk: by class, or on the map for a while. |

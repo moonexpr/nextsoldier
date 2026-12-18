@@ -1,4 +1,4 @@
--- nextbot_ttt_player: a bot player that plays Trouble in Terrorist Town at a simple level. An
+-- player_troublebot: a bot player that plays Trouble in Terrorist Town at a simple level. An
 -- example of a bot player class on NextBot2 (nextbot2.player), which needs its binary module:
 -- it wanders the map, picks up a gun, fights whoever it saw kill or who attacks it, and as a
 -- traitor attacks a player nobody else would see die.

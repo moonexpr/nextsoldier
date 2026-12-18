@@ -1,4 +1,4 @@
--- nextbot_ttt_player's eyes: what it sees, whom it suspects, and the enemy it chooses. Included
+-- player_troublebot's eyes: what it sees, whom it suspects, and the enemy it chooses. Included
 -- by the class's init.lua, so BOT is the class here too.
 
 -- Half its field of view, as a cosine: what lies within 60 degrees of where it looks.

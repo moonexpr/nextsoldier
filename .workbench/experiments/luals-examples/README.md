@@ -54,7 +54,7 @@ under three configurations at `--checklevel=Information` and writes `results/sum
    declared a `---@class`, both are caught (9 of 9).
 3. **A classed meta also refuses every module that is not contracted yet.** Under `quiet-classed`,
    `nextbot2.locomotion` (`world.md`'s fifth block), `nextbot2.engine` (`engine.md`'s first) and
-   `nextbot2.player` (six lines of `examples/nextbot2_ttt_bot`) are unknown fields. Each such
+   `nextbot2.player` (six lines of `examples/nextbot2_troublebot`) are unknown fields. Each such
    finding is true of the meta and false of the code, and the count falls only as the batches of
    phase 4 contract their sections.
 4. **GMod's globals drown everything else.** 237 of the 252 findings in `bare` are
