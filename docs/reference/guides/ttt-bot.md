@@ -1,30 +1,29 @@
 # Creating a bot player: a simple TTT bot
 
-This guide builds `nextbot_ttt_player`: a bot **player** that plays Trouble in Terrorist
-Town at a simple level. It is a complete addon in the repository, at
-`examples/nextbot2_ttt_bot/`, which you can copy into `garrysmod/addons/`. Every listing on
-this page is quoted from those files.
+This guide builds `nextbot_ttt_player`, a bot **player** that plays *Trouble in Terrorist
+Town* at a simple level. The addon is complete, at `examples/nextbot2_ttt_bot/` in the
+repository: copy it into `garrysmod/addons/`. Every listing on this page is quoted from those
+files.
 
-The point is to teach the bot player API, not to play TTT well: a class, its state, the
-keys it presses, walking by the engine's path follower, and actions.
+It teaches the bot player API: a class, its state, the keys it presses, walking by the
+engine's path follower, and actions.
 
 !!! note "Bot players need the binary module"
-    A bot player needs NextBot2's binary module (`gmsv_nextbot2`) on the server: its paths
-    are searched for and followed by the engine, and its actions are run by it. Without the
+    The engine searches for and follows a bot player's paths and runs its actions, so a bot
+    player needs NextBot2's binary module (`gmsv_nextbot2`) on the server. Without the
     module no bot player is made, and this addon's console command says why.
 
 ## What it does
 
-- **Wanders** the map from one random spot of the nav mesh to another.
-- **Picks up a gun** it finds lying about, when it has none.
-- As an **innocent** or a **detective**, fights a player it saw kill someone, or who
-  attacked it.
-- As a **traitor**, does the same, and also attacks a player it can see whom nobody else
-  would see die.
-- **Reacts to being hurt** by looking about at once and fighting whoever did it.
+- Wanders the map from one random spot of the nav mesh to another.
+- Picks up a gun it finds lying about, when it has none.
+- As an innocent or a detective, fights a player it saw kill someone, or who attacked it.
+- As a traitor, does the same, and also attacks a player it can see whom nobody else would
+  see die.
+- When hurt, looks about at once and fights whoever did it.
 
-What it leaves out is most of TTT: it identifies no bodies, buys nothing, trusts nobody's
-word, and takes any killer for a suspect, guilty or not.
+It leaves out most of TTT: it identifies no bodies, buys nothing, trusts nobody's word, and
+takes any killer for a suspect, guilty or not.
 
 ## The files
 
@@ -39,8 +38,8 @@ examples/nextbot2_ttt_bot/
 A bot player's class is a file in a `nextbots/` folder, or, as here, a folder whose `init.lua`
 includes the rest. NextBot2 loads every class on the server once the gamemode is up, with the
 global `BOT` set to the class's table, and registers it under the name of its file or folder with
-[`nextbot2.player.Register`](../nextbot2/player.md#nextbot2playerregister-name-class). You
-do not call `Register` yourself.
+[`nextbot2.player.Register`](../nextbot2/player.md#nextbot2playerregister-name-class), so you
+never call `Register` yourself.
 
 ## Step 1: the class
 
@@ -71,17 +70,15 @@ include ("vision.lua")
 local function Base () return Player.Get (Player.ROOT_CLASS) end
 ```
 
-Three things to notice:
+- `BOT.Base` names the class this one derives from. Every class sets it; the root of them all
+  is `base_nextbot_player` (`Player.ROOT_CLASS`).
+- The profile, `BOT.LocomotionDefaults`, lists only what this class changes. The rest reads
+  through to [`base_nextbot_player`](../nextbot2/base-nextbot-player.md#the-profile)'s.
+- Every method is `(self, me, ...)`: `self` is the bot player's *input controller*, an
+  instance of this class, and `me` is the player. Nothing is stored on the player.
 
-- **`BOT.Base`** names the class this one derives from. Every class sets it; the root of
-  them all is `base_nextbot_player` (`Player.ROOT_CLASS`).
-- **The profile** (`BOT.LocomotionDefaults`) lists only what this class changes. The rest
-  read through to [`base_nextbot_player`](../nextbot2/base-nextbot-player.md#the-profile)'s.
-- **Every method is `(self, me, ...)`**: `self` is the bot player's *input controller*, an
-  instance of this class; `me` is the player. Nothing is stored on the player.
-
-`Initialize` runs once for each bot player. It calls the base's through, then makes the state this
-class keeps beside the base's:
+`Initialize` runs once for each bot player. It calls the base's `Initialize`, then makes the
+state this class keeps beside the base's:
 
 <!-- reference: quote examples/nextbot2_ttt_bot/lua/nextbots/nextbot_ttt_player/init.lua -->
 
@@ -107,14 +104,14 @@ function BOT:GetInitialAction (me)
 end
 ```
 
-`GetInitialAction` names the first action the bot player runs. Actions are below.
+`GetInitialAction` names the first action the bot player runs. Step 7 covers the actions.
 
 ## Step 2: making one
 
-The addon adds a console command.
-[`nextbot2.player.Create`](../nextbot2/player.md#nextbot2playercreate-name-botname) makes a
-bot player of a class and returns it, or returns `nil` and why: the binary module is missing
-or did not bind, or the server is full. The command tells its caller which:
+The addon adds a console command that makes a bot player with
+[`nextbot2.player.Create`](../nextbot2/player.md#nextbot2playercreate-name-botname). `Create`
+returns the bot player of a class, or `nil` and the reason: the binary module is missing or
+did not bind, or the server is full. The command tells its caller which:
 
 <!-- reference: quote examples/nextbot2_ttt_bot/lua/autorun/server/ttt_bot.lua -->
 
@@ -131,8 +128,8 @@ concommand.Add ("ttt_bot_add", function (ply, _, args)
 end, nil, "Adds a TTT example bot: ttt_bot_add [name]")
 ```
 
-The bot player is a regular player from then on. TTT gives it a role, spawns it and scores it as it
-does anyone.
+From then on the bot player is a regular player: TTT gives it a role, spawns it and scores it
+like anyone else.
 
 ## Step 3: seeing, and choosing an enemy
 
@@ -166,10 +163,10 @@ function BOT:Suspect (me, ply) self.state.ttt.suspects [ply] = true end
     NextBot2 has a native vision for bot players ([nextbot2.vision](../nextbot2/vision.md#nextbot2vision))
     that remembers and ranks what it sees. A class is given one when it sets
     [`BOT.Vision`](../nextbot2/base-nextbot-player.md#enemies-sight-and-relations), and keeps it on
-    its input controller. This class sets none, so it pays nothing for a vision: a plain test is
-    enough for a bot player this simple.
+    its input controller. This class sets none, so it pays nothing for a vision, and a plain test
+    is enough for a bot player this simple.
 
-`GetEnemy` is the choice. A suspect comes first, whatever the bot player's role. Only a traitor looks
+`GetEnemy` makes the choice. A suspect comes first, whatever the bot player's role. Only a traitor looks
 further, for someone nobody else would see die:
 
 <!-- reference: quote examples/nextbot2_ttt_bot/lua/nextbots/nextbot_ttt_player/vision.lua -->
@@ -310,7 +307,7 @@ function BOT:StopWalking (me)
 end
 ```
 
-Step by step:
+In `WalkTo`:
 
 1. [`BOT:ComputePath`](../nextbot2/base-nextbot-player.md#paths) searches for the path with
    the engine's search. It shares one per-tick budget with every other bot player, so it can
@@ -321,12 +318,12 @@ Step by step:
 
 The class never tells the engine its body's measures (its hull, how high it steps and jumps,
 how far it will drop). Its base reads them from
-[`BOT:GetBodyMeasures`](../nextbot2/base-nextbot-player.md#paths) and gives them once a life,
-before the life's first search or dispatch, and `ComputePath` lays the path where that body fits.
-A class whose body differs overrides `GetBodyMeasures`.
+[`BOT:GetBodyMeasures`](../nextbot2/base-nextbot-player.md#paths) and gives them to the engine
+once a life, before the life's first search or dispatch. `ComputePath` then lays the path where
+that body fits. A class whose body differs overrides `GetBodyMeasures`.
 
-While its VInputs are dispatched, the class must not write a user command of its own, so `StartCommand`
-steps aside:
+While its VInputs are dispatched, the class must not write a user command of its own, so
+`StartCommand` steps aside:
 
 <!-- reference: quote examples/nextbot2_ttt_bot/lua/nextbots/nextbot_ttt_player/init.lua -->
 
@@ -402,8 +399,9 @@ end
 trigger is pulled every other tick because a gun that is not automatic fires on the pull,
 not while held.
 
-Console commands are the other way to give input. A bot player runs them as a client would, and
-`use <class>` switches weapon. `Gun` is the one it carries, and `NearestGun` one it could fetch:
+Console commands are the other way to give input: a bot player runs them as a client would,
+and `use <class>` switches weapon. `Gun` is the gun it carries, and `NearestGun` one it could
+fetch:
 
 <!-- reference: quote examples/nextbot2_ttt_bot/lua/nextbots/nextbot_ttt_player/init.lua -->
 
@@ -446,8 +444,8 @@ The bot player's behaviour is three [actions](../nextbot2/action.md). In an acti
 the player, and the input controller is one call away:
 `Player.InputController (me)`.
 
-**Wander** is what it does by default. Twice a second it looks about; when there is someone
-to fight or a gun to fetch it *suspends for* another action, which puts that action on top
+**Wander** is what the bot player does by default. Twice a second it looks about. When there
+is someone to fight or a gun to fetch, it *suspends for* another action, which goes on top
 and resumes Wander when it is done. With neither, it walks to a random spot of the nav mesh:
 
 <!-- reference: quote examples/nextbot2_ttt_bot/lua/nextbots/nextbot_ttt_player/init.lua -->
@@ -512,8 +510,8 @@ end
 - `OnSuspend` and `OnResume` are called as another action covers this one and uncovers it.
   Wander lets go of its walk when covered, since a fight needs the keys.
 - `Wander:OnInjured` is an **event** hook. The engine tells a bot player's running actions when
-  the bot player is hurt; an event's hook returns a *Try* result. Here it only brings the next
-  look forward. The damage itself (who did it) arrived separately, at `BOT:OnInjured`.
+  the bot player is hurt, and an event's hook returns a *Try* result. Here it only brings the
+  next look forward. The damage itself (who did it) arrives separately, at `BOT:OnInjured`.
 
 **FetchGun** and **Fight** each run until they are `Done`, with a reason:
 

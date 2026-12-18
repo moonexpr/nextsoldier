@@ -1,9 +1,8 @@
 # Creating an NPC: a haunted doll
 
-This guide builds `npc_haunted_doll`: a doll that comes for a player only while nobody is
-looking at it. It is a complete addon in the repository, at
-`examples/nextbot2_haunted_doll/`, which you can copy into `garrysmod/addons/`. Every
-listing on this page is quoted from those files.
+This guide builds `npc_haunted_doll`, a doll that comes for a player only while nobody is
+looking at it. The addon is complete, at `examples/nextbot2_haunted_doll/` in the repository:
+copy it into `garrysmod/addons/`. Every listing on this page is quoted from those files.
 
 It needs the NextBot2 binary module (`gmsv_nextbot2`), as every `base_nextbot2` entity does,
 and a map with a nav mesh.
@@ -27,8 +26,8 @@ if you want otherwise:
 
 - **"Noticed"** means a player looked at the doll (below) within `NOTICE_WINDOW` seconds of
   it arriving at a hiding place. Noticed, it keeps relocating; unnoticed, it comes.
-- **After attacking** the doll retreats and starts over.
-- **Its enemy** is the nearest living player; *anyone* looking at it counts as watching.
+- After attacking, the doll retreats and starts over.
+- Its enemy is the nearest living player, and *anyone* looking at it counts as watching.
 
 ## The files
 
@@ -43,7 +42,7 @@ examples/nextbot2_haunted_doll/
 
 The doll is one entity folder. What both realms need is in `shared.lua`. What the doll does,
 and what follows what, lives in its actions (`behavior.lua`), which the engine runs. `init.lua`
-is what those actions can ask of the doll.
+holds what those actions can ask of the doll.
 
 ## Step 1: the entity
 
@@ -85,8 +84,6 @@ ENT.NextBotFeatures = { vision = false }
 -- The net message a client says "I see it" or "I no longer see it" in: the doll, and a boolean.
 ENT.SeenMessage = "haunted_doll.seen"
 ```
-
-Two lines deserve a word:
 
 - `ENT.NextBotFeatures = { vision = false }` [turns a component off](../nextbot2/components.md). The doll
   never looks for enemies itself: the question is who looks at *it*. Turning its vision off
@@ -153,10 +150,9 @@ A player is **looking at** the doll when both of these hold:
 2. A **line trace** from the player's eye to the doll's centre hits nothing
    (`MASK_VISIBLE`, ignoring the player and the doll).
 
-The cone is deliberately generous. A screen is a rectangle, and its corners are farther
-from the centre of the view than its sides, so the cone's half angle is taken out to the
-corners, and `VIEW_MARGIN` degrees are added so that the doll stops just *before* it
-comes on screen:
+The cone is deliberately generous. A screen's corners are farther from the centre of the
+view than its sides, so the cone's half angle reaches out to the corners. `VIEW_MARGIN`
+degrees are added so that the doll stops just *before* it comes on screen:
 
 <!-- reference: quote examples/nextbot2_haunted_doll/lua/entities/npc_haunted_doll/shared.lua -->
 
@@ -231,7 +227,8 @@ function ENT:HidingPlace (enemy)
 end
 ```
 
-Stopping dead ends the move it keeps, removes its momentum and holds its path:
+`Halt` stops the doll dead: it ends the move the doll keeps, removes its momentum and holds
+its path:
 
 <!-- reference: quote examples/nextbot2_haunted_doll/lua/entities/npc_haunted_doll/init.lua -->
 
@@ -244,7 +241,7 @@ end
 ```
 
 `Hide` teleports the doll to a hiding place, stops it, and starts its record of where it was
-afresh. The record is `RecordPlace`, under [latency](#3-the-server-works-out-the-rest), and
+afresh. `RecordPlace` keeps the record and is under [latency](#3-the-server-works-out-the-rest);
 [teleports](#5-teleports) says why it starts over:
 
 <!-- reference: quote examples/nextbot2_haunted_doll/lua/entities/npc_haunted_doll/init.lua -->
@@ -298,14 +295,14 @@ Stalking ── SuspendFor ──> Approaching ── ChangeTo ──> Attacking
 - **`ChangeTo`** ends this action and puts another in its place.
 - **`Done`** ends this action, and the one under it resumes: its `OnResume` runs.
 
-Each action returns its own transition, from the line that finds the reason for it, with
-words the debug layer will show.
+Each action returns its own transition, from the line that finds the reason for it, and gives
+the reason in words that the debug layer shows.
 
 !!! tip "Do not run a state machine of your own"
-    It is tempting to keep the doll's phase in a variable, with a table of what follows what
-    and one function that enters the next. The engine already has the actions, their order
-    and the change from one to another; a second copy has to be kept agreeing with it, and
-    it can only ever be flat. It knows nothing of being suspended, resumed or interrupted.
+    You could keep the doll's phase in a variable, with a table of what follows what and one
+    function that enters the next. The engine already has the actions, their order and the
+    change from one to another. A second copy has to be kept in agreement with it, can only
+    be flat, and knows nothing of being suspended, resumed or interrupted.
 
 The entity names its first action. The base puts it under the NPC's root action and the
 engine starts it:
@@ -338,9 +335,9 @@ function ENT:GetEnemy ()
 end
 ```
 
-Whether anyone is looking at it is `IsWatched`. A player the server's own test finds looking is
-enough. `watchers` holds the players whose clients say they see it, and each counts only while
-the server's test, widened by `CLAIM_MARGIN`, still supports it
+`IsWatched` answers whether anyone is looking at it. One player whom the server's own test
+finds looking is enough. `watchers` holds the players whose clients say they see it, and each
+counts only while the server's test, widened by `CLAIM_MARGIN`, still supports the claim
 ([how a claim gets there](#4-a-claim-is-checked-and-the-server-keeps-its-own-test)):
 
 <!-- reference: quote examples/nextbot2_haunted_doll/lua/entities/npc_haunted_doll/init.lua -->
@@ -459,7 +456,7 @@ profile's (`WalkSpeed` and `RunSpeed` are both `APPROACH_SPEED`).
 Stalking is the longest. It starts unsettled; `Settle` teleports to a hiding place and
 starts a sound; then each update is one of three cases: watched, just looked away from, or
 still unnoticed. Unnoticed for long enough, it suspends itself for an approach. When the
-doll comes back, whatever happened up there, `OnResume` has it look for a new hiding place:
+doll comes back, however the approach ended, `OnResume` has it look for a new hiding place:
 
 <!-- reference: quote examples/nextbot2_haunted_doll/lua/entities/npc_haunted_doll/behavior.lua -->
 
@@ -577,8 +574,8 @@ end
 
 ## Never seen moving: latency
 
-The rule the doll lives by is that **no player ever sees it move**. On a network that is
-harder than it sounds, for two reasons:
+The doll's rule is that **no player ever sees it move**. A network makes that hard for two
+reasons:
 
 - The server learns that a player turned their head one latency *late*. In that time the
   doll, at 420 units a second, has kept running: 42 units at 100 ms.
@@ -731,7 +728,7 @@ end
 
 There is no position and no time in it. Anything the client could say about *where* or
 *when* is something the server can work out from its own records, and a number the server
-works out cannot be a lie.
+works out is not one a client can falsify.
 
 ### 3. The server works out the rest
 
@@ -801,9 +798,10 @@ the server had moved it in the meantime.
 A client's "I see it" is a claim. Before acting on it the server asks whether its own view
 test could support it: whether the doll, anywhere along its track over the time the claim
 covers, was inside that player's view cone widened by `CLAIM_MARGIN` degrees, with a clear
-line from the player's eyes to it. If it was not, the claim is ignored and counted. A player facing the
-doll through a wall supports no claim. Reports are also limited, to `REPORTS_A_SECOND` from
-each player: more than an honest client sends, because a network can deliver several at once.
+line from the player's eyes to it. If it was not, the claim is ignored and counted. A player
+facing the doll through a wall supports no claim. Reports are also limited to
+`REPORTS_A_SECOND` from each player, set above what an honest client sends because a network
+can deliver several at once.
 
 <!-- reference: quote examples/nextbot2_haunted_doll/lua/entities/npc_haunted_doll/init.lua -->
 
@@ -871,11 +869,10 @@ What a dishonest client can and cannot do:
 ### 5. Teleports
 
 A teleport is the one change of place that is not movement along a path. The doll teleports
-only when nobody watches it (by the server's test and the
-standing claims together), or once it has been watched for its whole cooldown. That second
-case is the single allowed visible change: **it vanishes in plain view**, and the server
-tells the clients so (`VanishedKey`). Nothing in this
-example tries to time the vanishing for a moment the watcher's view is broken.
+only when nobody watches it (by the server's test and the standing claims together), or once
+it has been watched for its whole cooldown. That second case is the single allowed visible
+change: **it vanishes in plain view**, and the server tells the clients so (`VanishedKey`).
+Nothing in this example tries to time the vanishing for a moment the watcher's view is broken.
 
 When the doll teleports, the server starts a fresh history, so that no "where was it"
 lookup ever lands between the old place and the new.
@@ -890,9 +887,9 @@ lookup ever lands between the old place and the new.
 | `CLAIM_MARGIN` (15 degrees) | How far past the server's cone a client's claim is still believed | How far a head can turn in the latency you cover. It also bounds what a lying client can do |
 | `VIEW_MARGIN` (8 degrees) | How early, before the screen's edge, the doll stops | Larger is safer and makes the doll more timid |
 
-The quantity to keep in mind is **latency × burst speed**: at 420 units a second, 100 ms of
-latency plus 150 ms of drawing delay is 105 units of movement the server made that the
-watcher must never see. That is twice the critical step, which is why the rewind exists:
+At 420 units a second, 100 ms of latency plus 150 ms of drawing delay (**latency × burst
+speed**) is 105 units of movement the server made that the watcher must never see. That is
+twice the critical step, which is why the rewind exists:
 without it a doll could cross from 100 to 50 units inside the delay.
 
 ### What this does not cover
