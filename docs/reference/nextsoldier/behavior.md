@@ -76,15 +76,16 @@ in to an assault point (`BreachOf`) and holds it until the room is clear (`Breac
 a decoy (`DecoyOf`, `Decoy`, `Engage`), and the rest hop from door to door to their stacks
 (`HopsOf`).
 
-A squad's battery is its effectiveness, and it is held on the order. Each casualty draws on it,
-and the leader of a mission order
-([nextsoldier.squad](squad.md)) reads it each update (`Recharge`); the legs' own orders
-(`Muster`, `FallBack`) do not read it. Spent, the squad's mode becomes `CLOSE` until the battery
-recovers, and `Mustering` says so, for the gamemode hosting the squad to give it a `Muster` to
-recharge at. A mission's own actions (an assault, an ambush, an occupation) ignore the squad's
-mode, so a spent squad on a mission keeps going until the gamemode gives it that `Muster`. No
-gamemode does so yet: batteries on missions are documented and left unbuilt, by decision, and
-batteries are off by default ([batteries](../nextbot2/behavior.md#nextbot2behaviorbattery)).
+A squad's battery is its effectiveness, and it is held on the order. Each casualty draws on it.
+Only the squad's own missions read it: the leader of an ambush, an occupation or a fortification
+([nextsoldier.squad](squad.md)) reads it each update (`Recharge`). The orders the legs run
+themselves (`Muster`, `FallBack`, `Assault`) never read it. Spent, the squad's mode becomes
+`CLOSE` until the battery recovers, and `Mustering` says so, for the gamemode hosting the squad to
+give it a `Muster` to recharge at. A mission's actions read only one mode, `PANIC`, on which they
+fall back; they never read `CLOSE`, so a spent squad on a mission keeps going until the gamemode
+gives it that `Muster`. No gamemode does so yet: batteries on missions are documented and left
+unbuilt, by decision, and batteries are off by default
+([batteries](../nextbot2/behavior.md#nextbot2behaviorbattery)).
 
 <!-- reference: rest nextsoldier.behavior.group_identity.Order -->
 
