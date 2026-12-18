@@ -89,9 +89,9 @@ page shows only the overview and the example.
 
 The flyer is the scanner's whole locomotion: a physics box pushed toward the velocity it wants, at
 least 72 units over the ground beneath its goal. Its routes are the map's air nodes, read once a
-map from `maps/graphs/<map>.ain`, by the links its tiny hull flies. Where the map has none, or
-where it can fly straight at its goal, it does. A binary that cannot set up its flight has its
-spawn refused, saying why.
+map from `maps/graphs/<map>.ain`, by the links its tiny hull flies. It flies straight at its goal
+where the map has no air nodes, and where nothing stands between it and the goal. A binary that
+cannot set up its flight has its spawn refused, saying why.
 
 ### `ENT.Vision`
 

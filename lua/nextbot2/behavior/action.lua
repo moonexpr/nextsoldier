@@ -374,7 +374,9 @@ function EngineRoot:Event (_, name, ...) self.engine.Event (self.ent, name, ...)
 ---@param _ any Unused: the chart's actor.
 ---@param name string The query.
 ---@param ... any What the query's hooks are told after `me`.
----@return number? answer The first answer, or nil where no action answers.
+---@return any answer The first answer, from the innermost action out: whatever its hook returns, a
+--- number such as `ANSWER_YES` for a yes-or-no query and an entity for `ThreatToKeep`. It is nil
+--- where no action answers, as a hook returning nil or `ANSWER_UNDEFINED` gives no answer.
 function EngineRoot:Query (_, name, ...) return self.engine.Query (self.ent, name, ...) end
 --- Ends every action the engine runs for the bot.
 ---@return nil

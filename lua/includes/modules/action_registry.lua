@@ -301,9 +301,10 @@ end
 ---@param name string The class's name.
 ---@return boolean registered True where one is, and false for one still waiting for its base.
 function Exists (name) return Registered [name] == true end
---- The name of the class a class derives from.
+--- The name of the class a class derives from, as `Register` was given it. A class still waiting
+--- for its base, which `Exists` calls not registered, has its base's name already.
 ---@param name string The class's name.
----@return string? base The base's name, or nil for the root or a name not registered.
+---@return string? base The base's name, or nil for the root or a name `Register` was never given.
 function BaseOf (name) return Base [name] end
 
 --- Every registered class.

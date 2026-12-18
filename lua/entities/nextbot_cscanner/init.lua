@@ -312,7 +312,9 @@ end
 
 --- Its behaviour's answer to a query, from the innermost action out, through `nextbot2.engine.Query`.
 ---@param query string The query.
----@return number? answer The first answer, or nil where no action answers.
+---@return any answer The first answer, whatever its hook returns: `ANSWER_YES` or `ANSWER_NO` for the
+--- scanner's own `Should...` queries. It is nil where no action answers, as a hook returning nil or
+--- `ANSWER_UNDEFINED` gives no answer.
 function ENT:Ask (query) return nextbot2.engine.Query (self, query) end
 
 -------------------------------------------------------------------------------
