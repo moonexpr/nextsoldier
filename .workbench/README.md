@@ -2,7 +2,7 @@
 
 <!-- Written by `dt devtools/index`: edit the tools' first lines, not this file. -->
 
-## Tools (19)
+## Tools (20)
 
 | Tool | What |
 |---|---|
@@ -25,6 +25,7 @@
 | `bin/srcds_smoke/precise_stand_smoke.lua` | How near the engine's follower stands a bot player to its goal (base_nextbot_player's kept move: |
 | `bin/srcds_smoke/query_smoke.lua` | ShouldAttack and ShouldPickUp asked of a Lua action by the engine, through their slots in |
 | `bin/srcds_smoke/scripted_moves_smoke.lua` | What the engine's PathFollower does with a bot player (nextbot_walker, made by the binary's |
+| `bin/srcds_smoke/slots_smoke.lua` | nb2_debug's custom slots on a live server (B14): NextSoldier has claimed the first vacant addon |
 
 ## Experiments (9)
 

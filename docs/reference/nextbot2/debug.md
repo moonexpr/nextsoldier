@@ -15,6 +15,17 @@ A gamemode whose bots the engine knows only as players offers them to the layer 
 the hook `NextBot2DebugBots (found)`, setting `found [ent]` to a subject (see
 `nextbot2.debug.subjects`).
 
+NextBot2 names no layer of a library above it. Four custom slots stand in their place, layers
+like the others: `GAME1` is the gamemode's, and `ADDON1` to `ADDON3` are the addons'. A slot draws
+nothing until a library claims it with `Claim (slot, holder, label, draw)`, on each realm: on the
+server its drawer is called each tick of the layer with the players who show the slot, so it can
+send them what to draw, and on a client it is called each frame the slot is shown, in the world
+pass. A library asks `FirstVacant (kind, holder)` or `IsVacant (slot)` before it claims one. A slot
+held by another holder is refused, naming that holder; the same holder claiming again replaces
+its own claim, so a live reload is safe. NextSoldier claims the first vacant addon slot for its
+squads ([`nextsoldier.squad.overlay`](../nextsoldier/squad.md#nextsoldiersquadoverlay)), and
+Wetsands claims `GAME1` for the AI war's overlay.
+
 !!! warning "Stub"
     This page lists every exported name with its signature and a one-line description from
     the source. Parameters, returns and examples are not written yet. Where a constant has
@@ -36,7 +47,12 @@ the hook `NextBot2DebugBots (found)`, setting `found [ent]` to a subject (see
 | `VISION` | The layer showing its field of view, what is in sight, and its enemy |
 | `NAV` | The layer showing nav areas near the bot |
 | `NOTES` | The layer showing the live nav annotations near the selected bot, and what they brief it |
-| `AIWAR` | A layer for a hosting gamemode's own soldier overlay |
+| `GAME1` | The gamemode's custom slot |
+| `ADDON1` | An addon's custom slot, the first |
+| `ADDON2` | An addon's custom slot, the second |
+| `ADDON3` | An addon's custom slot, the third |
+| `SLOTS` | The custom slots, in order |
+| `SLOT_KINDS` | Each custom slot's kind: `"game"` for the gamemode's, `"addon"` for an addon's |
 | `MARKS` | The layer marking each time the system stepped in on the bot's movement |
 | `LAYERS` | The layers, in order |
 | `ALL_TOKEN` | A token meaning every layer |
@@ -59,6 +75,19 @@ the hook `NextBot2DebugBots (found)`, setting `found [ent]` to a subject (see
 | `WatchesLookAt (subscriptions, bot)` | Whether some subscription shows the bot's `LOOK_AT` (read from its name) |
 | `WatchesVision (subscriptions, bot)` | Whether some subscription shows the bot's `VISION` (read from its name) |
 | `WatchesBehavior (subscriptions, bot)` | Whether some subscription shows the bot's `BEHAVIOR` |
+
+### Custom slots
+
+| Name | What |
+|---|---|
+| `Slots` | The class of a set of custom slots and their claims |
+| `NewSlots ()` | Makes a set of custom slots, every one vacant |
+| `Claim (slot, holder, label, draw)` | Claims one of the layer's slots for a holder, its label shown in the command's help and its drawer called from then on. A slot held by another holder, or an unknown slot, is refused |
+| `IsVacant (slot)` | Whether one of the layer's slots is free, and its holder when it is not |
+| `FirstVacant (kind, holder)` | The layer's first free slot of a kind (`"game"` or `"addon"`), or the one the holder already holds of it; `nil` when none is left |
+| `Release (slot, holder)` | Frees one of the layer's slots; another holder's release is refused, naming the holder |
+| `Claims ()` | The layer's claims in `SLOTS`' order, each `{ slot, holder, label, draw }` |
+| `Help ()` | The `nb2_debug` command's help: every layer, then each claimed slot with its label |
 
 ### Marks
 

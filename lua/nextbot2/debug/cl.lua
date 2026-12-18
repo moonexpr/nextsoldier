@@ -6,7 +6,8 @@
 -- selected bot's explored areas by cost), NAV (the areas near it), NOTES (the
 -- annotations near it, each a sphere of its radius in its kind's colour, dim where it binds
 -- another bot, and the areas they brief it outlined by why: the model's Annotations), MARKS
--- (where something stepped in on it) and the selection's ring. Then in
+-- (where something stepped in on it), each custom slot a library claimed (GAME1, ADDON1 to
+-- ADDON3: its own drawer, nextbot2.debug.model's Claim) and the selection's ring. Then in
 -- HUDPaint one box per bot above its head with every layer's lines for it
 -- (BEHAVIOR: its action stack and recent changes), laid out so none covers
 -- another, and the labels. Needs no developer mode.
@@ -339,6 +340,10 @@ hook.Add("PostDrawTranslucentRenderables", "nextbot2.debug", function(_, skybox)
 	end
 	if view.layers[Debug.LOOK_AT] and Live(view.lookAtReceived) then
 		for _, item in ipairs(view.lookAt) do DrawLookAt(item) end
+	end
+	-- the custom slots: each claimed one's drawer, while this view shows it
+	for _, claim in ipairs(Debug.Claims()) do
+		if view.layers[claim.slot] then claim.draw() end
 	end
 	local selected = Entity(view.selected)
 	if view.selected ~= NO_SELECTION and IsValid(selected) then DrawSelection(selected) end
