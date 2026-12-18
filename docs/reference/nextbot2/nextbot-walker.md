@@ -58,40 +58,26 @@ page shows only the overview and the example.
 
 <!-- reference: entry BOT.StopFollowing -->
 
+## Its life and its command
+
+### `BOT:StartCommand (me, cmd)`
+
+<!-- reference: entry BOT.StartCommand -->
+
+### `BOT:OnDeath (me, dmg)`
+
+<!-- reference: entry BOT.OnDeath -->
+
+### `BOT:OnSpawn (me)`
+
+<!-- reference: entry BOT.OnSpawn -->
+
 ## Its class
-
-### `BOT.NAME`
-
-<!-- reference: entry BOT.NAME -->
-
-### `BOT.Base`
-
-<!-- reference: entry BOT.Base -->
-
-### `BOT.MOVING`
-
-<!-- reference: entry BOT.MOVING -->
-
-### `BOT.REACHED`
-
-<!-- reference: entry BOT.REACHED -->
-
-### `BOT.STUCK`
-
-<!-- reference: entry BOT.STUCK -->
-
-### `BOT.UNREACHABLE`
-
-<!-- reference: entry BOT.UNREACHABLE -->
-
-### `BOT.COMMANDS`
-
-<!-- reference: entry BOT.COMMANDS -->
 
 ### `BOT.InstallCommands (add, allowed, tell)`
 
 <!-- reference: entry BOT.InstallCommands -->
 
-## Its life and its command
+### Its fields
 
 <!-- reference: rest BOT -->

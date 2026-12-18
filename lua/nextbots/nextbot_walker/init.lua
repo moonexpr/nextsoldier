@@ -22,11 +22,19 @@ local NAME = "nextbot_walker"
 ---@type string
 BOT.NAME = NAME
 
-local MOVING, REACHED, STUCK, UNREACHABLE = "moving", "reached", "stuck", "unreachable"
---- How a walk stands, as `WalkStatus` answers: `"moving"` under way, `"reached"` at its goal,
---- `"stuck"` let go of short of it, and `"unreachable"` with no path to where it was sent.
+--- What `WalkStatus` answers while a walk is under way.
 ---@type string
-BOT.MOVING, BOT.REACHED, BOT.STUCK, BOT.UNREACHABLE = MOVING, REACHED, STUCK, UNREACHABLE
+BOT.MOVING = "moving"
+--- What `WalkStatus` answers once a walk has come to its goal.
+---@type string
+BOT.REACHED = "reached"
+--- What `WalkStatus` answers once a walk was let go of short of its goal.
+---@type string
+BOT.STUCK = "stuck"
+--- What `WalkStatus` answers where there was no path to where it was sent.
+---@type string
+BOT.UNREACHABLE = "unreachable"
+local MOVING, REACHED, STUCK, UNREACHABLE = BOT.MOVING, BOT.REACHED, BOT.STUCK, BOT.UNREACHABLE
 
 --- `"base_nextbot_player"`, NextBot2's root class.
 ---@type string
@@ -113,8 +121,10 @@ function BOT:FollowStatus (me)
 	return self.state.follow.path:IsValid () and MOVING or STUCK
 end
 
---- Every path it follows (the core contract's): the one the engine's follower walks it along, as
---- its locomotion's, then each action's. With no followed path, the base's.
+--- Every path it follows (the core contract's): the path of the walk it was last sent on, as its
+--- locomotion's, then each action's. That path is held from `WalkTo` until the walk is let go of
+--- (`StopFollowing`: a walk with no path there, a death or a new life), so it is still answered
+--- after the engine's follower has let it go. With no walk held, the base's.
 ---@param me Player The bot player.
 ---@return table paths A list of `{ path, owner }`s.
 function BOT:GetPaths (me)
@@ -123,8 +133,10 @@ function BOT:GetPaths (me)
 	return nextbot2.behavior.action.PathsOf (me, follow.path)
 end
 
---- Each tick's command: none is composed while the engine's follower walks it, since its keys are
---- its drive's; otherwise the base's.
+--- Each tick's command: none is composed while it holds a walk, since its keys are its drive's;
+--- otherwise the base's. A walk is held from `WalkTo` until it is let go of (`StopFollowing`: a walk
+--- with no path there, a death or a new life), so one the engine's follower has ended, reached or
+--- stuck, still keeps the base's command from being composed.
 ---@param me Player The bot player.
 ---@param cmd CUserCmd The engine's command for this tick.
 ---@return nil
