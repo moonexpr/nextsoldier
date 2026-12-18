@@ -246,8 +246,11 @@ function Slots:Help ()
 	return SlotsHelp (self)
 end
 
--- The layer's own set, which the libraries above it claim from.
-local shared = NewSlots ()
+--- The layer's own set of slots, which the libraries above it claim from. A live reload of this file
+--- keeps the set and gives it the new methods, so every claim on it stays.
+---@type nextbot2.debug.model.Slots
+Shared = Shared or NewSlots ()
+setmetatable (Shared, Slots)
 
 --- Claims one of the layer's slots (`Slots:Claim`).
 ---@param slot string A custom slot; an unknown one is refused.
@@ -256,7 +259,7 @@ local shared = NewSlots ()
 ---@param draw function Its drawer: `draw ()` on a client, `draw (viewers, now)` on the server.
 ---@return nil
 function Claim (slot, holder, label, draw)
-	ClaimSlot (shared, slot, holder, label, draw, 2)
+	ClaimSlot (Shared, slot, holder, label, draw, 2)
 end
 
 --- Whether one of the layer's slots is free, and who holds it when it is not.
@@ -264,7 +267,7 @@ end
 ---@return boolean vacant True while nobody holds it.
 ---@return string? holder Its holder, while it is held.
 function IsVacant (slot)
-	return IsSlotVacant (shared, slot, 2)
+	return IsSlotVacant (Shared, slot, 2)
 end
 
 --- The layer's first free slot of a kind, or the one the holder already holds of it.
@@ -272,7 +275,7 @@ end
 ---@param holder? string The library asking.
 ---@return string? slot Nil where every slot of the kind is held by another.
 function FirstVacant (kind, holder)
-	return FirstVacantSlot (shared, kind, holder)
+	return FirstVacantSlot (Shared, kind, holder)
 end
 
 --- Frees one of the layer's slots; another holder's release is refused, naming the holder.
@@ -280,19 +283,19 @@ end
 ---@param holder string The library releasing it.
 ---@return nil
 function Release (slot, holder)
-	ReleaseSlot (shared, slot, holder, 2)
+	ReleaseSlot (Shared, slot, holder, 2)
 end
 
 --- The layer's claims, in `SLOTS`' order, each `{ slot, holder, label, draw }`.
 ---@return table claims A new list.
 function Claims ()
-	return SlotClaims (shared)
+	return SlotClaims (Shared)
 end
 
 --- The `nb2_debug` command's help, with each of the layer's claimed slots and its label.
 ---@return string help
 function Help ()
-	return SlotsHelp (shared)
+	return SlotsHelp (Shared)
 end
 
 -------------------------------------------------------------------------------

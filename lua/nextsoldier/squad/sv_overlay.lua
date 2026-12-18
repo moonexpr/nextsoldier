@@ -1,8 +1,9 @@
 -- NextSoldier's layer of nb2_debug, the server's half: it claims the first vacant addon slot of
 -- nextbot2.debug.model, and while some player shows it, sends those players the squads its
 -- soldiers make up (nextsoldier.squad.overlay's Squads) every SEND_INTERVAL. A soldier is a bot
--- NextBot2 runs that is enlisted: a bot player whose input controller answers Enlistment (as
--- nextsoldier_bot's does), or an NPC that answers it itself; its entry's soldier is its legs' port.
+-- NextBot2 runs whose legs take orders: a bot player whose input controller answers Enlistment (as
+-- nextsoldier_bot's does), its entry's soldier its legs' port; or an NPC, its port its enlistment's
+-- soldier where it answers Enlistment, else itself where it answers LegsOrder.
 local Debug = nextbot2.debug.model
 local Overlay = nextsoldier.squad.overlay
 local Wire = nextbot2.debug.wire
@@ -10,7 +11,8 @@ local Wire = nextbot2.debug.wire
 local EVENT = "nextsoldier_squads"
 local SEND_INTERVAL = 0.5
 
--- The port an enlisted soldier's legs are told their order by, or nil.
+-- The port a soldier's legs are told their order by, or nil: its enlistment's soldier, else an NPC
+-- answering LegsOrder itself (as base_nextsoldier reads it), enlisted or not.
 local function PortOf (bot)
 	local entry
 	if bot:IsPlayer () then
@@ -21,6 +23,7 @@ local function PortOf (bot)
 	end
 	local soldier = entry and entry.soldier
 	if soldier and soldier.LegsOrder then return soldier end
+	if not bot:IsPlayer () and bot.LegsOrder then return bot end
 	return nil
 end
 

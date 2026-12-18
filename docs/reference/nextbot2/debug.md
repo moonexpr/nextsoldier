@@ -22,7 +22,8 @@ server its drawer is called each tick of the layer with the players who show the
 send them what to draw, and on a client it is called each frame the slot is shown, in the world
 pass. A library asks `FirstVacant (kind, holder)` or `IsVacant (slot)` before it claims one. A slot
 held by another holder is refused, naming that holder; the same holder claiming again replaces
-its own claim, so a live reload is safe. NextSoldier claims the first vacant addon slot for its
+its own claim, so a live reload of the library is safe, and a live reload of the layer keeps every
+claim (`Shared`). NextSoldier claims the first vacant addon slot for its
 squads ([`nextsoldier.squad.overlay`](../nextsoldier/squad.md#nextsoldiersquadoverlay)), and
 Wetsands claims `GAME1` for the AI war's overlay.
 
@@ -82,6 +83,7 @@ Wetsands claims `GAME1` for the AI war's overlay.
 |---|---|
 | `Slots` | The class of a set of custom slots and their claims |
 | `NewSlots ()` | Makes a set of custom slots, every one vacant |
+| `Shared` | The layer's own set of slots, which the libraries above it claim from. A live reload of the file keeps it, so every claim on it stays |
 | `Claim (slot, holder, label, draw)` | Claims one of the layer's slots for a holder, its label shown in the command's help and its drawer called from then on. A slot held by another holder, or an unknown slot, is refused |
 | `IsVacant (slot)` | Whether one of the layer's slots is free, and its holder when it is not |
 | `FirstVacant (kind, holder)` | The layer's first free slot of a kind (`"game"` or `"addon"`), or the one the holder already holds of it; `nil` when none is left |
