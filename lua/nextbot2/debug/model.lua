@@ -1188,15 +1188,18 @@ end
 local INDENT = "  "
 
 --- The `BEHAVIOR` layer's lines: the behaviour's name, its stack indented by depth, then the log's
---- entries, each with how long ago it was.
+--- entries, each with how long ago it was. A tree of its own in the stack (a bot player's legs)
+--- follows its main tree under a line naming it, as `Legs:`.
 ---@param name string The behaviour's name.
----@param frames table Its stack, as an actor's `DebugStack` gives it: each `{ name, depth, suspended }`.
+---@param frames table Its stack, as an actor's `DebugStack` gives it: each `{ name, depth, suspended }`,
+--- and `root`, its name, on the first frame of a tree of its own.
 ---@param entries table The log's entries, as `BehaviorLog:Entries` gives them.
 ---@param now number The time, in seconds.
 ---@return table lines A new list of strings.
 function BehaviorLines (name, frames, entries, now)
 	local lines = { "Behavior: " .. name }
 	for _, frame in ipairs (frames) do
+		if frame.root then lines [#lines + 1] = frame.root .. ":" end
 		lines [#lines + 1] = rep (INDENT, frame.depth) .. frame.name .. (frame.suspended and " (suspended)" or "")
 	end
 	if #entries > 0 then lines [#lines + 1] = "Recent:" end
@@ -1217,10 +1220,30 @@ end
 -- In both, a level whose top action was suspended over others reads from
 -- its bottom up, each superseded action holding the one over it:
 -- DefendPoint<SquadRaid>. A superseded passthrough is shown in TDBN, as is
--- the terminal, whatever it is.
+-- the terminal, whatever it is. A stack of more than one tree (a bot
+-- player's main tree and its legs', the legs' first frame marked `root`)
+-- is each tree's notation, the main one's first, apart:
+-- BeachBotPush ( ... ) | LegsFollow ( NextLegs ).
 
 --- What either notation shows for an actor whose stack is empty.
 EMPTY_STACK = "(empty)"
+
+-- The trees a stack holds, each a list of its frames: the first from the
+-- stack's first frame, another from each frame rooting one of its own.
+local function Trees (frames)
+	local trees, tree = {}, nil
+	for i, frame in ipairs (frames) do
+		if i == 1 or frame.root then
+			tree = {}
+			trees [#trees + 1] = tree
+		end
+		tree [#tree + 1] = frame
+	end
+	return trees
+end
+
+-- What sets one tree's notation apart from the next.
+local TREE_SEPARATOR = " | "
 
 -- The active line's levels, outermost first: each a list of frames, top
 -- first, then those buried under it.
@@ -1264,37 +1287,48 @@ local function PassesThrough (level)
 	return #level == 1 and level [1].passthrough
 end
 
+-- Each tree's levels written by notate, apart, the main tree's first.
+local function Notation (frames, notate)
+	local trees = Trees (frames)
+	if #trees == 0 then return EMPTY_STACK end
+	local notations = {}
+	for i, tree in ipairs (trees) do notations [i] = notate (ActiveLevels (tree)) end
+	return concat (notations, TREE_SEPARATOR)
+end
+
 --- A stack in OBN, Outermost Behavior Notation, Source's own order: every level of its active line,
 --- outermost first, in full names, as `NextSoldier ( StrategyMonitor ( ... ) )`. A level whose top
---- action suspended others reads from its bottom up, as `DefendPoint<SquadRaid>`.
+--- action suspended others reads from its bottom up, as `DefendPoint<SquadRaid>`. A tree of its own
+--- in the stack (a bot player's legs) follows its main tree's, after ` | `.
 ---@param frames table The stack, as an actor's `DebugStack` gives it.
 ---@return string notation `EMPTY_STACK` for an empty stack.
 function Obn (frames)
-	local levels = ActiveLevels (frames)
-	if #levels == 0 then return EMPTY_STACK end
-	local tokens = {}
-	for i, level in ipairs (levels) do tokens [i] = LevelToken (level, "name") end
-	return Nest (tokens)
+	return Notation (frames, function (levels)
+		local tokens = {}
+		for i, level in ipairs (levels) do tokens [i] = LevelToken (level, "name") end
+		return Nest (tokens)
+	end)
 end
 
 --- A stack in TDBN, Terminal-Directed Behavior Notation: the terminal action first, then back out,
 --- leaving out the levels that only pass through to the next, in short names. A passthrough root
---- prefixes the first level shown, as `DefendPoint ( CPDefender ( WarSoldier::SquadLeader ) )`.
+--- prefixes the first level shown, as `DefendPoint ( CPDefender ( WarSoldier::SquadLeader ) )`. A
+--- tree of its own in the stack (a bot player's legs) follows its main tree's, after ` | `.
 ---@param frames table The stack, as an actor's `DebugStack` gives it.
 ---@return string notation `EMPTY_STACK` for an empty stack.
 function Tdbn (frames)
-	local levels = ActiveLevels (frames)
-	if #levels == 0 then return EMPTY_STACK end
-	local shown = {}
-	for i, level in ipairs (levels) do
-		if i == #levels or not PassesThrough (level) then shown [#shown + 1] = i end
-	end
-	local tokens = {}
-	for i = #shown, 1, -1 do tokens [#tokens + 1] = LevelToken (levels [shown [i]], "short") end
-	if shown [1] ~= 1 then
-		tokens [#tokens] = LevelToken (levels [1], "short") .. "::" .. tokens [#tokens]
-	end
-	return Nest (tokens)
+	return Notation (frames, function (levels)
+		local shown = {}
+		for i, level in ipairs (levels) do
+			if i == #levels or not PassesThrough (level) then shown [#shown + 1] = i end
+		end
+		local tokens = {}
+		for i = #shown, 1, -1 do tokens [#tokens + 1] = LevelToken (levels [shown [i]], "short") end
+		if shown [1] ~= 1 then
+			tokens [#tokens] = LevelToken (levels [1], "short") .. "::" .. tokens [#tokens]
+		end
+		return Nest (tokens)
+	end)
 end
 
 --- What `nb2_behavior_print` shows where the recent changes would be, when nobody watches the
