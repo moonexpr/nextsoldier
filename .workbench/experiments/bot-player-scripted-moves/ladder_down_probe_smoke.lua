@@ -62,7 +62,7 @@ local TRIES =
 
 local ply, current, try, began
 
-hook.Add ("StartCommand", "ns_ladder_probe", function (who, cmd)
+hook.Add ("StartCommand", "nextsoldier/probe/ladder-down", function (who, cmd)
 	if who ~= ply or not try or not began then return end
 	local onLadder = ply:GetMoveType () == MOVETYPE_LADDER
 	local yaw, pitch, forward, crouch, jump = try.keys (ply, onLadder)
@@ -80,7 +80,7 @@ hook.Add ("StartCommand", "ns_ladder_probe", function (who, cmd)
 end)
 
 -- the same as the move itself, where a bot player's command is not the one moved by
-hook.Add ("SetupMove", "ns_ladder_probe", function (who, mv, cmd)
+hook.Add ("SetupMove", "nextsoldier/probe/ladder-down", function (who, mv, cmd)
 	if who ~= ply or not try or not began then return end
 	local onLadder = ply:GetMoveType () == MOVETYPE_LADDER
 	local yaw, pitch, forward, crouch, jump = try.keys (ply, onLadder)
@@ -104,7 +104,7 @@ local function Step ()
 		current = current + 1
 		try = TRIES [current]
 		if not try then
-			hook.Remove ("Think", "ns_ladder_probe")
+			hook.Remove ("Think", "nextsoldier/probe/ladder-down")
 			Say ("done")
 			return
 		end
@@ -139,7 +139,7 @@ local function Step ()
 	end
 end
 
-hook.Add ("InitPostEntity", "ns_ladder_probe", function () timer.Simple (3, function ()
+hook.Add ("InitPostEntity", "nextsoldier/probe/ladder-down", function () timer.Simple (3, function ()
 	local why
 	ply, why = player.CreateNextBot2 ("ns_ladder")
 	if not IsValid (ply) then
@@ -148,11 +148,11 @@ hook.Add ("InitPostEntity", "ns_ladder_probe", function () timer.Simple (3, func
 	end
 	current = 0
 	timer.Simple (1, function ()
-		hook.Add ("Think", "ns_ladder_probe", function ()
+		hook.Add ("Think", "nextsoldier/probe/ladder-down", function ()
 			local ok, err = pcall (Step)
 			if not ok then
 				Say ("FAIL", "step", tostring (err))
-				hook.Remove ("Think", "ns_ladder_probe")
+				hook.Remove ("Think", "nextsoldier/probe/ladder-down")
 			end
 		end)
 	end)

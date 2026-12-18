@@ -62,7 +62,7 @@ end
 local walk
 
 local function Finish (status)
-	hook.Remove ("Think", "ns_player_components")
+	hook.Remove ("Think", "nextsoldier/smoke/player-components")
 	local pos = walk.ply:GetPos ()
 	local left = MeasureAcross (pos, walk.goal)
 	Say ("walk", status, "approaches", walk.approaches, "updates", walk.updates,
@@ -124,10 +124,10 @@ local function StartWalk (ply, inputController)
 	)
 	Say ("computed", tostring (found), "segments", tostring (#(walk.path:GetAllSegments () or {})))
 	if not found then return Fail ("no path to its goal") end
-	hook.Add ("Think", "ns_player_components", function ()
+	hook.Add ("Think", "nextsoldier/smoke/player-components", function ()
 		local ok, err = pcall (Step)
 		if not ok then
-			hook.Remove ("Think", "ns_player_components")
+			hook.Remove ("Think", "nextsoldier/smoke/player-components")
 			Fail ("step", tostring (err))
 		end
 	end)
@@ -145,7 +145,7 @@ local function StartRun ()
 	end)
 end
 
-hook.Add ("InitPostEntity", "ns_player_components", function () timer.Simple (3, function ()
+hook.Add ("InitPostEntity", "nextsoldier/smoke/player-components", function () timer.Simple (3, function ()
 	local ok, err = pcall (StartRun)
 	if not ok then Fail ("run", tostring (err)) end
 end) end)

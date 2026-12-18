@@ -21,7 +21,7 @@ local function Compute (ply, label, spec)
 	Say ("returned", label, tostring (ok), tostring (found), tostring (fitted))
 end
 
-hook.Add ("InitPostEntity", "ns_empty_spec_probe", function () timer.Simple (3, function ()
+hook.Add ("InitPostEntity", "nextsoldier/probe/empty-spec", function () timer.Simple (3, function ()
 	local ply, why = player.CreateNextBot2 ("ns_spec")
 	if not IsValid (ply) then
 		Say ("FAIL", "no bot player", tostring (why))

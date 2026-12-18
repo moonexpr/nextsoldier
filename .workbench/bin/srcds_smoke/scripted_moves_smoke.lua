@@ -383,7 +383,7 @@ end
 -- The speed the game's movement last held the bot to, MaxSpeed's min of its max and client max
 -- speeds: what HL2's ladders move a player onto a ladder and off it at (StartForcedMove).
 local moveSpeed = {}
-hook.Add ("SetupMove", "ns_scripted_moves", function (who, mv)
+hook.Add ("SetupMove", "nextsoldier/smoke/scripted-moves", function (who, mv)
 	if who ~= ply then return end
 	moveSpeed.max, moveSpeed.client = mv:GetMaxSpeed (), mv:GetMaxClientSpeed ()
 end)
@@ -528,7 +528,7 @@ local function StepCases ()
 		cases [current].from = now + GAP
 		return
 	end
-	hook.Remove ("Think", "ns_scripted_moves")
+	hook.Remove ("Think", "nextsoldier/smoke/scripted-moves")
 	if swept then
 		Say ("done")
 		return
@@ -539,11 +539,11 @@ local function StepCases ()
 end
 
 function StartCases ()
-	hook.Add ("Think", "ns_scripted_moves", function ()
+	hook.Add ("Think", "nextsoldier/smoke/scripted-moves", function ()
 		local ok, err = pcall (StepCases)
 		if not ok then
 			Say ("FAIL", "step", tostring (err))
-			hook.Remove ("Think", "ns_scripted_moves")
+			hook.Remove ("Think", "nextsoldier/smoke/scripted-moves")
 		end
 	end)
 end
@@ -599,7 +599,7 @@ local function StartRun ()
 	end)
 end
 
-hook.Add ("InitPostEntity", "ns_scripted_moves", function () timer.Simple (3, function ()
+hook.Add ("InitPostEntity", "nextsoldier/smoke/scripted-moves", function () timer.Simple (3, function ()
 	local ok, err = pcall (StartRun)
 	if not ok then Say ("FAIL", "run", tostring (err)) end
 end) end)
