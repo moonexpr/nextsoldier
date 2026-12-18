@@ -64,6 +64,9 @@ unsafe extern "C-unwind" fn create_walker(l: L) -> c_int {
 
 pub unsafe fn provide(l: L, table: c_int) {
     set_function(l, c"CreateWalker", create_walker);
+    // Whether the walkers are priced in the binary.
+    (api.pushboolean)(l, 1);
+    (api.setfield)(l, -2, c"Native".as_ptr());
 }
 '''
 
@@ -276,6 +279,12 @@ class Filling(Fixture):
         self.assertIn('### `fix.ported.HOST:Movement (ent)`{ .sig realm="shared" types="ent=Entity" }', text)
         self.assertIn('### `fix.ported.Battery:Level (now)`{ .sig realm="shared" types="now=number" }\n'
                       "The charge it holds now.\n", text)
+
+    def test_an_entry_fills_a_field_the_check_lets_a_page_name_and_a_rest_leaves_it_out(self):
+        section = "<!-- reference: rust-fn kinds native/src/kinds.rs -->\n\n"
+        named = self.fill(section + "### `kinds.Native`\n<!-- reference: entry kinds.Native -->\n")
+        self.assertIn("### `kinds.Native`\nWhether the walkers are priced in the binary.\n", named)
+        self.assertNotIn("Native", self.fill(section + "<!-- reference: rest kinds -->\n"))
 
     def test_a_member_entry_naming_no_member_is_refused(self):
         with self.assertRaisesRegex(rs.ReferenceFault, "page.md:2: .*fix.ported.Battery.Spend"):

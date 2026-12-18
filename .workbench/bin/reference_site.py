@@ -16,7 +16,9 @@
 # lua-language-server's meta of the contracted sections into site/meta/ (reference_tool.py --meta).
 #
 #   <!-- reference: entry nextbot2.world.doors.BlockedTeam -->
-#       under the page's own heading: the export's description, parameters and returns
+#       under the page's own heading: the export's description, parameters and returns; it may
+#       name what the check lets a page name besides the exports (a binary's field that is no
+#       refusal, `nextbot2.locomotion.path_cost.Direct`), which no rest shows
 #   <!-- reference: rest nextbot2.world.doors -->
 #       every export of the section with no entry marker, functions under headings a level
 #       below the heading that opens the section, then a table of the values
@@ -289,6 +291,18 @@ class SourceTree:
         """A section's exports, each name once, as the page shows them."""
         return _keep_first_described(self.read_definitions(kind, args))
 
+    def read_entries(self, kind, args):
+        """What a section's entries may name, by name: its exports, and what else the check lets a
+        page name in an entry of its own (a binary's field that is no refusal), which no rest
+        shows."""
+        exports = {c.name: c for c in self.read_contracts(kind, args)}
+        if kind not in MEMBER_KINDS:
+            return exports
+        section = rc.Section("", kind, tuple(args), ())
+        read = rc._read_section_source(rc.Layout.for_repository(self.root), section)
+        besides = {rc._qualify(section, name): contract for name, contract in read.allowed.items()}
+        return {**{name: replace(contract, name=name) for name, contract in besides.items()}, **exports}
+
 
 def _label_section(kind, args):
     """The name a `rest` marker gives its section, which is also what its values are named under."""
@@ -339,16 +353,17 @@ def fill_page(page, text, sources):
     sections, fills = read_page_markers(page, lines)
     if not fills:
         return text
-    contracts = {}
+    contracts, entries = {}, {}
     for number in sorted({fill.section for fill in fills}):
         try:
             contracts[number] = {c.name: c for c in sources.read_contracts(*sections[number][:2])}
+            entries[number] = sources.read_entries(*sections[number][:2])
         except ReferenceFault as fault:
             raise ReferenceFault("%s: %s" % (page, fault)) from fault
     placed: Dict[int, set] = {}
     for fill in fills:
         kind, args, _ = sections[fill.section]
-        if fill.kind == "entry" and fill.name not in contracts[fill.section]:
+        if fill.kind == "entry" and fill.name not in entries[fill.section]:
             raise ReferenceFault("%s:%d: `%s` is no export of %s" % (page, fill.index + 1, fill.name, args[-1]))
         if fill.kind == "rest" and fill.name != _label_section(kind, args):
             raise ReferenceFault("%s:%d: the rest of %s stands in the section of %s" % (
@@ -359,7 +374,7 @@ def fill_page(page, text, sources):
     for fill in fills:
         kind, args, level = sections[fill.section]
         if fill.kind == "entry":
-            rendered[fill.index] = reference_render.render_entry(contracts[fill.section][fill.name])
+            rendered[fill.index] = reference_render.render_entry(entries[fill.section][fill.name])
         else:
             rendered[fill.index] = reference_render.render_rest(
                 contracts[fill.section].values(), frozenset(placed.get(fill.section, ())), level,
