@@ -14,9 +14,11 @@ where nothing is filled in, the page shows only the overview and the examples.
 Each is archived. All are the server's but `nextbot2_smooth`, which each client sets for
 itself. `nextbot2_clearance_ms` is what
 [nextbot2.locomotion.clearance](locomotion.md#nextbot2locomotionclearance) may spend. Three
-defaults are read from the code: `nextbot2_path_budget_ms` is `2`, from
-`nextbot2.extensions.pursuit.PATH_BUDGET`, `nextbot2_path_links` is `3000`, its `SEARCH_LINKS`,
-and `nextbot2_clearance_ms` is `2`.
+defaults are computed, and the table shows the code that computes each. Today
+`nextbot2_path_budget_ms` is `2`, pursuit's `PATH_BUDGET` in milliseconds, and
+`nextbot2_path_links` is `3000`, pursuit's `SEARCH_LINKS`, which `Path` carries as it carries the
+rest of [nextbot2.extensions.pursuit](extensions.md#nextbot2extensionspursuit).
+`nextbot2_clearance_ms` is `2`.
 
 <!-- reference: rest console -->
 
@@ -40,8 +42,9 @@ nb2_walker_goto 120 -340 64
 
 ## The debug overlays
 
-Each superadmin has their own subscription: what they draw is sent to them alone. Select a bot
-first, then turn on the layers to draw:
+These five are for superadmins alone, and the server console is refused. Each superadmin has
+their own subscription: what they draw is sent to them alone. Select a bot first, then turn on
+the layers to draw:
 
 ```
 nb2_debug_select
@@ -111,6 +114,8 @@ nb2_report print 30
 <!-- reference: entry nb2_routes -->
 
 ## Response rules and the path bench
+
+`responserules_print` is for anyone. The other two are for superadmins and the server console.
 
 ### `responserules_reload`
 
