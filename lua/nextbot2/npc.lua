@@ -14,7 +14,7 @@ local Player = nextbot2.player
 ---@class nextbot2.npc
 local Members = getmetatable (NPC).__index
 
-local HOOK_ID = "nextsoldier/nextbot2/stale-npc-list"
+local HOOK_ID = "nextbot2/npc/stale-list"
 
 -- What is kept: the NPCs' array, and both's with the two arrays it was made of. nil while stale.
 local npcs = nil
