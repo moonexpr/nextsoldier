@@ -225,7 +225,8 @@ function ENT:GetInitialAction() end
 function ENT:NeededComponents() return {} end
 
 --- Begins a life again: its senses, path, climb, jumps and battery afresh, and its networked
---- properties at their defaults. What it holds and how it stands are kept.
+--- properties at their defaults. Its body begins afresh too: it stands, its arousal and activity are
+--- cleared, and its head drops every request to look and looks at nothing.
 ---@return nil
 -- TF2's INextBot::Reset.
 function ENT:Reset()
