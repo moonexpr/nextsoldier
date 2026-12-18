@@ -31,8 +31,9 @@
 --   moves         FollowPath(me, goal[, how]), ChasePath, PrecisePath keep one move, which its
 --                 tick searches for, drives the engine's follower along and settles by telling
 --                 its behaviours OnMoveToSuccess(me, move) or OnMoveToFailure(me, move, reason)
---                 (nextbot2.locomotion.move); StopMoving, GetMove. Opt-in: a class may drive its
---                 own paths (engine.Drive) instead, and must not do both at once
+--                 (nextbot2.locomotion.move); StopMoving, GetMove. Opt-in: a class may search
+--                 (ComputePath) and drive (Drive) its own paths instead, and must not do both at
+--                 once; either gives the engine its body's measures (GetBodyMeasures) once a life
 --   user command  each tick no kept move drives it (StartCommand) it presses what SetUserCmd gave
 --                 it (once; a nextbot2.player.usercmd's fields), else what its components mean to do
 --                 (ComposeUserCmd), with the keys its commands hold; OnUserCmd has the last word,
@@ -63,6 +64,16 @@ local function StopDriving (self, me)
 	local moving = self.state.moving
 	self.state.moving = nil
 	if moving and moving.driven then Player.current.Engine.StopDriving (me) end
+end
+
+-- Its body's measures this life (GetBodyMeasures), given the engine the first time a search or a drive
+-- asks for them: its hull is the gamemode's, set in PlayerSpawn after the hooks a life begins on.
+local function GiveBodyMeasures (self, me)
+	local life = self.state.life
+	if life.measures then return life.measures end
+	life.measures = self:GetBodyMeasures (me)
+	Player.current.Engine.SetBodyMeasures (me, life.measures)
+	return life.measures
 end
 
 -- The components it overrides, by the engine's names.
@@ -701,9 +712,8 @@ function BOT:StopMoving (me)
 end
 
 --- Steps the kept move. NextBot2 calls it each tick, on GMod's `Think`, before `Think`. A move
---- replaced or stopped lets its drive go. One not yet laid gives the engine `GetBodyMeasures` once a
---- life, is searched for by `ComputePath` (asked again the next tick where the tick's budget is
---- spent) and drives the engine's follower. A laid one is settled from
+--- replaced or stopped lets its drive go. One not yet laid is searched for by `ComputePath` (asked
+--- again the next tick where the tick's budget is spent) and drives the engine's follower (`Drive`). A laid one is settled from
 --- `nextbot2.engine.PathOutcome` once the follower lets its path go, and a chase is laid again once
 --- its target has moved on.
 ---@param me Player The bot player.
@@ -733,15 +743,10 @@ function BOT:UpdateMove (me)
 		if move.kind ~= Move.CHASE or now - moving.laidAt < CHASE_REPLAN then return end
 		if Distance2D (Where (move.goal), moving.laidFor) < CHASE_DRIFT then return end
 	end
-	if not state.life.measures then
-		state.life.measures = self:GetBodyMeasures (me)
-		bound.SetBodyMeasures (me, state.life.measures)
-	end
 	-- one path kept a life: laid to its move's mode, and the move's own tolerance, each time
 	Path.Calibrate (moving.path, Path.Mode (move.kind), move.tolerance)
 	local goal = Where (move.goal)
 	local spec = self:GetPathSpec (me, move.route)
-	spec.fit = state.life.measures
 	local found = self:ComputePath (me, moving.path, Vector (goal.x, goal.y, goal.z), spec)
 	if found == nil then return end
 	if not (found and moving.path:IsValid ()) then
@@ -749,7 +754,7 @@ function BOT:UpdateMove (me)
 		mover:Settle ("unreachable")
 		return
 	end
-	bound.Drive (
+	self:Drive (
 		me,
 		{
 			now = now,
@@ -988,8 +993,9 @@ end
 
 --- What the engine is told of the bot's legs and hull, read from the player and its profile: the
 --- step its movement takes, the jump and the drop its paths are planned by, its hulls standing and
---- crouched, and what stops a player. `UpdateMove` gives it to `nextbot2.engine.SetBodyMeasures`
---- once a life, since its hull is the gamemode's to set as it spawns.
+--- crouched, and what stops a player. The base gives it to `nextbot2.engine.SetBodyMeasures` once a
+--- life, before the life's first search (`ComputePath`) or drive (`Drive`), since its hull is the
+--- gamemode's to set as it spawns. A class changes its body's measures only by overriding this.
 ---@param me Player The bot player.
 ---@return table measures `{ stepHeight, maxJumpHeight, deathDropHeight, hullWidth, standHeight,
 --- crouchHeight, solidMask, climbs, jumpsGaps }`.
@@ -1013,16 +1019,19 @@ end
 
 --- Computes a path to a goal by the engine's own search on the player itself, priced by a spec
 --- with no Lua a link and with the annotations binding it added, under the budget every bot's
---- searches share in a tick (`Path.ComputeBudgeted`). A search the debug layer watches
+--- searches share in a tick (`Path.ComputeBudgeted`). It gives the engine its body's measures
+--- (`GetBodyMeasures`) once a life and fills `spec.fit` with them, so the path is laid where its
+--- body fits. A search the debug layer watches
 --- (`DebugPathWatch`, on the input controller or on the player) is reported through the
 --- `OnPathComputed` hook.
 ---@param me Player The bot player.
 ---@param path PathFollower The path to compute.
 ---@param goal Vector The goal.
----@param spec table The path spec, without `cost` or `extra`.
+---@param spec table The path spec, without `cost` or `extra`; its `fit` is the base's to fill.
 ---@return boolean|nil found Whether it found the goal, or nil where the tick's budget is spent, to
 --- ask again the next tick.
 function BOT:ComputePath (me, path, goal, spec)
+	spec.fit = GiveBodyMeasures (self, me)
 	spec.annotations = self:GetPricedAnnotations (me)
 	local watch = self.DebugPathWatch or me.DebugPathWatch
 	local began = watch and SysTime ()
@@ -1053,6 +1062,17 @@ function BOT:ComputePath (me, path, goal, spec)
 		}
 	))
 	return found
+end
+
+--- Has the engine drive it by its orders (`nextbot2.engine.Drive`): its keys made natively each
+--- tick, and with `orders.path` the engine's own `PathFollower` walking it along that path. It gives
+--- the engine its body's measures (`GetBodyMeasures`) once a life before the first drive.
+---@param me Player The bot player.
+---@param orders table The drive's orders, as `nextbot2.engine.Drive` takes them.
+---@return nil
+function BOT:Drive (me, orders)
+	GiveBodyMeasures (self, me)
+	Player.current.Engine.Drive (me, orders)
 end
 
 -------------------------------------------------------------------------------
