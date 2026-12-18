@@ -1274,8 +1274,26 @@ pub(crate) unsafe fn on_ground(entity: usize) -> bool {
     *((entity + ENTITY_FLAGS) as *const u8) & FL_ONGROUND != 0
 }
 
+/// m_fFlags' FL_DUCKING: a player fully crouched, its hull a crouched one.
+const FL_DUCKING: u8 = 1 << 1;
+
+/// Whether the player is fully crouched, its hull and eyes a crouched player's: m_fFlags'
+/// FL_DUCKING, as the game's movement sets it once a duck is finished.
+///
+/// # Safety
+/// `entity` is a live player, on the game's thread.
+pub(crate) unsafe fn ducked(entity: usize) -> bool {
+    // SAFETY: m_fFlags is at ENTITY_FLAGS within the live entity, as `on_ground` reads it
+    *((entity + ENTITY_FLAGS) as *const u8) & FL_DUCKING != 0
+}
+
 /// Whether the game holds the entity on a ladder: m_MoveType is MOVETYPE_LADDER.
+///
+/// # Safety
+/// `entity` is a live entity, on the game's thread.
 pub(crate) unsafe fn on_ladder(entity: usize) -> bool {
+    // SAFETY: m_MoveType is the byte at ENTITY_MOVE_TYPE (reach.rs's tests hold it to both
+    // binaries' send tables), within the live entity
     *((entity + ENTITY_MOVE_TYPE) as *const u8) == MOVETYPE_LADDER
 }
 

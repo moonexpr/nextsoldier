@@ -50,6 +50,11 @@ impl PlayerPosture {
         self.measures.set(measures);
     }
 
+    /// Its measures.
+    pub fn measures(&self) -> Measures {
+        self.measures.get()
+    }
+
     /// How tall it stands.
     pub fn stand_height(&self) -> f32 {
         self.measures.get().stand_height()

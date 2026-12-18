@@ -659,9 +659,20 @@ unsafe extern "C" fn bool_vector_vector_entity<const I: usize>(
     answer(slot, || dispatch(this, slot, call), own)
 }
 
+/// A slot told of a ladder and an area (`ClimbLadder`, `DescendLadder`): the actor's answer,
+/// else the component's own.
+///
+/// # Safety
+/// The engine calls it through the component's vtable, `this` a component an actor took,
+/// `ladder` and `area` the engine's (a `CNavLadder` and a `CNavArea`, or null), on the game's
+/// thread.
 unsafe extern "C" fn void_ladder<const I: usize>(this: usize, ladder: usize, area: usize) {
     let slot = slot_of(I);
     let own = || {
+        // SAFETY: `base_slot` is the slot the component's class had at this place before the
+        // actor's hook took it, a `void (const CNavLadder *, const CNavArea *)` method (the
+        // slot's shape, `Shape::VoidLadder`, held to both binaries by actors' tests), called
+        // with the arguments the engine gave the hook
         let own: unsafe extern "C" fn(usize, usize, usize) =
             std::mem::transmute(base_slot(slot, this));
         own(this, ladder, area)

@@ -4,7 +4,8 @@
 //! it left, however far behind. A search from there lays a path that starts where the bot is not.
 //! So where the bot stands in no area, or the last one is further from its feet than
 //! `START_AREA_RANGE`, the search starts from the area nearest it (`navmesh.GetNearestNavArea`
-//! within `NEAREST_AREA_REACH`); `path_compute_bind` sets it for the search alone.
+//! within `NEAREST_AREA_REACH`); `path_compute_bind` sets it for the search alone, through a
+//! [`Substituted`] that puts the last known area back however the search ends.
 
 use crate::nb_locomotion::clearance::Area;
 
@@ -38,9 +39,59 @@ pub fn start<A>(
     }
 }
 
+/// A place written over for a while, what it held put back as this is dropped, however the
+/// frame holding it ends: a Lua error unwinds through the Rust frames between it and the `pcall`
+/// catching it and drops what they hold (foundation's `lua`), as a panic does.
+pub struct Substituted<T: Copy> {
+    place: *mut T,
+    held: T,
+}
+
+impl<T: Copy> Substituted<T> {
+    /// `value` written at `place`, what it held kept to put back.
+    ///
+    /// # Safety
+    /// `place` is valid for reads and writes of a `T`, aligned, until this is dropped, and on the
+    /// thread that drops it.
+    pub unsafe fn write(place: *mut T, value: T) -> Substituted<T> {
+        // SAFETY: the caller holds `place` valid and aligned for a `T`
+        let held = unsafe { place.read() };
+        unsafe { place.write(value) };
+        Substituted { place, held }
+    }
+}
+
+impl<T: Copy> Drop for Substituted<T> {
+    fn drop(&mut self) {
+        // SAFETY: `write`'s caller holds `place` valid until this is dropped
+        unsafe { self.place.write(self.held) }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_substituted_puts_back_what_the_place_held_once_dropped() {
+        let mut place = 7_u64;
+        let substituted = unsafe { Substituted::write(&mut place, 9) };
+        assert_eq!(unsafe { std::ptr::read(&place) }, 9);
+        drop(substituted);
+        assert_eq!(place, 7);
+    }
+
+    #[test]
+    fn test_substituted_puts_back_what_the_place_held_as_an_unwind_passes() {
+        let mut place = 7_u64;
+        let at: *mut u64 = &mut place;
+        let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _substituted = unsafe { Substituted::write(at, 9) };
+            panic!("the search raised");
+        }));
+        assert!(unwound.is_err());
+        assert_eq!(place, 7);
+    }
 
     /// A flat area 100 across, its floor at `z`.
     fn floor(id: u32, x: f32, z: f32) -> Area {

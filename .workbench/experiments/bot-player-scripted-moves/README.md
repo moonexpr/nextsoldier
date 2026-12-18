@@ -17,6 +17,17 @@ live first, and their build is sized from the answer.
 modules built with `probe`, this addon and foundation linked) on gm_construct for SECONDS (default
 200; a run takes about 150). What the smoke said goes to `results/<time>.txt`.
 
+Two probes beside it answer one question each. `run_srcds_smoke_linux.sh` takes a smoke from
+`srcds_smoke/` only, so each is copied there for its run and removed after:
+
+    cp .workbench/experiments/bot-player-scripted-moves/ladder_down_probe_smoke.lua .workbench/bin/srcds_smoke/
+    .workbench/bin/run_srcds_smoke_linux.sh SERVER 50 ladder_down_probe_smoke.lua
+
+- `ladder_down_probe_smoke.lua`: which keys put a bot at the vent's lip on the ladder, pressed by
+  the probe itself through `SetupMove` (a bot player's `StartCommand` moves nothing).
+- `empty_spec_probe_smoke.lua`: whether `engine.ComputePath` with an empty spec crashes the
+  server.
+
 The smoke makes one `nextbot_walker` with `player.CreateNextBot2` and walks it through each case.
 For each case it gives the bot a new life (`Spawn`), puts it at the start, waits a second, makes
 its drive with `audit` (so `engine.DriveReport` counts every slot of its locomotion) and sends it
@@ -112,7 +123,9 @@ the probe was built to see, and it shows the probe can report a walk that does n
    in height. The ladder's top is 79 above its foot, so a path the follower let go of as
    `failed`, 80 units below its goal, is reported as reached. `engine.PathOutcome` was right.
    **Fixed:** `WalkStatus` is `engine.PathOutcome`'s word (`arrived` is `REACHED`, `failed` and
-   `stuck` are `STUCK`), and both constants are gone.
+   `stuck` are `STUCK`), and both constants are gone. A path that is no longer valid and that the
+   engine has no word on (Lua invalidated it, or the mesh changed under it) is `STUCK` as well, so
+   such a walk does not stay `moving`.
 3. **A path against an obstacle it cannot climb is never let go.** The engine's follower gives a
    bot player's path no failure for being stuck: 15 s against the container brought 744 `IsStuck`
    calls, and the path and the walk stayed under way. A kept move that should give up (A2's
@@ -157,8 +170,8 @@ carry (`sprintJump` refusing it) not tried; ladder down never reached the follow
 
 ## B4's build, run live (2026-12-18, engine build 27328237, linux64, gm_construct)
 
-The run is `results/20261218-033714.txt`, with the addon at `bfa161f` and B4's changes on top of
-it, uncommitted when the modules were built. Every case got there or ended as it should:
+The run is `results/20261218-041341.txt`, built from the addon at `9d0a86c` with the fixes below on
+top of it, uncommitted when the modules were built. Every case got there or ended as it should:
 
 | Case | Got there | Time | Ended |
 |---|---|---|---|
@@ -167,10 +180,14 @@ it, uncommitted when the modules were built. Every case got there or ended as it
 | broken_container | no, 306 short | 6.13 s | `stuck` (3 s stuck), `WalkStatus` `stuck` |
 | pool_start, area 91 to 419 | yes, the path's first point 0 from the bot | 2.22 s | `arrived` |
 | sprint1, sprint2, sprint3 | yes | 1.74, 1.95, 5.13 s | `arrived` |
-| ladder_up, 2229 to 2269 | yes, 5.1 across, dz 0 | 3.37 s | `arrived` |
-| ladder_down, 2269 to 2229 | yes, 15.9 across, dz 0 | 1.71 s | `arrived` |
+| ladder_up, 2229 to 2269 | yes, 5.1 across, dz 0, 0.2 s on the ladder | 3.37 s | `arrived` |
+| ladder_down, 2269 to 2229 | yes, 15.3 across, dz 0, 0.3 s on the ladder, climbed down | 1.53 s | `arrived` |
 | ladder_let_go | cut as the ladder held it | 0.91 s | let go, `MOVETYPE_LADDER` to `MOVETYPE_WALK` |
 | walk_after_ladder, from on the ladder | yes, 15.6 across, dz 0 | 0.81 s | `arrived` |
+
+The way down, as its track has it: at 0.2 s the bot walks over the top looking down (pitch 58);
+at 0.4 s the ladder holds it (`MOVETYPE_LADDER`, z -7, pitch 63); at 0.6 s it is still held, 33
+units lower, pressing forward; at 0.9 s it stands at the foot (z -96) and walks on.
 
 What the climb needed, found live:
 
@@ -190,12 +207,30 @@ What the climb needed, found live:
   no search took it down. NavGen+'s `navgenplus.mesh.ladders.Reconnect` lists each ladder at its
   foot's and its top's areas where they lack it (Valve's `CNavArea::ConnectTo`), as a loaded mesh
   is repaired. After it the search lays `LADDER_DOWN`.
+- **The way down needs the bot to look down.** In the run before (`results/20261218-033714.txt`,
+  and the evaluator's `-035017`), `ladder_down` arrived without ever being on the ladder: it walked
+  off the vent's lip looking level and fell 80 units. A taller ladder would have hurt it. GMod's
+  movement takes a player onto a ladder only along where it looks, and the ladder is below the
+  lip. `ladder_down_probe_smoke.lua` put the bot at the lip and pressed keys itself through
+  `SetupMove` (`results/20261218-ladder-down-probe.txt`). Each try walked forward over the lip
+  looking 60 degrees down, and in each the ladder took it; pressing forward, still looking down,
+  took it to the foot at 200 units a second. The approach down now
+  looks down and out over the top (the SDK's own approach looks level).
+- **The climb measured the bot's feet by its keys.** The way down starts with the bot crouched in
+  the vent, but a new drive's posture stands until it presses crouch. Its feet were taken 36 units
+  under where they were, under the ladder's bottom plus a jump, so the climb ended on its first
+  tick, as at a ladder's foot. The feet are now measured by the hull as the game has it (m_fFlags'
+  `FL_DUCKING`). The way down of the run before ended on its first tick in the same way.
 - **The vent is one way.** Area 2269 links to 2271, but 2271 does not link back. A bot that runs on
   past 2269 stands nearest 2271, and no path from there goes down: `WalkTo` answers unreachable.
   That is the mesh's, so `ladder_down` starts at 2269's centre.
 
-Found and not fixed: `engine.ComputePath (path, ply, goal, {})`, with an empty spec, crashed the
-server in the ladder probe. A spec with `jumpHeight` and `deathDropHeight` did not.
+An empty spec, `engine.ComputePath (path, ply, goal, {})`, was said to crash the server in the
+ladder probe. `empty_spec_probe_smoke.lua` called it for a bot on dry ground, one in the pool (its
+last known area stale) and one held on the ladder, under `pcall` and without it
+(`results/20261218-empty-spec-probe.txt`). Each call raised `ComputePath: spec.jumpHeight is a
+number`, and the server ran on. The crash did not come back.
 
 **Not answered:** win64 not run live (its column's unit tests pass); one map and one ladder, whose
-top is a vent; a ladder whose top area a standing body fits was not tried.
+top is a vent; a ladder whose top area a standing body fits was not tried. The way down was seen
+on the ladder at two samples 0.2 s apart; the smoke keeps no finer track of it.

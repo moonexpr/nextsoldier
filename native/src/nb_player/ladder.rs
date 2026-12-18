@@ -8,14 +8,17 @@
 //! Up: it walks to the ladder's foot, facing it, until the game holds it on the ladder; it looks up
 //! the ladder and pushes into it until its feet pass the top; it walks onto the top toward where it
 //! dismounts, jumping off forward while the game still holds it on the ladder there (a ceiling over
-//! the top, as a vent's, stops the climb before the ladder lets it go). Down: it walks over the top until the game holds it on the ladder; it looks down and
-//! away and pushes that way until its feet are a step over the bottom; it jumps off. Where its feet
-//! stand already at the end it is sent to, it dismounts at once; a climb whose ladder lets go of it
-//! on the way is over. A dismount lasts [`DISMOUNT_TIME`] at most.
+//! the top, as a vent's, stops the climb before the ladder lets it go). Down: it walks over the
+//! top, looking down over it, until the game holds it on the ladder (GMod's movement takes a player
+//! onto a ladder only along where it looks, so one walking level off the top falls past it); it
+//! looks down and away and pushes that way until its feet are a step over the bottom; it jumps off.
+//! Where its feet stand already at the end it is sent to, it dismounts at once; a climb whose
+//! ladder lets go of it on the way is over. A dismount lasts [`DISMOUNT_TIME`] at most.
 //!
 //! Not the SDK's: its descent's last step is a jump, where the SDK sets the player's move type to
 //! a walk outright, and its dismount at the top ends within [`DISMOUNT_TOLERANCE`] of where it was
-//! sent, the SDK's asking the area its feet last stood in as well.
+//! sent, the SDK's asking the area its feet last stood in as well; its approach to the top looks
+//! down over it, where the SDK's faces its goal level.
 
 use crate::nb_locomotion::path_segments::LadderLeg;
 use crate::nb_player::component::Vector;
@@ -152,6 +155,20 @@ pub fn due(legs: &[LadderLeg], from: usize, feet: Vector, height: f32) -> Option
     (near && (feet.0[2] - laid.0[2]).abs() < height).then_some(leg)
 }
 
+/// How far under the top of its hull a player's eyes are: GMod's player stands 72 tall with its
+/// eyes at 64, and crouches 36 tall with them at 28.
+pub const EYES_UNDER_TOP: f32 = 8.0;
+
+/// Where the feet of a player are, its eyes at `eye`, `stand` tall standing and `crouch` tall
+/// crouched: under its eyes by its hull as the game has it (`ducked`, m_fFlags' FL_DUCKING), not
+/// by the keys it pressed, since a bot already crouched as its drive is given (left in a crouch
+/// area, as the vent at a ladder's top) presses none yet. What its climb measures a ladder's ends
+/// against.
+pub fn feet_under(eye: [f32; 3], stand: f32, crouch: f32, ducked: bool) -> Vector {
+    let height = if ducked { crouch } else { stand };
+    Vector([eye[0], eye[1], eye[2] - (height - EYES_UNDER_TOP)])
+}
+
 /// What a bot player on a climb is and has.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Body {
@@ -254,22 +271,32 @@ impl Climb {
                     };
                     return Some(Step::default());
                 }
-                let goal = match unit(flat(feet, ladder.top)) {
+                // over the top it looks down over it, out from the face: GMod's movement takes
+                // a player onto a ladder below it only as it moves down into it (its ladder
+                // trace runs along where it looks), never walking level off the top
+                let over = (ahead(feet, ladder.normal, 0.0), true);
+                let (goal, pitched) = match unit(flat(feet, ladder.top)) {
                     // right at it: on over the top, out from the face, until the ladder holds it
-                    Some((_, range)) if range < VERY_CLOSE => ahead(feet, ladder.normal, 0.0),
-                    None => ahead(feet, ladder.normal, 0.0),
-                    // from in front of it, around to its face; from behind, over its top
+                    Some((_, range)) if range < VERY_CLOSE => over,
+                    None => over,
+                    // from in front of it, around to its face, level; from behind, over its top
                     Some((to, _)) if to[0] * ladder.normal[0] + to[1] * ladder.normal[1] < 0.0 => {
-                        ahead(ladder.top, inward, 0.0)
+                        (ahead(ladder.top, inward, 0.0), false)
                     }
-                    Some(_) => ahead(ladder.top, ladder.normal, 0.0),
+                    Some(_) => (ahead(ladder.top, ladder.normal, 0.0), true),
                 };
                 if body.on_ladder {
                     self.state = State::Descend;
                 }
+                let face = if pitched {
+                    ahead(ladder.top, ladder.normal, -STEEP)
+                } else {
+                    goal
+                };
                 Some(Step {
                     goal: Some(goal),
-                    face: Some(goal),
+                    face: Some(face),
+                    pitched,
                     ..Step::default()
                 })
             }
@@ -386,6 +413,20 @@ mod tests {
             area: 0x2000,
             next: None,
         }
+    }
+
+    #[test]
+    fn test_feet_under_its_eyes_by_how_its_hull_stands_not_by_its_keys() {
+        let eye = [-2920.0, -1042.0, 12.0];
+        // crouched in the vent, its eyes 28 over its feet: the game's word, whatever it pressed
+        assert_eq!(
+            feet_under(eye, 72.0, 36.0, true).0,
+            [-2920.0, -1042.0, -16.0]
+        );
+        assert_eq!(
+            feet_under([0.0, 0.0, 64.0], 72.0, 36.0, false).0,
+            [0.0, 0.0, 0.0]
+        );
     }
 
     #[test]
@@ -651,7 +692,8 @@ mod tests {
     fn test_climb_down_goes_over_the_top_from_behind_and_looks_down_and_away() -> Result<(), String>
     {
         let mut climb = Climb::new(ladder(), Way::Down);
-        // on the top area, behind the face (north of it)
+        // on the top area, behind the face (north of it): over the top, looking down over it, as
+        // GMod's movement takes a player onto a ladder below it only moving down into it
         let step = climb
             .step(0.0, &body([-2920.0, -1030.0, -16.0], false))
             .ok_or("approach")?;
@@ -660,7 +702,19 @@ mod tests {
                 .is_some_and(|goal| near(goal, [-2920.0, -1158.0, -16.0])),
             "{step:?}"
         );
-        assert!(!step.pitched);
+        let over = [-2920.0, -1158.0, -216.0];
+        assert!(
+            step.face.is_some_and(|face| near(face, over)) && step.pitched,
+            "{step:?}"
+        );
+        // right at the top, the same
+        let step = climb
+            .step(0.05, &body([-2920.0, -1062.0, -16.0], false))
+            .ok_or("at the top")?;
+        assert!(
+            step.face.is_some_and(|face| near(face, over)) && step.pitched,
+            "{step:?}"
+        );
         climb.step(0.1, &body([-2920.0, -1060.0, -20.0], true));
         assert!(climb.on_the_ladder());
         let step = climb
@@ -683,6 +737,7 @@ mod tests {
                 .is_some_and(|goal| near(goal, [-2920.0, -958.0, -16.0])),
             "{step:?}"
         );
+        assert!(!step.pitched, "on its way round, level: {step:?}");
         Ok(())
     }
 

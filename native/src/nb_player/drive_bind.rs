@@ -18,14 +18,14 @@
 
 use crate::engine::{
     abs_velocity, binding, entity_at, eye_angles, eye_position, intention_of, let_go_of_ladder,
-    on_ground, on_ladder, with_soldier,
+    ducked, on_ground, on_ladder, with_soldier,
 };
 use crate::memory::layout::PLAYER_INEXTBOT_OFFSET;
 use crate::nb_intention::main_nextbotplayer::Soldier;
 use crate::nb_locomotion::path_compute_bind::path_at;
 use crate::nb_player::actors::{find, Kind, IS_STUCK};
 use crate::nb_player::actors_bind::{adopt_player, player_component, unadopt};
-use crate::nb_player::component::{Actor, Body, Vector};
+use crate::nb_player::component::{Actor, Vector};
 use crate::nb_player::drive::{
     ladder_keys, lifted, presses, Angles, Drive, LadderKeys, Pan, Sense, Weapon, V3,
 };
@@ -33,7 +33,7 @@ use crate::nb_player::follow::{judge_outcome, Leash, Outcome, StuckJudge};
 use crate::nb_player::follow_bind::{self, Run, Slot};
 use crate::nb_player::input::{button_named, OFFSET, SET_BUTTON_SCALE};
 use crate::nb_player::ladder::{
-    due, jumps_off, Climb, Ladder, Way, LADDER_BOTTOM, LADDER_LENGTH, LADDER_TOP,
+    due, feet_under, jumps_off, Climb, Ladder, Way, LADDER_BOTTOM, LADDER_LENGTH, LADDER_TOP,
 };
 use crate::nb_player::locomotion::PlayerLocomotion;
 use crate::nb_locomotion::path_segments::{self, LadderLeg};
@@ -439,16 +439,6 @@ pub(crate) unsafe extern "C-unwind" fn path_outcome(l: L) -> c_int {
 
 // Each tick ------------------------------------------------------------------------------
 
-/// How far under the top of its hull a player's eyes are: GMod's player stands 72 tall with its
-/// eyes at 64, and crouches 36 tall with them at 28.
-const EYES_UNDER_TOP: f32 = 8.0;
-
-/// Where the feet of a player `height` tall are, its eyes at `eye`: what its climb measures a
-/// ladder's ends against.
-fn feet_under(eye: [f32; 3], height: f32) -> [f32; 3] {
-    [eye[0], eye[1], eye[2] - (height - EYES_UNDER_TOP)]
-}
-
 /// `NAV_MESH_CROUCH`: an area a body crouches in.
 const NAV_MESH_CROUCH: u32 = 1;
 
@@ -603,8 +593,13 @@ pub(crate) unsafe fn upkeep(intention: usize, entity: usize) {
         follow_bind::update(entindex, path, entity)
     });
     let at = eye_position(entity);
-    let height = posture.hull_height().unwrap_or_else(|| posture.stand_height());
-    let feet = Vector(feet_under(at, height));
+    let measures = posture.measures();
+    let feet = feet_under(
+        at,
+        measures.stand_height(),
+        measures.crouch_height(),
+        ducked(entity),
+    );
     let asked_ladder = loco.take_ladder_asked();
     if let Some(path) = path.filter(|_| !matches!(run, Run::Refused)) {
         let climb = with_soldier(intention, |s| {

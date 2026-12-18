@@ -8,8 +8,8 @@
 --   inputController:WalkTo(me, goal) -> its path's points, or nil (WalkStatus UNREACHABLE)
 --   inputController:WalkStatus(me) -> MOVING, REACHED, STUCK, UNREACHABLE, or nil (sent nowhere,
 --     or its walk ended by a death or a new life): REACHED where the engine's follower arrived at
---     its path's end, STUCK where it let the path go short of it or gave it up stuck, wherever the
---     walker stands
+--     its path's end, STUCK where it let the path go short of it or gave it up stuck, or where
+--     something else let it go (its path no longer valid), wherever the walker stands
 --   inputController:GetPaths(me) -> the path its follower walks it along, its locomotion's
 -- where inputController is the bot's (nextbot2.player.InputController(me)) and me the player.
 --
@@ -96,10 +96,14 @@ end
 local OUTCOMES = { arrived = REACHED, failed = STUCK, stuck = STUCK }
 
 -- How a followed walk stands, by the engine's word: under way until its follower lets the path
--- go, then reached where it arrived at the path's end, else stuck. Where the walker stands is not
--- asked: at a ladder's foot it may be within a step of a goal above it.
+-- go, then reached where it arrived at the path's end, else stuck. A path no longer valid that
+-- the follower has no word on was let go of by something else (Lua, the mesh changing under it):
+-- stuck, short of its goal. Where the walker stands is not asked: at a ladder's foot it may be
+-- within a step of a goal above it.
 function BOT:FollowStatus (me)
-	return OUTCOMES [Player.current.Engine.PathOutcome (me)] or MOVING
+	local outcome = OUTCOMES [Player.current.Engine.PathOutcome (me)]
+	if outcome then return outcome end
+	return self.state.follow.path:IsValid () and MOVING or STUCK
 end
 
 -- Its paths (the core contract's): the one the engine's follower walks it along (else the base's

@@ -937,11 +937,20 @@ pub(crate) fn ladder_length() -> Option<usize> {
 }
 
 /// Where the bot at 2 is a bot player whose last known area is stale (`path_start`), the
-/// area nearest it written as its last known one for the search to start from: the field, and
-/// the area it held, to put back once the search is done. The engine's own count of the bots
-/// in each area (`IncrementPlayerCount`) is left as it was, since the area is back before its
-/// next update. Nothing where the area holds, no area is near, or a Lua call failed.
-unsafe fn start_area(l: L, engine: &Engine, direct: &Direct) -> Option<(*mut *const u8, *const u8)> {
+/// area nearest it written as its last known one for the search to start from, the area it
+/// held put back as what this answers is dropped. The engine's own count of the bots in each
+/// area (`IncrementPlayerCount`) is left as it was, since the area is back before its next
+/// update. Nothing where the area holds, no area is near, or a Lua call failed.
+///
+/// # Safety
+/// Called by `ComputePath` on the game's thread, the entity at 2 alive while what this answers
+/// is held, `engine` and `direct` the bound engine's; what it answers is dropped before
+/// `ComputePath` returns.
+unsafe fn start_area(
+    l: L,
+    engine: &Engine,
+    direct: &Direct,
+) -> Option<path_start::Substituted<*const u8>> {
     let api = api();
     let (entity, _) = entity_at(l, 2);
     let b = binding();
@@ -960,14 +969,17 @@ unsafe fn start_area(l: L, engine: &Engine, direct: &Direct) -> Option<(*mut *co
         path_start::start(last.as_ref(), feet, || nearest_area(l, direct, top + 1))
     });
     (api.settop)(l, top);
-    started.map(|nearest| {
-        let last = *field;
-        *field = nearest;
-        (field, last)
-    })
+    // SAFETY: `field` is the player's CBaseCombatCharacter::m_lastNavArea, a pointer, found
+    // through NextBot:GetLastKnownArea in each binary (`memory::last_area`, held to both by its
+    // tests); the player is alive until `ComputePath` drops what this answers, before it returns
+    started.map(|nearest| path_start::Substituted::write(field, nearest))
 }
 
 /// The feet of the entity at 2 (`GetPos`), its Vector left at the top; nothing where it failed.
+///
+/// # Safety
+/// `l` is the game's Lua state, in a call whose argument 2 is an entity, and `engine` the bound
+/// engine's (its `get_vector` reads a Vector off the stack).
 unsafe fn feet_of(l: L, engine: &Engine) -> Option<[f64; 3]> {
     let api = api();
     (api.getfield)(l, 2, c"GetPos".as_ptr());
@@ -984,7 +996,11 @@ unsafe fn feet_of(l: L, engine: &Engine) -> Option<[f64; 3]> {
 }
 
 /// The area nearest the Vector at `feet` on the ground within `NEAREST_AREA_REACH`
-/// (`navmesh.GetNearestNavArea`), or nothing.
+/// (`navmesh.GetNearestNavArea`), or nothing. What it pushed is left on the stack.
+///
+/// # Safety
+/// `l` is the game's Lua state, `feet` a Vector's index on its stack, and `direct` the bound
+/// engine's (its `get_area` reads a nav area off the stack).
 unsafe fn nearest_area(l: L, direct: &Direct, feet: c_int) -> Option<*const u8> {
     let api = api();
     (api.getfield)(l, GLOBALSINDEX, c"navmesh".as_ptr());
@@ -1032,10 +1048,9 @@ unsafe extern "C-unwind" fn compute_path(l: L) -> c_int {
     let found = TIMERS.time(Span::Search, || {
         gmod::search(l, engine, path, bot, goal, &mut cost)
     });
-    if let Some((field, last)) = started {
-        // the bot's own last known area, as the engine keeps it, back for its next update
-        *field = last;
-    }
+    // the bot's own last known area, as the engine keeps it, back for its next update (dropped
+    // as well where the search raised, as the error unwinds through this frame)
+    drop(started);
     // where the search itself does not lay the path to fit (linux64's, GMod's whole method), it
     // is laid here
     fit_path(path, &mut cost);
