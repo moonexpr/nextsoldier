@@ -19,8 +19,10 @@ use crate::engine::{binding, entity_at, push_entity, push_names, push_vector, Bi
 use crate::memory::hook::guard;
 use crate::memory::image::Image;
 use crate::memory::layout::{COMPONENT_INTERVAL, PLAYER_INEXTBOT_OFFSET};
+use crate::nb_player::component::{
+    self, Call, Entity, Implementation, Reply, Returned, Vector, Want,
+};
 use crate::nb_player::component_slots::{self, Kind, Shape, Slot, KINDS};
-use crate::nb_player::component::{self, Implementation, Call, Entity, Reply, Returned, Vector, Want};
 use foundation::lua::{api, push_str, raise_where, string_at, L, TFUNCTION, TNIL, TNUMBER, TTABLE};
 use nextbot2_api::memory::platform::{self, Destructors};
 use std::collections::HashMap;
@@ -359,8 +361,16 @@ pub(crate) unsafe fn ask<R>(
 /// The implementation of the component at `this`, asked `call` for `slot`: cloned out of the
 /// overrides first, so a component answering may re-enter the binding. None when it has none.
 unsafe fn dispatch<R: Returned>(this: usize, slot: &Slot, call: Call<'_>) -> Option<R> {
-    let implementation = binding().overridden.borrow().entries.get(&this)?.implementation.clone();
-    implementation.dispatch(slot.index, call).and_then(R::from_reply)
+    let implementation = binding()
+        .overridden
+        .borrow()
+        .entries
+        .get(&this)?
+        .implementation
+        .clone();
+    implementation
+        .dispatch(slot.index, call)
+        .and_then(R::from_reply)
 }
 
 /// What a hook answers: its implementation's (`asked`), else the component's own (`own`), which
@@ -679,7 +689,11 @@ unsafe extern "C" fn void_ladder<const I: usize>(this: usize, ladder: usize, are
             std::mem::transmute(base_slot(slot, this));
         own(this, ladder, area)
     };
-    answer(slot, || dispatch::<()>(this, slot, Call::Ladder(ladder, area)), own)
+    answer(
+        slot,
+        || dispatch::<()>(this, slot, Call::Ladder(ladder, area)),
+        own,
+    )
 }
 
 /// The hook for the slot at `I` in `component_slots::SLOTS`, by its shape.
@@ -884,7 +898,9 @@ pub(crate) unsafe extern "C-unwind" fn override_component(l: L) -> c_int {
     });
     let hooks = hooks_for(&planned);
     let composed = match &b.overridden.borrow().tables[kind.index()] {
-        Ok(table) => component_slots::compose(kind, table, &hooks).map(|vtable| (vtable, table.clone())),
+        Ok(table) => {
+            component_slots::compose(kind, table, &hooks).map(|vtable| (vtable, table.clone()))
+        }
         Err(_) => None,
     };
     let Some((vtable, base)) = composed else {
@@ -1036,7 +1052,9 @@ pub(crate) unsafe fn adopt_player(
     }
     let (base, restore) = {
         let overridden = b.overridden.borrow();
-        let table = overridden.tables[kind.index()].as_ref().map_err(Clone::clone)?;
+        let table = overridden.tables[kind.index()]
+            .as_ref()
+            .map_err(Clone::clone)?;
         (table.clone(), overridden.vtable[kind.index()])
     };
     let vtable = *(component as *const usize);

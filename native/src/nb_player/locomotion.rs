@@ -461,8 +461,8 @@ impl Locomotion for PlayerLocomotion {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::nb_player::component_slots::{plan, Kind};
     use crate::nb_player::component::Implementation;
+    use crate::nb_player::component_slots::{plan, Kind};
     use crate::nb_player::ladder::Ladder;
     use crate::nb_player::measures::RawMeasures;
     use std::rc::Rc;
@@ -542,7 +542,10 @@ mod tests {
     fn test_approach_keeps_the_goal_and_leaves_the_call_to_the_component() {
         let (loco, implementation) = legs();
         let goal = Vector([10.0, 20.0, 30.0]);
-        assert_eq!(implementation.dispatch(APPROACH, Call::VectorFloat(goal, 1.0)), None);
+        assert_eq!(
+            implementation.dispatch(APPROACH, Call::VectorFloat(goal, 1.0)),
+            None
+        );
         assert_eq!(loco.end_tick(FEET, EYE).goal, Some(goal));
     }
 
@@ -555,7 +558,10 @@ mod tests {
             implementation.dispatch(FACE_TOWARDS, Call::Vector(at)),
             Some(Reply::Handled)
         );
-        assert_eq!(implementation.dispatch(JUMP, Call::Nothing), Some(Reply::Handled));
+        assert_eq!(
+            implementation.dispatch(JUMP, Call::Nothing),
+            Some(Reply::Handled)
+        );
         let asked = Asked {
             goal: Some(at),
             face: Some(at),
@@ -610,7 +616,11 @@ mod tests {
             "on the ground still, its time not up: it has not left yet"
         );
         loco.begin_tick(10.0 + JUMP_TIME + 0.1, false, false);
-        assert_eq!(jumping(&implementation), Some(Reply::Bool(true)), "in the air");
+        assert_eq!(
+            jumping(&implementation),
+            Some(Reply::Bool(true)),
+            "in the air"
+        );
         loco.begin_tick(10.0 + JUMP_TIME + 0.2, true, false);
         assert_eq!(jumping(&implementation), Some(Reply::Bool(false)), "landed");
     }
@@ -711,10 +721,18 @@ mod tests {
             implementation.dispatch(CLIMB_LADDER, Call::Ladder(0x1000, 0x2000)),
             Some(Reply::Handled)
         );
-        assert_eq!(using(), Some(Reply::Bool(true)), "asked: the follower waits on it");
+        assert_eq!(
+            using(),
+            Some(Reply::Bool(true)),
+            "asked: the follower waits on it"
+        );
         assert_eq!(loco.take_ladder_asked(), Some((0x1000, Way::Up)));
         loco.start_climb(None);
-        assert_eq!(using(), Some(Reply::Bool(false)), "a ladder that could not be read");
+        assert_eq!(
+            using(),
+            Some(Reply::Bool(false)),
+            "a ladder that could not be read"
+        );
         implementation.dispatch(DESCEND_LADDER, Call::Ladder(0x1000, 0x2000));
         assert_eq!(loco.take_ladder_asked(), Some((0x1000, Way::Down)));
     }
@@ -756,7 +774,10 @@ mod tests {
         loco.begin_tick(0.0, false, true);
         loco.end_tick(Vector([0.0, -18.0, 0.0]), Vector([0.0, -18.0, 64.0]));
         loco.begin_tick(0.1, false, true);
-        assert!(loco.end_tick(Vector([0.0, -18.0, 30.0]), Vector([0.0, -18.0, 94.0])).crouch);
+        assert!(
+            loco.end_tick(Vector([0.0, -18.0, 30.0]), Vector([0.0, -18.0, 94.0]))
+                .crouch
+        );
     }
 
     #[test]

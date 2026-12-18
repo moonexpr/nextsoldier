@@ -177,7 +177,11 @@ mod tests {
         leash.give_up();
         assert_eq!(leash.outcome(), Some(Outcome::Stuck));
         leash.count_idle();
-        assert_eq!(leash.outcome(), Some(Outcome::Stuck), "let go: the word kept");
+        assert_eq!(
+            leash.outcome(),
+            Some(Outcome::Stuck),
+            "let go: the word kept"
+        );
         leash.count_update(None);
         assert_eq!(leash.outcome(), None, "laid again and under way");
     }

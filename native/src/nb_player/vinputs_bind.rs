@@ -24,12 +24,9 @@ use crate::engine::{
 use crate::memory::layout::PLAYER_INEXTBOT_OFFSET;
 use crate::nb_intention::main_nextbotplayer::Soldier;
 use crate::nb_locomotion::path_compute_bind::path_at;
-use crate::nb_player::component_slots::{place_of, Kind, IS_STUCK};
-use crate::nb_player::override_bind::{adopt_player, player_component, unadopt};
+use crate::nb_locomotion::path_segments::{self, LadderLeg};
 use crate::nb_player::component::{Implementation, Vector};
-use crate::nb_player::vinputs::{
-    ladder_keys, lifted, presses, Angles, LadderKeys, Pan, Sense, VInputCmd, VInputs, Weapon, V3,
-};
+use crate::nb_player::component_slots::{place_of, Kind, IS_STUCK};
 use crate::nb_player::follow::{judge_outcome, Leash, Outcome, StuckJudge};
 use crate::nb_player::follow_bind::{self, Run, Slot};
 use crate::nb_player::input::{button_named, OFFSET, SET_BUTTON_SCALE};
@@ -37,9 +34,12 @@ use crate::nb_player::ladder::{
     due, feet_under, jumps_off, Climb, Hold, Ladder, LetGo, Way, LADDER_BOTTOM, LADDER_TOP,
 };
 use crate::nb_player::locomotion::PlayerLocomotion;
-use crate::nb_locomotion::path_segments::{self, LadderLeg};
 use crate::nb_player::measures::{Measures, RawMeasures};
+use crate::nb_player::override_bind::{adopt_player, player_component, unadopt};
 use crate::nb_player::posture::PlayerPosture;
+use crate::nb_player::vinputs::{
+    ladder_keys, lifted, presses, Angles, LadderKeys, Pan, Sense, VInputCmd, VInputs, Weapon, V3,
+};
 use foundation::lua::{push_str, raise_where, L, TBOOLEAN, TNIL, TNUMBER, TTABLE, TUSERDATA};
 use std::ffi::{c_int, CStr};
 use std::rc::Rc;
@@ -821,7 +821,11 @@ pub(crate) unsafe fn upkeep(intention: usize, entity: usize) {
         // unless its commands look elsewhere; a jump's facing outranks them, and a ladder's looks
         // up or down it
         let face = asked.face.map(|face| {
-            let height = if asked.pitched { face.0[2] as f64 } else { eye[2] };
+            let height = if asked.pitched {
+                face.0[2] as f64
+            } else {
+                eye[2]
+            };
             [face.0[0] as f64, face.0[1] as f64, height]
         });
         if asked.face_matters || sense.look.is_none() {
@@ -880,7 +884,11 @@ pub(crate) unsafe fn upkeep(intention: usize, entity: usize) {
         scale(input, keys.forward as f32, keys.right as f32);
         // held on a ladder, its move is the direction keys, as the game's ladder move reads
         // them; anywhere else they are let go of and the scale moves it
-        let ladder = if held { ladder_keys(&keys) } else { LadderKeys::default() };
+        let ladder = if held {
+            ladder_keys(&keys)
+        } else {
+            LadderKeys::default()
+        };
         for (name, wanted) in [
             ("Forward", ladder.forward),
             ("Backward", ladder.back),

@@ -41,6 +41,7 @@ use crate::debug::timers::{Span, TIMERS};
 use crate::engine::{binding, entity_at, Binding};
 use crate::memory::hook::guard;
 use crate::memory::layout::{INEXTBOT_OFFSET, PLAYER_INEXTBOT_OFFSET};
+use crate::nb_locomotion::clearance::Area;
 use crate::nb_locomotion::clearance::HullId;
 use crate::nb_locomotion::clearance_bind;
 use crate::nb_locomotion::path_compute::ComputeLayout;
@@ -52,13 +53,15 @@ use crate::nb_locomotion::path_fit_bind;
 use crate::nb_locomotion::path_pricer_bind::{self, handle_at};
 use crate::nb_locomotion::path_pricers;
 use crate::nb_locomotion::path_start;
-use crate::nb_locomotion::clearance::Area;
 use crate::nb_locomotion::travel::{self, Walks};
-use std::collections::HashMap;
-use crate::nb_player::vinputs_bind::measures_at;
 use crate::nb_player::measures::Measures;
-use foundation::lua::{api, push_str, raise_where, tostring, GLOBALSINDEX, L, TBOOLEAN, TFUNCTION, TNIL, TNUMBER, TTABLE};
+use crate::nb_player::vinputs_bind::measures_at;
+use foundation::lua::{
+    api, push_str, raise_where, tostring, GLOBALSINDEX, L, TBOOLEAN, TFUNCTION, TNIL, TNUMBER,
+    TTABLE,
+};
 use nextbot2_api::nb_locomotion::path_pricer::{PathPricer, NO_ROOM};
+use std::collections::HashMap;
 use std::ffi::{c_int, c_void, CStr};
 use std::sync::OnceLock;
 
@@ -1165,7 +1168,8 @@ impl Walks for LiveMesh<'_> {
     }
 
     fn price(&mut self, so_far: f64, from: u32, to: u32) -> f64 {
-        let (Some(&(from, _)), Some(&(area, _))) = (self.areas.get(&from), self.areas.get(&to)) else {
+        let (Some(&(from, _)), Some(&(area, _))) = (self.areas.get(&from), self.areas.get(&to))
+        else {
             return IMPASSABLE;
         };
         let cost = &mut *self.cost;
@@ -1235,7 +1239,10 @@ unsafe extern "C-unwind" fn travel(l: L) -> c_int {
     };
     (api.settop)(l, 4);
     if goal_area.is_some() && near.is_some() {
-        raise_where(l, "Travel: a query asks for a goal or for near, not both".into());
+        raise_where(
+            l,
+            "Travel: a query asks for a goal or for near, not both".into(),
+        );
     }
     let mut cost = read_cost(l, engine, direct, "Travel");
     cost.fit = None;

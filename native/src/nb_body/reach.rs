@@ -673,7 +673,8 @@ mod tests {
                 if code[at..at + 3] != [0x48, 0x8D, 0x35] {
                     continue;
                 }
-                let disp = i32::from_le_bytes([code[at + 3], code[at + 4], code[at + 5], code[at + 6]]);
+                let disp =
+                    i32::from_le_bytes([code[at + 3], code[at + 4], code[at + 5], code[at + 6]]);
                 let target = (0x91_EA00 + at + 7) as i64 + disp as i64;
                 if !names.contains(&(target as usize)) {
                     continue;

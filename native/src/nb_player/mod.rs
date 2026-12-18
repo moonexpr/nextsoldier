@@ -4,13 +4,8 @@
 //! (`follow`) and its components answering from Lua (`component`, `component_slots`,
 //! `override_bind`). Whether a player is one at all is read from its class (`kind`).
 
-pub mod component_slots;
-#[cfg(engine_bound)]
-pub(crate) mod override_bind;
 pub mod component;
-pub mod vinputs;
-#[cfg(engine_bound)]
-pub(crate) mod vinputs_bind;
+pub mod component_slots;
 pub mod follow;
 #[cfg(engine_bound)]
 pub(crate) mod follow_bind;
@@ -19,4 +14,9 @@ pub mod kind;
 pub mod ladder;
 pub mod locomotion;
 pub mod measures;
+#[cfg(engine_bound)]
+pub(crate) mod override_bind;
 pub mod posture;
+pub mod vinputs;
+#[cfg(engine_bound)]
+pub(crate) mod vinputs_bind;
