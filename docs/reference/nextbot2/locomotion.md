@@ -87,8 +87,11 @@ Notes on those calls:
 - A ladder on the path is climbed by the drive, up or down. A nav ladder is taken down only from
   a top area that lists it at its down side; NavGen+'s repair lists each ladder where its areas
   lack it (`navgenplus.mesh.ladders.Reconnect`).
-- A search for a bot player in water, or off the mesh, starts from the area nearest it, not the
-  last area it stood in.
+- A search for a bot player in water, or off the mesh, starts from the area nearest it in place
+  of the last area it stood in. Where the binary could not find that last area in the running
+  server, `engine.PathStartRefused` says why, and every search starts from the last area however
+  far behind. Where the bot's `GetPos` or `navmesh.GetNearestNavArea` raises, `engine.ComputePath`
+  raises an error naming it.
 - To share the per-tick search budget with every other bot, call
   [`Path.ComputeBudgeted`](extensions.md#pathcomputebudgeted-follower-bot-goal-spec) or
   [`BOT:ComputePath`](base-nextbot-player.md#paths) instead of `engine.ComputePath`.

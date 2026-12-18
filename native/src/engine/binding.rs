@@ -130,7 +130,8 @@ pub(crate) struct Binding {
     pub(crate) world: Result<crate::engine::world::Engine, String>,
     /// Where a body's last known nav area is (`CBaseCombatCharacter::m_lastNavArea`, by the
     /// getter NextBot:GetLastKnownArea calls), which a bot player's search starts from
-    /// (`path_start`); or why not, which leaves its searches to start where the engine says.
+    /// (`path_start`); or why not, which leaves its searches to start where the engine says and
+    /// is published as `engine.PathStartRefused`.
     pub(crate) last_area: Result<crate::memory::last_area::LastArea, String>,
     /// Every hull's clearance, and what measures them; or why none is measured.
     pub(crate) clearance: Result<crate::nb_locomotion::clearance_bind::State, String>,
