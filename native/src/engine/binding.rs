@@ -1,9 +1,9 @@
-//! The binding: finds the classes in the running server.dll, clones
-//! Action<CLuaNextBot>'s vtable with hooks that call Lua, and links Actions under a
-//! bot's CLuaBehaviour, or puts one of ours in its place (`engine.SetupNextBot2`, `root`). No engine
-//! code or shared vtable is written: what changes is one link on a NextBot, one
-//! intention's vtable pointer on a NextSoldier, and an actor's component's vtable pointer on
-//! a bot player (`engine.OverrideComponent`, `actors_bind`).
+//! The binding: finds the classes in the running server.dll, clones Action<CLuaNextBot>'s vtable
+//! with hooks that call Lua, and links Actions under a bot's CLuaBehaviour, or puts one of ours in
+//! its place (`engine.SetupNextBot2`, `root`). No engine code or shared vtable is written: what
+//! changes is one link on a NextBot, one intention's vtable pointer on a NextSoldier, and an
+//! overridden component's vtable pointer on a bot player (`engine.OverrideComponent`,
+//! `override_bind`).
 //!
 //! The engine's frames do not expect a Lua error to pass through them, so each
 //! hook is a pcall: a hook that fails is reported and answers as if undefined. Nor a Rust
@@ -116,7 +116,7 @@ pub(crate) struct Binding {
     /// Where an Action's fields are: compiled, or as a gamedata file moves them (action_layout).
     pub(crate) action: ActionLayout,
     /// A bot player's components answering from Lua (`engine.OverrideComponent`).
-    pub(crate) actors: RefCell<crate::nb_player::actors_bind::Actors>,
+    pub(crate) overridden: RefCell<crate::nb_player::override_bind::Overridden>,
     /// A CLuaNextBot's vision and body in Rust (`engine.SetupVision`, `engine.SetupBody`),
     /// by its address, until it is removed.
     pub(crate) npc_parts: RefCell<HashMap<usize, crate::engine::nextbot_bind::Parts>>,
@@ -128,6 +128,10 @@ pub(crate) struct Binding {
     /// The engine's own trace and PVS for a bot's sight (`engine_world`); or why not, which
     /// refuses engine.SetupVision.
     pub(crate) world: Result<crate::engine::world::Engine, String>,
+    /// Where a body's last known nav area is (`CBaseCombatCharacter::m_lastNavArea`, by the
+    /// getter NextBot:GetLastKnownArea calls), which a bot player's search starts from
+    /// (`path_start`); or why not, which leaves its searches to start where the engine says.
+    pub(crate) last_area: Result<crate::memory::last_area::LastArea, String>,
     /// Every hull's clearance, and what measures them; or why none is measured.
     pub(crate) clearance: Result<crate::nb_locomotion::clearance_bind::State, String>,
     /// vphysics, which a physics flyer's push calls (`flight_bind`); or why not, which
@@ -1270,6 +1274,37 @@ pub(crate) unsafe fn on_ground(entity: usize) -> bool {
     *((entity + ENTITY_FLAGS) as *const u8) & FL_ONGROUND != 0
 }
 
+/// m_fFlags' FL_DUCKING: a player fully crouched, its hull a crouched one.
+const FL_DUCKING: u8 = 1 << 1;
+
+/// Whether the player is fully crouched, its hull and eyes a crouched player's: m_fFlags'
+/// FL_DUCKING, as the game's movement sets it once a duck is finished.
+///
+/// # Safety
+/// `entity` is a live player, on the game's thread.
+pub(crate) unsafe fn ducked(entity: usize) -> bool {
+    // SAFETY: m_fFlags is at ENTITY_FLAGS within the live entity, as `on_ground` reads it
+    *((entity + ENTITY_FLAGS) as *const u8) & FL_DUCKING != 0
+}
+
+/// The entity's move type (`MoveType_t`): m_MoveType, a byte.
+///
+/// # Safety
+/// `entity` is a live entity, on the game's thread.
+pub(crate) unsafe fn move_type(entity: usize) -> u8 {
+    // SAFETY: m_MoveType is the byte at ENTITY_MOVE_TYPE (reach.rs's tests hold it to both
+    // binaries' send tables), within the live entity
+    *((entity + ENTITY_MOVE_TYPE) as *const u8)
+}
+
+/// Whether the game holds the entity on a ladder: m_MoveType is MOVETYPE_LADDER.
+///
+/// # Safety
+/// `entity` is a live entity, on the game's thread.
+pub(crate) unsafe fn on_ladder(entity: usize) -> bool {
+    move_type(entity) == MOVETYPE_LADDER
+}
+
 /// The entity's velocity in the world, as GetVelocity reads it: m_vecAbsVelocity, brought up to
 /// date first when m_iEFlags says it is dirty.
 pub(crate) unsafe fn abs_velocity(entity: usize) -> Point {
@@ -1357,7 +1392,7 @@ unsafe extern "C-unwind" fn entity_removed(l: L) -> c_int {
     if b.soldiers.borrow().is_empty()
         && b.npc_legs.borrow().is_empty()
         && b.adopted.borrow().is_empty()
-        && b.actors.borrow().is_empty()
+        && b.overridden.borrow().is_empty()
         && b.npc_parts.borrow().is_empty()
         && b.factions.borrow().is_empty()
     {
@@ -1366,7 +1401,7 @@ unsafe extern "C-unwind" fn entity_removed(l: L) -> c_int {
     let (entity, _) = entity_at(l, 1);
     crate::engine::nextbot_bind::entity_removed(b, entity);
     // its components are their own again before ~INextBot deletes them
-    crate::nb_player::actors_bind::entity_removed(b, entity);
+    crate::nb_player::override_bind::entity_removed(b, entity);
     // its root goes with it, by the engine's own destructors; a bot made later at the same
     // address is not taken for it
     b.adopted.borrow_mut().remove(&entity);
@@ -2317,8 +2352,14 @@ const FUNCTIONS: &[(&CStr, CFunction)] = &[
     (c"DrainPanicPool", panics),
     (c"SetDefaultHooks", defaults),
     (c"SetActionObserver", observe_with),
-    (c"OverrideComponent", crate::nb_player::actors_bind::actor),
-    (c"RestoreComponent", crate::nb_player::actors_bind::unactor),
+    (
+        c"OverrideComponent",
+        crate::nb_player::override_bind::override_component,
+    ),
+    (
+        c"RestoreComponent",
+        crate::nb_player::override_bind::restore_component,
+    ),
     (c"SetupVision", crate::engine::nextbot_bind::vision),
     (c"SetupBody", crate::engine::nextbot_bind::body),
     (c"SetupFlight", crate::engine::nextbot_bind::adopt_flight),
@@ -2337,13 +2378,17 @@ const FUNCTIONS: &[(&CStr, CFunction)] = &[
     (c"InPVS", crate::engine::nextbot_bind::in_pvs),
     (
         c"OverriddenComponents",
-        crate::nb_player::actors_bind::actors,
+        crate::nb_player::override_bind::overridden_components,
     ),
     (c"Drive", crate::nb_player::drive_bind::drive),
     (c"StopDriving", crate::nb_player::drive_bind::undrive),
     (c"SetBodyMeasures", crate::nb_player::drive_bind::body),
     (c"DriveReport", crate::nb_player::drive_bind::report),
     (c"PathOutcome", crate::nb_player::drive_bind::path_outcome),
+    (
+        c"LettingGoOfLadder",
+        crate::nb_player::drive_bind::letting_go_of_ladder,
+    ),
     (c"SetButtonScale", set_button_scale),
     #[cfg(feature = "probe")]
     (c"ProbeResponder", probe_responder),
@@ -2657,7 +2702,7 @@ unsafe fn bind(l: L) -> Result<Binding, String> {
     let reach = crate::nb_body::reach::read(&image)?;
     let components =
         crate::memory::actor_layout::read(&image).map(|c| base as usize + c.lua_vision);
-    let actors = crate::nb_player::actors_bind::read(&image, base);
+    let overridden = crate::nb_player::override_bind::read(&image, base);
     let player_input = crate::nb_player::input::read(&image).map(|rva| base as usize + rva);
     // a path's native cost reads the engine's areas directly where their layout is as read
     let area_layout = crate::memory::area_layout::read(&image);
@@ -2734,13 +2779,14 @@ unsafe fn bind(l: L) -> Result<Binding, String> {
         event: RefCell::new(None),
         releasing: Cell::new(None),
         action: fields,
-        actors: RefCell::new(actors),
+        overridden: RefCell::new(overridden),
         npc_parts: RefCell::new(HashMap::new()),
         factions: std::rc::Rc::new(RefCell::new(
             crate::nb_vision::relations::Factions::default(),
         )),
         cull_by_pvs: Cell::new(true),
         world,
+        last_area: crate::memory::last_area::read(&image, bots[0].0),
         clearance,
         physics: crate::engine::physics::open(),
         snapshot: RefCell::new(crate::engine::world::Snapshot::empty()),
@@ -2772,12 +2818,12 @@ pub unsafe extern "C-unwind" fn gmod13_open(l: L) -> c_int {
             (api.getfield)(l, -1, c"traceback".as_ptr());
             (api.setfield)(l, REGISTRY, TRACEBACK.as_ptr());
             (api.settop)(l, -2);
-            crate::nb_player::actors_bind::open(l);
+            crate::nb_player::override_bind::open(l);
             crate::nb_player::follow_bind::open(l);
             crate::engine::components_bind::publish(l);
-            crate::nb_player::actors_bind::publish_refusal(
+            crate::nb_player::override_bind::publish_refusal(
                 l,
-                &crate::engine::binding().actors.borrow(),
+                &crate::engine::binding().overridden.borrow(),
             );
             for (name, function) in FUNCTIONS {
                 set_function(l, name, *function);
@@ -2829,7 +2875,7 @@ pub unsafe extern "C-unwind" fn gmod13_open(l: L) -> c_int {
 /// intention goes back as it was, every adopted bot gets a CLuaBehaviour back through its
 /// intention's own Reset, and every Action of ours goes, through the engine's own
 /// destructors, each one a tree's top, and every component another binary installed is
-/// released with its actor. Then the components' registration is taken out, and the path
+/// released with its implementation. Then the components' registration is taken out, and the path
 /// pricers other binaries registered are released, while those binaries are loaded.
 #[no_mangle]
 pub unsafe extern "C-unwind" fn gmod13_close(l: L) -> c_int {
@@ -2845,7 +2891,7 @@ pub unsafe extern "C-unwind" fn gmod13_close(l: L) -> c_int {
 unsafe fn unbind() {
     let b = binding();
     crate::engine::nextbot_bind::close(b);
-    crate::nb_player::actors_bind::close(b);
+    crate::nb_player::override_bind::close(b);
     crate::nb_locomotion::path_compute_bind::close();
     let intentions: Vec<usize> = b.soldiers.borrow().keys().copied().collect();
     for intention in intentions {
@@ -3022,7 +3068,7 @@ mod tests {
         let mut names = read_reference_functions(Some("FUNCTIONS"))?;
         for file in [
             "native/src/engine/actor_bind.rs",
-            "native/src/nb_player/actors_bind.rs",
+            "native/src/nb_player/override_bind.rs",
             "native/src/debug/timers_bind.rs",
         ] {
             names.extend(read_reference_names(file)?);

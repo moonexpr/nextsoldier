@@ -219,6 +219,18 @@ class CheckTest(unittest.TestCase):
         (layout.root / "lua/fixture/path.lua").write_text("local path = {}\nfunction path.SharedBudget () end\n")
         self.assertEqual([problem.render() for problem in rc.check_reference(layout)], [])
 
+    def test_a_methods_section_may_show_its_prefix_as_a_dotted_collection(self):
+        layout = self.make_tree(PAGE.replace("| Plain cell |", "| `HIGH` |") + """
+<!-- reference: methods Player=nextbot2.player lua/fixture/parts.lua -->
+
+### `nextbot2.player.Body`
+
+<!-- reference: entry nextbot2.player.Body -->
+""")
+        (layout.root / "lua/fixture/parts.lua").write_text(
+            "local Player = nextbot2.player\n--- A body.\n---@type table\nPlayer.Body = {}\n")
+        self.assertEqual([problem.render() for problem in rc.check_reference(layout)], [])
+
     def test_a_quote_that_matches_its_file_passes_and_one_that_strays_is_listed(self):
         quoted = "function Install (host)\n\tcurrent = host\n\treturn current\nend\n"
         guide = "# A guide\n\n<!-- reference: quote lua/fixture/host.lua -->\n\n```lua\n%s```\n"

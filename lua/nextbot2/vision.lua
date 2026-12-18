@@ -8,7 +8,7 @@
 --
 -- A vision is made for a CLuaNextBot (base_nextbot2's) or a NextSoldier bot player
 -- (engine.CreateBotPlayer: the AI war's) alike. A bot's vision is its IVision; a bot player's
--- leaves its IVision to its actor and is read and driven by its mode.
+-- leaves its IVision to its component (nextbot2.player.Vision) and is read and driven by its mode.
 local FL_NOTARGET = FL_NOTARGET
 local ents, ipairs, pairs, IsValid, error = ents, ipairs, pairs, IsValid, error
 local hook, timer, math, engine = hook, timer, math, engine

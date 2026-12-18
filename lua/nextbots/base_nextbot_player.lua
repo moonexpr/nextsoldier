@@ -19,8 +19,8 @@
 --                 (Reset, from PlayerSpawn), hurt (OnInjured) and killed (OnKilled, OnDeath) by
 --                 the game's own hooks, which hand it the damage; told after the game has done
 --                 each (OnHurt from PlayerHurt, OnDied from PlayerDeath)
---   components    its locomotion, body and vision answer the engine from its actors
---                 (Actor(me, kind), nextbot2.player.actors), each its input controller's, which keep what
+--   components    its locomotion, body and vision answer the engine from Lua tables
+--                 (ComponentClass(me, kind), nextbot2.player.COMPONENTS), each its input controller's, which keep what
 --                 it means to do on the input controller's state.{loco, body, vision}
 -- and what a player has besides:
 --   commands      RunCommand(me, text) runs console commands as it, as a client's typed ones: its
@@ -34,11 +34,11 @@
 --                 own paths (engine.Drive) instead, and must not do both at once
 --   user command  each tick (StartCommand) it presses what SetUserCmd gave it (once; a
 --                 nextbot2.player.usercmd's fields), else what its components mean to do
---                 (ComposeUserCmd), with the keys its commands hold; OnUserCmd has the last word
+--                 (ComposeUserCmd), with the keys its commands hold; OnUserCmd has the last word,
+--                 but for the jump a drive's end on a ladder presses (engine.LettingGoOfLadder)
 local Player = nextbot2.player
 local Usercmd = nextbot2.player.usercmd
 local Commands = nextbot2.player.commands
-local Actors = nextbot2.player.actors
 local Action = nextbot2.behavior.action
 local Battery = nextbot2.behavior.battery
 local Registry = action_registry
@@ -64,7 +64,7 @@ local function StopDriving (self, me)
 	if moving and moving.driven then Player.current.Engine.StopDriving (me) end
 end
 
--- The components it actors, by the engine's names.
+-- The components it overrides, by the engine's names.
 local KINDS = { "locomotion", "body", "vision" }
 
 -- The profile's defaults, by component, a player's own: a class sets only the values it
@@ -177,7 +177,7 @@ function BOT:SetupProfile (me)
 	end
 end
 
--- Its profile first, which the class has its say over (OnProfile); then its state, its actors and
+-- Its profile first, which the class has its say over (OnProfile); then its state, its components and
 -- last its root in the engine's Behavior, which hands its actions the player. A class with more
 -- calls this through, then builds its own. The engine is bound: no bot player is made where it is
 -- not (nextbot2.player.Refused).
@@ -185,9 +185,9 @@ function BOT:Initialize (me)
 	local engine = Player.current.Engine
 	self:SetupProfile (me)
 	self:OnProfile (me)
-	self.state = { actors = {} }
+	self.state = { components = {} }
 	self:Reset (me)
-	self:ActorComponents (me, engine)
+	self:SetupComponents (me, engine)
 	local root = self:GetRootAction (me)
 	if root then engine.Insert (me, root, me) end
 	local responder = self:GetResponder (me)
@@ -195,32 +195,32 @@ function BOT:Initialize (me)
 	self.state.debug = Action.DebugNpc (me, engine.Stack, engine.GroupStack)
 end
 
--- Its components answer the engine from its actors, each the input controller's own (its
--- inputController field, reading through to the class's actor: state.actors.of[kind], ActorOf);
--- one the binary does not actor is driven from Lua alone through it, and state.actors.refused[kind]
--- says why.
-function BOT:ActorComponents (me, engine)
-	local actors = self.state.actors
+-- Its components answer the engine from Lua, each the input controller's own table (its
+-- inputController field, reading through to the class's: state.components.of[kind], GetComponent);
+-- one the binary does not override is driven from Lua alone through it, and
+-- state.components.refused[kind] says why.
+function BOT:SetupComponents (me, engine)
+	local components = self.state.components
 	local refused = engine.OverrideComponentRefused or {}
-	actors.refused, actors.of = {}, {}
+	components.refused, components.of = {}, {}
 	for _, kind in ipairs (KINDS) do
-		local actor = self:Actor (me, kind)
-		local own = actor and setmetatable ({ inputController = self }, { __index = actor })
-		actors.of [kind] = own
-		local why = not engine.OverrideComponent and "nextbot2.engine has no Actor" or refused [kind]
+		local class = self:ComponentClass (me, kind)
+		local own = class and setmetatable ({ inputController = self }, { __index = class })
+		components.of [kind] = own
+		local why = not engine.OverrideComponent and "nextbot2.engine has no OverrideComponent" or refused [kind]
 		if why then
-			actors.refused [kind] = why
+			components.refused [kind] = why
 		elseif own then
-			actors [kind] = engine.OverrideComponent (me, kind, own)
+			components [kind] = engine.OverrideComponent (me, kind, own)
 		end
 	end
 end
 
--- The actor its component of kind answers from (nil: the component's own): the base's.
-function BOT:Actor (me, kind) return Actors.DEFAULTS [kind] end
+-- The table its component of kind answers from (nil: the engine's own component): the base's.
+function BOT:ComponentClass (me, kind) return Player.COMPONENTS [kind] end
 
--- Its own actor of kind, the input controller's (ActorComponents), bound or not; nil when its class has none.
-function BOT:ActorOf (me, kind) return self.state.actors.of [kind] end
+-- Its own component of kind, the input controller's (SetupComponents), bound or not; nil when its class has none.
+function BOT:GetComponent (me, kind) return self.state.components.of [kind] end
 
 -- Its behaviour (BOT.Behavior), one per bot: a class whose root takes more than its name
 -- returns its own, and one whose mode inserts each life's tree itself (engine.End, then
@@ -445,7 +445,7 @@ function BOT:ComposeUserCmd (me)
 		buttons = Usercmd.Press (buttons, "jump")
 		loco.jump = nil
 	end
-	if body.posture == Actors.Body.CROUCH then buttons = Usercmd.Press (buttons, "duck") end
+	if body.posture == Player.Body.CROUCH then buttons = Usercmd.Press (buttons, "duck") end
 	fields.buttons = buttons
 	return Usercmd.New (fields)
 end
@@ -453,7 +453,9 @@ end
 -- Each tick's command (StartCommand): what it was given, else what it means, with the keys its
 -- commands hold and an impulse asked; then its class's last word (OnUserCmd), written onto the
 -- engine's CUserCmd, and the weapon it names selected. While its kept move drives it, its keys
--- are the drive's: nothing is written.
+-- are the drive's: nothing is written. Where a drive ended with the game holding it on a ladder,
+-- jump is pressed over its class's word until the ladder lets it go (engine.LettingGoOfLadder):
+-- GMod's ladders hold a player while its ladder is set, and only the jump key clears it.
 function BOT:StartCommand (me, cmd)
 	local moving = self.state.moving
 	if moving and moving.driven then return end
@@ -463,6 +465,9 @@ function BOT:StartCommand (me, cmd)
 	local command = Usercmd.With (given or self:ComposeUserCmd (me), input.held, input.impulse)
 	input.impulse = nil
 	command = self:OnUserCmd (me, command) or command
+	if Player.current.Engine.LettingGoOfLadder (me) then
+		command = Usercmd.With (command, Usercmd.BUTTONS.jump)
+	end
 	Usercmd.Apply (command, cmd, Player.current.Angle)
 	if command.weapon then me:SelectWeapon (command.weapon) end
 end
@@ -486,10 +491,16 @@ BOT.CHASE_REPLAN, BOT.CHASE_DRIFT = CHASE_REPLAN, CHASE_DRIFT
 ---@type table
 BOT.DrivePan = { frequency = 2, damping = 1, pursuit = 1 }
 
--- How the follower let a path go (engine.PathOutcome), and what each settles: the engine says only
--- arrived or failed, and its follower fails a path only where its body cannot go on along it, so a
--- failure is stuck. No way there is the search's to say (FAIL_NO_PATH_EXISTS, UpdateMove).
-local OUTCOMES = { arrived = { "reached" }, failed = { "failed", Move.FAIL_STUCK } }
+-- How the follower let a path go (engine.PathOutcome), and what each settles: arrived, failed (its
+-- follower fails a path only where its body cannot go on along it) or stuck (the drive gave the
+-- path up, its body stuck past the binary's limit), so a failure is stuck either way. No way there
+-- is the search's to say (FAIL_NO_PATH_EXISTS, UpdateMove).
+local OUTCOMES =
+{
+	arrived = { "reached" },
+	failed  = { "failed", Move.FAIL_STUCK },
+	stuck   = { "failed", Move.FAIL_STUCK }
+}
 
 -- A path follower for its moves: NextBot2's, calibrated to follow.
 function BOT:NewPath (me) return Path ("follow") end

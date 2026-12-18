@@ -7,7 +7,7 @@ full; the rest are stubs.
 - **Full**: each entry has a description, its parameters and returns, and an example.
 - **Stub**: each entry has its signature and a one-line description taken from the source.
 
-## Full pages (31)
+## Full pages (30)
 
 | Page | |
 |---|---|
@@ -22,7 +22,6 @@ full; the rest are stubs.
 | [nextbot2.behavior](nextbot2/behavior.md) | NextBot2 |
 | [nextbot2.body](nextbot2/body.md) | NextBot2 |
 | [nextbot2.components](nextbot2/components.md) | NextBot2 |
-| [nextbot2.player.actors](nextbot2/player-actors.md) | NextBot2 |
 | [nextbot2.npc](nextbot2/npc.md) | NextBot2 |
 | [nextbot2.debug](nextbot2/debug.md) | NextBot2 |
 | [Console commands and convars](nextbot2/console.md) | NextBot2 |

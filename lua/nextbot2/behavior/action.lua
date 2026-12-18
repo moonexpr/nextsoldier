@@ -271,9 +271,13 @@ function DebugNpc (ent, stack, groupStack)
 	return npc
 end
 
+-- What a path cannot be: a path is a table or the engine's PathFollower, a userdata.
+local NOT_PATHS = { ["nil"] = true, boolean = true, number = true, string = true, ["function"] = true, thread = true }
+
 --- The paths a bot follows, by convention: its locomotion's first, then each action's kept as
---- `self.path`, outermost first. A path that is not valid, not a table, or listed already is left
---- out.
+--- `self.path`, outermost first. A path is a table or the engine's `PathFollower`, which GMod's
+--- `type` names `"PathFollower"`. Any other value, a path that is not valid, or one listed already
+--- is left out.
 ---@param frames table The frames of the bot's actions, as `nextbot2.engine.Stack` gives them. Each
 --- carries its action's Lua table.
 ---@param own table? The locomotion's path, listed first with the owner `"locomotion"`.
@@ -281,7 +285,7 @@ end
 function Paths (frames, own)
 	local paths, seen = {}, {}
 	local function Add (path, owner)
-		if type (path) ~= "table" or seen [path] or not path.IsValid or not path:IsValid () then return end
+		if NOT_PATHS [type (path)] or seen [path] or not path.IsValid or not path:IsValid () then return end
 		seen [path] = true
 		paths [#paths + 1] = { path = path, owner = owner }
 	end

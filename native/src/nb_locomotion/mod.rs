@@ -8,6 +8,7 @@
 //! its body fits (`path_fit`, over `path_segments`). Whether a hull fits the areas and crosses the
 //! links a search prices, measured ahead of it and kept (`clearance`). A walk over the mesh that
 //! lays no path, priced as a path's search prices (`travel`), for the queries a behaviour asks.
+//! The area a bot player's search starts from, where its last known one is stale (`path_start`).
 
 pub mod clearance;
 #[cfg(engine_bound)]
@@ -37,4 +38,5 @@ pub mod path_follow;
 pub(crate) mod path_pricer_bind;
 pub mod path_pricers;
 pub mod path_segments;
+pub mod path_start;
 pub mod travel;

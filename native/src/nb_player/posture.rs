@@ -50,6 +50,11 @@ impl PlayerPosture {
         self.measures.set(measures);
     }
 
+    /// Its measures.
+    pub fn measures(&self) -> Measures {
+        self.measures.get()
+    }
+
     /// How tall it stands.
     pub fn stand_height(&self) -> f32 {
         self.measures.get().stand_height()
@@ -101,7 +106,7 @@ impl Body for PlayerPosture {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::nb_player::component::{Actor, Call, Reply};
+    use crate::nb_player::component::{Call, Implementation, Reply};
     use std::rc::Rc;
 
     /// IBody's slot of IsActualPosture, as the binary's PhysicsSimulate calls it.
@@ -110,8 +115,8 @@ mod tests {
     #[test]
     fn test_player_posture_answers_its_hull_from_its_measures() {
         let body = Rc::new(PlayerPosture::new(Measures::PLAYER));
-        let actor = Actor::Body(body.clone());
-        let asked = |slot| actor.dispatch(slot, Call::Nothing);
+        let implementation = Implementation::Body(body.clone());
+        let asked = |slot| implementation.dispatch(slot, Call::Nothing);
         assert_eq!(asked(74), Some(Reply::Float(32.0)), "GetHullWidth");
         assert_eq!(
             asked(75),
@@ -132,10 +137,13 @@ mod tests {
     #[test]
     fn test_player_posture_stands_until_crouched_and_answers_no_other_posture() {
         let body = Rc::new(PlayerPosture::new(Measures::PLAYER));
-        let actor = Actor::Body(body.clone());
-        assert!(actor.answers("IsActualPosture"));
-        assert!(!actor.answers("GetActualPosture") && !actor.answers("AimHeadTowards"));
-        let asked = |posture| actor.dispatch(IS_ACTUAL_POSTURE, Call::Int(posture));
+        let implementation = Implementation::Body(body.clone());
+        assert!(implementation.answers("IsActualPosture"));
+        assert!(
+            !implementation.answers("GetActualPosture")
+                && !implementation.answers("AimHeadTowards")
+        );
+        let asked = |posture| implementation.dispatch(IS_ACTUAL_POSTURE, Call::Int(posture));
         assert_eq!(asked(STAND), Some(Reply::Bool(true)), "standing");
         assert_eq!(asked(CROUCH), Some(Reply::Bool(false)), "so no IN_DUCK");
         body.set_crouched(true);

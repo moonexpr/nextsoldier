@@ -140,8 +140,8 @@ impl Locomotion for CLuaNextBotFlight {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::nb_player::actors::{find, Kind};
-    use crate::nb_player::component::{Actor, Call, Reply};
+    use crate::nb_player::component::{Call, Implementation, Reply};
+    use crate::nb_player::component_slots::{find, Kind};
     use std::rc::Rc;
 
     fn slot(name: &str) -> usize {
@@ -150,22 +150,22 @@ mod tests {
             .unwrap_or_else(|| panic!("no locomotion slot {name}"))
     }
 
-    /// A flight and the actor the engine calls it through.
-    fn flight() -> (Rc<CLuaNextBotFlight>, Actor) {
+    /// A flight and the implementation the engine calls it through.
+    fn flight() -> (Rc<CLuaNextBotFlight>, Implementation) {
         let flight = Rc::new(CLuaNextBotFlight::default());
-        let actor = Actor::Locomotion(flight.clone());
-        (flight, actor)
+        let implementation = Implementation::Locomotion(flight.clone());
+        (flight, implementation)
     }
 
-    fn update(actor: &Actor) {
+    fn update(implementation: &Implementation) {
         assert_eq!(
-            actor.dispatch(slot("Update"), Call::Float(0.015)),
+            implementation.dispatch(slot("Update"), Call::Float(0.015)),
             Some(Reply::Handled)
         );
     }
 
     #[test]
-    fn test_taken_every_name_is_a_slot_an_actor_may_take() {
+    fn test_taken_every_name_is_a_slot_an_override_may_take() {
         for name in TAKEN {
             assert!(slot(name) < Kind::Locomotion.slots(), "{name}");
         }
@@ -184,124 +184,124 @@ mod tests {
 
     #[test]
     fn test_steering_none_until_asked() {
-        let (flight, actor) = flight();
-        update(&actor);
+        let (flight, implementation) = flight();
+        update(&implementation);
         assert_eq!(flight.steering(), Steering::default());
     }
 
     #[test]
     fn test_approach_handed_over_at_the_next_update() {
-        let (flight, actor) = flight();
+        let (flight, implementation) = flight();
         let goal = Vector([100.0, 0.0, 72.0]);
         assert_eq!(
-            actor.dispatch(slot("Approach"), Call::VectorFloat(goal, 1.0)),
+            implementation.dispatch(slot("Approach"), Call::VectorFloat(goal, 1.0)),
             Some(Reply::Handled)
         );
         assert_eq!(flight.steering().toward, None, "asked, not yet handed over");
-        update(&actor);
+        update(&implementation);
         assert_eq!(flight.steering().toward, Some(goal));
     }
 
     #[test]
     fn test_approach_goals_meet_at_their_weighted_mean() {
-        let (flight, actor) = flight();
-        actor.dispatch(
+        let (flight, implementation) = flight();
+        implementation.dispatch(
             slot("Approach"),
             Call::VectorFloat(Vector([0.0, 0.0, 0.0]), 1.0),
         );
-        actor.dispatch(
+        implementation.dispatch(
             slot("Approach"),
             Call::VectorFloat(Vector([90.0, 30.0, 0.0]), 2.0),
         );
-        update(&actor);
+        update(&implementation);
         assert_eq!(flight.steering().toward, Some(Vector([60.0, 20.0, 0.0])));
     }
 
     #[test]
     fn test_approach_of_no_weight_steers_nothing() {
-        let (flight, actor) = flight();
-        actor.dispatch(
+        let (flight, implementation) = flight();
+        implementation.dispatch(
             slot("Approach"),
             Call::VectorFloat(Vector([50.0, 0.0, 0.0]), 0.0),
         );
-        actor.dispatch(
+        implementation.dispatch(
             slot("Approach"),
             Call::VectorFloat(Vector([50.0, 0.0, 0.0]), -1.0),
         );
-        update(&actor);
+        update(&implementation);
         assert_eq!(flight.steering().toward, None);
     }
 
     #[test]
     fn test_drive_to_holds_over_any_approach() {
-        let (flight, actor) = flight();
+        let (flight, implementation) = flight();
         let exact = Vector([10.0, 20.0, 30.0]);
-        actor.dispatch(slot("DriveTo"), Call::Vector(exact));
-        actor.dispatch(
+        implementation.dispatch(slot("DriveTo"), Call::Vector(exact));
+        implementation.dispatch(
             slot("Approach"),
             Call::VectorFloat(Vector([500.0, 0.0, 0.0]), 1.0),
         );
-        update(&actor);
+        update(&implementation);
         assert_eq!(flight.steering().toward, Some(exact));
     }
 
     #[test]
     fn test_face_towards_the_last_given() {
-        let (flight, actor) = flight();
-        actor.dispatch(slot("FaceTowards"), Call::Vector(Vector([1.0, 0.0, 0.0])));
-        actor.dispatch(slot("FaceTowards"), Call::Vector(Vector([0.0, 1.0, 0.0])));
-        update(&actor);
+        let (flight, implementation) = flight();
+        implementation.dispatch(slot("FaceTowards"), Call::Vector(Vector([1.0, 0.0, 0.0])));
+        implementation.dispatch(slot("FaceTowards"), Call::Vector(Vector([0.0, 1.0, 0.0])));
+        update(&implementation);
         assert_eq!(flight.steering().face, Some(Vector([0.0, 1.0, 0.0])));
         assert_eq!(flight.steering().toward, None, "faced, not steered");
     }
 
     #[test]
     fn test_a_tick_nobody_steers_leaves_none() {
-        let (flight, actor) = flight();
-        actor.dispatch(
+        let (flight, implementation) = flight();
+        implementation.dispatch(
             slot("Approach"),
             Call::VectorFloat(Vector([50.0, 0.0, 0.0]), 1.0),
         );
-        actor.dispatch(slot("FaceTowards"), Call::Vector(Vector([50.0, 0.0, 0.0])));
-        update(&actor);
-        update(&actor);
+        implementation.dispatch(slot("FaceTowards"), Call::Vector(Vector([50.0, 0.0, 0.0])));
+        update(&implementation);
+        update(&implementation);
         assert_eq!(flight.steering(), Steering::default());
     }
 
     #[test]
     fn test_is_on_ground_never() {
-        let (_, actor) = flight();
+        let (_, implementation) = flight();
         assert_eq!(
-            actor.dispatch(slot("IsOnGround"), Call::Nothing),
+            implementation.dispatch(slot("IsOnGround"), Call::Nothing),
             Some(Reply::Bool(false))
         );
     }
 
     #[test]
     fn test_is_able_to_jump_across_gaps_a_flyer_crosses_them() {
-        let (_, actor) = flight();
+        let (_, implementation) = flight();
         assert_eq!(
-            actor.dispatch(slot("IsAbleToJumpAcrossGaps"), Call::Nothing),
+            implementation.dispatch(slot("IsAbleToJumpAcrossGaps"), Call::Nothing),
             Some(Reply::Bool(true))
         );
     }
 
     #[test]
     fn test_jump_is_taken_and_does_nothing() {
-        let (flight, actor) = flight();
+        let (flight, implementation) = flight();
         assert_eq!(
-            actor.dispatch(slot("Jump"), Call::Nothing),
+            implementation.dispatch(slot("Jump"), Call::Nothing),
             Some(Reply::Handled)
         );
-        update(&actor);
+        update(&implementation);
         assert_eq!(flight.steering(), Steering::default());
     }
 
     #[test]
     fn test_step_height_none() {
-        let (_, actor) = flight();
+        let (_, implementation) = flight();
         assert_eq!(
-            actor.dispatch(slot("GetStepHeight"), Call::Nothing),
+            implementation.dispatch(slot("GetStepHeight"), Call::Nothing),
             Some(Reply::Float(0.0))
         );
     }

@@ -17,20 +17,27 @@
 //! `look`. No Lua follows the path, and none runs in the tick.
 
 use crate::engine::{
-    abs_velocity, binding, entity_at, eye_angles, eye_position, intention_of, on_ground,
-    with_soldier,
+    abs_velocity, binding, ducked, entity_at, eye_angles, eye_position, intention_of, move_type,
+    on_ground, on_ladder, with_soldier,
 };
 use crate::memory::layout::PLAYER_INEXTBOT_OFFSET;
 use crate::nb_intention::main_nextbotplayer::Soldier;
 use crate::nb_locomotion::path_compute_bind::path_at;
-use crate::nb_player::actors::Kind;
-use crate::nb_player::actors_bind::{adopt_player, player_component, unadopt};
-use crate::nb_player::component::{Actor, Vector};
-use crate::nb_player::drive::{lifted, presses, Angles, Drive, Pan, Sense, Weapon, V3};
-use crate::nb_player::follow::{judge_outcome, Leash, Outcome};
+use crate::nb_player::component_slots::{find, Kind, IS_STUCK};
+use crate::nb_player::override_bind::{adopt_player, player_component, unadopt};
+use crate::nb_player::component::{Implementation, Vector};
+use crate::nb_player::drive::{
+    ladder_keys, lifted, presses, Angles, Drive, LadderKeys, Pan, Sense, Weapon, V3,
+};
+use crate::nb_player::follow::{judge_outcome, Leash, Outcome, StuckJudge};
 use crate::nb_player::follow_bind::{self, Run, Slot};
 use crate::nb_player::input::{button_named, OFFSET, SET_BUTTON_SCALE};
+use crate::nb_player::ladder::{
+    due, feet_under, jumps_off, Climb, Hold, Ladder, LetGo, Way, LADDER_BOTTOM, LADDER_LENGTH,
+    LADDER_TOP,
+};
 use crate::nb_player::locomotion::PlayerLocomotion;
+use crate::nb_locomotion::path_segments::{self, LadderLeg};
 use crate::nb_player::measures::{Measures, RawMeasures};
 use crate::nb_player::posture::PlayerPosture;
 use foundation::lua::{push_str, raise_where, L, TBOOLEAN, TNIL, TNUMBER, TTABLE, TUSERDATA};
@@ -52,6 +59,19 @@ pub(crate) struct Driven {
     leash: Leash,
     /// Its entity index: its place among the paths kept.
     entindex: usize,
+    /// Whether the path it follows is to be given up for being stuck.
+    stuck: StuckJudge,
+    /// The ladder legs of the path it follows it has set out on.
+    climbed: Climbed,
+}
+
+/// The ladder legs of a followed path a bot player has set out on: the path, by its address, the
+/// place in it the next leg is looked for from, and the ladder climbed now.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Climbed {
+    path: usize,
+    from: usize,
+    ladder: Option<u64>,
 }
 
 impl Driven {
@@ -270,7 +290,7 @@ pub(crate) unsafe extern "C-unwind" fn drive(l: L) -> c_int {
         entity,
         Kind::Locomotion,
         component,
-        Actor::Locomotion(loco.clone()),
+        Implementation::Locomotion(loco.clone()),
         None,
     ) {
         raise_where(l, format!("its locomotion cannot be driven: {why}"))
@@ -282,7 +302,7 @@ pub(crate) unsafe extern "C-unwind" fn drive(l: L) -> c_int {
         entity,
         Kind::Body,
         body,
-        Actor::Body(posture.clone()),
+        Implementation::Body(posture.clone()),
         None,
     ) {
         unadopt(b, component);
@@ -291,6 +311,8 @@ pub(crate) unsafe extern "C-unwind" fn drive(l: L) -> c_int {
     let mut leash = Leash::new();
     leash.hold(path, &mut Slot::of(l, entindex).holding(3));
     with_soldier(intention, |s| {
+        // a drive jumps off a ladder it uses none of itself (`jumps_off`)
+        s.letting_go = false;
         s.drive = Some(Driven {
             drive: Drive::new(),
             orders,
@@ -300,6 +322,8 @@ pub(crate) unsafe extern "C-unwind" fn drive(l: L) -> c_int {
             interval,
             leash,
             entindex,
+            stuck: StuckJudge::default(),
+            climbed: Climbed::default(),
         });
     });
     0
@@ -343,10 +367,20 @@ pub(crate) unsafe extern "C-unwind" fn body(l: L) -> c_int {
     0
 }
 
-/// engine.StopDriving(ply) -> whether it was driven: its keys its own again, its locomotion plain.
+/// engine.StopDriving(ply) -> whether it was driven: its keys its own again, its locomotion plain,
+/// and, where the game holds it on a ladder or moves it onto one, it jumps off in the ticks after
+/// (`let_go`).
 pub(crate) unsafe extern "C-unwind" fn undrive(l: L) -> c_int {
     let (entity, intention) = soldier_at(l);
-    let driven = with_soldier(intention, |s: &mut Soldier| s.drive.take()).flatten();
+    // a bot let go of on a ladder would stay on it for good: no key of its own lets go, and the
+    // game puts a ladder's move type back each tick while its ladder is set (`Hold`)
+    let by_ladder = Hold::of(move_type(entity)) != Hold::Free;
+    let driven = with_soldier(intention, |s: &mut Soldier| {
+        let driven = s.drive.take();
+        s.letting_go = driven.is_some() && by_ladder;
+        driven
+    })
+    .flatten();
     let was = driven.is_some();
     if let Some(mut driven) = driven {
         driven.let_go_path();
@@ -394,8 +428,9 @@ pub(crate) unsafe extern "C-unwind" fn report(l: L) -> c_int {
 }
 
 /// engine.PathOutcome(ply) -> how the path its orders name ended, once the engine's follower has
-/// let it go: "arrived" (at its end) or "failed" (short of it); nil while it is under way, with
-/// no path ordered, and for a bot not driven. Judged in the tick the follower let go.
+/// let it go: "arrived" (at its end), "failed" (short of it) or "stuck" (given up, its bot stuck
+/// on the way for `STUCK_LIMIT`); nil while it is under way, with no path ordered, and for a bot
+/// not driven. Judged in the tick the path was let go, and kept until it is computed again.
 pub(crate) unsafe extern "C-unwind" fn path_outcome(l: L) -> c_int {
     l.settop(1);
     let (_, intention) = soldier_at(l);
@@ -406,12 +441,203 @@ pub(crate) unsafe extern "C-unwind" fn path_outcome(l: L) -> c_int {
     match outcome {
         Some(Outcome::Arrived) => push_str(l, "arrived"),
         Some(Outcome::Failed) => push_str(l, "failed"),
+        Some(Outcome::Stuck) => push_str(l, "stuck"),
         None => l.pushnil(),
     }
     1
 }
 
+/// engine.LettingGoOfLadder(ply) -> whether it jumps off a ladder this tick: its drive ended with
+/// the game holding it on the ladder or moving it onto one, and the ladder holds it now. Its
+/// class's command presses jump while this is so (`base_nextbot_player`'s `StartCommand`), since
+/// a command written in Lua takes the place of the keys pressed natively (`let_go`).
+pub(crate) unsafe extern "C-unwind" fn letting_go_of_ladder(l: L) -> c_int {
+    l.settop(1);
+    let (entity, intention) = soldier_at(l);
+    let letting_go = with_soldier(intention, |s| s.letting_go).unwrap_or(false);
+    let jumps = letting_go && Hold::of(move_type(entity)).let_go() == LetGo::Jump;
+    l.pushboolean(jumps as c_int);
+    1
+}
+
 // Each tick ------------------------------------------------------------------------------
+
+/// `NAV_MESH_CROUCH`: an area a body crouches in.
+const NAV_MESH_CROUCH: u32 = 1;
+
+/// The ladder legs of the path at `path`, as its segments lay them.
+///
+/// # Safety
+/// `path` is the live PathFollower followed, on the game's thread.
+unsafe fn ladder_legs_of(path: usize) -> Vec<LadderLeg> {
+    let at = path as *const u8;
+    // SAFETY: as `follow_bind::end_of` reads a path: its segments' bytes and their count
+    let count = at.add(path_segments::COUNT).cast::<i32>().read_unaligned();
+    let memory = std::slice::from_raw_parts(at.add(path_segments::FIRST), path_segments::BYTES);
+    path_segments::ladder_legs(memory, count)
+}
+
+/// The climb of `leg`: its ladder's top and bottom read from the ladder, its face from the point
+/// the path laid for it, where it is left for from the point after (none: past its end), and
+/// whether it crouches at the top from the area it is left for. None where the bound binary
+/// reads a ladder's length elsewhere than [`LADDER_LENGTH`], or the leg's point has no side.
+///
+/// # Safety
+/// `leg` is of the live path followed this tick, its ladder and area the engine's, on the game's
+/// thread.
+unsafe fn climb_of(leg: &LadderLeg) -> Option<Climb> {
+    if crate::nb_locomotion::path_compute_bind::ladder_length() != Some(LADDER_LENGTH) {
+        return None;
+    }
+    let ladder = leg.ladder as usize as *const u8;
+    // SAFETY: a CNavLadder begins with its top and bottom, the length after them at the offset
+    // GMod's own cost reads it (`path_compute`'s `ladder_length`, held to both binaries)
+    let point = |field: usize| Vector(ladder.add(field).cast::<[f32; 3]>().read_unaligned());
+    let (top, bottom) = (point(LADDER_TOP), point(LADDER_BOTTOM));
+    let way = if leg.up { Way::Up } else { Way::Down };
+    let laid = Vector(leg.laid);
+    let normal = Ladder::laid(top, bottom, way, laid, laid)?.normal;
+    let dismount = leg
+        .next
+        .map_or_else(|| Ladder::end_of(top, bottom, way, normal), Vector);
+    // SAFETY: the area a path's segment names is a live CNavArea of the mesh, its flags where
+    // the binding read GetAttributes reads them (`area_layout`, held to both binaries)
+    let crouch_top = leg.up
+        && leg.area != 0
+        && crate::nb_locomotion::path_cost_bind::direct().is_some_and(|direct| {
+            (leg.area as usize as *const u8)
+                .add(direct.layout.attributes)
+                .cast::<u32>()
+                .read_unaligned()
+                & NAV_MESH_CROUCH
+                != 0
+        });
+    Some(Climb::new(
+        Ladder {
+            top,
+            bottom,
+            normal,
+            dismount,
+            crouch_top,
+        },
+        way,
+    ))
+}
+
+/// The climb a bot player sets out on this tick on the path at `path`, its feet at `feet`: the
+/// ladder its locomotion was asked of (`asked`), or else, using none, the next leg it has come
+/// to by itself (`ladder::due`); `climbed` kept up to date. None where it sets out on none.
+/// Asked of the ladder it climbs already, it goes on as it is.
+///
+/// # Safety
+/// `path` is the live PathFollower followed, on the game's thread.
+unsafe fn climb_due(
+    path: usize,
+    climbed: &mut Climbed,
+    asked: Option<(usize, Way)>,
+    using: bool,
+    feet: Vector,
+    height: f32,
+) -> Option<Option<Climb>> {
+    if climbed.path != path {
+        *climbed = Climbed {
+            path,
+            ..Climbed::default()
+        };
+    }
+    if !using {
+        climbed.ladder = None;
+    }
+    let legs = ladder_legs_of(path);
+    let leg = match asked {
+        Some((ladder, _)) if using && climbed.ladder == Some(ladder as u64) => return None,
+        Some((ladder, _)) => legs
+            .iter()
+            .find(|leg| leg.index >= climbed.from && leg.ladder == ladder as u64),
+        None if using => return None,
+        None => due(&legs, climbed.from, feet, height),
+    };
+    let Some(leg) = leg else {
+        // asked of a ladder its path takes it along nowhere ahead: it uses none
+        return asked.map(|_| None);
+    };
+    climbed.from = leg.index + 1;
+    climbed.ladder = Some(leg.ladder);
+    Some(climb_of(leg))
+}
+
+/// Whether the bot player at `entity` says it is stuck: its locomotion's `IsStuck`, the plain
+/// `ILocomotion`'s stuck monitor (`PlayerLocomotion` leaves it to it), asked through its vtable.
+///
+/// # Safety
+/// `entity` is a live bot player, driven, on the game's thread.
+unsafe fn is_stuck(entity: usize) -> bool {
+    let Some(slot) = find(Kind::Locomotion, IS_STUCK) else {
+        return false;
+    };
+    let component = player_component(entity, Kind::Locomotion);
+    // SAFETY: the component is the player's live ILocomotion, whose slot at the place the binding
+    // holds for IsStuck (`component_slots::Slot::place`) is `bool IsStuck() const`, its own or the
+    // implementation's hook leaving it to its own.
+    let ask: unsafe extern "C" fn(usize) -> bool =
+        std::mem::transmute(*(*(component as *const *const usize)).add(slot.place()));
+    ask(component)
+}
+
+/// The bot player's input (`INextBotPlayerInput`, NextBotPlayer's), where the binding knows its
+/// vtable and the player at `entity` has it.
+///
+/// # Safety
+/// `entity` is a live bot player, on the game's thread.
+unsafe fn player_input(entity: usize) -> Option<*mut u8> {
+    let vtable = binding().player_input.as_ref().ok().copied()?;
+    let input = (entity + OFFSET) as *mut u8;
+    // SAFETY: a NextBotPlayer's input is at OFFSET within the live player, its vtable first
+    (*(input as *const usize) == vtable).then_some(input)
+}
+
+/// Presses the button named `name` on the input `input` for this tick's command, or releases it.
+///
+/// # Safety
+/// `input` is a live bot player's input (`player_input`), on the game's thread.
+unsafe fn press(input: *mut u8, name: &str, wanted: bool) {
+    let Some(button) = button_named(name) else {
+        return;
+    };
+    // SAFETY: the input's vtable holds the button's press and release at the places
+    // `button_named` gives, `void Press*Button(float duration)` and `void Release*Button()`
+    let slot = |n: usize| *(*(input as *const *const usize)).add(n);
+    if wanted {
+        let press: unsafe extern "C" fn(*mut u8, f32) = std::mem::transmute(slot(button.press));
+        press(input, -1.0);
+    } else {
+        let release: unsafe extern "C" fn(*mut u8) = std::mem::transmute(slot(button.release));
+        release(input);
+    }
+}
+
+/// A soldier its drive let go of by a ladder, each tick until it is off: it presses jump while
+/// the game holds it on the ladder, the ladder's move letting go of a player whose jump key is
+/// down, and waits out a move onto the ladder or off it (`Hold::let_go`). Its other keys are its
+/// own. A command its class writes in Lua takes the place of the keys pressed here, so the class
+/// presses jump itself while `engine.LettingGoOfLadder` says so.
+///
+/// # Safety
+/// `entity` is the live bot player of the soldier at `intention`, not driven, on the game's
+/// thread.
+pub(crate) unsafe fn let_go(intention: usize, entity: usize) {
+    match Hold::of(move_type(entity)).let_go() {
+        LetGo::Jump => {
+            if let Some(input) = player_input(entity) {
+                press(input, "Jump", true);
+            }
+        }
+        LetGo::Wait => {}
+        LetGo::Done => {
+            with_soldier(intention, |s| s.letting_go = false);
+        }
+    }
+}
 
 fn v3(p: [f32; 3]) -> V3 {
     [p[0] as f64, p[1] as f64, p[2] as f64]
@@ -422,14 +648,20 @@ fn v3(p: [f32; 3]) -> V3 {
 /// is left as it is.
 pub(crate) unsafe fn upkeep(intention: usize, entity: usize) {
     let stands = on_ground(entity);
+    let held = on_ladder(entity);
     // its locomotion's tick: what the engine's follower asks of it between its beginning and its
     // end is where it goes and looks this tick. The follower is run with the drive left where it
     // is and nothing of the soldiers borrowed: its events may run Lua, which may send orders.
-    let Some((loco, path, entindex)) = with_soldier(intention, |s| {
+    let Some((loco, posture, path, entindex)) = with_soldier(intention, |s| {
         s.drive.as_mut().map(|driven| {
             driven.now += driven.interval;
-            driven.loco.begin_tick(driven.now, stands);
-            (driven.loco.clone(), driven.leash.path(), driven.entindex)
+            driven.loco.begin_tick(driven.now, stands, held);
+            (
+                driven.loco.clone(),
+                driven.posture.clone(),
+                driven.leash.path(),
+                driven.entindex,
+            )
         })
     })
     .flatten() else {
@@ -439,19 +671,55 @@ pub(crate) unsafe fn upkeep(intention: usize, entity: usize) {
         follow_bind::update(entindex, path, entity)
     });
     let at = eye_position(entity);
-    let asked = loco.end_tick(Vector(at), Vector(at));
+    let measures = posture.measures();
+    let feet = feet_under(
+        at,
+        measures.stand_height(),
+        measures.crouch_height(),
+        ducked(entity),
+    );
+    let asked_ladder = loco.take_ladder_asked();
+    if let Some(path) = path.filter(|_| !matches!(run, Run::Refused)) {
+        let climb = with_soldier(intention, |s| {
+            s.drive.as_mut().and_then(|driven| {
+                climb_due(
+                    path,
+                    &mut driven.climbed,
+                    asked_ladder,
+                    loco.using_ladder(),
+                    feet,
+                    loco.max_jump_height(),
+                )
+            })
+        })
+        .flatten();
+        if let Some(climb) = climb {
+            loco.start_climb(climb);
+        }
+    } else if asked_ladder.is_some() {
+        loco.start_climb(None);
+    }
+    let asked = loco.end_tick(feet, Vector(at));
     let Some(mut driven) = with_soldier(intention, |s| s.drive.take()).flatten() else {
         return;
     };
+    let stuck = matches!(run, Run::UnderWay) && is_stuck(entity);
     match run {
         Run::Refused => {}
         Run::UnderWay => driven.leash.count_update(None),
+        Run::Idle => driven.leash.count_idle(),
         // judged where it stood as its follower let go, before this tick's keys move it on
         Run::LetGo(end) => {
             driven
                 .leash
                 .count_update(Some(judge_outcome(at, end, driven.posture.stand_height())))
         }
+    }
+    // the engine's follower never fails a path for being stuck: held stuck, it is given up
+    if let (true, Some(path)) = (driven.stuck.judge(driven.now, stuck), path) {
+        follow_bind::give_up(path);
+        driven.leash.give_up();
+        driven.stuck = StuckJudge::default();
     }
     let b = binding();
     let eye = v3(at);
@@ -461,10 +729,12 @@ pub(crate) unsafe fn upkeep(intention: usize, entity: usize) {
     if path.is_some() {
         sense.target = asked.goal.map(|goal| v3(goal.0));
         // it faces a point at the height of its eyes, as PlayerLocomotion::FaceTowards does,
-        // unless its orders look elsewhere; a jump's facing outranks them
-        let face = asked
-            .face
-            .map(|face| [face.0[0] as f64, face.0[1] as f64, eye[2]]);
+        // unless its orders look elsewhere; a jump's facing outranks them, and a ladder's looks
+        // up or down it
+        let face = asked.face.map(|face| {
+            let height = if asked.pitched { face.0[2] as f64 } else { eye[2] };
+            [face.0[0] as f64, face.0[1] as f64, height]
+        });
         if asked.face_matters || sense.look.is_none() {
             sense.look = face.or(sense.look);
             sense.look_priority = sense.look_priority || asked.face_matters;
@@ -495,7 +765,10 @@ pub(crate) unsafe fn upkeep(intention: usize, entity: usize) {
         }
     }
     let cmd = driven.drive.command(driven.now, driven.interval, &sense);
-    let keys = presses(&cmd);
+    let mut keys = presses(&cmd);
+    // off a ladder: its climb's end, or held on one it uses none of
+    keys.jump |= jumps_off(held, loco.using_ladder(), asked.let_go);
+    keys.crouch |= asked.crouch;
     // what its PhysicsSimulate asks its body, which presses IN_DUCK for a crouch
     driven.posture.set_crouched(keys.crouch);
     let turned = [cmd.pitch as f32, cmd.yaw as f32, 0.0];
@@ -504,33 +777,26 @@ pub(crate) unsafe fn upkeep(intention: usize, entity: usize) {
             std::mem::transmute(b.set_eye_angles);
         set(entity, &turned);
     }
-    if let Ok(vtable) = b.player_input {
-        let input = (entity + OFFSET) as *mut u8;
-        if *(input as *const usize) == vtable {
-            let slot = |n: usize| *(*(input as *const *const usize)).add(n);
-            let scale: unsafe extern "C" fn(*mut u8, f32, f32) =
-                std::mem::transmute(slot(SET_BUTTON_SCALE));
-            scale(input, keys.forward as f32, keys.right as f32);
-            for (name, wanted) in [
-                ("Crouch", keys.crouch),
-                ("Jump", keys.jump),
-                ("Use", keys.use_ahead),
-                ("Fire", keys.fire),
-                ("Reload", keys.reload),
-            ] {
-                let Some(button) = button_named(name) else {
-                    continue;
-                };
-                if wanted {
-                    let press: unsafe extern "C" fn(*mut u8, f32) =
-                        std::mem::transmute(slot(button.press));
-                    press(input, -1.0);
-                } else {
-                    let release: unsafe extern "C" fn(*mut u8) =
-                        std::mem::transmute(slot(button.release));
-                    release(input);
-                }
-            }
+    if let Some(input) = player_input(entity) {
+        let slot = |n: usize| *(*(input as *const *const usize)).add(n);
+        let scale: unsafe extern "C" fn(*mut u8, f32, f32) =
+            std::mem::transmute(slot(SET_BUTTON_SCALE));
+        scale(input, keys.forward as f32, keys.right as f32);
+        // held on a ladder, its move is the direction keys, as the game's ladder move reads
+        // them; anywhere else they are let go of and the scale moves it
+        let ladder = if held { ladder_keys(&keys) } else { LadderKeys::default() };
+        for (name, wanted) in [
+            ("Forward", ladder.forward),
+            ("Backward", ladder.back),
+            ("Left", ladder.left),
+            ("Right", ladder.right),
+            ("Crouch", keys.crouch),
+            ("Jump", keys.jump),
+            ("Use", keys.use_ahead),
+            ("Fire", keys.fire),
+            ("Reload", keys.reload),
+        ] {
+            press(input, name, wanted);
         }
     }
     with_soldier(intention, |s| {

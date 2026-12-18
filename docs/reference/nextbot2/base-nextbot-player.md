@@ -128,7 +128,7 @@ end
 
 Called once, by [`nextbot2.player.Attach`](player.md#nextbot2playerattach-ply-name). It sets
 up the profile (`SetupProfile`, `OnProfile`), makes `self.state`, begins a life (`Reset`),
-connects its components to the engine (`ActorComponents`), and puts its root action and
+connects its components to the engine (`SetupComponents`), and puts its root action and
 the responder it equips, if any (`GetResponder`), in the engine's behaviour. A class with more to build calls this through first:
 
 ```lua
@@ -156,7 +156,7 @@ full battery made from `BatteryDefaults`. Called by `Initialize` and by `OnSpawn
 | `self.state.vision` | The vision component's own |
 | `self.state.input` | `held` (a mask of keys its commands hold), `impulse`, `given` (a user command given by `SetUserCmd`) |
 | `self.state.battery` | Its battery |
-| `self.state.actors` | Its component actors: `of [kind]`, `refused [kind]` |
+| `self.state.components` | Its components: `of [kind]`, `refused [kind]` |
 
 ### Life
 
@@ -238,6 +238,11 @@ commands hold and any impulse asked; lets `OnUserCmd` replace it; writes it onto
 selects the weapon it names. While its kept move drives it (see [Moves](#moves)), the keys
 are the engine's and it writes nothing. You rarely override this.
 
+When a drive ended with the bot held on a ladder, jump is pressed over what `OnUserCmd`
+returns until the ladder lets it go ([`engine.LettingGoOfLadder`](engine.md#bot-players)).
+GMod's ladders hold a player for as long as its ladder is set, and only the jump key clears
+it, so a bot left there by its drive would otherwise stay there.
+
 ### `BOT:SetUserCmd (me, fields)`
 
 Gives the bot the user command it presses at its next tick, in place of what it would
@@ -282,13 +287,13 @@ its body aims at while that has not expired, else the way its body was last turn
 ## Components
 
 A bot player's locomotion, body and vision components answer the engine from Lua tables
-called *actors* ([nextbot2.player.actors](player-actors.md)).
+([the components of nextbot2.player](player.md#components)).
 
 | Name | |
 |---|---|
-| `BOT:Actor (me, kind)` | **Returns** the actor the class uses for `kind` (`"locomotion"`, `"body"` or `"vision"`), or `nil` to leave the component to itself. The base returns `nextbot2.player.actors.DEFAULTS [kind]` |
-| `BOT:ActorOf (me, kind)` | **Returns** this bot's own actor of `kind`, or `nil` when its class has none |
-| `BOT:ActorComponents (me, engine)` | Connects each kind's actor to the engine (`engine.OverrideComponent`). Where the binary gives a kind no actor, `self.state.actors.refused [kind]` says why and the actor is reached from Lua alone. Called by `Initialize` |
+| `BOT:ComponentClass (me, kind)` | **Returns** the table the class's component of `kind` (`"locomotion"`, `"body"` or `"vision"`) answers from, or `nil` to leave the engine's own component. The base returns `nextbot2.player.COMPONENTS [kind]` |
+| `BOT:GetComponent (me, kind)` | **Returns** this bot's own component of `kind`, a table reading through to its class's, or `nil` when its class has none |
+| `BOT:SetupComponents (me, engine)` | Gives each kind's table to the engine (`engine.OverrideComponent`). Where the binary cannot override a kind, `self.state.components.refused [kind]` says why and the component is reached from Lua alone. Called by `Initialize` |
 | `BOT:Think (me)` | A hook, every tick. Empty by default |
 | `BOT:BodyUpdate (me)` | A hook, every tick after `Think`. Empty by default |
 
@@ -299,7 +304,8 @@ The [core contract](contract.md)'s move intents, as a `base_nextbot2` entity's `
 controller. A behaviour asks once; each tick the input controller searches for the path, drives
 the engine's follower along it and tells the behaviours how the move ended:
 `OnMoveToSuccess (me, move)`, or `OnMoveToFailure (me, move, reason)` with `FAIL_NO_PATH_EXISTS`
-(no way there) or `FAIL_STUCK` (the follower let the path go short of it). A move replaced,
+(no way there) or `FAIL_STUCK` (the follower let the path go short of it, or the drive gave it up
+after the bot was stuck on the way for 3 s). A move replaced,
 stopped or ended by a death is told nothing.
 
 This is opt-in. A class that drives its own paths (`nextbot2.engine.Drive`, as `nextbot_walker`

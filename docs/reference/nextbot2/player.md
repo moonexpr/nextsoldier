@@ -20,6 +20,12 @@ a complete example, [Creating a player bot: a simple TTT bot](../guides/ttt-bot.
     player is made: [`Create`](#nextbot2playercreate-name-botname) returns `nil` and why, and
     [`Refused`](#nextbot2playerrefused) gives the reason beforehand.
 
+A bot player's walk is the engine's: its path is searched for by NextBot2's native search and
+followed by the engine's own `PathFollower`, which climbs ledges, vaults what the bot can jump
+and makes laid sprint jumps. The follower never asks the bot to climb a ladder, so the drive
+climbs the ladders on its path itself, up and down. A path the bot is stuck on for 3 s is
+given up, and [`engine.PathOutcome`](engine.md#bot-players) says how each path ended.
+
 ## `player.CreateNextBot2 (botName, class)`
 
 The short way to call [`nextbot2.player.Create`](#nextbot2playercreate-name-botname), beside
@@ -376,3 +382,51 @@ The port class files are read through:
   own client files from its `init.lua`, as any addon does.
 - A bot removed from the game is forgotten on `EntityRemoved`, and its controller's
   `OnRemove (ent)` runs then.
+
+## Components
+
+<!-- reference: methods Player=nextbot2.player lua/nextbot2/player/components.lua -->
+
+A bot player's locomotion, body and vision components are the engine's plain ones, which
+answer nothing of their own. NextBot2 gives each a Lua table that answers for it, through
+[`engine.OverrideComponent`](engine.md#bot-players). When the engine asks the component
+something (a path follower's `Approach`, an action's `AimHeadTowards`), the table turns it
+into what the bot means to do, kept on its input controller's `state`, from which its user
+command is made each tick.
+
+Each bot has its own table of each kind, reading through to its class's: its
+`inputController` field is the bot's input controller, and
+[`BOT:GetComponent (me, kind)`](base-nextbot-player.md#components) returns it. A method is
+called `(component, ply, ...)` with what the engine passed. Answering `nil` leaves the call
+to the engine's own component.
+
+A class with tables of its own returns them from
+[`BOT:ComponentClass (me, kind)`](base-nextbot-player.md#components), extending these:
+
+```lua
+local Body = setmetatable ({}, { __index = nextbot2.player.Body })
+
+function BOT:ComponentClass (me, kind)
+	if kind == "body" then return Body end
+	return nextbot2.player.COMPONENTS [kind]
+end
+```
+
+### `nextbot2.player.Locomotion`
+
+<!-- reference: entry nextbot2.player.Locomotion -->
+
+### `nextbot2.player.Body`
+
+<!-- reference: entry nextbot2.player.Body -->
+
+Its posture and arousal are NextBot's numbers: `Body.STAND`, `Body.CROUCH`, `Body.SIT`,
+`Body.CRAWL` and `Body.LIE`, and `Body.NEUTRAL`, `Body.ALERT` and `Body.INTENSE`.
+
+### `nextbot2.player.Vision`
+
+<!-- reference: entry nextbot2.player.Vision -->
+
+### `nextbot2.player.COMPONENTS`
+
+<!-- reference: entry nextbot2.player.COMPONENTS -->

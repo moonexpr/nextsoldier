@@ -142,7 +142,7 @@ LoadServer ("nextbot2/components/standins.lua")
 LoadServer ("nextbot2/player.lua")
 LoadServer ("nextbot2/player/usercmd.lua")
 LoadServer ("nextbot2/player/commands.lua")
-LoadServer ("nextbot2/player/actors.lua")
+LoadServer ("nextbot2/player/components.lua")
 -- nextbot2.npc's Add, Remove and Iterator, and nextbot2.Iterator over the NPCs and the bot players,
 -- after GMod's player.Iterator; the server's alone, where the bots are
 LoadServer ("nextbot2/npc.lua")

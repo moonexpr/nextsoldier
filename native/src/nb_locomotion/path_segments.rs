@@ -131,6 +131,56 @@ pub fn last_point(memory: &[u8], count: i32) -> Option<P3> {
     (memory.len() == BYTES).then(|| point(memory, (count - 1) * PATH_SEGMENT_SIZE + SEGMENT_POS))
 }
 
+/// A segment a nav ladder takes its path along (`LADDER_UP` or `LADDER_DOWN`), as a bot player's
+/// climb reads it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LadderLeg {
+    /// Its place in the path.
+    pub index: usize,
+    /// The `CNavLadder` it climbs, by its address.
+    pub ladder: u64,
+    /// Whether it goes up the ladder (`LADDER_UP`); else down.
+    pub up: bool,
+    /// The point the path laid for it: out from the ladder's foot going up, in from its top
+    /// going down.
+    pub laid: P3,
+    /// The `CNavArea` the ladder takes it to, by its address: the dismount's.
+    pub area: u64,
+    /// The point after it, where the path goes on to; none where it ends there.
+    pub next: Option<P3>,
+}
+
+/// Every ladder leg of a path of `count` segments in `memory` ([`BYTES`] long), in order. None for
+/// a count no path has, or a path let go of.
+pub fn ladder_legs(memory: &[u8], count: i32) -> Vec<LadderLeg> {
+    let Some(count) = usize::try_from(count)
+        .ok()
+        .filter(|count| (1..=PATH_SEGMENT_MOST).contains(count))
+    else {
+        return Vec::new();
+    };
+    if memory.len() != BYTES {
+        return Vec::new();
+    }
+    let address = |at: usize| u64::from_le_bytes(memory[at..at + 8].try_into().unwrap_or([0; 8]));
+    let pos = |index: usize| point(memory, index * PATH_SEGMENT_SIZE + SEGMENT_POS);
+    (0..count)
+        .filter_map(|index| {
+            let at = index * PATH_SEGMENT_SIZE;
+            let ladder = address(at + SEGMENT_LADDER);
+            let kind = int(memory, at + SEGMENT_TYPE);
+            (ladder != 0 && (kind == LADDER_UP || kind == LADDER_DOWN)).then(|| LadderLeg {
+                index,
+                ladder,
+                up: kind == LADDER_UP,
+                laid: pos(index),
+                area: address(at + SEGMENT_AREA),
+                next: (index + 1 < count).then(|| pos(index + 1)),
+            })
+        })
+        .collect()
+}
+
 /// The way across an opening entered `how`: a `NavDirType`'s direction, north toward -y.
 fn way(how: i32) -> Option<[f32; 2]> {
     match how {
@@ -327,6 +377,46 @@ mod tests {
         assert_eq!(way[3].kind, Kind::Fixed, "the landing");
         assert_eq!(way[4].kind, Kind::Ground);
         Ok(())
+    }
+
+    #[test]
+    fn test_ladder_legs_are_the_segments_a_ladder_takes_with_their_ladder_and_area() {
+        let mut memory = path(&[
+            ([0.0, 0.0, 0.0], 0, 9),
+            ([60.0, 0.0, 0.0], LADDER_UP, 4),
+            ([90.0, 0.0, 80.0], 0, 9),
+            ([90.0, 40.0, 80.0], LADDER_DOWN, 5),
+        ]);
+        let (ladder, area) = (0x7F00_1234_5678_u64, 0x7F00_0000_9000_u64);
+        for index in [1, 3] {
+            let at = index * PATH_SEGMENT_SIZE;
+            memory[at + SEGMENT_LADDER..at + SEGMENT_LADDER + 8].copy_from_slice(&ladder.to_le_bytes());
+            memory[at + SEGMENT_AREA..at + SEGMENT_AREA + 8].copy_from_slice(&area.to_le_bytes());
+        }
+        let legs = ladder_legs(&memory, 4);
+        assert_eq!(
+            legs,
+            [
+                LadderLeg {
+                    index: 1,
+                    ladder,
+                    up: true,
+                    laid: [60.0, 0.0, 0.0],
+                    area,
+                    next: Some([90.0, 0.0, 80.0]),
+                },
+                LadderLeg {
+                    index: 3,
+                    ladder,
+                    up: false,
+                    laid: [90.0, 40.0, 80.0],
+                    area,
+                    next: None,
+                },
+            ]
+        );
+        assert_eq!(ladder_legs(&memory, 2).len(), 1, "the first two segments");
+        assert!(ladder_legs(&memory, 0).is_empty(), "let go of");
     }
 
     #[test]

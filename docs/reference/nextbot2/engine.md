@@ -92,13 +92,14 @@ In the tables below `engine` is `nextbot2.engine`.
 |---|---|
 | `engine.IsNextBotPlayer (ply)` | Whether the entity is a NextBot player, read from its class: `true` for one GMod's `player.CreateNextBot` made and for one `player.CreateNextBot2` made, `false` for an engine bot (the `bot` command), a human, any other entity and `NULL`. Nothing in GMod's own Lua tells the first from an engine bot. [`player.GetNextBots`](player.md#playergetnextbots-bincluderegularnextbots) lists them |
 | `engine.OverrideComponent (ply, kind, table)` | Has the bot player's component of `kind` (`"locomotion"`, `"body"`, `"vision"`) answer from `table`, whose methods are called `(table, ply, ...)`. Returns the names it took. Only the methods the table defines now are taken |
-| `engine.RestoreComponent (ply, kind)` | The component answers for itself again. Returns whether it had an actor |
-| `engine.OverriddenComponents (ply)` | `{ locomotion = { names }, ... }`: what each component with an actor answers from Lua |
+| `engine.RestoreComponent (ply, kind)` | The component answers for itself again. Returns whether a table answered for it |
+| `engine.OverriddenComponents (ply)` | `{ locomotion = { names }, ... }`: what each overridden component answers from Lua |
 | `engine.SetBodyMeasures (ply, measures)` | Tells the binary the bot player's legs and hull ([`BOT:GetBodyMeasures`](base-nextbot-player.md#paths)). Given once a life |
-| `engine.Drive (ply, orders)` | Has the bot player drive itself every tick by these orders until the next: `now`, `interval`, `speed`, `target`, `look`, `pan`, `path` and more. With `path`, it follows that path with the engine's follower |
-| `engine.StopDriving (ply)` | Its keys are its own again. Returns whether it was driven |
+| `engine.Drive (ply, orders)` | Has the bot player drive itself every tick by these orders until the next: `now`, `interval`, `speed`, `target`, `look`, `pan`, `path` and more. With `path`, it follows that path with the engine's follower. A ladder the path takes, it climbs: the drive starts the climb itself once its feet are within 32 units of the ladder's point, since GMod's follower passes that point without asking `ClimbLadder` or `DescendLadder`. It crouches up into a top area marked `NAV_MESH_CROUCH`, and jumps off forward where a ceiling over the top keeps it held on the ladder. Going down, it looks down over the top as it walks off it, since GMod's movement takes a player onto a ladder below it only along where the player looks. Its feet are measured under its eyes by its hull as the game has it, crouched or standing. Held on a ladder it uses none of, it jumps off. A path it is stuck on for 3 s it gives up, as `"stuck"` |
+| `engine.StopDriving (ply)` | Its keys are its own again. A bot player the game holds on a ladder, or is moving onto one, presses jump in the ticks after until the ladder lets it go: GMod's ladders hold a player for as long as its ladder is set, and only the jump key clears it. Returns whether it was driven |
+| `engine.LettingGoOfLadder (ply)` | Whether the bot player jumps off a ladder this tick: its drive ended by the ladder, and the ladder holds it now. A command written in Lua takes the place of the keys the binary presses, so `base_nextbot_player`'s `StartCommand` presses jump while this is true |
 | `engine.DriveReport (ply)` | `{ following, updates, counts }`, or `nil` for a bot not driven |
-| `engine.PathOutcome (ply)` | How the path its orders named ended: `"arrived"` or `"failed"`; `nil` while under way, with no path ordered, or for a bot not driven |
+| `engine.PathOutcome (ply)` | How the path its orders named ended: `"arrived"`, `"failed"` (let go short of its end), or `"stuck"` (given up after the bot was stuck on the way for 3 s); `nil` while under way, with no path ordered, or for a bot not driven. Kept until the path is computed again |
 | `engine.SetButtonScale (ply, forward, right)` | How far its move buttons push it, each -1 to 1, for the next 0.01 s; a mover sets it every tick |
 
 ## Debug builds only
@@ -120,12 +121,12 @@ them.
 
 | Function | What |
 |---|---|
-| `engine.ComputePath (path, bot, goal, spec)` | Computes a path with the engine's own search, priced by `spec` without calling Lua for each link. Returns whether it found the goal, and, where `spec.fit` asked for the path to be laid to fit a bot player, how many points that moved or why none was |
+| `engine.ComputePath (path, bot, goal, spec)` | Computes a path with the engine's own search, priced by `spec` without calling Lua for each link. Returns whether it found the goal, and, where `spec.fit` asked for the path to be laid to fit a bot player, how many points that moved or why none was. The search starts from the bot's last known area. For a bot player whose last known area is gone, or more than 100 units from its feet (in water, or carried off the mesh), it starts from the area nearest the bot within 500 units, and the last known area is put back after, even where the search raises an error |
 | `engine.Components (bot[, sees])` | Sets up a bot's body, vision and intention handles. `sees` false leaves its vision unmade |
 | `engine.FreePathClocks ([on])` | Returns the timings of the binary's path work and frees them: the call returns the readings it frees, each span a table `{ calls, ms, worst }`, and counting begins afresh. `on` (a boolean) starts or stops counting |
 | `engine.Press<X>Button (ply)` and `engine.Release<X>Button (ply)` | Presses or releases one of a bot player's buttons, for `X` in `Fire`, `AltFire`, `Melee`, `Use`, `Reload`, `Forward`, `Backward`, `Left`, `Right`, `Jump`, `Crouch`, `Walk`. Their exact arguments were not determined |
 | `engine.refused` | Why the engine did not bind (a string), when it did not |
-| `engine.OverrideComponentRefused` | By component kind, why this binary gives that kind no actor |
+| `engine.OverrideComponentRefused` | By component kind, why this binary cannot override that kind |
 | `engine.DrivePathRefused` | Why `engine.Drive` takes no `path` (a string), when it takes none: GMod's `Path:Update`, or on linux64 a path's layout, was not found in the running server as the binary expects it. `nil` where it follows paths. While it is set no bot player is made ([`nextbot2.player.Refused`](player.md#nextbot2playerrefused)) |
 | `engine.ComputePathRefused` | Why there is no `engine.ComputePath` (a string), when there is none |
 | `engine.HullClearance (mins, maxs, mask[, crouchHeight[, climb]])` | Where a hull fits the nav mesh: a handle a path's `spec.clearance` takes, with `clearance:Area (area)` and `clearance:Link (from, to)`, each `fits, measured`, and `clearance:IsWarm ()`. The same measures give the same clearance. [`nextbot2.locomotion.clearance`](locomotion.md#nextbot2locomotionclearance) makes it for an entity and keeps the four below in step with the map: use that |

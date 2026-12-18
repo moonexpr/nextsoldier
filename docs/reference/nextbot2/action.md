@@ -257,7 +257,9 @@ rarely needs them.
 
 By convention, an action that follows a path of its own, apart from its locomotion's move, keeps
 it in `self.path`. Nothing enforces it. It is how the bodies' `GetPaths` and the debug layer find
-the path, since each frame of `nextbot2.engine.Stack` carries its action's Lua table.
+the path, since each frame of `nextbot2.engine.Stack` carries its action's Lua table. A path is
+a Lua table or the engine's `PathFollower`, which GMod's `type` names `"PathFollower"`. Any other
+value is left out.
 
 ```lua
 function Flank:OnStart (me)

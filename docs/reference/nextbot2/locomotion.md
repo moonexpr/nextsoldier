@@ -64,7 +64,7 @@ if found and path:IsValid () then
 end
 
 -- 4. Later: how it ended, and letting go.
-local outcome = nb2.PathOutcome (bot) -- "arrived", "failed", or nil while under way
+local outcome = nb2.PathOutcome (bot) -- "arrived", "failed", "stuck", or nil while under way
 nb2.StopDriving (bot)
 ```
 
@@ -81,8 +81,13 @@ Notes on those calls:
   moved to fit the body, or a string saying why the path was left as the engine laid it.
 - While a bot is driven, its class must not write its own user command: `nextbot_walker`
   returns early from `BOT:StartCommand` while it follows.
-- `path:IsValid ()` turns false when the follower lets the path go, whether it arrived or
-  failed; `engine.PathOutcome` says which.
+- `path:IsValid ()` turns false when the follower lets the path go, whether it arrived, failed
+  or was given up stuck; `engine.PathOutcome` says which.
+- A ladder on the path is climbed by the drive, up or down. A nav ladder is taken down only from
+  a top area that lists it at its down side; NavGen+'s repair lists each ladder where its areas
+  lack it (`navgenplus.mesh.ladders.Reconnect`).
+- A search for a bot player in water, or off the mesh, starts from the area nearest it, not the
+  last area it stood in.
 - To share the per-tick search budget with every other bot, call
   [`Path.ComputeBudgeted`](extensions.md#pathcomputebudgeted-follower-bot-goal-spec) or
   [`BOT:ComputePath`](base-nextbot-player.md#paths) instead of `engine.ComputePath`.
@@ -183,8 +188,9 @@ path, steps it each tick and tells the behaviours one of two events:
 - `OnMoveToSuccess (me, move)` where it arrived.
 - `OnMoveToFailure (me, move, reason)` where it cannot get there, `reason` one of the `FAIL_*`.
   Both bodies give the reason their engine gives: `FAIL_NO_PATH_EXISTS` where the search finds
-  no way, and `FAIL_STUCK` where an entity's locomotion is stuck (GMod's `IsStuck`) or the
-  engine's follower lets a bot player's path go short of its end.
+  no way, and `FAIL_STUCK` where an entity's locomotion is stuck (GMod's `IsStuck`), where the
+  engine's follower lets a bot player's path go short of its end, or where the drive gives the
+  path up after the bot was stuck for 3 s.
 
 `move` is the value the intent returned, so an action tells its own move from one asked before
 it. A move replaced by another, or stopped, ends quietly. Where `move` is `nil`, the event came

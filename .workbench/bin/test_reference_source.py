@@ -151,7 +151,7 @@ const FUNCTIONS: &[(&CStr, CFunction)] = &[
     (c"SetManualUpdate", pace),
     (
         c"OverrideComponent",
-        crate::nb_player::actors_bind::actor,
+        crate::nb_player::override_bind::override_component,
     ),
     #[cfg(feature = "probe")]
     (c"Bare", bare),
@@ -196,11 +196,11 @@ body_value!(
 );
 '''
 
-RUST_ACTORS = '''\
+RUST_OVERRIDE = '''\
 /// engine.OverrideComponent(ply, kind) -> table
 /// @param ply Player The bot player.
 /// @param kind string Which of its components.
-pub(crate) unsafe extern "C-unwind" fn actor(l: L) -> c_int {
+pub(crate) unsafe extern "C-unwind" fn override_component(l: L) -> c_int {
     0
 }
 '''
@@ -445,7 +445,7 @@ class RustTest(unittest.TestCase):
     def test_a_table_is_its_registrations_in_order(self):
         registrations = rs.read_rust_registrations("b.rs", RUST_BINDING, "FUNCTIONS")
         self.assertEqual([(r.name, r.symbol, r.line) for r in registrations], [
-            ("SetupLook", "look_config", 6), ("SetManualUpdate", "pace", 7), ("OverrideComponent", "crate::nb_player::actors_bind::actor", 9), ("Bare", "bare", 13),
+            ("SetupLook", "look_config", 6), ("SetManualUpdate", "pace", 7), ("OverrideComponent", "crate::nb_player::override_bind::override_component", 9), ("Bare", "bare", 13),
         ])
 
     def test_a_tables_row_keeps_the_cfg_it_is_registered_under(self):
@@ -475,14 +475,14 @@ class RustTest(unittest.TestCase):
         (root / "native/src/engine").mkdir(parents=True)
         (root / "native/src/nb_player").mkdir(parents=True)
         (root / "native/src/engine/binding.rs").write_text(RUST_BINDING)
-        (root / "native/src/nb_player/actors_bind.rs").write_text(RUST_ACTORS)
+        (root / "native/src/nb_player/override_bind.rs").write_text(RUST_OVERRIDE)
         contracts = rs.read_rust_table(root, "native/src/engine/binding.rs", "FUNCTIONS")
         self.assertEqual([c.name for c in contracts], ["SetupLook", "SetManualUpdate", "OverrideComponent", "Bare"])
-        look, pace, actor, bare = contracts
+        look, pace, overriding, bare = contracts
         self.assertEqual((look.owner, look.arguments, look.line), ("engine", ("bot", "config", "now?"), 24))
         self.assertEqual(pace.description, "its main tree runs when engine.Update says.")
-        self.assertEqual((actor.file, actor.line, actor.returns), ("native/src/nb_player/actors_bind.rs", 4, (Return("table", "", ""),)))
-        self.assertEqual([p.name for p in actor.parameters], ["ply", "kind"])
+        self.assertEqual((overriding.file, overriding.line, overriding.returns), ("native/src/nb_player/override_bind.rs", 4, (Return("table", "", ""),)))
+        self.assertEqual([p.name for p in overriding.parameters], ["ply", "kind"])
         self.assertEqual((bare.description, bare.arguments, bare.file, bare.line), ("", None, "native/src/engine/binding.rs", 13))
 
     def make_crate(self, helper):
@@ -492,23 +492,23 @@ class RustTest(unittest.TestCase):
         (root / "native/src/engine").mkdir(parents=True)
         (root / "native/src/nb_player").mkdir(parents=True)
         (root / "native/src/engine/binding.rs").write_text(RUST_BINDING)
-        (root / "native/src/nb_player/actors_bind.rs").write_text(RUST_ACTORS + helper)
+        (root / "native/src/nb_player/override_bind.rs").write_text(RUST_OVERRIDE + helper)
         return root
 
     def test_a_table_holds_only_the_functions_it_registers_to_the_grammar(self):
-        root = self.make_crate("\n/// Reads the kind.\n/// @see actor\nfn kind_at(l: L) -> Kind {\n}\n")
+        root = self.make_crate("\n/// Reads the kind.\n/// @see override_component\nfn kind_at(l: L) -> Kind {\n}\n")
         contracts = rs.read_rust_table(root, "native/src/engine/binding.rs", "FUNCTIONS")
         self.assertEqual([c.name for c in contracts], ["SetupLook", "SetManualUpdate", "OverrideComponent", "Bare"])
         with self.assertRaises(rs.SourceFault):
-            rs.read_rust_source("a.rs", RUST_ACTORS + "\n/// @see actor\nfn kind_at(l: L) -> Kind {\n}\n")
+            rs.read_rust_source("a.rs", RUST_OVERRIDE + "\n/// @see override_component\nfn kind_at(l: L) -> Kind {\n}\n")
 
     def test_a_table_refuses_a_malformed_doc_of_a_function_it_registers(self):
         root = self.make_crate("")
-        path = root / "native/src/nb_player/actors_bind.rs"
-        path.write_text(RUST_ACTORS.replace("/// @param kind string Which of its components.", "/// @param kind"))
+        path = root / "native/src/nb_player/override_bind.rs"
+        path.write_text(RUST_OVERRIDE.replace("/// @param kind string Which of its components.", "/// @param kind"))
         with self.assertRaises(rs.SourceFault) as caught:
             rs.read_rust_table(root, "native/src/engine/binding.rs", "FUNCTIONS")
-        self.assertEqual((caught.exception.file, caught.exception.line), ("native/src/nb_player/actors_bind.rs", 3))
+        self.assertEqual((caught.exception.file, caught.exception.line), ("native/src/nb_player/override_bind.rs", 3))
 
 
 class ConsoleTest(unittest.TestCase):

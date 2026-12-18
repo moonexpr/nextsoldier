@@ -77,7 +77,7 @@ NextSoldier has two kinds of soldier:
 
 The binary patches no engine code. It changes one child link on a NextBot,
 one vtable pointer on a player's intention, one vtable pointer on each
-component of a bot player that Lua actors, and, on linux64 alone, one slot of
+component of a bot player that Lua overrides, and, on linux64 alone, one slot of
 one shared vtable: the `operator()` of the IPathCost GMod's `Path:Compute`
 builds (below, `path_compute::read`)
 ([engine.rs L1-L9](../native/src/engine/binding.rs#L1-L9);
@@ -106,10 +106,10 @@ with one mechanism: a class registered with `nextbot2.player`, made by
 | `base_nextbot2`'s interface | As `base_nextbot2` now has it: its behaviour is the action `BOT.Behavior` names in `action_registry` (`NextBotPlayer`, which sets its pace each update and contains `GetInitialAction`, or a class's deriving from it), the responder its class equips (`BOT:GetResponder`, none by default), a battery (`BatteryDefaults`, `IsExhausted`, `SpendBattery`, `RewardBattery`: exhausted, it walks and would rather retreat), the profile, its life, `Think`/`BodyUpdate`, `DebugStack`. Bound, its behaviour is the main tree's top; unbound, `Think` starts and updates it (`UpdateUnbound`), and `state.unbound` says why | [base_nextbot_player.lua](../lua/nextbots/base_nextbot_player.lua) |
 | Console commands | `RunCommand(text)`: the class's `OnCommand`, then `+`/`-` keys held, a player's own (`say`, `say_team`, `kill`, `use`, `impulse`), then `concommand.Run`. `nb_command` reaches it through its root | [base_nextbot_player.lua](../lua/nextbots/base_nextbot_player.lua), [commands.lua](../lua/nextbot2/player/commands.lua) |
 | User commands | `SetUserCmd(fields)` parses a `usercmd` (refused whole when any field is not one) for the next tick. Otherwise `ComposeUserCmd` builds one from what its components were asked, at its root's pace. Held keys are added and `OnUserCmd` has the last word | [base_nextbot_player.lua](../lua/nextbots/base_nextbot_player.lua), [usercmd.lua](../lua/nextbot2/player/usercmd.lua) |
-| Actors | `engine.OverrideComponent(ply, kind, table)` gives the bot player's `IBody` or `IVision` a copy of its vtable. The component is written to a pure trait (`component::{Locomotion, Body, Vision}`, a typed method per slot, made from the same table as `actors::SLOTS`); the Lua table is one implementation of it (`LuaActor`, answering every slot by name). Each slot the actor answers gets a hook that turns the engine's arguments into a `Call` and dispatches it, under `hook::guard`; `None` (nil from Lua), a Lua error or a panic leaves the call to the component's own slot. The default actors keep what the engine asks on `state.{loco, body, vision}`, which `ComposeUserCmd` reads. `actor.body` and `actor.vision` call through the same vtables, so they reach an actor too | [component.rs L172-L283](../native/src/nb_player/component.rs#L172-L283), [actors.rs L165-L189](../native/src/nb_player/actors.rs#L165-L189), [actors_bind.rs L123-L285, L690-L750](../native/src/nb_player/actors_bind.rs#L123-L285), [actors.lua](../lua/nextbot2/player/actors.lua) |
-| An experiment, not a feature | `engine.ExperimentFollowPath(ply, path, gait)` has the engine's `PathFollower::Update` run on a bot player each tick of its Upkeep, its `ILocomotion` answered in Rust (`Approach` and `FaceTowards` become its drive's target and look), and `engine.ExperimentFollowReport(ply)` counts the slots called. It answers the jaycemod experiment `bot-player-pathfollower` (yes, with conditions: its README) and nothing else calls it; `actors_bind::experiment_override_slot` (a slot answering a reference, `GetGroundNormal`) exists for it alone. win64 only | [experiment_follow.rs](../native/src/nb_player/experiment_follow.rs), [experiment_follow_bind.rs](../native/src/nb_player/experiment_follow_bind.rs), [path_follow.rs](../native/src/nb_locomotion/path_follow.rs) |
+| Overridden components | `engine.OverrideComponent(ply, kind, table)` gives the bot player's `ILocomotion`, `IBody` or `IVision` a copy of its vtable. The component is written to a pure trait (`component::{Locomotion, Body, Vision}`, a typed method per slot, made from the same table as `component_slots::SLOTS`); the Lua table is one implementation of it (`LuaComponent`, answering every slot by name), and NextBot2's `PlayerLocomotion` in Rust another. Each slot the implementation answers gets a hook that turns the engine's arguments into a `Call` and dispatches it, under `hook::guard`; `None` (nil from Lua), a Lua error or a panic leaves the call to the component's own slot. The default components (`nextbot2.player.Locomotion`, `Body`, `Vision`) keep what the engine asks on the input controller's `state.{loco, body, vision}`, which `ComposeUserCmd` reads. `actor.body` and `actor.vision` call through the same vtables, so they reach an overriding table too | [component.rs L172-L283](../native/src/nb_player/component.rs#L172-L283), [component_slots.rs L169-L197](../native/src/nb_player/component_slots.rs#L169-L197), [override_bind.rs L35-L379, L686-L755](../native/src/nb_player/override_bind.rs#L35-L379), [components.lua](../lua/nextbot2/player/components.lua) |
+| A path the engine follows | `engine.Drive`'s `orders.path` has the engine's `PathFollower::Update` run on a bot player each tick before its keys are made, the path kept in Lua's registry while it is followed. Its `ILocomotion` is NextBot2's `PlayerLocomotion`, answered in Rust: `Approach` and `FaceTowards` become its drive's target and look, `GetGroundNormal` answers up, and its step, jump and drop are the bot's measures (`engine.SetBodyMeasures`). `engine.DriveReport(ply)` counts the follower's updates and, for a drive made with `audit`, the slots called, and `engine.PathOutcome(ply)` says how the path ended | [follow.rs](../native/src/nb_player/follow.rs), [follow_bind.rs](../native/src/nb_player/follow_bind.rs), [locomotion.rs](../native/src/nb_player/locomotion.rs), [path_follow.rs](../native/src/nb_locomotion/path_follow.rs) |
 
-**What is verified, and what is not.** `IBody`'s and `IVision`'s actor slots
+**What is verified, and what is not.** `IBody`'s and `IVision`'s overridable slots
 are the SDK's as MSVC lays them out. A test holds them to `layout.rs`'s, which
 `actor.rs` reads from the binary: `AimHeadTowards` (the entity overload at 49,
 the vector one at 50), the head, activity, hull and mask slots, and vision's
@@ -123,10 +123,10 @@ MSVC and the SDK's 102: GMod adds one virtual, after `ShouldCollideWith`.
 names to what each recognisable slot's code does, in MSVC's code and in GCC's
 (`root.rs`). `ILocomotion` has no overloaded virtual, so linux64's order is
 the same, one later. `engine.OverrideComponentRefused[kind]` still says why a kind has
-no actor when its class is not as read
-([actors.rs](../native/src/nb_player/actors.rs),
-[actors_bind.rs L66-L95](../native/src/nb_player/actors_bind.rs#L66-L95)). The bot's
-locomotion is then Lua's alone: its class's `Locomotion` actor, called from
+no override when its class is not as read
+([component_slots.rs](../native/src/nb_player/component_slots.rs),
+[override_bind.rs](../native/src/nb_player/override_bind.rs)). The bot's
+locomotion is then Lua's alone: its class's `Locomotion` table, called from
 Lua, feeds its user command, but GMod's `PathFollower` cannot drive it through
 the engine.
 
@@ -149,7 +149,7 @@ Three constraints apply to every consumer that adopts it:
   already runs an action"). So the consumer's tree is its `GetInitialAction`, or
   a root of its own deriving from `NextBotPlayer` and named in `Behavior`.
 - **One driver for the head.** `engine.SetupLook` turns the head in `Upkeep`, while
-  `ComposeUserCmd` sets the view angles from the body actor's aim. A class
+  `ComposeUserCmd` sets the view angles from the body component's aim. A class
   that keeps `engine.SetupLook` must leave the angles out of its user command.
 - **No binary, no bot player.** `nextbot2.player.Create` answers nil and why
   (`Refused`: the engine not bound, driving no bot player, or following no path)
@@ -416,7 +416,7 @@ then the jump in the air (the start for 0.2 s, then the fall, once its feet have
 | [nextbot/body.rs](../native/src/nb_body/nextbot_body.rs) | `CLuaNextBotBody`: hull and posture, the choice of animation, what its head is asked to look at, and the `IBody` slots it answers |
 | [nextbot/world.rs](../native/src/engine/component_world.rs) | `World` and `Opinion`, what vision asks of the world and of the class; `body.rs` has `Anatomy` and `Style` |
 | [nextbot_bind.rs](../native/src/engine/nextbot_bind.rs) | The binding: Lua-table adapters for those interfaces, the two handles, and an entity removed forgotten by every vision at once so none keeps an address past its entity |
-| [actors_bind.rs `adopt`](../native/src/nb_player/actors_bind.rs) | Takes a CLuaNextBot's component over, a copy of its class's vtable with the slots the actor answers (see *Actors* below) |
+| [override_bind.rs `adopt`](../native/src/nb_player/override_bind.rs) | Takes a CLuaNextBot's component over, a copy of its class's vtable with the slots the implementation answers (see *Overridden components* above) |
 
 **Native trace and PVS.** [engine_world.rs](../native/src/engine/world.rs) calls the engine's own
 `IEngineTrace::TraceRay` and `IVEngineServer`'s `GetClusterForOrigin`, `GetPVSForCluster` and
@@ -434,7 +434,7 @@ the transform pointer at 72, which the SDK's header has after it. With those, 50
 five masks agree with `util.TraceLine` in fraction, entity hit and start-solid, and a trace costs
 1.7 µs against Lua's 5.2.
 
-An *actor* is what answers for an engine component in its slots: a Lua table for a bot
+An *implementation* is what answers for an engine component in its slots: a Lua table for a bot
 player's (`engine.OverrideComponent`), or a component in Rust for a CLuaNextBot's. The trace and the PVS have run on a live
 server (above); a `base_nextbot2` bot's vision and body in Rust have not: those are tested over
 fakes, the binding compiles for win64 and the Lua parses.
@@ -622,8 +622,8 @@ static data, so reading those is the next step for the entity fields.
 | Cloned vtables (`primary`, `query`, one pair per native kind, the player intention) | `Box<[usize]>` in the `Binding` | never; they live as long as the module. `gmod13_close` first deletes every live action and restores every swapped intention | [engine.rs L1685-L1738](../native/src/engine/binding.rs#L1685-L1738), [L1805-L1851](../native/src/engine/binding.rs#L1831-L1877) |
 | Reason and name strings the engine keeps by pointer | `Box::leak(CString)` in an intern map | **never** (by design). A reason built from a changing value grows without bound | [engine.rs L150-L169](../native/src/engine/binding.rs#L150-L169); [JM … L256](https://github.com/moonexpr/jaycemod/blob/e68ff5fd8128463b0f61543972d2b1dd021bb76e/docs/nextsoldier-engine-behaviors.md#L256) |
 | An action's Lua table and its `me` | the Lua registry table `nextbot2.engine.actions`, at `[id*2]` and `[id*2+1]` | set to nil by the destructor hook; `id` goes back on a free list | [engine.rs L276-L299](../native/src/engine/binding.rs#L276-L299), [L431-L441](../native/src/engine/binding.rs#L446-L456) |
-| An actor's vtable (a copy of `ILocomotion`'s, `IBody`'s or `IVision`'s, hooks in the slots its table defines) | `Box<[usize]>` in its entry, keyed by the component's address | `release`: the component's own vtable pointer is put back first, on `engine.RestoreComponent`, `EntityRemoved`, its destructor (slot 0, hooked) or unload | [actors_bind.rs L557-L591](../native/src/nb_player/actors_bind.rs#L557-L591) |
-| An actor's Lua table and its player | the Lua registry table `nextbot2.engine.actors`, at `[id*2]` and `[id*2+1]` | set to nil by `release` | [actors_bind.rs L31, L572-L591](../native/src/nb_player/actors_bind.rs#L572-L591) |
+| An overridden component's vtable (a copy of `ILocomotion`'s, `IBody`'s or `IVision`'s, hooks in the slots its table defines) | `Box<[usize]>` in its entry, keyed by the component's address | `release`: the component's own vtable pointer is put back first, on `engine.RestoreComponent`, `EntityRemoved`, its destructor (slot 0, hooked) or unload | [override_bind.rs L757-L775](../native/src/nb_player/override_bind.rs#L757-L775) |
+| An overriding Lua table and its player | the Lua registry table `nextbot2.engine.components`, at `[id*2]` and `[id*2+1]` | set to nil by `release` | [override_bind.rs](../native/src/nb_player/override_bind.rs) |
 | `nextbot2.body.attention`, compiled scenarios | foundation userdata (`userdata::push`) | Lua's GC | [attention_bind.rs L46-L54](../native/src/nb_attention/attention_bind.rs#L46-L54) |
 
 Every action table also gets `_engine_action`, the address stored as a Lua
@@ -646,9 +646,9 @@ There is one global, `static mut BINDING: Option<Binding>`, and
   `CLuaNextBot`**. It is cleared on `EntityRemoved`, so a new bot allocated at
   the same address starts without the old tree
   ([engine.rs L884-L911](../native/src/engine/binding.rs#L884-L911))
-- `actors`: the components' own vtables as read at bind time (or why there are
-  none to act with), and the components with an actor by address
-  ([actors_bind.rs L33-L61](../native/src/nb_player/actors_bind.rs#L33-L61))
+- `overridden`: the components' own vtables as read at bind time (or why there are
+  none to override), and the components overridden, by address
+  ([override_bind.rs](../native/src/nb_player/override_bind.rs))
 - the vtable addresses read at bind time and `reasons: HashMap<Vec<u8>, &'static CStr>`
 
 A `Soldier` holds `head: Option<Head>`. A `Head` is a `Look` (its sources as
@@ -747,7 +747,7 @@ reader has held it to the server that is actually loaded:
 | `binding::bind` | `[action]`, the classes and slot counts of `[layout]` | each class is found by its RTTI name, each vtable has its slot count, the getters' code reads the fields the offsets name | `engine.refused`: nothing binds |
 | `reach::read` | entity slots and fields | the Lua glue's own code calls those slots and reads those fields | `engine.refused` |
 | `actor_layout::read` | vision, body and known-entity slots | slot counts, then what each checked slot's code does (the table in §2.1) | `engine.ComponentsRefused` |
-| `actors_bind::read` | each component class and its slot count | the class exists with that many slots | `engine.OverrideComponentRefused[kind]` |
+| `override_bind::read` | each component class and its slot count | the class exists with that many slots | `engine.OverrideComponentRefused[kind]` |
 | `world::open` | `[world]`, `[trace]` | the interface exports and their vtables | the call that needs it raises, naming it |
 | `physics::open` | `[physics]` | linux64: `CPhysicsObject`'s vtable in vphysics.so and its slot count, which each object's vtable must be; win64 (no RTTI for it): each object's vtable lying in vphysics.dll | the call that needs it raises, naming it |
 | `path_compute::read` | `Path:Compute`'s rows | its code's shape: win64's calls a `Path::Compute` that takes any cost; linux64's (`path_compute_linux64.rs`) has it inlined, so what is read is the vtable of the cost it builds (one slot, one class with or without a generator, the reference read first) | `engine.ComputePathRefused` |
@@ -785,12 +785,12 @@ words that precede an Itanium vtable (offset-to-top and typeinfo), and a
 destructor of ours fills both destructor slots.
 
 **Where a slot has two numbers.** A bot player's component slot is named by
-MSVC's index everywhere in Rust and Lua (`actors::SLOTS`); `Slot::place()` is
+MSVC's index everywhere in Rust and Lua (`component_slots::SLOTS`); `Slot::place()` is
 where it lies in the running binary's vtable. Under GCC that is one later
 (the second destructor), and an overloaded name keeps its declared order
 where MSVC reverses it. The `[layout]` rows state both orders outright
 (`BODY_AIM_HEAD = { win64 = 49, linux64 = 51 }`); `place()` derives the same
-answer for the slots an actor may take, and a test holds the two together.
+answer for the slots an override may take, and a test holds the two together.
 
 **What reads the file besides the build.** jaycemod's
 `.workbench/bin/nextbot_layout.py` and `sdk_layout.py` read `[layout]` with

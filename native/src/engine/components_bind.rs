@@ -1,10 +1,10 @@
 //! `NextBot2Components001` over the binding (`nextbot2_api`'s `engine::components`): the table a
 //! binary finds in the registry on a server NextBot2 binds (`publish`, as the engine binds), its
-//! `install`, which makes a component another binary wrote in Rust the actor of a bot player's
-//! locomotion, body or vision through the same slots `engine.OverrideComponent` takes for a Lua table
-//! (`actors_bind::adopt_player`, its owner the component's destructor), and its
+//! `install`, which makes a component another binary wrote in Rust the implementation of a bot
+//! player's locomotion, body or vision through the same slots `engine.OverrideComponent` takes for
+//! a Lua table (`override_bind::adopt_player`, its owner the component's destructor), and its
 //! `release_components`, which lets every component of one binary go as it closes
-//! (`actors_bind::owned_by`). What `install` is handed is checked first (`components::accept`):
+//! (`override_bind::owned_by`). What `install` is handed is checked first (`components::accept`):
 //! an unknown kind or a null table is refused naming it, before any player is read.
 //!
 //! With the `probe` feature, `engine.ProbeComponent`, `engine.ProbeComponentTally` and
@@ -15,7 +15,7 @@
 use crate::engine::components::{accept, Accepted};
 use crate::engine::push_names;
 use crate::engine::{binding_open, entity_at};
-use crate::nb_player::actors_bind::{adopt_player, owned_by, player_component, unadopt};
+use crate::nb_player::override_bind::{adopt_player, owned_by, player_component, unadopt};
 use foundation::lua::{api, push_str, L};
 use nextbot2_api::engine::components::{
     Component, Components, Release, INSTALLED, KEY, REFUSED, VERSION,
@@ -43,7 +43,11 @@ unsafe extern "C-unwind" fn install(
     } else {
         player
     };
-    let Accepted { kind, actor, owner } = match accept(kind, component) {
+    let Accepted {
+        kind,
+        implementation,
+        owner,
+    } = match accept(kind, component) {
         Ok(accepted) => accepted,
         Err(refusal) => {
             push_str(l, &refusal.reason);
@@ -66,7 +70,7 @@ unsafe extern "C-unwind" fn install(
         return REFUSED;
     }
     let component = player_component(entity, kind);
-    match adopt_player(b, entity, kind, component, actor, Some(owner)) {
+    match adopt_player(b, entity, kind, component, implementation, Some(owner)) {
         Ok(names) => {
             push_names(l, &names);
             INSTALLED
@@ -101,7 +105,7 @@ pub(crate) unsafe fn publish(l: L) {
 }
 
 /// NextBot2 closing: the registration taken out of the registry. The components still
-/// installed are released as the binding lets its actors go (`actors_bind::close`).
+/// installed are released as the binding lets its implementations go (`override_bind::close`).
 ///
 /// # Safety
 /// `l` is the live state GMod closes the module with, after `lua::open`.
@@ -116,7 +120,7 @@ pub(crate) use probe::{probe_component, probe_component_tally, probe_components_
 #[cfg(feature = "probe")]
 mod probe {
     use crate::debug::component_probe::{ComponentProbe, Tally};
-    use crate::nb_player::actors::{Kind, KINDS};
+    use crate::nb_player::component_slots::{Kind, KINDS};
     use foundation::lua::{api, push_str, raise_where, string_at, L};
     use nextbot2_api::engine::components::{self, INSTALLED};
     use std::ffi::{c_int, CString};

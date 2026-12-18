@@ -236,6 +236,11 @@ def _name_member_entry(code, kind, args):
 def _name_entry(code, kind, args):
     if kind in ("rust-fn", "handle", "port", "class"):
         return _name_member_entry(code, kind, args)
+    shown = args[0].partition("=")[2] if kind == "methods" else ""
+    if "." in shown and code.startswith(shown + "."):
+        # a prefix shown as a dotted collection (`Player=nextbot2.player`): the name after it, as shown
+        rest = parse_entry_name(code[len(shown) + 1:], "")
+        return rest and "%s.%s" % (shown, rest)
     return parse_entry_name(code, _section_prefix(kind, args))
 
 

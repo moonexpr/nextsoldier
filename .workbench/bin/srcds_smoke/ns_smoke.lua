@@ -165,7 +165,7 @@ end
 -- (actor.vision, actor.body), held to what GMod's own NextBot methods say of the same bot; then
 -- ours in their place (engine.SetupVision, engine.SetupBody), which GMod's methods and the
 -- engine's handles must now answer from, through the slots our hooks took. (GMod's GetSolidMask
--- is the entity's, not its body's, and GetHullMaxs returns a reference no actor answers.)
+-- is the entity's, not its body's, and GetHullMaxs returns a reference no hook of ours answers.)
 local function components_check(engine, bot, other)
 	local checks, failed = 0, 0
 	local function hold(what, got, want)
@@ -324,11 +324,11 @@ local function player_keys(engine)
 	end) end)
 end
 
-local function player_actors(engine)
-	say("stage", "player actors")
+local function player_components(engine)
+	say("stage", "player components")
 	local ply = player.CreateNextBot("ns_smoke_player")
 	if not IsValid(ply) then
-		say("FAIL", "player actors", "no bot player (maxplayers?)")
+		say("FAIL", "player components", "no bot player (maxplayers?)")
 		return
 	end
 	local updates, intervals = {}, {}
@@ -343,25 +343,25 @@ local function player_actors(engine)
 			GetHullWidth = function() return 33 end,
 			GetMaxVisionRange = function() return 555 end,
 		})
-		say("player actors", kind, tostring(ok), json(names))
+		say("player components", kind, tostring(ok), json(names))
 	end
 	timer.Simple(2, function()
 		for kind, count in pairs(updates) do
-			say("player actors", "updates", kind, tostring(count), tostring(intervals[kind]))
-			if count == 0 then say("FAIL", "player actors", kind, "its Update was never called") end
+			say("player components", "updates", kind, tostring(count), tostring(intervals[kind]))
+			if count == 0 then say("FAIL", "player components", kind, "its Update was never called") end
 		end
-		say("player actors", "held", json(engine.OverriddenComponents(ply)))
+		say("player components", "held", json(engine.OverriddenComponents(ply)))
 		try("RestoreComponent locomotion", engine.RestoreComponent, ply, "locomotion")
 		local before = updates.locomotion
 		timer.Simple(1, function()
 			if updates.locomotion ~= before then
-				say("FAIL", "player actors", "locomotion still answers after RestoreComponent")
+				say("FAIL", "player components", "locomotion still answers after RestoreComponent")
 			end
-			say("player actors", "held after RestoreComponent", json(engine.OverriddenComponents(ply)))
+			say("player components", "held after RestoreComponent", json(engine.OverriddenComponents(ply)))
 			ply:Kick("smoke")
 			timer.Simple(1, function()
 				local panics, dropped = engine.DrainPanicPool()
-				say("player actors", "left", tostring(IsValid(ply)), "panics", json(panics), tostring(dropped))
+				say("player components", "left", tostring(IsValid(ply)), "panics", json(panics), tostring(dropped))
 			end)
 		end)
 	end)
@@ -707,7 +707,7 @@ local function run()
 		say("live", tostring(engine.GetActionCount()))
 		say("done")
 		-- last, since nothing has run a bot player on this engine before
-		try("player actors", player_actors, engine)
+		try("player components", player_components, engine)
 		try("player keys", player_keys, engine)
 	end)
 end

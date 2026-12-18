@@ -43,6 +43,11 @@ ENTITY_FLAGS = { win64 = 0x194, linux64 = 0x1C4 }
 
 ENTITY_EFLAGS = { win64 = 0x190, linux64 = 0x1C0 }
 
+# CBaseEntity::m_MoveType (a byte), where its SendProp "movetype" puts it in both builds
+# (reach.rs's test): whether the game holds a bot player on a ladder (MOVETYPE_LADDER, 9), which
+# its climb reads (nb_player::ladder).
+ENTITY_MOVE_TYPE = { win64 = 0x1D6, linux64 = 0x206 }
+
 ENTITY_ABS_VELOCITY = { win64 = 0x2D4, linux64 = 0x304 }
 # GMod's player classes, whose IsPlayer answers `mov al, 1; ret`: a real player and a bot player.
 GMOD_PLAYER_CLASS = { win64 = ".?AVCGMOD_Player@@", linux64 = "12CGMOD_Player" }
@@ -172,6 +177,7 @@ PATH_SEGMENTS = 8
 PATH_SEGMENT_SIZE = 80
 PATH_SEGMENT_MOST = 256
 PATH_SEGMENT_COUNT = 0x5008
+SEGMENT_AREA = 0
 SEGMENT_HOW = 8
 SEGMENT_POS = 12
 SEGMENT_LADDER = 24
