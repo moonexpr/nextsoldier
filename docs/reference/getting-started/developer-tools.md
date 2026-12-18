@@ -22,8 +22,8 @@ command misbehaves, assume the tool may be wrong as well as your bot, and say so
 
 | Family | Commands | Answers | Who may run it |
 |---|---|---|---|
-| **Overlays** | `nb2_debug_select`, `nb2_debug`, `nb2_debug_filter`, `nb2_behavior_print`, `nb2_dump` | What is each bot doing right now? | A superadmin in the game. From the server console they do nothing, with no message. |
-| **Tracer** | `nb2_select`, `nb2_track`, `nb2_watch`, `nb2_report`, `nb2_probe`, `nb2_routes` | What did it do over the last while, and what made it do that? | A superadmin, or the server console and rcon. Anyone else is ignored silently. |
+| **Overlays** | `nb2_debug_select`, `nb2_debug`, `nb2_debug_filter`, `nb2_behavior_print`, `nb2_dump` | Shows what each bot is doing right now. | A superadmin in the game. From the server console they do nothing, with no message. |
+| **Tracer** | `nb2_select`, `nb2_track`, `nb2_watch`, `nb2_report`, `nb2_probe`, `nb2_routes` | Shows what a bot did over the last while, and what made it do that. | A superadmin, or the server console and rcon. Anyone else is ignored silently. |
 
 `nb2_debug_select` and `nb2_select` are **two separate selections**. The first picks the bot the
 `COST`, `NAV`, `NOTES` and `MARKS` layers draw, and the bot `nb2_dump` and `nb2_behavior_print`
@@ -40,7 +40,7 @@ player, use the overlays and `nb2_behavior_print`.
 Debug in this order. Each step narrows what the next one has to explain.
 
 1. **Look.** Aim at the bot, run `nb2_debug_select`, then `nb2_debug PATH BEHAVIOR`. Is it
-   walking where you think, and is it in the action you think? Most bugs end here.
+   walking where you think, and in the action you think. Check both. Most bugs end here.
 2. **Record.** If the overlay shows a wrong state but not how it got there, trace the bot:
    `nb2_select`, `nb2_track start`, provoke it, `nb2_report`.
 3. **Catch.** If the fault is rare, add a `nb2_watch` for the step you expect and let it run. An
@@ -125,7 +125,7 @@ A function means reasons; `nil` means stack comparison.
 
 ### Catch: watches
 
-A watch is an alert rule. It does not need `nb2_track`, but it watches only the bots your
+A watch is an alert rule. It needs no `nb2_track`. It watches only the bots your
 `nb2_select` names.
 
 ```text
