@@ -4,16 +4,7 @@
 -- nextbot2.debug.trace's; this file keeps one session per superadmin and one for the server
 -- console (rcon's), marks the bots any session traces (DebugTraced) so no other bot pays for
 -- it, and writes reports.
---
---   nb2_select [INDEX | CLASS | all]          the bot under your crosshair, else those named
---   nb2_track start [COMPONENT...] | stop | clear
---   nb2_watch add COMPONENT KIND [PATTERN] | state PATH | list | clear [ID]
---   nb2_report [print | file] [SECONDS] [json]
---   nb2_probe X Y Z X Y Z [X Y Z...] | path    a follower walks the points, or each selected
---                                             bot's path, its findings as steps (npc_pathfollower)
---   nb2_routes record | stop | dump           the selected bots' path searches recorded
---                                             (nextbot2.debug.route_record) and written to
---                                             data/, for .workbench/bin/route_replay
+-- Each command is described above its key in COMMANDS.
 local Trace = nextbot2.debug.trace
 local Debug = nextbot2.debug.model
 local RouteRecord = nextbot2.debug.route_record
@@ -213,6 +204,9 @@ end
 
 local COMMANDS = {}
 
+--- Selects the bots the step tracing records, the bot under the caller's crosshair where nothing is
+--- named, else the bot of that entity index, every bot of that class, or every bot. The server's
+--- console names one.
 function COMMANDS.nb2_select (key, args)
 	local selection, why = Trace.ParseSelection (args)
 	if not selection then return Tell (key, "nb2_select: " .. why) end
@@ -228,6 +222,9 @@ end
 
 local TRACK_USAGE = "nb2_track start [" .. table.concat (Trace.COMPONENTS, " ") .. "] | stop | clear"
 
+--- Starts recording the selected bots' steps, of every component or of those named (`behavior`,
+--- `vision`, `locomotion`, `body`, or a prefix of one); stops recording, keeping what was recorded;
+--- or forgets it.
 function COMMANDS.nb2_track (key, args)
 	local session, verb = SessionOf (key), args [1]
 	if verb == "start" then
@@ -249,6 +246,9 @@ end
 
 local WATCH_USAGE = "nb2_watch add COMPONENT KIND [PATTERN] | state PATH | list | clear [ID]"
 
+--- Watches the selected bots for a kind of step (`*` any), its detail holding the pattern, or for
+--- each change of a value in a bot's `self.state`; lists the watches; or removes one by its id, or
+--- every one. A watch that fires is an alert in the report.
 function COMMANDS.nb2_watch (key, args)
 	local session, verb = SessionOf (key), args [1]
 	if verb == "add" then
@@ -283,6 +283,9 @@ local function Names ()
 	return names
 end
 
+--- Reports what was recorded, step by step with its alerts, to the caller's console or to a file
+--- under `garrysmod/data/nextbot2/reports/`; only the last so many seconds where given, and one
+--- step a line as JSON with `json`.
 function COMMANDS.nb2_report (key, args)
 	local session = SessionOf (key)
 	local toFile, json, seconds = false, false, nil
@@ -309,6 +312,8 @@ end
 
 local ROUTES_USAGE = "nb2_routes record | stop | dump"
 
+--- Records the selected bots' path searches, stops recording, or writes what was recorded under
+--- `garrysmod/data/nextbot2/routes/`, to replay outside the game (`nextbot2.debug.route_record`).
 function COMMANDS.nb2_routes (key, args)
 	local verb, route = args [1], routes [key]
 	if verb == "record" then
@@ -384,6 +389,9 @@ local function SelectedPaths (session)
 	return walks
 end
 
+--- Has an `npc_pathfollower` walk the points, or one walk each selected bot's path, then selects
+--- and tracks the followers, so that their findings are steps in the report. It needs the binary
+--- module.
 function COMMANDS.nb2_probe (key, args)
 	local probe, why = Trace.ParseProbe (args)
 	if not probe then return Tell (key, "nb2_probe: " .. why) end

@@ -17,10 +17,15 @@
 -- Its state lives in self.state, one table per component, each declared whole
 -- by its constructor; a class keeps its own fields beside state, never in it.
 
+--- `"base_nextbot2"`, the NextBot base it is built on.
 ENT.Base = "base_nextbot2"
+--- `"nextbot"`: a NextBot.
 ENT.Type = "nextbot"
+--- Its name, `"NextSoldier"`.
 ENT.PrintName = "NextSoldier"
+--- False: the base is not in the spawn menu. A class on it may be.
 ENT.Spawnable = false
+--- True: it marks an entity as a soldier on this base.
 ENT.IsNextSoldier = true
 
 -- The profile's defaults (the base's fields), by component. A class
@@ -28,12 +33,19 @@ ENT.IsNextSoldier = true
 -- (ENT.LocomotionDefaults = { WalkSpeed = 75 }); the rest are its base
 -- class's. Each bot reads its own copy under the same name
 -- (self.LocomotionDefaults: base_nextbot2's SetupProfile), which only it changes.
+--- Its profile's NextBot values: 100 health, a ragdoll on death, no factions and no feeling toward
+--- anyone by default. `Factions` lists the factions it joins as it is made, and it hates each one's
+--- enemy, as the host names it.
+---@type table
 ENT.NextBotDefaults = {
 	SpawnHealth = 100,
 	RagdollOnDeath = true,
 	Factions = {},
 	DefaultRelationship = D_NU,
 }
+--- Its profile's locomotion: a walk of 90 units a second, a run of 220, and a death drop of 200 units.
+--- `GetDesiredSpeed` chooses between the walk and the run.
+---@type table
 ENT.LocomotionDefaults = {
 	-- its paces: GetDesiredSpeed chooses between them
 	WalkSpeed = 90,
@@ -43,10 +55,18 @@ ENT.LocomotionDefaults = {
 -- None by default: BloodColor, CollisionBounds (its half width and height,
 -- else a player's hull: _Hull), IdleAnimation, WalkAnimation, RunAnimation
 -- (else a player model's acts), OnDamageSounds, OnDeathSounds.
+--- Its profile's body: its model, and `Weapons`, the weapon classes one of which it is given at random
+--- as it spawns, none by default. `BloodColor`, `CollisionBounds`, `IdleAnimation`, `WalkAnimation`,
+--- `RunAnimation`, `OnDamageSounds` and `OnDeathSounds` are unset, and a class may set them.
+---@type table
 ENT.BodyDefaults = {
 	Model = "models/player/kleiner.mdl",
 	Weapons = {},
 }
+--- Its profile's ranges, in units: beyond `ReachEnemyRange`, 600, it chases its enemy; nearer than
+--- `AvoidEnemyRange`, 0, it backs away; it fires within `RangeAttackRange`, 1500, and strikes within
+--- `MeleeAttackRange`, 60.
+---@type table
 ENT.IntentionDefaults = {
 	ReachEnemyRange = 600,
 	AvoidEnemyRange = 0,
@@ -54,15 +74,17 @@ ENT.IntentionDefaults = {
 	MeleeAttackRange = 60,
 }
 
--- The profile's tables: base_nextbot2's and the soldier's intention.
+--- The profile's tables, `base_nextbot2`'s four and the soldier's `IntentionDefaults`.
+---@type table
 ENT.ProfileTables = { "NextBotDefaults", "LocomotionDefaults", "BodyDefaults", "BatteryDefaults", "IntentionDefaults" }
 
 local BaseClass = baseclass.Get("base_nextbot2")
 
--- What the server tells the clients beside base_nextbot2's (its attention's focus), each
--- field an NW2 variable: whether it fights, and the enemy it fights (sv_aim).
 local NETWORKED
 
+--- What the server tells the clients, each an NW2 variable: `base_nextbot2`'s fields, its attention's
+--- focus, with `fighting`, whether it fights, and `enemy`, the enemy it fights, which its aim sets.
+---@return table fields Each field by name, the same table at every call.
 function ENT:NetworkedFields()
 	if not NETWORKED then
 		NETWORKED = {
@@ -74,8 +96,9 @@ function ENT:NetworkedFields()
 	return NETWORKED
 end
 
--- What it reads of its model (base_nextbot2's), and of its guns' models: each gun's muzzle
--- attachment (GiveWeapon), found once, built again with the rest.
+--- Reads what it needs of its model, as `base_nextbot2` does, and of its guns' models: each gun's
+--- muzzle attachment, found once and built again with the rest.
+---@return nil
 function ENT:SetupCache()
 	BaseClass.SetupCache(self)
 	self.state.cache.muzzles = setmetatable({}, { __mode = "k" })

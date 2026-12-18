@@ -4,22 +4,26 @@
 -- offers the bots it runs that the engine knows only as players (a bot player on the engine's
 -- trees, whose vision the host holds) through the hook
 -- NextBot2DebugBots(found), each as found[ent] = a subject.
---
---   SUBJECT: Stack() -> class name, frames (its behaviour, as DebugStack gives it); Watch(log)
---     (log hears each change of it, nil: none); PathWatch(watch) (its path searches reported
---     as OnPathComputed while watched, nil: not); Vision() -> its CLuaNextBotVision or nil;
---     GetVisionParameters() -> the keys its class's vision is made with (its Vision: reaction,
---     range, fieldOfView, noticeNear...) or nil; Look() -> where its head turns ({ looking,
---     lookAt, look, urgent }, base_nextbot2's networked look) or nil
---   Of(ent[, inputController]) -> the subject of a bot of its own, made once: from its input
---     controller when it has one, else from its entity
---   Collect(own, offered[, inputControllerOf]) -> ent -> subject: each of own (entities) as its
---     own, its input controller inputControllerOf(ent) (nextbot2.player.InputController), then
---     each offered (ent -> subject) held to SUBJECT, a host's subject for an entity both name
 local Port = core.port
 local ipairs, pairs, setmetatable = ipairs, pairs, setmetatable
 module ("nextbot2.debug.subjects")
 
+--- The port a subject answers, a `core.port`: what the debug layer shows of a bot, whatever runs it.
+---@class nextbot2.debug.subjects.SUBJECT
+---@type nextbot2.debug.subjects.SUBJECT
+---@field Stack fun(self): className: string, frames: table The bot's class name and its behaviour's
+--- stack, as `DebugStack` gives it.
+---@field Watch fun(self, log: table?): nil Has `log`, a `nextbot2.debug.model.BehaviorLog`, hear each
+--- change of the bot's behaviour; nil hears none.
+---@field PathWatch fun(self, watch: table?): nil Has the bot's path searches reported as
+--- `OnPathComputed` while `watch`, as `nextbot2.debug.model.PathWatch` gives it, is set; nil reports
+--- none.
+---@field Vision fun(self): vision: userdata|nil The bot's vision itself, its `CLuaNextBotVision`, or
+--- nil.
+---@field GetVisionParameters fun(self): parameters: table|nil The keys the bot's vision is made with,
+--- its class's `Vision`: its reaction, range, `fieldOfView`, `noticeNear` and the rest; or nil.
+---@field Look fun(self): look: table|nil Where the bot's head turns, `{ looking, lookAt, look, urgent }`
+--- as `base_nextbot2` networks it, or nil.
 SUBJECT = Port.New (
 	"nextbot2.debug subject",
 	{ "Stack", "Watch", "PathWatch", "Vision", "GetVisionParameters", "Look" }
@@ -53,6 +57,12 @@ function Controlled:Look () return self.inputController.state.net end
 
 local made = setmetatable ({}, { __mode = "k" })
 
+--- The subject of a bot of its own, made once for each bot and input controller: from its input
+--- controller where it has one, else from its entity.
+---@param ent Entity The bot: a `base_nextbot2` entity, or a bot player.
+---@param inputController table? The bot player's input controller, `nextbot2.player.InputController
+--- (ply)`.
+---@return nextbot2.debug.subjects.SUBJECT subject
 function Of (ent, inputController)
 	local subject = made [ent]
 	if not subject or subject.inputController ~= inputController then
@@ -63,6 +73,14 @@ function Of (ent, inputController)
 	return subject
 end
 
+--- Every bot's subject: each of the layer's own bots as `Of` makes it, then each a host offered
+--- through the hook `NextBot2DebugBots`, held to `SUBJECT`. A host's subject wins for a bot both
+--- name.
+---@param own table The layer's own bots, a list of entities.
+---@param offered table What hosts offered, entity -> subject.
+---@param inputControllerOf function? `inputControllerOf (ent)`: a bot's input controller or nil, as
+--- `nextbot2.player.InputController`.
+---@return table subjects A new table, entity -> subject.
 function Collect (own, offered, inputControllerOf)
 	local all = {}
 	for _, ent in ipairs (own) do all [ent] = Of (ent, inputControllerOf and inputControllerOf (ent)) end

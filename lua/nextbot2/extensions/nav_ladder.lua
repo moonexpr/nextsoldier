@@ -1,11 +1,5 @@
 -- NextSoldier's extension to GMod's CNavLadder, inserted as this loads (server only): the
 -- line a climb of it follows, held off its wall.
---
---   ladder:GetClimbPoints(from, standoff, landing, down, lip)   the points a climb passes,
---     from where the walker stands onto the landing. Up: to the foot, up the ladder standoff
---     off its wall, over the lip (lip above the higher of the ladder's head and the landing),
---     onto the landing. Down: the same reversed, from over the lip at the head to the
---     landing's floor at the foot. from and landing come back as given.
 local CNavLadder = FindMetaTable ("CNavLadder")
 local Vector = Vector
 local max = math.max
@@ -15,6 +9,16 @@ local function Standoff (point, normal, distance, z)
 	return Vector (point.x + normal.x * distance, point.y + normal.y * distance, z)
 end
 
+--- The points a climb of the ladder passes, from where the walker stands onto the landing. Going up,
+--- they run to the foot, up the ladder, over the lip and onto the landing. Going down, they run the
+--- same way reversed, from over the lip at the head to the landing's floor at the foot.
+---@param from Vector Where the walker stands, the first point as given.
+---@param standoff number How far off the ladder's wall the climb is held, in units.
+---@param landing Vector Where the climb ends, the last point as given.
+---@param down boolean True for a climb down.
+---@param lip number How far above the higher of the ladder's head and the climb's upper end the climb
+--- passes, in units.
+---@return table points The four points, a list of `Vector`s.
 function CNavLadder:GetClimbPoints (from, standoff, landing, down, lip)
 	local bottom, top, normal = self:GetBottom (), self:GetTop (), self:GetNormal ()
 	if down then

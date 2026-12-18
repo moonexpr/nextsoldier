@@ -7,14 +7,7 @@
 -- the Behaviors (DebugWatch) of the bots someone draws, and sends each admin
 -- only what they asked for (wire.lua's Send). The view is cl.lua; the
 -- context menu (C, right-click a bot) is cl_menu.lua.
---
---   nb2_debug_select [index]          the bot named, else under the crosshair
---   nb2_debug [LAYER...|ALL|OFF|HELP] PATH COST BEHAVIOR LOOK_AT VISION NAV NOTES GAME1 ADDON1..3 MARKS
---                                (the custom slots draw what the library that claimed each draws;
---                                HELP lists each claimed slot with its label)
---   nb2_debug_filter [token...]  by class or index
---   nb2_behavior_print [index]   its action stack to your console
---   nb2_dump                     the selected bot's last search, as JSON
+-- Each command is described above its key in COMMANDS.
 local Debug = nextbot2.debug.model
 local Subjects = nextbot2.debug.subjects
 local Wire = nextbot2.debug.wire
@@ -338,8 +331,8 @@ end
 -------------------------------------------------------------------------------
 -- The tick and the hooks
 
--- Each claimed slot's drawer on the server, handed the players who show it (none, once nobody
--- does), so its holder sends them what to draw.
+-- Each claimed slot's drawer on the server, called each tick with the players who show it (an
+-- empty list while nobody does), so its holder sends them what to draw.
 function Controller:DrawSlots(now)
 	for _, claim in ipairs(Debug.Claims()) do
 		local viewers = {}
@@ -462,6 +455,8 @@ end
 
 local COMMANDS = {}
 
+--- Selects the bot of that entity index for the caller's overlays, else the bot under the caller's
+--- crosshair; `0`, or no bot there, clears the selection.
 COMMANDS.nb2_debug_select = function(self, ply, sub, args)
 	local bot, ok = self:Target(ply, "nb2_debug_select", args, function() return self:Aimed(ply) end)
 	if not ok then return end
@@ -470,6 +465,8 @@ COMMANDS.nb2_debug_select = function(self, ply, sub, args)
 	self:Changed(ply, sub)
 end
 
+--- Toggles the caller's overlay layers, each named by its name or a prefix of it; no argument turns
+--- all off. `HELP` lists each claimed custom slot with its label and toggles nothing.
 COMMANDS.nb2_debug = function(self, ply, sub, args)
 	local unknown, help = sub:SetLayers(args)
 	for _, token in ipairs(unknown) do
@@ -483,12 +480,15 @@ COMMANDS.nb2_debug = function(self, ply, sub, args)
 	self:Changed(ply, sub)
 end
 
+--- Limits the caller's overlays to the bots of those entity indexes or classes; no argument clears
+--- the filter.
 COMMANDS.nb2_debug_filter = function(self, ply, sub, args)
 	sub:SetFilter(args)
 	Tell(ply, "nb2_debug_filter: " .. Debug.DescribeFilter(sub.filter))
 	self:Changed(ply, sub)
 end
 
+--- Writes the selected bot's last path search as JSON under `garrysmod/data/nb2/`.
 COMMANDS.nb2_dump = function(self, ply, sub)
 	local ent = sub.selected
 	if not IsValid(ent) then
@@ -508,9 +508,9 @@ COMMANDS.nb2_dump = function(self, ply, sub)
 	Tell(ply, "nb2_dump: wrote garrysmod/data/" .. path)
 end
 
--- A bot's behavior (the one with the given entity index, else the selected
--- one), as the BEHAVIOR layer draws it and in both notations, in the
--- player's console.
+--- Prints the behaviour of the bot of that entity index, else of the selected bot, to the caller's
+--- console: its stack in both notations, and its recent changes where its `BEHAVIOR` layer is
+--- watched.
 COMMANDS.nb2_behavior_print = function(self, ply, sub, args)
 	local bot, ok = self:Target(ply, "nb2_behavior_print", args, function() return self.bots[sub.selected] end)
 	if not ok then return end

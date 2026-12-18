@@ -794,9 +794,28 @@ def _count_line(text, index):
     return text.count("\n", 0, index) + 1
 
 
+LUA_BLOCK_OPENS = re.compile(r"\b(?:function|if|do|repeat)\b")
+LUA_BLOCK_CLOSES = re.compile(r"\b(?:end|until)\b")
+
+
+def _join_lua_blocks(parts):
+    """A call's arguments with each function body whole: the scanner splits at every comma no
+    bracket holds, so a part that opens a block (`function`, `if`, `do`, `repeat`) takes the parts
+    after it until its `end` or `until`. Strings and comments open and close nothing."""
+    joined, depth = [], 0
+    for part in parts:
+        if depth > 0:
+            joined[-1] += "," + part
+        else:
+            joined.append(part)
+        words = re.sub(r"--[^\n]*", "", re.sub(STRING, "", part))
+        depth += len(LUA_BLOCK_OPENS.findall(words)) - len(LUA_BLOCK_CLOSES.findall(words))
+    return joined
+
+
 def _read_console_call(file, text, found):
     call = found.group(1)
-    arguments = [part for part, _ in _scan_arguments(text, found.end(), "--", "\"'") or []]
+    arguments = _join_lua_blocks([part for part, _ in _scan_arguments(text, found.end(), "--", "\"'") or []])
     name = _read_string(arguments[0]) if arguments else None
     if name is None:
         name, arguments = re.match(r'"([^"]+)"', text[found.end():]).group(1), []

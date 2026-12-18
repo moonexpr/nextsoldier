@@ -5,17 +5,9 @@
 -- search (engine.ComputePath) reads with no Lua run. A search measures nothing: an area or a link
 -- not measured yet is taken to fit, and measured first in the ticks after; IsWarm () on the handle
 -- says whether all are.
---
---   OfBody(entity, mask[, climb]) -> the clearance of the entity's hull under a trace mask, one for
---     every body of the same measures (its CrouchHeight where it crouches, and climb: how high it
---     climbs over what stands across a link); nil where the binary measures none
---     (nextbot2.engine.HullClearanceRefused), so its paths are priced as the mesh has it
---   RereadMesh() -> the mesh's links changed: it is read again next tick, the verdicts of what is
---     as it was kept
---   ForgetVerdicts() -> what stands on the mesh changed (a brush switched, moved or removed):
---     every verdict is dropped at once, and measured again
--- Whoever hears of such a change calls the one or the other: the mode hosting NextBot2. The mesh is read again
--- without being told when its areas are more or fewer, and when a search meets a link it lacks.
+-- Whoever hears of a change on the mesh calls RereadMesh or ForgetVerdicts: the mode hosting
+-- NextBot2. The mesh is read again without being told when its areas are more or fewer, and when a
+-- search meets a link it lacks.
 local CurTime, hook, navmesh, tostring = CurTime, hook, navmesh, tostring
 local CreateConVar, FCVAR_ARCHIVE = CreateConVar, FCVAR_ARCHIVE
 local engine = nextbot2.engine
@@ -38,6 +30,15 @@ local function HullOf (entity)
 	return entity:GetCollisionBounds ()
 end
 
+--- The clearance of an entity's hull under a trace mask, which a path spec takes as its `clearance`.
+--- A player's hull is its standing one, whatever its posture as it asks, and any other entity's is
+--- its collision bounds. Where the entity has a `CrouchHeight`, it is measured crouched where the
+--- mesh says to crouch. Every body of the same measures shares one clearance.
+---@param entity Entity The body.
+---@param mask number The trace mask the hull is measured under (`MASK_*`).
+---@param climb? number How high the body climbs over what stands across a link, in units.
+---@return userdata|nil clearance The clearance handle, or nil where the binary measures none, for the
+--- reason in `nextbot2.engine.HullClearanceRefused`; its paths are then priced as the mesh has it.
 function OfBody (entity, mask, climb)
 	if not (engine and engine.HullClearance) then return nil end
 	isAsked = true
@@ -45,10 +46,18 @@ function OfBody (entity, mask, climb)
 	return engine.HullClearance (mins, maxs, mask, entity.CrouchHeight, climb)
 end
 
+--- Has the mesh read again at the next tick, for a mode that heard its links change. Each verdict on
+--- what is as it was is kept. The mesh is read again without this when its areas are more or fewer,
+--- and within a second of a search meeting a link it lacks.
+---@return nil
 function RereadMesh ()
 	readCount = nil
 end
 
+--- Drops every verdict at once, to be measured again, for a mode that heard what stands on the mesh
+--- change: a brush switched on or off, moved, made or removed. It does nothing where the binary
+--- measures no clearance.
+---@return nil
 function ForgetVerdicts ()
 	if not (engine and engine.HullClearance) then return end
 	engine.ForgetClearances ()

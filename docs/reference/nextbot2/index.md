@@ -22,14 +22,14 @@ The NextBot base, published as the global `nextbot2`, with its registry of actio
 |---|---|---|
 | [nextbot2.npc](npc.md) | The set of live `base_nextbot2` NPCs | Full |
 | [nextbot2.world](world.md) | Clips, doors, portals between nav areas, travel queries | Full |
-| [nextbot2.body](body.md) | Attention, gaze, noise, a bot player's aim, sentences, melee timing | Stub |
+| [nextbot2.body](body.md) | Attention, gaze, noise, a bot player's aim, sentences, melee timing | Full |
 | [nextbot2.locomotion](locomotion.md) | Walking a bot player with the engine's follower; flight; retreat search | Stub |
 | [Extensions to navmesh and Path](extensions.md) | `Path ("follow")`, sprint jumps, `CNavArea` and `CNavLadder` additions | Stub |
 | [nextbot2.vision](vision.md) | The vision component; hearing gunfire | Stub |
 | [nextbot2.behavior](behavior.md) | Event and query names, the battery, intention rules | Full |
-| [nextbot2.components](components.md) | A bot's four components; cutting and replacing them | Stub |
+| [nextbot2.components](components.md) | A bot's four components; cutting and replacing them | Full |
 | [nextbot2.engine](engine.md) | The binary module's functions and the handles they give | Full |
-| [nextbot2.debug](debug.md) | The debug layer's rules | Stub |
+| [nextbot2.debug](debug.md) | The debug layer's rules | Full |
 
 ## Entities, classes and the console
 
@@ -40,4 +40,4 @@ The NextBot base, published as the global `nextbot2`, with its registry of actio
 | [info_annotator](info-annotator.md) | The controller of the map's nav annotations | Stub |
 | [func_nav_prerequisite](func-nav-prerequisite.md) | TF2's brush that sends bots through a place first | Stub |
 | [npc_pathfollower](npc-pathfollower.md) | A bench for testing paths | Stub |
-| [Console commands and convars](console.md) | Every command and convar | Stub |
+| [Console commands and convars](console.md) | Every command and convar | Full |

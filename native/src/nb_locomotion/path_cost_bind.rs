@@ -219,7 +219,18 @@ unsafe fn spec_given(l: L, name: &CStr, kind: c_int, what: &str) -> bool {
     true
 }
 
-/// nextbot2.locomotion.path_cost.New(spec) -> the cost function.
+/// nextbot2.locomotion.path_cost.New(spec)
+///
+/// Makes a path's cost function from a spec, for `Path:Compute`, which prices each link in the
+/// binary by the spec's data. A field given wrongly, a `pricer` that is no pricer's handle or is
+/// already released, and a spec giving both `cost` and `pricer`, are refused with a Lua error
+/// naming the field. Where `Direct` is false, each area is read through its methods.
+///
+/// @param spec table The path spec: `clearance`, `jumpHeight`, `deathDropHeight`, `sprints`,
+/// `sprintJump`, `passBeside`, `bound`, `links`, `annotations`, `pricer` with its `pricerTwin`,
+/// `rooms`, `uncrossable` and `parts`; and `cost` and `extra`, functions which call Lua for each
+/// link.
+/// @return function cost The cost function.
 unsafe extern "C-unwind" fn new(l: L) -> c_int {
     let api = api();
     (api.checktype)(l, 1, TTABLE);
@@ -1043,8 +1054,14 @@ pub unsafe fn provide(l: L) {
     subtable(l, c"locomotion");
     let functions: &[(&CStr, CFunction)] = &[(c"New", new)];
     module::push(l, functions, None);
+    // Whether the binary reads the engine's nav areas from memory. Where it does not, the cost
+    // function `New` makes reads each area through its methods. `base_nextbot2` takes `New`'s cost
+    // only where this is true and the class asks for it (`ENT.NativePathCost`).
     (api.pushboolean)(l, direct().is_some() as c_int);
     (api.setfield)(l, -2, c"Direct".as_ptr());
+    // Why the binary does not read the engine's nav areas from memory, set only where it is bound
+    // to the running server and could not read the layout of its areas there. Where the binary is
+    // not bound, `Direct` is false and this is nil.
     if let Some(Err(why)) = DIRECT.get() {
         push_str(l, why);
         (api.setfield)(l, -2, c"DirectRefused".as_ptr());

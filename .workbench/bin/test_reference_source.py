@@ -547,6 +547,17 @@ class ConsoleTest(unittest.TestCase):
         self.assertEqual((read["nb2_reload"].kind, read["nb2_reload"].description, read["nb2_reload"].line), (Kind.COMMAND, "Read the rules again", 8))
         self.assertEqual(read["nb2_print"].description, "")
 
+    def test_a_command_whose_callback_holds_commas_has_its_help_string(self):
+        text = (
+            'concommand.Add ("nb2_load", function (ply, _, args)\n'
+            '\tlocal ok, err = pcall (Load, args [1])\n'
+            '\tif not ok then Tell (ply, "refused: " .. err, 1) else Tell (ply, "done") end\n'
+            '\tfor i, v in ipairs (args) do print (i, v) end\n'
+            'end, nil, "Load the rules, " .. "and say how it went")\n'
+        )
+        read = rs.read_console_contracts("lua/fixture/console.lua", text)
+        self.assertEqual([(c.name, c.description) for c in read], [("nb2_load", "Load the rules, and say how it went")])
+
     def test_a_commands_key_takes_the_block_above_it(self):
         read = self.read()
         self.assertEqual((read["nb2_walker_add"].kind, read["nb2_walker_add"].description), (Kind.COMMAND, "Adds a walker to the game."))

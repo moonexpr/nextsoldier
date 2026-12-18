@@ -95,21 +95,35 @@ end
 
 local LocoMeta = FindMetaTable("CLuaLocomotion")
 
--- loco:FollowPath(goal[, how]) -> the move: to a goal that stands, or nearly (a point, or an
--- entity where it stands); how { tolerance?, route? }. Asked again for the same goal and route, the
--- move under way. The bot's own verbs below (ENT:FollowPath...) keep the same move.
+--- Keeps a move to a goal that stands, or nearly, the same move the bot's own `ENT:FollowPath` keeps.
+--- Asked again for the same goal and route, it answers the move under way; another replaces it
+--- quietly. An error is raised on a NextBot whose locomotion keeps no move.
+---@param goal Vector|Entity A point, or an entity where it stands.
+---@param how? table `{ tolerance?, route? }`: how near counts, and a route in `ENT.Routes`.
+---@return table move The move kept (nextbot2.locomotion.move's).
 function LocoMeta:FollowPath(goal, how) return Mover(owners[self]):Start(MoveModel.FOLLOW, goal, how) end
 
--- loco:ChasePath(target[, how]) -> the move: a moving target (an entity), led and repathed often.
+--- Keeps a chase of a moving target, led and repathed often. An error is raised on a NextBot whose
+--- locomotion keeps no move.
+---@param target Entity The body chased.
+---@param how? table `{ tolerance?, route? }`, as `FollowPath` takes it.
+---@return table move The move kept.
 function LocoMeta:ChasePath(target, how) return Mover(owners[self]):Start(MoveModel.CHASE, target, how) end
 
--- loco:PrecisePath(goal[, how]) -> the move: a spot to stand on exactly.
+--- Keeps a move to a spot to stand on exactly. An error is raised on a NextBot whose locomotion keeps
+--- no move.
+---@param goal Vector The spot.
+---@param how? table `{ tolerance?, route? }`, as `FollowPath` takes it.
+---@return table move The move kept.
 function LocoMeta:PrecisePath(goal, how) return Mover(owners[self]):Start(MoveModel.PRECISE, goal, how) end
 
--- loco:StopMoving(): the move it keeps ends, quietly.
+--- Ends the move it keeps, quietly: its behaviours are told nothing. An error is raised on a NextBot
+--- whose locomotion keeps no move.
+---@return nil
 function LocoMeta:StopMoving() Mover(owners[self]):Stop() end
 
--- loco:GetMove() -> the move under way, or nil.
+--- The move it keeps. An error is raised on a NextBot whose locomotion keeps no move.
+---@return table? move The move under way, or nil.
 function LocoMeta:GetMove() return Mover(owners[self]):Current() end
 
 -- A life's locomotion state (Reset begins it again).

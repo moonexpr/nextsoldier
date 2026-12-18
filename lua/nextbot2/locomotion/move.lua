@@ -1,28 +1,26 @@
 -- The move a behaviour asks its locomotion for, and how it is settled: both bodies' one contract
 -- (base_nextbot2's locomotion and a bot player's). A behaviour gives an intent (FollowPath,
 -- ChasePath, PrecisePath) and hears how it ended; it holds no path. Its locomotion keeps the
--- move, steps it, and tells its behaviours once it settles:
---   OnMoveToSuccess (me, move)          it arrived
---   OnMoveToFailure (me, move, reason)  it cannot get there (FAIL_*: Valve's MoveToFailureType)
--- Each carries the move it settles, the value the intent returned, so an action can tell its own
--- move from one asked before it. A move replaced by another, or stopped, ends quietly.
---
---   Mover(tell[, routes]) -> a bot's mover: Start(kind, goal[, how]) -> the move (the one under way where it
---     asks the same), Current(), Stop(), Settle(status[, reason]) ("unreachable" fails for no
---     path, "obstacle" for stuck, "failed" for the reason named); tell(event, move, reason)
---   Arrived(pos, goal, within, height) -> whether a body has come to its goal, the rule both arrive by
+-- move, steps it, and tells its behaviours once it settles: OnMoveToSuccess (me, move) where it
+-- arrived, OnMoveToFailure (me, move, reason) where it cannot get there (FAIL_*: Valve's
+-- MoveToFailureType). Each carries the move it settles, the value the intent returned, so an
+-- action can tell its own move from one asked before it. A move replaced by another, or stopped,
+-- ends quietly.
 local error, pairs, setmetatable, tostring, type = error, pairs, setmetatable, tostring, type
 module ("nextbot2.locomotion.move")
 
--- The kinds of move, each a pursuit mode of its locomotion: to a moving target (led, repathed
--- often), to a goal that stands, and to a spot to stand on exactly.
+--- The kinds of move, each a pursuit mode of its locomotion: `CHASE` toward a moving target, led and
+--- planned again often; `FOLLOW` toward a goal that stands; and `PRECISE` to a spot to stand on
+--- exactly.
 CHASE, FOLLOW, PRECISE = "chase", "follow", "precise"
 local KINDS = { [CHASE] = true, [FOLLOW] = true, [PRECISE] = true }
 
--- The route a move takes when it names none: its body's own pricing (GetLinkCost, annotations).
+--- The route a move takes when it names none: its body's own pricing, by its `GetLinkCost` and the
+--- annotations on the mesh.
 DEFAULT_ROUTE = "default"
 
--- The events that settle a move.
+--- The names of the events that settle a move: `SUCCESS` where it arrived, and `FAILURE` where it
+--- cannot get there.
 SUCCESS, FAILURE = "OnMoveToSuccess", "OnMoveToFailure"
 
 --- Why a move failed, as `OnMoveToFailure` is told (Valve's MoveToFailureType): the engine's search
@@ -46,6 +44,9 @@ local SETTLES =
 -- locomotion stuck (base_nextbot2's "obstacle", GMod's IsStuck).
 local REASONS = { unreachable = FAIL_NO_PATH_EXISTS, obstacle = FAIL_STUCK, failed = FAIL_NO_PATH_EXISTS }
 
+--- A bot's moves, one kept at a time and none under way at first. Its body's locomotion starts a move
+--- as a behaviour asks, settles it as each step answers, and tells the behaviours through `tell`.
+---@class nextbot2.locomotion.move.MoverClass
 local MoverClass = {}
 MoverClass.__index = MoverClass
 
@@ -59,16 +60,24 @@ end
 
 local ONLY_DEFAULT = { [DEFAULT_ROUTE] = true }
 
--- Mover(tell[, routes]) -> a bot's mover, none under way: tell(event, move, reason) is how its
--- behaviours hear a move settle; routes (name -> true) the routes its body takes, the default
--- alone where it names none.
+--- Makes a bot's mover, with no move under way.
+---@param tell function `tell (event, move, reason)`: how its behaviours hear a move settle, `event`
+--- being `SUCCESS` or `FAILURE` and `reason` one of the `FAIL_*` on a failure.
+---@param routes? table The names of the routes its body takes, each mapped to true; the default
+--- route alone where it names none.
+---@return nextbot2.locomotion.move.MoverClass mover The mover.
 function Mover (tell, routes)
 	return setmetatable ({ tell = tell, routes = routes or ONLY_DEFAULT, current = nil }, MoverClass)
 end
 
--- Start(kind, goal[, how]) -> the move under way: how { tolerance?, route? }. Asked for the same
--- (kind, goal and route) as the one under way, that one; else a new one, the one before ended
--- quietly.
+--- Starts a move, or keeps the one under way where it is asked for the same kind, goal and route. A
+--- new move ends the one before quietly. An unknown kind, or a route its body does not take, is
+--- refused with an error.
+---@param kind string `CHASE`, `FOLLOW` or `PRECISE`.
+---@param goal Vector|Entity|table Where it goes: a point, or an entity where it stands.
+---@param how? table `{ tolerance?, route? }`: how near counts, and the name of a route its body
+--- takes (`DEFAULT_ROUTE` where none is named).
+---@return table move The move under way, `{ kind, goal, tolerance, route }`.
 function MoverClass:Start (kind, goal, how)
 	if not KINDS [kind] then error ("no kind of move is " .. tostring (kind), 2) end
 	local route = how and how.route or DEFAULT_ROUTE
@@ -82,13 +91,22 @@ function MoverClass:Start (kind, goal, how)
 	return move
 end
 
+--- The move under way.
+---@return table|nil move The move, or nil where none is under way.
 function MoverClass:Current () return self.current end
 
--- Its move ended quietly: none under way.
+--- Ends the move under way quietly: no behaviour is told.
+---@return nil
 function MoverClass:Stop () self.current = nil end
 
--- Settle(status[, reason]): what its locomotion's step answered of the move under way. An arrival
--- or a failure settles it and is told, the move first let go so a listener may start the next.
+--- Settles the move under way by what its locomotion's step answered. `"reached"` tells success;
+--- `"unreachable"` tells failure with `FAIL_NO_PATH_EXISTS`, `"obstacle"` with `FAIL_STUCK`, and
+--- `"failed"` with the reason given, `FAIL_NO_PATH_EXISTS` where none is. `"moving"`, `"hopped"` and
+--- `"vaulted"` settle nothing, and any other status is refused with an error. The move is let go
+--- before it is told, so a behaviour that hears it may start the next.
+---@param status string What the step answered.
+---@param reason? number A `FAIL_*`, for `"failed"`.
+---@return nil
 function MoverClass:Settle (status, reason)
 	local event = SETTLES [status]
 	if event == nil then error ("no locomotion answers " .. tostring (status), 2) end

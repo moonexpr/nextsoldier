@@ -26,6 +26,9 @@ local CLASS_NAME = "nextsoldier_bot"
 -- What its vision tells of the contact it settled on and lost (the binary's names).
 local CONTACT, CONTACT_LOST, LOOKED = "OnContact", "OnContactLost", "OnLooked"
 
+--- `"base_nextbot_player"`, NextBot2's root class, which gives it `base_nextbot2`'s interface on a
+--- player.
+---@type string
 BOT.Base = Player.ROOT_CLASS
 
 --- A soldier's sight, the vision its class opts into (base_nextbot_player's `BOT.Vision`): TF2's

@@ -10,6 +10,8 @@
 -- it, as GMod's own iterators say. Built by hand, no module.
 local NPC = nextbot2.npc
 local Player = nextbot2.player
+--- What the set of live NPCs holds in its metatable, so that none of it is a key among the NPCs.
+---@class nextbot2.npc
 local Members = getmetatable (NPC).__index
 
 local HOOK_ID = "nextbot2.npc"

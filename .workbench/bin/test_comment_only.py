@@ -28,6 +28,19 @@ class Strip(unittest.TestCase):
     def test_a_code_change_is_seen(self):
         self.assertNotEqual(co.strip_lua("x = 1 -- a\n"), co.strip_lua("x = 2 -- a\n"))
 
+    def test_spacing_between_tokens_is_not_code(self):
+        aligned = 'ENT.Base      = "base"\nENT.PrintName = "City Scanner"\n'
+        single = 'ENT.Base = "base"\nENT.PrintName = "City Scanner"\n'
+        self.assertEqual(co.strip_lua(aligned), co.strip_lua(single))
+        self.assertEqual(co.strip_lua("\tx = 1\n"), co.strip_lua("x\t=  1\n"))
+
+    def test_spacing_in_a_string_stays(self):
+        self.assertNotEqual(co.strip_lua('x = "a  b"\n'), co.strip_lua('x = "a b"\n'))
+        self.assertNotEqual(co.strip_lua("x = [[a  b]]\n"), co.strip_lua("x = [[a b]]\n"))
+
+    def test_spacing_that_parts_two_tokens_stays(self):
+        self.assertNotEqual(co.strip_lua("local ab = 1\n"), co.strip_lua("local a b = 1\n"))
+
     def test_an_escaped_quote_keeps_the_string_open(self):
         self.assertNotEqual(co.strip_lua('x = "a\\" -- b"\n'), co.strip_lua('x = "a\\"\n'))
 

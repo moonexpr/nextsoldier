@@ -404,8 +404,9 @@ Count: 5 precondition (2 done), 10 tooling, 3 pilot, 14 build, 12 documentation 
   a file; the orchestrator regroups where it shows an overlap (388 functions feed 415 page slots).
 - A documentation commit changes comments in `lua/` and markers and prose in `docs/reference`,
   and nothing generated, so two batches never conflict over rendered text.
-  `.workbench/bin/comment_only.py BASE..HEAD` strips comments from both sides of each Lua file and
-  prints `comments only` when the rest is identical. A run of constants that needs a sentence a
+  `.workbench/bin/comment_only.py BASE..HEAD` strips comments from both sides of each Lua file,
+  sets aside the spacing between its tokens (a run of `=` realigned by `lua_format.py` once a
+  contract splits it), and prints `comments only` when the rest is identical. A run of constants that needs a sentence a
   name is split in a separate commit, which runs `LUA`.
 - Another session is working `base_nextbot_player.lua`, `sv_travel.lua` and `world/travel.lua`
   today (P-05). A contract it changes costs a batch nothing: the page follows the source.

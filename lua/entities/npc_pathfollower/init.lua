@@ -33,12 +33,17 @@ local RUN_ACTIVITY_MODELS =
 
 util.AddNetworkString (ENT.PathMessage)
 
--- A tool's model and hull, the stool's choice, in place of its profile's.
+--- Gives a tool's follower the model and hull chosen in the tool, in place of its profile's.
+---@return nil
+-- ToolModel and ToolBounds are set before it spawns.
 function ENT:OnProfile ()
 	if self.ToolModel then self.BodyDefaults.Model = self.ToolModel end
 	if self.ToolBounds then self.BodyDefaults.CollisionBounds = self.ToolBounds end
 end
 
+--- Initializes it as its base does, then its own state: idle, no one's target, answering no to every
+--- query. A follower its base refused is left to be removed.
+---@return nil
 function ENT:Initialize ()
 	BaseClass.Initialize (self)
 	-- refused (base_nextbot2 says why, and removes it)
@@ -62,24 +67,35 @@ function ENT:Initialize ()
 	self.state.net.overlay = self.ToolManaged == true
 end
 
--- Its first action: a tool's waits idle, a probe's walks its points, a console's runs its task.
+--- Its first action: a tool's follower waits idle, a probe's walks its points, and a console's runs its
+--- task.
+---@return nextbot2.behavior.action.Action action The action.
 function ENT:GetInitialAction ()
 	local purpose = self.ToolManaged and "tool" or self.ProbeManaged and "probe" or "task"
 	return PathFollower.InitialAction (purpose)
 end
 
--- Whether its actions may steer it: alive, and no climb under way.
+--- Whether its actions may steer it.
+---@return boolean may True while it is alive and no climb is under way.
 function ENT:MayAct () return self:IsAlive () and not self:IsClimbing () end
 
+--- What a tool's follower should be doing.
+---@return string behavior `"Idle"` or `"Travel"`.
 function ENT:WantedBehavior () return self.state.follower.behavior end
 
--- It runs: a tool's only while it answers ShouldHurry yes.
+--- How fast it moves: it runs, but a tool's follower only while it answers `ShouldHurry` yes, and
+--- walks otherwise.
+---@return number speed Its profile's run or walk speed.
 function ENT:GetDesiredSpeed ()
 	local locomotion = self.LocomotionDefaults
 	local hurries = not self.ToolManaged or self.state.follower.responder:Answers ("ShouldHurry")
 	return hurries and locomotion.RunSpeed or locomotion.WalkSpeed
 end
 
+--- Its animation, for a model whose run is TF2's multiplayer act, which a player model's acts do not
+--- find. It runs while it moves across the ground and stands otherwise.
+---@return number? activity The activity, or nil for any other model, which its base animates.
+---@return number? rate The playback rate, 1.
 function ENT:GetAnimation ()
 	if not RUN_ACTIVITY_MODELS [self:GetModel ()] then return nil end
 	if self.loco:GetVelocity ():Length2D () > 1 then return ACT_MP_RUN_PRIMARY, 1 end
@@ -89,7 +105,10 @@ end
 -------------------------------------------------------------------------------
 -- A tool's follower
 
--- What it answers a query (a stool's box), and shows it answers.
+--- Sets what it answers a yes-or-no query, and tells its clients, as the tool's checkboxes do.
+---@param name string The query, one of `ENT.Queries`.
+---@param yes boolean True to answer yes.
+---@return nil
 function ENT:Respond (name, yes)
 	self.state.follower.responder:Set (name, yes)
 	self.state.net ["query" .. name] = yes
@@ -102,7 +121,9 @@ local function Behave (self, name)
 	self.state.net.behavior = name
 end
 
--- Sent to goal: it travels there, its path planned afresh.
+--- Sends it to a goal: it travels there, its path planned afresh.
+---@param goal Vector The goal.
+---@return nil
 function ENT:SetGoal (goal)
 	Behave (self, "Travel")
 	self.state.follower.goal = goal
@@ -111,7 +132,8 @@ function ENT:SetGoal (goal)
 	self:Repath ()
 end
 
--- It stops where it is and waits, its momentum across the ground stopped.
+--- Stops it where it is to wait, its momentum across the ground stopped.
+---@return nil
 function ENT:Stop ()
 	Behave (self, "Idle")
 	self.state.follower.goal = nil
@@ -122,7 +144,9 @@ function ENT:Stop ()
 	self.loco:SetVelocity (Vector (0, 0, velocity.z))
 end
 
--- Its path's points told its clients (none for no path), for its overlay.
+--- Tells its clients its path's points, for its overlay, up to `ENT.MaxPathPoints` of them.
+---@param path PathFollower? The path, or nil to tell them it has none.
+---@return nil
 function ENT:SendPath (path)
 	local points = {}
 	if path and path:IsValid () then
@@ -138,8 +162,11 @@ function ENT:SendPath (path)
 	net.Broadcast ()
 end
 
--- Its overlay kept up: its path sent as each is planned, and the way it heads every
--- HEADING_EVERY (toward its path's next waypoint, else its goal).
+--- Keeps its overlay up to date: its path is sent as each is planned, and the way it heads, toward
+--- its path's next waypoint or else its goal, ten times a second.
+---@param now number The time, in seconds.
+---@return nil
+-- HEADING_EVERY sets how often the heading is told.
 function ENT:ShowPath (now)
 	local follower = self.state.follower
 	local path = self:GetPath ()
@@ -157,8 +184,10 @@ function ENT:ShowPath (now)
 	self.state.net.heading = heading
 end
 
--- Each update of a tool's follower (PathIdle, PathTravel): idle, held still; travelling,
--- along its path to its goal, stopping once there.
+--- Each update of a tool's follower: idle, it is held still, and travelling, it goes along its path
+--- to its goal and stops once there.
+---@return nil
+-- PathIdle and PathTravel call it.
 function ENT:UpdateToolBehavior ()
 	local follower = self.state.follower
 	if follower.behavior == "Idle" then
@@ -178,12 +207,18 @@ end
 -------------------------------------------------------------------------------
 -- A console's follower: its task
 
+--- Gives a console's follower its task: to reach a goal within a time.
+---@param goal Vector The goal.
+---@param seconds number? How long it has, in seconds, 60 where it is nil.
+---@return nil
 function ENT:GiveTask (goal, seconds)
 	self.state.follower.task = Task.New (goal, self:GetPos (), CurTime (), seconds)
 end
 
--- Each update of its task (PathTask): a nudge asked for taken, a step along its path, and
--- what that shows the task's rules (sv_task); done, its report.
+--- Each update of a console's follower's task: a hop the task asked for is taken, it steps along its
+--- path, and the task's rules judge what that shows. A task done finishes with its report.
+---@return nil
+-- PathTask calls it; the rules are sv_task's.
 function ENT:UpdateTask ()
 	local task = self.state.follower.task
 	if not task or task.done then return end
@@ -208,7 +243,11 @@ function ENT:UpdateTask ()
 	if asks.hop then self:Hop (asks.hop) end
 end
 
--- Arrived or out of time: its report printed, saved and told; then it goes.
+--- Finishes its task, arrived or out of time: its report is printed, saved under the server's
+--- `data/nextsoldier/pathfollower/` and told by the hook `NSPathFollowerDone`, and then it is
+--- removed.
+---@param status string How the task ended: `"arrived"` or `"timed out"`.
+---@return nil
 function ENT:FinishTask (status)
 	local follower = self.state.follower
 	local report = Task.Report (follower.task, status, self:GetPos (), CurTime (), game.GetMap ())
@@ -224,12 +263,17 @@ end
 -------------------------------------------------------------------------------
 -- A probe's follower (nb2_probe)
 
+--- Gives a probe's follower the points to walk, for `nb2_probe`.
+---@param points table The points, in order.
+---@return nil
 function ENT:GiveProbe (points)
 	self.state.follower.probe = Probe.New (points, CurTime ())
 end
 
--- Each update of its probe (PathProbe): what it sees shown the probe's rules (sv_probe), the
--- order they give carried out, and each point reached and finding told as a debug step.
+--- Each update of a probe's follower: the probe's rules judge what it sees, it carries out the order
+--- they give, and each point reached and each finding is told as a debug step.
+---@return nil
+-- PathProbe calls it; the rules are sv_probe's.
 function ENT:UpdateProbe ()
 	local probe = self.state.follower.probe
 	if not probe or probe.done then return end
@@ -252,7 +296,9 @@ function ENT:UpdateProbe ()
 	end
 end
 
--- Done: its report printed, saved and told; then it goes.
+--- Finishes its probe: its report is printed, saved under the server's `data/nextsoldier/probes/` and
+--- told by the hook `NSPathFollowerProbed`, and then it is removed.
+---@return nil
 function ENT:FinishProbe ()
 	local follower = self.state.follower
 	local report = Probe.Report (follower.probe, self:GetPos (), CurTime (), game.GetMap ())

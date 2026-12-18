@@ -199,6 +199,8 @@ local COMMANDS = {}
 ---@type table
 BOT.COMMANDS = COMMANDS
 
+--- Puts a `nextbot_walker` in the game, named as given, or says why none was made: no binary
+--- module, or no free slot.
 function COMMANDS.nb2_walker_add (ply, args, tell)
 	local name = args [1] or ("Walker " .. (#Walkers () + 1))
 	local bot, why = Player.Create (NAME, name)
@@ -209,6 +211,7 @@ function COMMANDS.nb2_walker_add (ply, args, tell)
 	tell (ply, "nb2_walker_add: " .. bot:Nick () .. " is in the game")
 end
 
+--- Sends every walker to the point, or, with no arguments, to where the caller looks.
 function COMMANDS.nb2_walker_goto (ply, args, tell)
 	local goal
 	if #args > 0 then

@@ -170,18 +170,11 @@ which every action class derives from.
 
 ## `Action (name, derived)`
 
-Finds a class of action by its name, or makes one. `Action` is a global, and this module
-itself: `Action.ANSWER_YES` is `nextbot2.behavior.action.ANSWER_YES`.
-
-| Parameter | Type | |
-|---|---|---|
-| `name` | string | The class's name |
-| `derived` | string or `nil` | The name of the class a new one derives from: `"Action"`, the root, or any registered action's. Without it nothing is made: the class called `name` is looked up |
-
-**Returns** the class.
-
-**Errors** when `name` is looked up and no action has it; and, making a class, where
-[`Extend`](#nextbot2behavioractionextend-name-base) does.
+`Action` is a global, and it is this module itself: `Action.ANSWER_YES` is
+`nextbot2.behavior.action.ANSWER_YES`. Called with a name alone, it finds the class registered by
+that name, and a name no action has is an error. Called with a second name, it makes a class
+deriving from the class of that name, as [`Extend`](#nextbot2behavioractionextend-name-base)
+does, with the base always named: `"Action"` is the root.
 
 ```lua
 local Patrol = Action ("GuardPatrol", "Action")        -- a new action
@@ -192,9 +185,13 @@ function ENT:GetInitialAction ()
 end
 ```
 
-A class found is kept by its name, so a lookup after the first is one table read: call it
-where you need the class. A file loaded again refills the same class, so what was kept is
-never out of date.
+A class found is kept by its name, so a lookup after the first is one table read, and it may be
+called wherever the class is needed. A file loaded again refills the same class, so what was kept
+is never out of date.
+
+The contract of each export (its description, parameters and returns) is written in the source
+beside the code, and the site fills it in below. On GitHub, where nothing is filled in, the page
+shows only the overview and the examples.
 
 <!-- reference: module nextbot2.behavior.action lua/nextbot2/behavior/action.lua -->
 
@@ -202,128 +199,67 @@ never out of date.
 
 ### `nextbot2.behavior.action.Extend (name, base)`
 
-Makes a class of action and registers it in [`action_registry`](action-registry.md).
-[`Action (name, derived)`](#action-name-derived) is the short way to call it.
+<!-- reference: entry nextbot2.behavior.action.Extend -->
 
-| Parameter | Type | |
-|---|---|---|
-| `name` | string | The class's name: what the engine's stack and the debug layer show. One name is one class, server-wide |
-| `base` | string or `nil` | The name of the class it derives from; `nil` derives from the root, `"Action"` |
-
-**Returns** the class. Define its hooks on what is returned.
-
-**Errors** when the name is already registered from another file or with another base.
-
-The class is recorded as belonging to the file that called `Extend`. Loading that file
-again refills the same class in place, so live bots pick up the new hooks.
+[`Action (name, derived)`](#action-name-derived) is the short way to call it. Hooks are defined on
+the class it returns:
 
 ```lua
 local Fight = Action.Extend ("GuardFight")
 local Melee = Action.Extend ("GuardMelee", "GuardFight")
 ```
 
-Make an instance with `Class:New (fields)`: `fields`, a table, becomes the instance's own
-fields. A class may define `Init (fields)` to do more.
-
 ### `nextbot2.behavior.action.Monitor (name, contains)`
 
-Makes a *monitor*: an action that holds a state and contains one child action, chosen from
-that state. It is the shape of TF2's `CTFBot...Monitor` actions.
+<!-- reference: entry nextbot2.behavior.action.Monitor -->
 
-| Parameter | Type | |
-|---|---|---|
-| `name` | string | |
-| `contains` | function | `contains (state)` → the action it contains |
-
-**Returns** the class. Make one with `Class:New (state)`; the state is `self.state`. Its own
-`Update` is where it changes what it contains when the state changes.
-
-A monitor class is **not registered** in `action_registry`. Register it yourself with
-`action_registry.Register (name, class)` when something must find it by name.
+A monitor is the shape of TF2's `CTFBot...Monitor` actions. Its state is whatever it watches, here
+a table the entity keeps:
 
 ```lua
 local Watch = Action.Monitor ("GuardWatch", function (state)
 	return state.alarmed and Search:New () or Patrol:New ({ points = state.points })
 end)
 
--- state is whatever the monitor watches; here a table the entity keeps
 function ENT:GetInitialAction () return Watch:New (self.GuardState) end
 ```
 
 ### `nextbot2.behavior.action.Passthrough (name, contains)`
 
-The same as `Monitor`, with the class's `passthrough` field set to `true`, which the debug
-layer reads to leave it out of its display.
+<!-- reference: entry nextbot2.behavior.action.Passthrough -->
 
 ### `nextbot2.behavior.action.HoldsLegs (class)`
 
-Wraps a class so that it holds the bot's legs still while it runs. Use it for a main-tree
-action that moves or poses the body itself (a taunt, working on something) on a bot that
-has a legs tree, so the legs do not walk the body away.
+<!-- reference: entry nextbot2.behavior.action.HoldsLegs -->
 
-**Returns** `class`, with its `OnStart`, `OnEnd`, `OnSuspend` and `OnResume` wrapped: it
-holds the legs from its start to its end, lets them go while something suspends it, and
-holds them again as it resumes. The class's own four hooks run after.
+It is for a bot that has a legs' tree beside its main one. It works by sending the events named
+in `LEGS_HOLD` and `LEGS_RELEASE` through `nextbot2.engine.Event`, and a class can send them itself
+with `self:HoldLegs (me)` and `self:ReleaseLegs (me)`.
 
 ```lua
 local Taunt = Action.HoldsLegs (Action.Extend ("GuardTaunt"))
 ```
 
-It works by sending the events named in `LEGS_HOLD` and `LEGS_RELEASE` (below) through
-`nextbot2.engine.Event`. A class can send them itself with `self:HoldLegs (me)` and
-`self:ReleaseLegs (me)`.
-
 ### `nextbot2.behavior.action.Registered ()`
 
-**Returns** an object over `action_registry` with three methods: `Get (name)` (an unknown
-name is an error), `Has (name)` and `Names ()` (sorted). It exists for code that wants to
-be handed "the set of registered behaviours" as one value.
-
-## Constants
-
-| Name | Value | |
-|---|---|---|
-| `CONTINUE` | `0` | The kinds of result, as numbers. Prefer the methods (`self:Continue ()`) |
-| `CHANGE_TO` | `1` | |
-| `SUSPEND_FOR` | `2` | |
-| `DONE` | `3` | |
-| `SUSTAIN` | `4` | |
-| `RESULT_TRY` | `1` | The priorities of a Try result |
-| `RESULT_IMPORTANT` | `2` | |
-| `RESULT_CRITICAL` | `3` | |
-| `ANSWER_NO` | `0` | A query's answers |
-| `ANSWER_YES` | `1` | |
-| `ANSWER_UNDEFINED` | `2` | "No answer": the same as returning nothing |
-| `INHERITED_HOOKS` | a list | The hooks every action inherits without defining them (`OnStart`, `Update`, `OnEnd`, `OnSuspend`, `OnResume`, `InitialContainedAction`). The engine is told these defaults, so a class that defines no `Update` costs no call into Lua each update |
-| `LEGS_HOLD` | `"OnLegsHold"` | The event a main-tree action sends to hold the legs |
-| `LEGS_RELEASE` | `"OnLegsRelease"` | The event that lets them go |
+<!-- reference: entry nextbot2.behavior.action.Registered -->
 
 ## For code that runs behaviours
 
-These are used by the bases and by gamemode code that drives a bot's behaviour. A class of
-bot rarely needs them.
+The bases use these, and so does gamemode code that drives a bot's behaviour. A class of bot
+rarely needs them.
 
 ### `nextbot2.behavior.action.DebugNpc (ent, stack, groupStack)`
 
-Makes the object the debug layer reads a bot's running actions through.
-
-| Parameter | Type | |
-|---|---|---|
-| `ent` | Entity | The bot |
-| `stack` | function | `stack (ent)` → its actions (`nextbot2.engine.Stack`) |
-| `groupStack` | function or `nil` | `groupStack (ent)` → the actions of its legs tree (`nextbot2.engine.GroupStack`) |
-
-**Returns** an object with `Stack ()` (the bot's class name and its frames) and
-`Watch (log)` (has `log:Event (text)` told each time the stack's shape changes; the engine
-announces nothing, so a change is noticed when `Stack` is next called).
+<!-- reference: entry nextbot2.behavior.action.DebugNpc -->
 
 ### The paths a bot follows
 
-By convention an action that follows a path of its own, apart from its locomotion's move, keeps it
-in `self.path`. Nothing enforces it; it is how the bodies' `GetPaths` and the debug layer find
-it: each frame of `nextbot2.engine.Stack` carries its action's Lua table. A path is a Lua table or
-the engine's `PathFollower`, which GMod's `type` names `"PathFollower"`; any other value is left
-out.
+By convention, an action that follows a path of its own, apart from its locomotion's move, keeps
+it in `self.path`. Nothing enforces it. It is how the bodies' `GetPaths` and the debug layer find
+the path, since each frame of `nextbot2.engine.Stack` carries its action's Lua table. A path is
+a Lua table or the engine's `PathFollower`, which GMod's `type` names `"PathFollower"`. Any other
+value is left out.
 
 ```lua
 function Flank:OnStart (me)
@@ -332,44 +268,58 @@ function Flank:OnStart (me)
 end
 ```
 
-### `nextbot2.behavior.action.Paths (frames[, own])`
+### `nextbot2.behavior.action.Paths (frames, own)`
 
-**Returns** the paths over `frames` (as `nextbot2.engine.Stack` gives them), each
-`{ path, owner }`: `own` first, as `"locomotion"`, then each frame's `action.path` under its
-frame's name, outermost first. A path not valid, not a table, or already listed is left out.
+<!-- reference: entry nextbot2.behavior.action.Paths -->
 
-### `nextbot2.behavior.action.PathsOf (bot[, own])`
+### `nextbot2.behavior.action.PathsOf (bot, own)`
 
-`Paths` over the bot's main stack and its legs' (`Stack`, `GroupStack`); with no engine bound,
-`own` alone. What `ENT:GetPaths` and `BOT:GetPaths` return.
+<!-- reference: entry nextbot2.behavior.action.PathsOf -->
 
 ### `nextbot2.behavior.action.EngineBehavior (ent, initial, me, kind, engine, paced)`
 
-Makes an object that runs `initial` on the engine for `ent` and answers the methods
-foundation's statechart root does, so code written for that chart runs on the engine
-unchanged: `Start ()`, `Update (_, interval)`, `Event (_, name, ...)`, `Query (_, name, ...)`,
-`Destroy ()`, `Watch (log)`, `Stack ()`, `IsEmpty ()` and `Describe ()`.
-
-| Parameter | Type | |
-|---|---|---|
-| `ent` | Entity | The bot |
-| `initial` | action | Its first action |
-| `me` | any | What its actions are handed as `me` |
-| `kind` | string | A name for it |
-| `engine` | table | `nextbot2.engine` |
-| `paced` | boolean | Whether its main tree runs only when `Update` is called (`engine.SetManualUpdate`), not on the engine's own turn |
+<!-- reference: entry nextbot2.behavior.action.EngineBehavior -->
 
 ### `nextbot2.behavior.action.EngineBehaviorFor (ent, me, engine, paced)`
 
-**Returns** a function `(initial, kind)` that makes an `EngineBehavior` for `ent`, or `nil`
-where the engine is not bound.
+<!-- reference: entry nextbot2.behavior.action.EngineBehaviorFor -->
+
+## Constants
+
+<!-- reference: rest nextbot2.behavior.action -->
+
+## The root class
+
+<!-- reference: class nextbot2.behavior.action.Action lua/nextbot2/behavior/action.lua -->
+
+Every action class derives from it, and so every action has its results, its Try results, its
+answers and the stack's readers above, which come from foundation's `generator.state_chart`, and
+the methods below. A class makes its instances with `Class:New (fields)`:
+
+```lua
+local fight = Action ("GuardFight"):New ({ target = enemy })
+```
+
+<!-- reference: rest nextbot2.behavior.action.Action -->
+
+## The registered actions
+
+<!-- reference: class nextbot2.behavior.action.Registered lua/nextbot2/behavior/action.lua -->
+
+<!-- reference: rest nextbot2.behavior.action.Registered -->
+
+## The engine's behaviour
+
+<!-- reference: class nextbot2.behavior.action.EngineBehavior lua/nextbot2/behavior/action.lua -->
+
+<!-- reference: rest nextbot2.behavior.action.EngineBehavior -->
 
 ## Notes
 
-- Action names are global. `Extend` refuses a name another file already registered, so
-  prefix names with your addon or entity.
-- A registered class that leaves one of its family's required hooks unanswered is refused
-  when an instance is made; see
+- Action names are global. `Extend` refuses a name another file already registered, so prefix
+  names with your addon or entity.
+- A registered class that leaves one of its family's required hooks unanswered is refused when an
+  instance is made. See
   [`action_registry.Responders`](action-registry.md#action_registryresponders-name-events-owner).
-- The same classes run without the engine on foundation's `generator.state_chart`
-  `Behavior`, which is how they are tested outside the game.
+- The same classes run without the engine on foundation's `generator.state_chart` `Behavior`,
+  which is how they are tested outside the game.

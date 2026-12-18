@@ -18,9 +18,13 @@ module ("nextsoldier.behavior.ctfbot")
 -- CTFBotFetchFlag gives a robot the bomb only just as it spawns.
 local JUST_SPAWNED = 1
 
+--- How long a taunt stands, in seconds.
 TAUNT_SECONDS = 1.5
 
--- CTFBotTaunt, without its animation: stands for its time.
+--- Stands for `TAUNT_SECONDS`, after `CTFBotTaunt` without its animation. The tactical monitor runs
+--- it on its `taunt` command, and the legs wait meanwhile.
+---@class nextsoldier.behavior.ctfbot.Taunt
+---@type nextsoldier.behavior.ctfbot.Taunt
 Taunt = Action.Extend ("Taunt")
 
 function Taunt:OnStart (me)
@@ -42,8 +46,10 @@ local function LetGo (self, me)
 	return self:Continue ()
 end
 
--- An engineer's upkeep (CTFBotEngineerBuild's, without building): to the building of its team
--- needing it most, swinging its wrench at it until all are whole.
+--- An engineer's upkeep, after `CTFBotEngineerBuild` without building: it goes to the building of its
+--- team needing it most and swings its wrench at it, until all are whole. The legs wait meanwhile.
+---@class nextsoldier.behavior.ctfbot.TendBuildings
+---@type nextsoldier.behavior.ctfbot.TendBuildings
 TendBuildings = Action.Extend ("TendBuildings")
 
 function TendBuildings:Update (me)
@@ -64,7 +70,11 @@ function TendBuildings:OnEnd (me) me:StopMoving () end
 -- each walks the body where it goes: its legs wait meanwhile, as L4D2's for DispatchEnemy
 Action.HoldsLegs (TendBuildings)
 
--- CTFBotDeliverFlag: runs it in.
+--- Runs the flag in to its capture zone, after `CTFBotDeliverFlag`, in a hurry and never retreating.
+--- It is done once the soldier no longer carries the flag, or where there is no capture zone. The legs
+--- wait meanwhile.
+---@class nextsoldier.behavior.ctfbot.DeliverFlag
+---@type nextsoldier.behavior.ctfbot.DeliverFlag
 DeliverFlag = Action.Extend ("DeliverFlag")
 
 function DeliverFlag:Update (me)
@@ -82,8 +92,11 @@ function DeliverFlag:OnEnd (me) me:StopMoving () end
 
 Action.HoldsLegs (DeliverFlag)
 
--- CTFBotFetchFlag: MvM's bomb as it spawns, else the flag where it lies. Who has it
--- then is the scenario monitor's to see.
+--- Goes for the flag, after `CTFBotFetchFlag`, in a hurry and never retreating: MvM's bomb just as
+--- the soldier spawns, or else the flag where it lies. Who has it then is the scenario monitor's to see.
+--- The legs wait meanwhile.
+---@class nextsoldier.behavior.ctfbot.FetchFlag
+---@type nextsoldier.behavior.ctfbot.FetchFlag
 FetchFlag = Action.Extend ("FetchFlag")
 
 function FetchFlag:Update (me)
@@ -110,13 +123,16 @@ local BEHAVIORS =
 	FetchFlag = function () return FetchFlag:New () end
 }
 
--- The scenarios this soldier plays, chosen by its own plain chooser (the native
--- ScenarioMonitor's choose and monitors; no wartactics at NextSoldier's level): the flag in MvM
--- and CTF, and elsewhere nothing.
+--- The scenarios this soldier plays, by the names of their actions: `FetchFlag`. The native
+--- `ScenarioMonitor` runs the one `Choose` picks, in MvM and CTF, and elsewhere nothing.
+-- Its own plain chooser: no wartactics at NextSoldier's level.
+---@type table
 MONITORS = { "FetchFlag" }
 local FLAG_MODES = { mvm = 1, ctf = 1 }
 
--- The place it plays in its round's mode (MONITORS'), or nil for nothing.
+--- The scenario a soldier plays in its round's mode.
+---@param me table The soldier, answering `RoundMode ()`.
+---@return number|nil place Its place in `MONITORS`, or nil for nothing.
 function Choose (me) return FLAG_MODES [me:RoundMode ()] end
 
 -- With the flag, its delivery buries what it runs.
@@ -135,9 +151,14 @@ local TEND =
 	reason = "A building needs tending"
 }
 
--- The tree it runs, the native monitors over the scenario it chooses: kinds is the soldier's
--- binary's table (nextsoldier.engine), whose TacticalMonitor and ScenarioMonitor make them;
--- options.tends, for a soldier that keeps its team's buildings up (a bot player with a wrench).
+--- Makes the tree a flag carrier runs: the native monitors over the scenario it chooses. With the flag,
+--- `DeliverFlag` buries what it runs, and, for a soldier that tends, a building needing it buries what
+--- it runs under `TendBuildings`.
+---@param kinds table The soldier's binary's table, `nextsoldier.engine`, whose `TacticalMonitor` and
+--- `ScenarioMonitor` make the monitors.
+---@param options? table `{ tends }`: true for a soldier that keeps its team's buildings up, as a bot
+--- player with a wrench does.
+---@return table root The tree's root: a `TacticalMonitor`'s config, marked for `nextbot2.engine.Insert`.
 function InitialAction (kinds, options)
 	local interrupts = { DELIVER }
 	if options and options.tends then interrupts [#interrupts + 1] = TEND end

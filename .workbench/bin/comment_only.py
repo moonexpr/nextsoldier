@@ -5,8 +5,9 @@
 #
 #   comment_only.py BASE..HEAD   prints `comments only` and exits 0 when every Lua file the range
 #                                touches is the same once its comments (`--` lines, `---` blocks,
-#                                long comments) and blank lines are stripped; else names each file
-#                                whose code differs and exits 1
+#                                long comments) and blank lines are stripped and the spacing between
+#                                its tokens set aside; else names each file whose code differs and
+#                                exits 1
 #
 # Files that are not Lua are not judged. A file added or deleted is judged against the empty file,
 # so one that holds any code fails.
@@ -42,7 +43,8 @@ def _skip_long_bracket(text, opening):
 
 
 def strip_lua(text):
-    """Lua's code with its comments and blank lines left out and each line's trailing space trimmed."""
+    """Lua's code with its comments and blank lines left out, each run of spaces and tabs outside a string one space
+    and each line trimmed: realigning a run of `=` is not a change of code."""
     out, index = [], 0
     while index < len(text):
         if text.startswith("--", index):
@@ -53,6 +55,13 @@ def strip_lua(text):
                 end = text.find("\n", index)
                 index = len(text) if end < 0 else end
             continue
+        if text[index] in " \t":
+            end = index + 1
+            while end < len(text) and text[end] in " \t":
+                end += 1
+            out.append(" ")
+            index = end
+            continue
         opening = LONG_OPEN.match(text, index)
         if opening:
             end = _skip_long_bracket(text, opening)
@@ -62,7 +71,7 @@ def strip_lua(text):
             end = index + 1
         out.append(text[index:end])
         index = end
-    lines = (line.rstrip() for line in "".join(out).splitlines())
+    lines = (line.strip() for line in "".join(out).splitlines())
     return "\n".join(line for line in lines if line.strip())
 
 
