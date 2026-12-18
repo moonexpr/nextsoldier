@@ -7,7 +7,7 @@ full; the rest are stubs.
 - **Full**: each entry has a description, its parameters and returns, and an example.
 - **Stub**: each entry has its signature and a one-line description taken from the source.
 
-## Full pages (29)
+## Full pages (30)
 
 | Page | |
 |---|---|
@@ -24,6 +24,7 @@ full; the rest are stubs.
 | [nextbot2.components](nextbot2/components.md) | NextBot2 |
 | [nextbot2.player.actors](nextbot2/player-actors.md) | NextBot2 |
 | [nextbot2.npc](nextbot2/npc.md) | NextBot2 |
+| [nextbot2.debug](nextbot2/debug.md) | NextBot2 |
 | [nextbot2.player](nextbot2/player.md) | NextBot2 |
 | [base_nextbot_player](nextbot2/base-nextbot-player.md) | NextBot2 |
 | [nextbot2.player.usercmd and commands](nextbot2/usercmd.md) | NextBot2 |
@@ -56,7 +57,7 @@ quotes its files; the check fails when a quoted listing no longer matches its fi
 | [Creating an NPC: a haunted doll](guides/haunted-doll.md) | `examples/nextbot2_haunted_doll/` | Its listings against its files |
 | [Shaping routes: the cost calculator and nav annotations](guides/route-costs.md) | `examples/nextbot2_route_courier/` | Its listings against its files |
 
-## Stub pages (8)
+## Stub pages (7)
 
 | Page | |
 |---|---|
@@ -67,7 +68,6 @@ quotes its files; the check fails when a quoted listing no longer matches its fi
 | [info_annotator](nextbot2/info-annotator.md) | NextBot2 |
 | [func_nav_prerequisite](nextbot2/func-nav-prerequisite.md) | NextBot2 |
 | [Console commands and convars](nextbot2/console.md) | NextBot2 |
-| [nextbot2.debug](nextbot2/debug.md) | NextBot2 |
 
 ## What to know before relying on a page
 

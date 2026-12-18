@@ -30,7 +30,7 @@ The NextBot base, published as the global `nextbot2`, with its registry of actio
 | [nextbot2.components](components.md) | A bot's four components; cutting and replacing them | Full |
 | [nextbot2.player.actors](player-actors.md) | What a bot player's components answer the engine | Full |
 | [nextbot2.engine](engine.md) | The binary module's functions | Stub |
-| [nextbot2.debug](debug.md) | The debug layer's rules | Stub |
+| [nextbot2.debug](debug.md) | The debug layer's rules | Full |
 
 ## Entities, classes and the console
 
