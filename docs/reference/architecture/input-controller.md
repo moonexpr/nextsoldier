@@ -127,7 +127,7 @@ print (pcall (function () cmd.forward = 0 end)) --> false (the error says it is 
 Why a value, and not the engine's `CUserCmd` handed around to be edited:
 
 - **Several parties have an opinion on one tick's command.** The class composes it (or the mode
-  gave one), the held `+`/`-` keys add to it, `OnUserCmd` may replace it, and a ladder may force a
+  gave one), the held `+`/`-` keys add to it, `OnVInputCmd` may replace it, and a ladder may force a
   jump. With a value each party takes one command and returns another, so no party can
   half-write what the next one reads. It is validated once, at `New`, rather than discovered
   as a wrong button halfway through a tick.
@@ -158,7 +158,7 @@ ticks. Making a bot player hold a key by the same text a human uses means a mod 
 works on bot players. `Hold (mask, name)` is a pure function from a mask of held keys to a new one, for
 the buttons named in `BUTTONS`, and returns `nil` for anything else so the command falls
 through to the next handler. The mask lives in `state.input.held`, is OR-ed into every command
-(including one given by `SetUserCmd`), and is reset with each life.
+(including one given by `SetVInputCmd`), and is reset with each life.
 
 ```lua
 local Commands = nextbot2.player.commands
@@ -205,15 +205,15 @@ What a method does is the design:
   raises: the error is printed through `ErrorNoHalt` with a traceback, and the engine gets its
   component's answer. A panic in the Rust side of a hook is caught by `guard` for the same effect.
 
-Then `ComposeUserCmd` drains the mailbox once, at `StartCommand`. It aims the move at
+Then `ComposeVInputCmd` drains the mailbox once, at `StartCommand`. It aims the move at
 `loco.goal` (clearing it on arrival), takes where the eyes should go from `GetLookTarget` (an
 unexpired aim wins, else a one-tick `face`, else the way it is going), and moves them there as the
 native path does: an aim pans by the hand of `VInputsPan`, any other turn goes at 720 degrees a
 second, and the turn becomes a mouse's counts (see [Aiming](#aiming-vision-and-looks-with-the-mouse-under-them)).
 It steers with `Steer` at the bot player's pace, presses jump if one was asked, and ducks while the
 posture is crouch. `StartCommand` then takes the
-command `SetUserCmd` gave (once) or the composed one, ORs in the held keys and impulse, gives
-`OnUserCmd` the last word, presses jump while a ladder is being let go of, and `Apply`s it.
+command `SetVInputCmd` gave (once) or the composed one, ORs in the held keys and impulse, gives
+`OnVInputCmd` the last word, presses jump while a ladder is being let go of, and `Apply`s it.
 
 So the shape is: *engine → component method → intent in `state` → one composed value → one
 write*. The reason for the mailbox is that intent changes at the engine's cadence and keys
@@ -245,7 +245,7 @@ same arithmetic. `BOT:UpdateMove` therefore does not compose when it can avoid i
 
 While VInputs are dispatched, `BOT:StartCommand` **writes no keys**, so the native keys stand. It
 writes only the mouse counts the VInputs made, and only for a class that sets `BOT.WriteVInputMouse`. Everything from the section above is dormant until the dispatch ends: a
-`SetUserCmd` waits, `OnUserCmd` is not called, held `+` keys are not applied, `FaceTowards` waits.
+`SetVInputCmd` waits, `OnVInputCmd` is not called, held `+` keys are not applied, `FaceTowards` waits.
 The base class says so in each of those methods' comments. `nextbot_walker` goes further: while
 it walks, it does not even call the base's composer, so no Lua runs in its tick.
 
@@ -256,12 +256,12 @@ Why two paths:
   to `ILocomotion`. Giving it a native locomotion is cheaper and more exact than reproducing it
   in Lua.
 - A class that wants a fully hand-built command (a test, a scripted bot player, a class that
-  dispatches nothing) keeps the Lua path, with `SetUserCmd` or `OnUserCmd`.
+  dispatches nothing) keeps the Lua path, with `SetVInputCmd` or `OnVInputCmd`.
 
 The seam between them is the ladder. A dispatch that ends with the bot player held on a ladder it used
 none of leaves the game holding it there until the jump key clears it. The native side presses
 jump (`vinputs_bind::let_go`) while no dispatch runs; where a Lua command is written instead,
-`Engine.LettingGoOfLadder` says so and `StartCommand` presses jump over what `OnUserCmd` returned.
+`Engine.LettingGoOfLadder` says so and `StartCommand` presses jump over what `OnVInputCmd` returned.
 
 ## Aiming: vision and looks, with the mouse under them
 
@@ -297,7 +297,7 @@ path always writes them (`vinputcmd.Apply`). The native path writes them only fo
 otherwise avoids. *Inference, unchecked:* GMod's physics gun rotates a held prop by the mouse, and
 some servers' anti-cheats compare the mouse with the turn; those are the readers this is for.
 
-To move the mouse by hand, give `SetUserCmd` or `OnUserCmd` a command with `mousedx` and
+To move the mouse by hand, give `SetVInputCmd` or `OnVInputCmd` a command with `mousedx` and
 `mousedy`. They move no eyes, which `pitch` and `yaw` set; they only change what a reader of the
 mouse sees.
 
@@ -366,9 +366,9 @@ Constraints, each from the code:
 ## Costs and limits
 
 - **Two producers of keys, and the Lua one goes quiet during the native one.** A mode that mixes
-  them (hold `+attack` while a path is followed; give a `SetUserCmd` mid-walk) finds the Lua
+  them (hold `+attack` while a path is followed; give a `SetVInputCmd` mid-walk) finds the Lua
   half does nothing until the dispatch ends. The code comments say so, and so does
-  `BOT:SetUserCmd`'s doc, but it is an easy thing to write by accident. A class that wants to
+  `BOT:SetVInputCmd`'s doc, but it is an easy thing to write by accident. A class that wants to
   press keys mid-walk has to end the walk (`StopMoving`) first.
 - **Lua's locomotion and body tables do not survive a dispatch.** Read from the source, not run:
   `engine.DispatchVInputs` puts native `PlayerLocomotion` and `PlayerPosture` implementations on
@@ -416,9 +416,9 @@ Constraints, each from the code:
   that side the status page claims only an adopted root under Wine. A game update is unchecked
   until someone runs the smoke again. [VERIFY: which build each win64 constant in
   `native/layout.toml` was read from.]
-- `.workbench/bin/srcds_smoke` has no script that exercises `SetUserCmd`, `ComposeUserCmd` or
-  `OnUserCmd`. The status page does not say whether the Lua-composed command has run live.
-  [VERIFY: whether `ComposeUserCmd` and `vinputcmd.Apply` have been run on a live server, and on
+- `.workbench/bin/srcds_smoke` has no script that exercises `SetVInputCmd`, `ComposeVInputCmd` or
+  `OnVInputCmd`. The status page does not say whether the Lua-composed command has run live.
+  [VERIFY: whether `ComposeVInputCmd` and `vinputcmd.Apply` have been run on a live server, and on
   which build; the page above describes them from the source and from `reference_check`'s
   compile of the examples only.]
 

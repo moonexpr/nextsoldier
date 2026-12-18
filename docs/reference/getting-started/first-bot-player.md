@@ -66,7 +66,7 @@ function Jumping:Update (me, interval)
 	local now = CurTime ()
 	if now >= self.nextJump then
 		self.nextJump = now + JUMP_EVERY
-		Player.InputController (me):SetUserCmd (me, { buttons = { "jump" } })
+		Player.InputController (me):SetVInputCmd (me, { buttons = { "jump" } })
 	end
 	return self:Continue ()
 end
@@ -105,9 +105,9 @@ player entity itself, so GMod's own `Player` methods stay as they are.
 
 **State lives on the input controller.** `self.state.loco`, `self.state.body` and
 `self.state.vision` hold what the bot player means to do; each tick the class turns them into the
-keys it presses ([`BOT:ComposeUserCmd`](../nextbot2/base-nextbot-player.md#the-user-command)).
+keys it presses ([`BOT:ComposeVInputCmd`](../nextbot2/base-nextbot-player.md#the-user-command)).
 To press exact keys for one tick instead, give it a user command with
-[`BOT:SetUserCmd`](../nextbot2/base-nextbot-player.md#the-user-command), as above.
+[`BOT:SetVInputCmd`](../nextbot2/base-nextbot-player.md#the-user-command), as above.
 
 **The engine's questions reach the components.** When the engine asks a bot player's locomotion,
 body or vision something (a path follower's `Approach`, an action's `AimHeadTowards`), NextBot2's

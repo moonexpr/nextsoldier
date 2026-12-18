@@ -160,7 +160,7 @@ What `self.state` holds, by the table each part of it keeps:
 - `self.state.body`: `aim` (what it aims at, with `expires`), `face`, `posture` and `onTarget`.
 - `self.state.vision`: the vision component's own.
 - `self.state.input`: `held` (a mask of the keys its commands hold), `impulse` and `given` (a user
-  command given by `SetUserCmd`).
+  command given by `SetVInputCmd`).
 - `self.state.battery`: its battery.
 - `self.state.components`: its components, `of [kind]` and `refused [kind]`.
 
@@ -287,27 +287,27 @@ overrides `StartCommand` itself.
 
 <!-- reference: entry BOT.StartCommand -->
 
-### `BOT:SetUserCmd (me, fields)`
+### `BOT:SetVInputCmd (me, fields)`
 
-<!-- reference: entry BOT.SetUserCmd -->
+<!-- reference: entry BOT.SetVInputCmd -->
 
 ```lua
-controller:SetUserCmd (me, { buttons = { "attack" }, pitch = 0, yaw = 90 })
+controller:SetVInputCmd (me, { buttons = { "attack" }, pitch = 0, yaw = 90 })
 ```
 
-### `BOT:ComposeUserCmd (me)`
+### `BOT:ComposeVInputCmd (me)`
 
-<!-- reference: entry BOT.ComposeUserCmd -->
+<!-- reference: entry BOT.ComposeVInputCmd -->
 
-### `BOT:OnUserCmd (me, command)`
+### `BOT:OnVInputCmd (me, command)`
 
-<!-- reference: entry BOT.OnUserCmd -->
+<!-- reference: entry BOT.OnVInputCmd -->
 
 ```lua
 local VInputCmd = nextbot2.player.vinputcmd
 
 -- this bot always holds its walk key
-function BOT:OnUserCmd (me, command)
+function BOT:OnVInputCmd (me, command)
 	return VInputCmd.With (command, VInputCmd.BUTTONS.walk)
 end
 ```
