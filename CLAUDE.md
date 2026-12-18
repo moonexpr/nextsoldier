@@ -79,7 +79,7 @@
   - **entity**: a technical gameplay object, which covers players, actors, the game world and more.
   - **NPC**: an actor that does not mimic player behaviour.
   - **bot player** (or NextBot2 player; "bot" alone only where this is unmistakable): an actor that mimics player behaviour and takes up a player slot.
-- Never write "bot" for NPCs and bot players together: write "actor". Identifiers keep their names (`BOT`, `base_nextbot2`, `nextbot2`, `nextbot_walker`, Source's `NextBot`, `CTFBot`); renaming them is a code change, not a prose change.
+- Never write "bot" for NPCs and bot players together: write "actor". Identifiers keep their names (`BOT`, `base_nextbot2`, `nextbot2`, `player_walker`, Source's `NextBot`, `CTFBot`); renaming them is a code change, not a prose change.
 - `nextbot2.engine.Actor` and the "actors" that answer the engine for a bot player are component objects. In prose call them component objects, with the code name in a code span, so "actor" keeps the one meaning above.
 
 ## Linking design notes in guides

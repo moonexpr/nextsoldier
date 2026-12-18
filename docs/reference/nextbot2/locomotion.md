@@ -23,7 +23,7 @@ A bot player's path across the nav mesh is searched for and followed by the bina
 Nothing of the walk runs in Lua: no route is planned, no steering is done, and no user
 command is composed while its virtual inputs (VInputs) are dispatched. The calls, as a class on `base_nextbot_player` makes
 them in one of its methods (`self` the input controller, `me` the bot player), as
-[`nextbot_walker`](nextbot-walker.md) does:
+[`player_walker`](player-walker.md) does:
 
 ```lua
 local profile = self.LocomotionDefaults
@@ -82,7 +82,7 @@ Notes on those calls:
   so an actor's class need not check it.
 - `engine.ComputePath` returns a second value where `fit` was given: how many points were
   moved to fit the body, or a string saying why the path was left as the engine laid it.
-- While an actor's VInputs are dispatched, its class must not write its own user command: `nextbot_walker`
+- While an actor's VInputs are dispatched, its class must not write its own user command: `player_walker`
   returns early from `BOT:StartCommand` while it follows.
 - `path:IsValid ()` turns false when the follower lets the path go, whether it arrived, failed
   or was given up stuck; `engine.PathOutcome` says which.

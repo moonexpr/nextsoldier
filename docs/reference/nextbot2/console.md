@@ -24,7 +24,7 @@ rest of [nextbot2.extensions.pursuit](extensions.md#nextbot2extensionspursuit).
 
 ## Bot players
 
-The two commands of [`nextbot_walker`](nextbot-walker.md), which any gamemode can put in the
+The two commands of [`player_walker`](player-walker.md), which any gamemode can put in the
 game:
 
 ```

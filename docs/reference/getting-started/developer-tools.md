@@ -34,7 +34,7 @@ use. The second picks the actors the tracer records. Selecting in one does not s
 Each superadmin has a selection of each kind, and the server console has one tracer session
 shared with rcon.
 
-The tracer sees only `base_nextbot2` entities. A bot player (a `nextbot_walker`, say) shows up in
+The tracer sees only `base_nextbot2` entities. A bot player (a `player_walker`, say) shows up in
 the overlays, but `nb2_select` never records one: the tracer covers NPCs alone. For a bot
 player, use the overlays and `nb2_behavior_print`.
 

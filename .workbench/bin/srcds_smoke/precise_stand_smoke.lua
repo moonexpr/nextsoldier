@@ -1,7 +1,7 @@
 -- How near the engine's follower stands a bot player to its goal (base_nextbot_player's kept move:
 -- PrecisePath, FollowPath, how.tolerance), measured on a live server. Installed by
 -- run_srcds_smoke_linux.sh SERVER SECONDS precise_stand_smoke.lua as an addon's lua/autorun/server
--- file, NextBot2 and foundation linked beside it. A nextbot_walker is put at a spawn point, sent to
+-- file, NextBot2 and foundation linked beside it. A player_walker is put at a spawn point, sent to
 -- each goal from there in turn, and measured across the ground as its move settles and again
 -- SETTLE_HOLD later; one precise move runs with the follow mode's calibration put in its place
 -- (A3 undone), the state broken on purpose. Every line starts "[smoke]", kept in data/ns_smoke.txt.

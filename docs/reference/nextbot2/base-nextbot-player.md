@@ -343,7 +343,7 @@ up after the bot player was stuck on the way for 3 s). A move replaced, stopped 
 nothing.
 
 This is opt-in. A class that searches for and dispatches its own paths (`BOT:ComputePath` and
-`BOT:DispatchVInputs`, as `nextbot_walker` does) keeps doing so, but must not use both at once:
+`BOT:DispatchVInputs`, as `player_walker` does) keeps doing so, but must not use both at once:
 they share one dispatch.
 
 ```lua
@@ -372,7 +372,7 @@ end
 
 How near the engine's follower stands it, measured on GMod's linux64 dedicated server
 (gm_construct, `run_srcds_smoke_linux.sh SERVER 150 precise_stand_smoke.lua`, 2026-12-17): a
-`nextbot_walker` sent from a spawn point to three level goals, in three runs. As the move settled
+`player_walker` sent from a spawn point to three level goals, in three runs. As the move settled
 it stood 1.5 to 2.7 units from a precise goal (tolerance 4), 12.8 to 17.3 from a followed one (20),
 and 42.3 to 44.9 from a precise goal with `how.tolerance` 48. Its VInputs no longer dispatched, it coasts on: a
 second later it stood 5.7 to 8.2 units from the precise goal. With the follow mode's calibration
@@ -442,7 +442,7 @@ player's vision is its class's choice. A class that sets `BOT.Vision` is given o
 own relations, liking whoever shares a faction) with the class's keys over them. It is kept as the
 input controller's `vision`, made once a bot player and reset each life after; the class looks with it
 (`vision:Look ()`) and reads its events (`vision:Events ()`) as it chooses. A class that sets no
-sight, `nextbot_walker` among them, has no vision and pays nothing for one, so it has no enemy and
+sight, `player_walker` among them, has no vision and pays nothing for one, so it has no enemy and
 sees nothing. Its relations are its own, kept on the input controller across its lives, and its
 vision joins and leaves the same factions.
 
@@ -522,7 +522,7 @@ The base gives the engine the body's measures (`BOT:GetBodyMeasures`) once a lif
 life's first search or dispatch, so a class never calls `nextbot2.engine.SetBodyMeasures` itself.
 The measures wait for that first search or dispatch because the gamemode sets the player's hull in
 `GM:PlayerSpawn`, after the hooks a life begins on. A class whose body differs overrides
-`GetBodyMeasures`, as `nextsoldier_bot` answers its soldier port's.
+`GetBodyMeasures`, as `player_nextsoldier` answers its soldier port's.
 
 ### `BOT:ComputePath (me, path, goal, spec)`
 

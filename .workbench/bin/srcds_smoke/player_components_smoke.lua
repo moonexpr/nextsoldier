@@ -1,7 +1,7 @@
 -- A bot player's components answering the engine from Lua (nextbot2.player.Locomotion, Body,
 -- Vision, COMPONENTS), checked on a live server. Installed by run_srcds_smoke_linux.sh SERVER SECONDS
 -- player_components_smoke.lua as an addon's lua/autorun/server file, NextBot2 and foundation linked
--- beside it. A nextbot_walker is made by player.CreateNextBot2, and its own locomotion
+-- beside it. A player_walker is made by player.CreateNextBot2, and its own locomotion
 -- (BOT:GetComponent) is checked to read through to nextbot2.player.Locomotion and to be the one
 -- the engine holds (engine.OverriddenComponents). The engine's own PathFollower is then updated on
 -- it each tick from a Think hook, with no drive, so each Approach the follower asks reaches the

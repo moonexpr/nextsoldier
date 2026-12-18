@@ -8,7 +8,7 @@ actor that holds weapons, belongs to factions, speaks, and works in a squad; for
 |---|---|
 | [nextsoldier.host](host.md) | What a soldier needs of its gamemode, and the default host |
 | [base_nextsoldier](base-nextsoldier.md) | The soldier entity: factions, intention, weapons, aim |
-| [nextsoldier_bot](nextsoldier-bot.md) | The soldier as a bot player: its port, walk, legs and threats |
+| [player_nextsoldier](player-nextsoldier.md) | The soldier as a bot player: its port, walk, legs and threats |
 | [nextsoldier.body](body.md) | Gestures, guns, response rules (speech) |
 | [nextsoldier.behavior](behavior.md) | The soldier port, the legs and their actions, danger and pace |
 | [nextsoldier.squad](squad.md) | Orders, radio, director, chain of command, missions |

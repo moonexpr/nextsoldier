@@ -1,10 +1,10 @@
--- nextsoldier_bot: NextSoldier's soldier as a bot player, the input controller of a NextBot2 player
+-- player_nextsoldier: NextSoldier's soldier as a bot player, the input controller of a NextBot2 player
 -- class (nextbot2.player, on base_nextbot_player), as base_nextsoldier is the soldier as an NPC. A
 -- folder of this file and the four it includes, the server's alone: its half of the soldier port
 -- over a bot player (sv_port.lua, nextsoldier.behavior.PORT whole), its walks and hops
 -- (sv_walk.lua), its legs (sv_legs.lua: NextLegs' port) and its threats (sv_threats.lua:
 -- nextsoldier.behavior.danger's tiers). It reads foundation, NextBot2 and NextSoldier alone, so any
--- mode can field it; a mode's own soldier bot player derives from it (BOT.Base = "nextsoldier_bot":
+-- mode can field it; a mode's own soldier bot player derives from it (BOT.Base = "player_nextsoldier":
 -- WetSands' ws_bot_soldier) and adds what is the mode's (its war, its routes, its arms).
 --
 -- Each part returns its Extend (Port[, facts]), which defines its methods on a port class: this
@@ -21,7 +21,7 @@
 -- which lays its kept move, then its vision's Look () and hands TellSight (me, vision:Events ())
 -- what it saw; a mode that makes neither call leaves the vision unread and the bot player standing.
 local Player = nextbot2.player
-local CLASS_NAME = "nextsoldier_bot"
+local CLASS_NAME = "player_nextsoldier"
 
 -- What its vision tells of the contact it settled on and lost (the binary's names).
 local CONTACT, CONTACT_LOST, LOOKED = "OnContact", "OnContactLost", "OnLooked"

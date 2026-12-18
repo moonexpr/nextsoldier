@@ -359,7 +359,7 @@ C1 remain owed.
 | A-10 | B6: health and ammo in `TacticalMonitor` through two methods on the soldier's host port | programmer | the monitor's tests; the port's test | `LUA` and `RUST` pass | | M |
 | A-11 | B9: the mutating methods of `CLuaVision` are listed; the page says read-only | researcher | none | the list is in D-12's brief | | S |
 | A-12 | B4: the live probe, `.workbench/experiments/bot-player-scripted-moves/` | gmod:test-engineer | the experiment's README with its question | its README states what the engine's follower does on a ladder, a hop, a vault and a sprint jump, with the data | P-02 | M |
-| A-13 | B5: `nextsoldier_bot` in `lua/nextbots/`, lifted from `ws_bot_soldier`; Wetsands' class derives from it. Of its dependencies, `WS.Feature`, `features.aiwar.*` and `npc.nextbot` stay Wetsands' | programmer, then gmod:test-engineer | `tests/nextsoldier_bot_player_test.lua`; `addons_nextsoldier_test.lua` still holds the layering | `LUA` passes; `check_lua.sh ws features` passes in jaycemod; a live 8v8 check is owed | A-02 to A-05 | L |
+| A-13 | B5: `player_nextsoldier` in `lua/nextbots/`, lifted from `ws_bot_soldier`; Wetsands' class derives from it. Of its dependencies, `WS.Feature`, `features.aiwar.*` and `npc.nextbot` stay Wetsands' | programmer, then gmod:test-engineer | `tests/nextsoldier_bot_player_test.lua`; `addons_nextsoldier_test.lua` still holds the layering | `LUA` passes; `check_lua.sh ws features` passes in jaycemod; a live 8v8 check is owed | A-02 to A-05 | L |
 
 ### Phase 4: Part B, the documentation batches
 
@@ -377,7 +377,7 @@ legacy section on its pages, and `comment_only` on its Lua.
 | D-08 | `nextsoldier/behavior` (the soldier port, `Order`); B11's paragraph on batteries and missions | 155 | G-01 |
 | D-09 | `nextsoldier/squad` | 100 | G-01 |
 | D-10 | `nextsoldier/body`, `base-nextsoldier`, `nextsoldier/host`, the new bot class's page | 135 | G-01, A-10, A-13 |
-| D-11 | `base-nextbot-player`, `player`, `usercmd`, `nextbot-walker`; the NPC-only list of B1 | 120 | A-03, A-04, A-05 |
+| D-11 | `base-nextbot-player`, `player`, `usercmd`, `player-walker`; the NPC-only list of B1 | 120 | A-03, A-04, A-05 |
 | D-12 | `nextbot2/engine`: 52 functions, the buttons, 102 handle methods | 155 | A-06, A-08, A-09, A-11, T-10 |
 | D-13 | `base-nextbot2` (141 entries, the busiest files) | 150 | A-02, A-06 |
 | D-14 | Getting started, the three guides, `index`: every block to D3; `--examples` turned on | 92 blocks | D-03 to D-13 |
@@ -445,7 +445,7 @@ Count: 5 precondition (2 done), 10 tooling, 3 pilot, 14 build, 12 documentation 
 | C2, `OnSound` and `OnWeaponFired` from the engine | a decision to fan them out ourselves or leave hearing to the host |
 | C3, events without Valve's arguments | each layout held by a check on both engines |
 | C4, unbound platforms | a binding for 32-bit; more than one linux64 build read |
-| C5, live checks owed | a live server; A-01, A-08 and A-13 add to this list and say so on their pages. A-01 (PR #14's parts): a NextBot2 bot end to end under parts, and a ladder or drop pair under parts (`base-nextbot2.md`, `nav-notes.md`). A-08: `ShouldAttack` and `ShouldPickUp` seen to fire on win64, as `query_smoke.lua` saw them on linux64 (`engine.md`). A-13: an 8v8 match of WetSands' `ws_bot_soldier` on `nextsoldier_bot`, and a plain `nextsoldier_bot` walking on the kept move under a mode that steers it, looks and tells it its sight each look (`nextsoldier-bot.md`) |
+| C5, live checks owed | a live server; A-01, A-08 and A-13 add to this list and say so on their pages. A-01 (PR #14's parts): a NextBot2 bot end to end under parts, and a ladder or drop pair under parts (`base-nextbot2.md`, `nav-notes.md`). A-08: `ShouldAttack` and `ShouldPickUp` seen to fire on win64, as `query_smoke.lua` saw them on linux64 (`engine.md`). A-13: an 8v8 match of WetSands' `ws_bot_soldier` on `player_nextsoldier`, and a plain `player_nextsoldier` walking on the kept move under a mode that steers it, looks and tells it its sight each look (`player-nextsoldier.md`) |
 | C6, performance items | none is specified as API |
 | B4's build | A-12's result |
 | B6's sentries, teleporters and buffs | jaycemod #7 |

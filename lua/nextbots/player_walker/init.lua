@@ -1,4 +1,4 @@
--- nextbot_walker: the bot player any gamemode can put in the game (a CLuaNextBotPlayer, on
+-- player_walker: the bot player any gamemode can put in the game (a CLuaNextBotPlayer, on
 -- base_nextbot_player), which walks where it is sent, by the engine: its path searched for by
 -- NextBot2's native search and laid where its body fits (its base's ComputePath), followed
 -- by the engine's own PathFollower (engine.DispatchVInputs' commands.path), its keys made natively. Nothing
@@ -8,7 +8,7 @@
 -- (nextbot2.player.InputController(me)).
 --
 -- Its file is a folder of init.lua alone in NextBot2's nextbots/: the server's, no client has it.
--- Its constants are its class's fields (nextbot2.player.Get("nextbot_walker").UNREACHABLE).
+-- Its constants are its class's fields (nextbot2.player.Get("player_walker").UNREACHABLE).
 --
 -- Its console commands (InstallCommands, which NextBot2 calls once the folders are loaded), for
 -- superadmins and the server's console:
@@ -17,8 +17,8 @@
 local Player = nextbot2.player
 local G, ipairs, pairs, tonumber = _G, ipairs, pairs, tonumber
 
-local NAME = "nextbot_walker"
---- The class's name, `"nextbot_walker"`.
+local NAME = "player_walker"
+--- The class's name, `"player_walker"`.
 ---@type string
 BOT.NAME = NAME
 
@@ -207,7 +207,7 @@ local COMMANDS = {}
 ---@type table
 BOT.COMMANDS = COMMANDS
 
---- Puts a `nextbot_walker` in the game, named as given, or says why none was made: no binary
+--- Puts a `player_walker` in the game, named as given, or says why none was made: no binary
 --- module, or no free slot.
 function COMMANDS.nb2_walker_add (ply, args, tell)
 	local name = args [1] or ("Walker " .. (#Walkers () + 1))

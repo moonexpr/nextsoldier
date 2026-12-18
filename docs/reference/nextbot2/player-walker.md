@@ -1,6 +1,6 @@
-# nextbot_walker
+# player_walker
 
-**Realm:** server · **Source:** `lua/nextbots/nextbot_walker/init.lua`
+**Realm:** server · **Source:** `lua/nextbots/player_walker/init.lua`
 
 A ready-made bot player class, deriving from
 [`base_nextbot_player`](base-nextbot-player.md): a bot player that walks where it is sent. Any
@@ -25,7 +25,7 @@ A search refused by the tick's shared budget leaves the goal pending: it is aske
 tick, and `WalkStatus` answers `MOVING` meanwhile. Like every bot player, it needs the binary
 module.
 
-Its constants are read from the class: `nextbot2.player.Get ("nextbot_walker").UNREACHABLE`. Its
+Its constants are read from the class: `nextbot2.player.Get ("player_walker").UNREACHABLE`. Its
 console commands, `nb2_walker_add` and `nb2_walker_goto`, are for superadmins and the server's
 console, and are listed with the others on [Console](console.md).
 
@@ -33,7 +33,7 @@ The contract of each method and field (its description, parameters and returns) 
 source beside the code, and the site fills it in below. On GitHub, where nothing is filled in, the
 page shows only the overview and the example.
 
-<!-- reference: methods BOT lua/nextbots/nextbot_walker -->
+<!-- reference: methods BOT lua/nextbots/player_walker -->
 
 ## Walking
 

@@ -62,7 +62,7 @@ NextBot2's, renamed.
 | `locomotion` | `path_cost` (native), `path_delegate` |
 | `world` | `doors`, `portal`, `nav_gaps`, `nav_stairs`, `ClipFor`, `BrushSweep` |
 | `extensions` | `nav_ladder`, `nav_area`, `navmesh`, `pursuit`, `path` |
-| `player` | the CLuaNextBotPlayer: `usercmd`, `commands`, `actors`; its classes (`base_nextbot_player`, `nextbot_walker`) in `lua/nextbots/` |
+| `player` | the CLuaNextBotPlayer: `usercmd`, `commands`, `actors`; its classes (`base_nextbot_player`, `player_walker`) in `lua/nextbots/` |
 | `debug` | the `nb2_*` layer (`model`, `wire`, `sv`, `cl`, `cl_menu`, `trace`, `route_record`, `sv_trace`) |
 | entities | `base_nextbot2` |
 | native | everything but the two monitors; `main_nextsoldier.rs` renamed `main_nextbotplayer.rs`; `player.CreateNextSoldier` becomes `player.CreateNextBot2` |
