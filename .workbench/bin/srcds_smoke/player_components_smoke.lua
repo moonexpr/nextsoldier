@@ -50,7 +50,8 @@ end
 -- What is published on the collection, and what is gone.
 local function CheckPublished ()
 	local Player = nextbot2.player
-	Say ("published", "Locomotion", type (Player.Locomotion), "Body", type (Player.Body), "Vision", type (Player.Vision),
+	Say ("published", "Locomotion", type (Player.Locomotion), "Body", type (Player.Body), "Vision",
+		type (Player.Vision),
 		"COMPONENTS", type (Player.COMPONENTS), "actors", type (Player.actors))
 	if Player.actors ~= nil then Fail ("nextbot2.player.actors is still published") end
 	for kind, class in pairs ({ locomotion = Player.Locomotion, body = Player.Body, vision = Player.Vision }) do

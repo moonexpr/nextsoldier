@@ -16,7 +16,10 @@ module ("nextsoldier.squad.interactions.director")
 --- The director port, a `core.port`: what a squad's director answers. The mode hosting the squad
 --- implements it.
 ---@class nextsoldier.squad.interactions.director.PORT
----@field Request fun(self, order: table, request: table): nil Hears a leader's request for clearance on its order, `{ kind, at, missing }`: what it asks for, `VACATE`, where the missing guard was last heard from, and how many guards are missing. The director answers with `Answer`, at once or later.
+---@field Request fun(self, order: table, request: table): nil Hears a leader's request for
+--- clearance on its order, `{ kind, at, missing }`: what it asks for, `VACATE`, where the missing
+--- guard was last heard from, and how many guards are missing. The director answers with `Answer`,
+--- at once or later.
 ---@type nextsoldier.squad.interactions.director.PORT
 PORT = Port.New ("SquadDirector", { "Request" })
 

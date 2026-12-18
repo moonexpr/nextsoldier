@@ -133,7 +133,8 @@ local function Step ()
 	if now - began >= 3 then
 		local p = ply:GetPos ()
 		Say ("result", try.label, "onLadder", string.format ("%.2fs", try.ladder), "end",
-			string.format ("%.0f %.0f %.0f", p.x, p.y, p.z), "minZ", string.format ("%.0f", try.minZ), "hp", ply:Health (), "setups", try.setup or 0)
+			string.format ("%.0f %.0f %.0f", p.x, p.y, p.z), "minZ", string.format ("%.0f", try.minZ), "hp",
+			ply:Health (), "setups", try.setup or 0)
 		try = nil
 	end
 end

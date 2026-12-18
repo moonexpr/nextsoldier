@@ -931,7 +931,8 @@ end
 --- Makes a fall back order: the squad stands in rows across the way from a threat, from a point away.
 ---@param point table The point it falls back to, `{ x, y, z }`.
 ---@param from table Where the threat is, a point.
----@return nextsoldier.behavior.group_identity.Order|nil order The order, or nil where the point is on the threat, which leaves no way across
+---@return nextsoldier.behavior.group_identity.Order|nil order The order, or nil where the point is
+--- on the threat, which leaves no way across
 --- the ground to fall.
 function FallBack (point, from)
 	if point.x == from.x and point.y == from.y then return nil end

@@ -556,7 +556,8 @@ function BOT:ComposeUserCmd (me)
 	body.onTarget = look ~= nil and not level
 	if moveYaw then
 		local eyeYaw = fields.yaw or me:EyeAngles ().y
-		fields.forward, fields.side = Usercmd.Steer (eyeYaw, moveYaw, loco.speed or loco.pace or self:GetDesiredSpeed (me))
+		fields.forward, fields.side = Usercmd.Steer (eyeYaw, moveYaw,
+			loco.speed or loco.pace or self:GetDesiredSpeed (me))
 	end
 	local buttons = 0
 	if loco.jump then

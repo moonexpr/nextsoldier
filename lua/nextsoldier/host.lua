@@ -20,12 +20,15 @@ module ("nextsoldier.host")
 ---@type nextsoldier.host.SOLDIER
 ---@field PlayerFactions fun(self, ply: Player): table The factions a player is in, a list.
 ---@field FactionEnemy fun(self, faction: string): string? The faction this one is hostile to on sight.
----@field GazeUpdate fun(self, ent: Entity, facing: number, fighting: boolean, hint: table?, team: number, urgent: boolean, enemy: Vector?): nil Turns a
---- soldier's head, on a client. `facing` is the yaw its body faces, `fighting` whether it is in a fight,
---- `hint` where its attention looks, `team` its team, `urgent` whether the head snaps there in place of
---- turning at its usual rate, and `enemy` where the one it fights is, or nil.
----@field NearestHealth fun(self, soldier: table): table? Where the nearest health the soldier may take is, or nil for none.
----@field NearestAmmo fun(self, soldier: table): table? Where the nearest ammo the soldier may take is, or nil for none.
+---@field GazeUpdate fun(self, ent: Entity, facing: number, fighting: boolean, hint: table?, team: number, urgent: boolean, enemy: Vector?): nil
+--- Turns a soldier's head, on a client. `facing` is the yaw its body faces, `fighting` whether it
+--- is in a fight, `hint` where its attention looks, `team` its team, `urgent` whether the head
+--- snaps there in place of turning at its usual rate, and `enemy` where the one it fights is, or
+--- nil.
+---@field NearestHealth fun(self, soldier: table): table? Where the nearest health the soldier may
+--- take is, or nil for none.
+---@field NearestAmmo fun(self, soldier: table): table? Where the nearest ammo the soldier may take
+--- is, or nil for none.
 SOLDIER = Port.New ("NextSoldier host",
 	{
 		"PlayerFactions",
@@ -44,12 +47,15 @@ SOLDIER = Port.New ("NextSoldier host",
 ---@field FactionEnemy fun(self, faction: string): string? The faction this one is hostile to on sight.
 ---@field PathClearance fun(self, bot: Entity): table? The clearance a path is priced by, or nil where every area fits.
 ---@field PathDebug fun(self): table What records a watched path search.
----@field GazeUpdate fun(self, ent: Entity, facing: number, fighting: boolean, hint: table?, team: number, urgent: boolean, enemy: Vector?): nil Turns a head, on a client.
+---@field GazeUpdate fun(self, ent: Entity, facing: number, fighting: boolean, hint: table?, team: number, urgent: boolean, enemy: Vector?): nil
+--- Turns a head, on a client.
 ---@field Marksmanship fun(self): table How a bot's eyes and hand follow a target.
 ---@field SolidMask fun(self): number What a body collides with on this map.
 ---@field TeamOf fun(self, ent: Entity): number The team an entity fights for.
----@field NearestHealth fun(self, soldier: table): table? Where the nearest health the soldier may take is, or nil for none.
----@field NearestAmmo fun(self, soldier: table): table? Where the nearest ammo the soldier may take is, or nil for none.
+---@field NearestHealth fun(self, soldier: table): table? Where the nearest health the soldier may
+--- take is, or nil for none.
+---@field NearestAmmo fun(self, soldier: table): table? Where the nearest ammo the soldier may take
+--- is, or nil for none.
 PORT = Port.New ("NextSoldier host",
 	{
 		"Movement",

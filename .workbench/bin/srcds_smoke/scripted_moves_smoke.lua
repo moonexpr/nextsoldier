@@ -115,7 +115,8 @@ end
 local function FindOpenGround ()
 	local best, room
 	for _, area in ipairs (navmesh.GetAllNavAreas ()) do
-		local long, short = math.max (area:GetSizeX (), area:GetSizeY ()), math.min (area:GetSizeX (), area:GetSizeY ())
+		local sizeX, sizeY = area:GetSizeX (), area:GetSizeY ()
+		local long, short = math.max (sizeX, sizeY), math.min (sizeX, sizeY)
 		if long >= OBSTACLE_AREA and area:IsFlat () and (not room or short > room) then best, room = area, short end
 	end
 	if not best then return nil end
@@ -154,7 +155,8 @@ local function AddLadderCases ()
 	Say ("survey", "ladders", #ladders)
 	for _, ladder in ipairs (ladders) do
 		local bottom, top = ladder:GetBottomArea (), FindLadderTop (ladder)
-		Say ("ladder", ladder:GetID (), "bottom", FormatVector (ladder:GetBottom ()), "top", FormatVector (ladder:GetTop ()),
+		Say ("ladder", ladder:GetID (), "bottom", FormatVector (ladder:GetBottom ()), "top",
+			FormatVector (ladder:GetTop ()),
 			"length", string.format ("%.0f", ladder:GetLength ()), "normal", FormatVector (ladder:GetNormal () * 100),
 			"bottomArea", bottom and bottom:GetID () or "-", "topArea", top and top:GetID () or "-",
 			"nb_ladder_align_range", GetConVar ("nb_ladder_align_range"):GetFloat ())
@@ -214,7 +216,8 @@ local function AddObstacleCases ()
 	end
 	local centre = area:GetCenter ()
 	centre.z = area:GetZ (centre)
-	Say ("survey", "open ground", area:GetID (), "size", area:GetSizeX (), area:GetSizeY (), "axis", FormatVector (axis))
+	Say ("survey", "open ground", area:GetID (), "size", area:GetSizeX (), area:GetSizeY (), "axis",
+		FormatVector (axis))
 	for _, obstacle in ipairs (OBSTACLES) do
 		if util.IsValidModel (obstacle.model) then
 			AddCase (
@@ -294,8 +297,8 @@ function ReconnectLadders (bottom, top)
 	local ok, listed = pcall (navgenplus.mesh.ladders.Reconnect)
 	navmesh.Save = save
 	local upAfter, downAfter = LaddersListed (bottom, top)
-	Say ("ladders", "reconnect", tostring (ok), tostring (listed), "bottom up", up, "->", upAfter, "top down", down, "->",
-		downAfter)
+	Say ("ladders", "reconnect", tostring (ok), tostring (listed), "bottom up", up, "->", upAfter,
+		"top down", down, "->", downAfter)
 end
 
 -------------------------------------------------------------------------------
@@ -344,7 +347,8 @@ local function StartWalk (case, now)
 		local area = navmesh.GetNavArea (ply:GetPos (), 40)
 		local nearest = navmesh.GetNearestNavArea (ply:GetPos (), false, 500, false, true)
 		Say ("case", case.label, "unreachable", "status", tostring (inputController:WalkStatus (ply)), "area",
-			area and area:GetID () or "-", "nearest", nearest and nearest:GetID () or "-", "ground", tostring (ply:IsOnGround ()),
+			area and area:GetID () or "-", "nearest", nearest and nearest:GetID () or "-", "ground",
+			tostring (ply:IsOnGround ()),
 			"crouching", tostring (ply:Crouching ()), "velocity", FormatVector (ply:GetVelocity ()))
 		return
 	end
@@ -423,8 +427,10 @@ local function ReportWalk (case, now, why)
 	local counts = {}
 	for name, count in SortedPairs (report.counts or {}) do counts [#counts + 1] = name .. "=" .. count end
 	Say ("result", case.label, "ended", why, "status", tostring (inputController:WalkStatus (ply)),
-		"outcome", tostring (case.outcome), "outcomeAt", case.outcomeAt and string.format ("%.2fs", case.outcomeAt) or "-",
-		"walked", string.format ("%.2fs", now - case.began), "across", string.format ("%.1f", MeasureAcross (pos, case.goal)),
+		"outcome", tostring (case.outcome),
+		"outcomeAt", case.outcomeAt and string.format ("%.2fs", case.outcomeAt) or "-",
+		"walked", string.format ("%.2fs", now - case.began),
+		"across", string.format ("%.1f", MeasureAcross (pos, case.goal)),
 		"dz", string.format ("%.1f", pos.z - case.goal.z), "zRange", string.format ("%.0f..%.0f", low, high),
 		"travelled", string.format ("%.0f", travelled), "onLadder", string.format ("%.1fs", ladderTime),
 		"inAir", string.format ("%.1fs", airTime), "updates", tostring (report.updates),
@@ -435,7 +441,8 @@ local function ReportWalk (case, now, why)
 	for i, s in ipairs (samples) do
 		-- every sample of a forced move onto a ladder or off it (MOVETYPE_NONE), to see it move
 		if i % 2 == 1 or i == #samples or s.movetype == MOVETYPE_NONE then
-			Say ("track", case.label, string.format ("%.1f", s.t), FormatVector (s.pos), s.ground and "ground" or "air",
+			Say ("track", case.label, string.format ("%.1f", s.t), FormatVector (s.pos),
+				s.ground and "ground" or "air",
 				"movetype", s.movetype, "speed", string.format ("%.0f", s.speed), "goal", s.goal, "keys", s.keys,
 				"pitch", string.format ("%.0f", s.pitch), "maxSpeed", s.maxSpeed)
 		end
