@@ -51,6 +51,8 @@ local LAYER = Sets.Named ("nb2_debug layer", LAYERS)
 
 -- Tokens beside the layers' names: nb_debug's "*" means all.
 ALL_TOKEN, ALL_SHORTHAND, OFF_TOKEN = "ALL", "*", "OFF"
+--- The token that asks nb2_debug for its help, the claimed slots and their labels among it.
+HELP_TOKEN = "HELP"
 
 local function Copy (set)
 	local copy = {}
@@ -68,15 +70,18 @@ local function LayerOf (token)
 end
 
 -- The layers after a nb2_debug command: no token turns every layer
--- off; ALL (or *) turns every one on, OFF every one off; a layer's name, or
--- any prefix of it, toggles it. Returns the new set (`current` is left
--- alone) and the tokens that named no layer.
+-- off; ALL (or *) turns every one on, OFF every one off; HELP, the whole word, asks
+-- for the help and toggles nothing; a layer's name, or any prefix of it, toggles
+-- it. Returns the new set (`current` is left alone), the tokens that named no
+-- layer, and whether HELP was among them.
 function ParseLayers (current, tokens)
-	if #tokens == 0 then return {}, {} end
-	local layers, unknown = Copy (current), {}
+	if #tokens == 0 then return {}, {}, false end
+	local layers, unknown, help = Copy (current), {}, false
 	for _, token in ipairs (tokens) do
 		local layer = LayerOf (token)
-		if token == ALL_SHORTHAND or upper (token) == ALL_TOKEN then
+		if upper (token) == HELP_TOKEN then
+			help = true
+		elseif token == ALL_SHORTHAND or upper (token) == ALL_TOKEN then
 			layers = {}
 			for _, each in ipairs (LAYERS) do layers [each] = true end
 		elseif upper (token) == OFF_TOKEN then
@@ -87,7 +92,7 @@ function ParseLayers (current, tokens)
 			unknown [#unknown + 1] = token
 		end
 	end
-	return layers, unknown
+	return layers, unknown, help
 end
 
 -- The layers that are on, in LAYERS' order.
@@ -106,7 +111,7 @@ function DescribeLayers (layers)
 end
 
 -------------------------------------------------------------------------------
--- The custom slots: a library claims one, with a drawer and a label for the command's help
+-- The custom slots: a library claims one, with a drawer and a label for `nb2_debug HELP`
 
 -- A kind of slot, as FirstVacant takes it.
 local SLOT_KIND = Sets.Named ("nb2_debug slot kind", { "game", "addon" })
@@ -191,8 +196,10 @@ local function SlotClaims (self)
 	return claims
 end
 
+local LAYERS_HELP = "Toggle bot debug layers: " .. concat (LAYERS, " ") .. ", ALL or OFF"
+
 local function SlotsHelp (self)
-	local parts = { "Toggle bot debug layers: " .. concat (LAYERS, " ") .. ", ALL or OFF" }
+	local parts = { LAYERS_HELP }
 	for _, claim in ipairs (SlotClaims (self)) do parts [#parts + 1] = claim.slot .. ": " .. claim.label end
 	return concat (parts, "; ")
 end
@@ -203,7 +210,7 @@ end
 --- claiming again replaces its own claim, so a live reload is safe.
 ---@param slot string A custom slot (`SLOTS`); an unknown one is refused.
 ---@param holder string The library claiming it.
----@param label string What the command's help shows for it.
+---@param label string What `nb2_debug HELP` shows for it.
 ---@param draw function Its drawer: `draw ()` on a client, `draw (viewers, now)` on the server.
 ---@return nil
 function Slots:Claim (slot, holder, label, draw)
@@ -240,7 +247,7 @@ function Slots:Claims ()
 	return SlotClaims (self)
 end
 
---- The `nb2_debug` command's help: every layer, then each claimed slot with its label.
+--- What `nb2_debug HELP` prints: every layer, then each claimed slot with its label.
 ---@return string help
 function Slots:Help ()
 	return SlotsHelp (self)
@@ -255,7 +262,7 @@ setmetatable (Shared, Slots)
 --- Claims one of the layer's slots (`Slots:Claim`).
 ---@param slot string A custom slot; an unknown one is refused.
 ---@param holder string The library claiming it.
----@param label string What the command's help shows for it.
+---@param label string What `nb2_debug HELP` shows for it.
 ---@param draw function Its drawer: `draw ()` on a client, `draw (viewers, now)` on the server.
 ---@return nil
 function Claim (slot, holder, label, draw)
@@ -292,10 +299,17 @@ function Claims ()
 	return SlotClaims (Shared)
 end
 
---- The `nb2_debug` command's help, with each of the layer's claimed slots and its label.
+--- What `nb2_debug HELP` prints: the layers, and each of the layer's claimed slots with its label.
 ---@return string help
 function Help ()
 	return SlotsHelp (Shared)
+end
+
+--- The help the engine shows for `nb2_debug`. The engine keeps a command's help from its first
+--- registration, so this one names no claim and points to `nb2_debug HELP` for them.
+---@return string help
+function CommandHelp ()
+	return LAYERS_HELP .. "; HELP lists the custom slots claimed, each with its label"
 end
 
 -------------------------------------------------------------------------------
@@ -424,11 +438,11 @@ function NewSubscription ()
 		}, Subscription)
 end
 
--- Returns the tokens that named no layer.
+-- Returns the tokens that named no layer, and whether HELP was among the tokens.
 function Subscription:SetLayers (tokens)
-	local layers, unknown = ParseLayers (self.layers, tokens)
+	local layers, unknown, help = ParseLayers (self.layers, tokens)
 	self.layers = layers
-	return unknown
+	return unknown, help
 end
 
 function Subscription:SetFilter (tokens)

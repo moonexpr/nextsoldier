@@ -59,7 +59,8 @@ Wetsands claims `GAME1` for the AI war's overlay.
 | `ALL_TOKEN` | A token meaning every layer |
 | `ALL_SHORTHAND` | `*`, the same |
 | `OFF_TOKEN` | A token meaning no layer |
-| `ParseLayers (current, tokens)` | The layers after an `nb2_debug` command: no token turns all off; a layer's name or any prefix of it toggles it. Returns the new set and the tokens that named no layer |
+| `HELP_TOKEN` | The token that asks `nb2_debug` for its help, the claimed slots and their labels among it |
+| `ParseLayers (current, tokens)` | The layers after an `nb2_debug` command: no token turns all off; `HELP`, the whole word, toggles nothing; a layer's name or any prefix of it toggles it. Returns the new set, the tokens that named no layer, and whether `HELP` was among them |
 | `LayerNames (layers)` | The layers that are on, in `LAYERS`' order |
 | `DescribeLayers (layers)` | The layers that are on, as text (read from its name) |
 | `NewFilter ()` | Makes an empty filter |
@@ -84,12 +85,13 @@ Wetsands claims `GAME1` for the AI war's overlay.
 | `Slots` | The class of a set of custom slots and their claims |
 | `NewSlots ()` | Makes a set of custom slots, every one vacant |
 | `Shared` | The layer's own set of slots, which the libraries above it claim from. A live reload of the file keeps it, so every claim on it stays |
-| `Claim (slot, holder, label, draw)` | Claims one of the layer's slots for a holder, its label shown in the command's help and its drawer called from then on. A slot held by another holder, or an unknown slot, is refused |
+| `Claim (slot, holder, label, draw)` | Claims one of the layer's slots for a holder, its label shown by `nb2_debug HELP` and its drawer called from then on. A slot held by another holder, or an unknown slot, is refused |
 | `IsVacant (slot)` | Whether one of the layer's slots is free, and its holder when it is not |
 | `FirstVacant (kind, holder)` | The layer's first free slot of a kind (`"game"` or `"addon"`), or the one the holder already holds of it; `nil` when none is left |
 | `Release (slot, holder)` | Frees one of the layer's slots; another holder's release is refused, naming the holder |
 | `Claims ()` | The layer's claims in `SLOTS`' order, each `{ slot, holder, label, draw }` |
-| `Help ()` | The `nb2_debug` command's help: every layer, then each claimed slot with its label |
+| `Help ()` | What `nb2_debug HELP` prints: every layer, then each claimed slot with its label |
+| `CommandHelp ()` | The help the engine shows for `nb2_debug`. The engine keeps a command's help from its first registration, so this one names no claim and points to `nb2_debug HELP` for them |
 
 ### Marks
 

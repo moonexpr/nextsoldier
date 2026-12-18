@@ -9,8 +9,9 @@
 -- context menu (C, right-click a bot) is cl_menu.lua.
 --
 --   nb2_debug_select [index]          the bot named, else under the crosshair
---   nb2_debug [LAYER...|ALL|OFF] PATH COST BEHAVIOR LOOK_AT VISION NAV NOTES GAME1 ADDON1..3 MARKS
---                                (the custom slots draw what the library that claimed each draws)
+--   nb2_debug [LAYER...|ALL|OFF|HELP] PATH COST BEHAVIOR LOOK_AT VISION NAV NOTES GAME1 ADDON1..3 MARKS
+--                                (the custom slots draw what the library that claimed each draws;
+--                                HELP lists each claimed slot with its label)
 --   nb2_debug_filter [token...]  by class or index
 --   nb2_behavior_print [index]   its action stack to your console
 --   nb2_dump                     the selected bot's last search, as JSON
@@ -32,9 +33,6 @@ local COST_AREAS = 300
 
 -- The bodies near a bot its VISION shows, at most.
 local MAX_SIGHTINGS = 24
-
--- The commands' registration, below: again whenever a claim changes nb2_debug's help.
-local RegisterCommands
 
 local Clock = {}
 function Clock:Now() return CurTime() end
@@ -355,7 +353,6 @@ end
 function Controller:Tick(now)
 	if now < self.nextTick then return end
 	self.nextTick = now + TICK_INTERVAL
-	RegisterCommands()
 	self:DrawSlots(now)
 	local subs = self:Subscriptions()
 	local anyActive = false
@@ -474,9 +471,11 @@ COMMANDS.nb2_debug_select = function(self, ply, sub, args)
 end
 
 COMMANDS.nb2_debug = function(self, ply, sub, args)
-	for _, token in ipairs(sub:SetLayers(args)) do
+	local unknown, help = sub:SetLayers(args)
+	for _, token in ipairs(unknown) do
 		Tell(ply, string.format("nb2_debug: invalid layer '%s' (%s)", token, Debug.Help()))
 	end
+	if help then Tell(ply, "nb2_debug: " .. Debug.Help()) end
 	Tell(ply, "nb2_debug: " .. Debug.DescribeLayers(sub.layers))
 	if (sub:Shows(Debug.COST) or sub:Shows(Debug.NAV) or sub:Shows(Debug.NOTES)) and sub.selected == nil then
 		Tell(ply, "nb2_debug: COST, NAV and NOTES draw the selected bot only; aim at one and run nb2_debug_select")
@@ -529,18 +528,11 @@ COMMANDS.nb2_behavior_print = function(self, ply, sub, args)
 	Tell(ply, "nb2_behavior_print: printed #" .. bot.index .. "'s behavior to your console")
 end
 
--- The commands, nb2_debug's help listing each claimed slot with its label: registered again
--- each tick the claims have changed (a library claims its slot as it loads, after this file).
-local registeredHelp
-RegisterCommands = function()
-	local help = Debug.Help()
-	if help == registeredHelp then return end
-	registeredHelp = help
-	for name, run in pairs(COMMANDS) do
-		concommand.Add(name, function(ply, _, args)
-			if not Wire.Allowed(ply) then return end
-			run(Controller, ply, Controller:SubscriptionOf(ply), args)
-		end, nil, name == "nb2_debug" and help or nil)
-	end
+-- The commands, registered once: the engine keeps a command's help from its first registration,
+-- so nb2_debug's names no claim and points to nb2_debug HELP, which prints them as they are now.
+for name, run in pairs(COMMANDS) do
+	concommand.Add(name, function(ply, _, args)
+		if not Wire.Allowed(ply) then return end
+		run(Controller, ply, Controller:SubscriptionOf(ply), args)
+	end, nil, name == "nb2_debug" and Debug.CommandHelp() or nil)
 end
-RegisterCommands()

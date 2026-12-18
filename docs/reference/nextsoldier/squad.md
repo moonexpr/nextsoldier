@@ -226,5 +226,5 @@ is drawn; both realms load it, and only the server calls `Squads`.
 | Name | What |
 |---|---|
 | `HOLDER` | The holder NextSoldier claims its slot as |
-| `LABEL` | What the `nb2_debug` command's help shows for NextSoldier's slot |
+| `LABEL` | What `nb2_debug HELP` shows for NextSoldier's slot |
 | `Squads (soldiers)` | Each squad the soldiers (`{ me, at, index }`s) make up by the order their legs share, in the order its first member comes: `{ kind, mode, point, leader, leaderAt, members, lines }`. A soldier with no order is in none; a leader not among the soldiers given is not drawn |

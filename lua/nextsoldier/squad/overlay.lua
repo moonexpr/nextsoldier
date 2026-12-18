@@ -13,7 +13,7 @@ module ("nextsoldier.squad.overlay")
 --- The holder NextSoldier claims its slot as.
 HOLDER = "nextsoldier"
 
---- What the `nb2_debug` command's help shows for NextSoldier's slot.
+--- What `nb2_debug HELP` shows for NextSoldier's slot.
 LABEL = "NextSoldier's squads: each leader, its order and its legs' mode"
 
 --- Each squad the soldiers make up, in the order its first member comes. A soldier with no
