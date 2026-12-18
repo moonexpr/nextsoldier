@@ -99,8 +99,8 @@ them with these pages:
 
 It also holds every listing a guide quotes to the example file it is quoted from.
 
-On a contracted page (so far `nextbot2.world`, `nextbot2.behavior`, `nextbot2.host`,
-`nextbot2.engine` and `nextsoldier.engine`), the source owns each export's contract: its description, parameters and
+On a contracted page (so far every NextBot2 and NextSoldier page but `base_nextbot2` and
+`nextbot2.contract`), the source owns each export's contract: its description, parameters and
 returns are annotations beside its code, the check fails where one lacks any of them, and the
 site fills them into the page as it is built. The methods of the objects and ports those pages name are held the same way.
 
