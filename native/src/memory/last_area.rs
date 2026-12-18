@@ -33,7 +33,7 @@ const GETTER_BYTES: usize = 0x20;
 fn first_call_through_rdx(code: &[u8]) -> Option<usize> {
     code.windows(6).find_map(|w| {
         let displacement = u32::from_le_bytes([w[2], w[3], w[4], w[5]]) as usize;
-        (w[0] == 0xFF && w[1] == 0x92 && displacement.is_multiple_of(8)).then_some(displacement / 8)
+        (w[0] == 0xFF && w[1] == 0x92 && displacement % 8 == 0).then_some(displacement / 8)
     })
 }
 

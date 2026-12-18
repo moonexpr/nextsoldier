@@ -411,7 +411,7 @@ impl MeshLayout {
             ("centre", area.center, 12),
             ("attributes", area.attributes, 4),
         ];
-        if self.nw < 8 || !self.nw.is_multiple_of(4) || !self.connections.is_multiple_of(8) {
+        if self.nw < 8 || self.nw % 4 != 0 || self.connections % 8 != 0 {
             return Err("the area's corners or connections are no fields".into());
         }
         for (i, (a, at_a, len_a)) in fields.iter().enumerate() {
