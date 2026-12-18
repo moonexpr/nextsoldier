@@ -15,6 +15,7 @@ theme:
   name: material
   features:
     - navigation.sections
+    - navigation.indexes
     - navigation.path
     - navigation.top
     - toc.integrate
@@ -55,15 +56,26 @@ markdown_extensions:
   - pymdownx.highlight
   - pymdownx.superfences
   - pymdownx.inlinehilite
+  - pymdownx.emoji:
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
 
 nav:
   - Home: index.md
-  - Guides:
+  - Getting Started:
+      - getting-started/index.md
       - What NextBot2 and NextSoldier are: getting-started/overview.md
       - How they load: getting-started/loading.md
       - The host a gamemode installs: getting-started/host.md
       - A first bot on base_nextbot2: getting-started/first-nextbot.md
       - A first bot player: getting-started/first-bot-player.md
+      - Developer tools: getting-started/developer-tools.md
+  - Theory & Architecture:
+      - architecture/index.md
+      - The input controller: architecture/input-controller.md
+      - Spatial operations on the nav mesh: architecture/spatial-mesh-operations.md
+  - Complete Examples:
+      - guides/index.md
       - "Creating a player bot: a simple TTT bot": guides/ttt-bot.md
       - "Creating an NPC: a haunted doll": guides/haunted-doll.md
       - "Shaping routes: the cost calculator and nav annotations": guides/route-costs.md
