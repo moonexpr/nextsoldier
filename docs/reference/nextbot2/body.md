@@ -196,7 +196,7 @@ vision to look somewhere and yields how many seconds until it wants to again.
 <!-- reference: module nextbot2.body.watching lua/nextbot2/body/watching.lua -->
 
 A run that follows someone for three seconds costs one resume a look round, and its class asks
-nothing again. A run's error is ours, so it comes out of `Start` or `Resume` rather than leave
+nothing again. A run's error is ours, so it comes out of `Start` or `Resume` rather than leaving
 a head that never looks again.
 
 ```lua

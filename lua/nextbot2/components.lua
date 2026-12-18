@@ -84,7 +84,8 @@ end
 ---@param name string The component, one of `LOCOMOTION`, `BODY` and `VISION`.
 ---@param object any The object.
 ---@return boolean? conforms True where it answers every method, else nil.
----@return string? why Where it does not, the first method it lacks.
+---@return string? why Where it does not, the first method it lacks, or that the object is nothing
+--- where it is nil.
 function Conforms(name, object)
 	if object == nil then return nil, name .. " is nothing" end
 	for _, method in ipairs(INTERFACES[name]) do

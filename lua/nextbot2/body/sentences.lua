@@ -1,10 +1,11 @@
 -- The game's sentences (scripts/sentences.txt), in groups: a sentence is a
 -- line "NAME words...", and its group is its name without the trailing
 -- number (COMBINE_PAIN0, COMBINE_PAIN1 are COMBINE_PAIN), as Source's
--- SENTENCEG_Init forms them; a name with no number is a group of one. What
--- the response rules' sentence line names (responserules' KINDS) is a
--- group, one of whose sentences is said at random, as SENTENCEG_PlayRndSz
--- says one; GMod's EmitSentence plays it.
+-- SENTENCEG_Init forms them; a name with no trailing number is its own
+-- group's name (HG_ALERT goes with HG_ALERT1). What the response rules'
+-- sentence line names (responserules' KINDS) is a group, one of whose
+-- sentences is said at random, as SENTENCEG_PlayRndSz says one; GMod's
+-- EmitSentence plays it.
 --
 -- Pure: base_nextbot2 reads the file and plays what it draws (sv_speech).
 local error, tostring = error, tostring
@@ -15,10 +16,10 @@ module ("nextbot2.body.sentences")
 UNKNOWN_GROUP = "UnknownSentenceGroup"
 
 --- Reads the sentences file's text into groups. A sentence's group is its name without its trailing
---- number, and a name with no number is a group of one.
+--- number, and a name with no trailing number is its own group's name, so `HG_ALERT` and `HG_ALERT1`
+--- are both in the group `HG_ALERT`. A name made only of digits is a group by its whole name.
 ---@param text string The text of `scripts/sentences.txt`.
----@return table<string, string[]> groups Each group's name, upper case, to its sentences' names in file
---- order.
+---@return table groups Each group's name, upper case, to the list of its sentences' names in file order.
 function Parse (text)
 	local groups = {}
 	for line in text:gmatch ("[^\r\n]+") do
@@ -36,7 +37,7 @@ end
 
 --- Picks one sentence of a group at random. A group that does not exist is refused with
 --- `UNKNOWN_GROUP`, blamed on the caller.
----@param groups table<string, string[]> The groups, as `Parse` reads them.
+---@param groups table The groups, as `Parse` reads them.
 ---@param name string The group's name, in any case, as Source looks groups up.
 ---@param random fun(n: number): number A draw from 1 to n, as `math.random` makes one.
 ---@return string sentence The sentence's name.
