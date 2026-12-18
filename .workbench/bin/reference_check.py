@@ -67,8 +67,6 @@
 #   reference_check.py                         check, list every problem, exit 1 on any
 #   reference_check.py --examples              the same, and D3 over every `lua` block, with its counts
 #   reference_check.py --report                each page and section, and the counts of plan section 2.4
-#   reference_check.py --skeleton FILE         print a module section to start a page from
-#   reference_check.py --skeleton-methods PREFIX PATH   the same for an entity or class
 # The source is read by reference_source.py alone: its readers and the names they give are handed on
 # here, so what stood on this module's own readers still finds them.
 import argparse
@@ -92,7 +90,7 @@ __all__ = [
     "Quote", "ReferenceFault", "Section", "SectionSource", "check_examples", "check_reference", "judge_contract",
     "measure_pages", "measure_reference", "parse_entry_name", "read_console_exports", "read_example_index", "read_method_exports",
     "read_module_exports", "read_page_blocks", "read_page_quotes", "read_page_sections", "read_rust_exports",
-    "read_vocabulary", "render_examples", "render_method_skeleton", "render_module_skeleton", "render_report",
+    "read_vocabulary", "render_examples", "render_report",
 ]
 
 KINDS = {"module": 2, "methods": 2, "rust": 3, "rust-fn": 2, "handle": 2, "port": 2, "class": 2, "console": 1, "none": 0}
@@ -104,7 +102,6 @@ STANDALONE = (QUOTE,) + LISTS  # markers that open and close no section
 FENCE = re.compile(r"^(\s*)```")
 LUA_FENCE = re.compile(r"^\s*```\s*lua(\s|$)", re.IGNORECASE)  # its first word is lua; attributes may follow
 
-COMMENT_LINE = re.compile(r"^\s*--\s?(.*)$")
 MARKER = re.compile(r"^<!--\s*reference:\s*(.*?)\s*-->\s*$")
 HEADING_ENTRY = re.compile(r"^#{1,6}\s+`([^`]+)`")
 ROW_ENTRY = re.compile(r"^\|\s*`([^`]+)`")
@@ -207,24 +204,6 @@ class Problem:
 
     def render(self):
         return "%s: %s" % (self.where, self.what)
-
-
-def _read_comment_above(lines, index):
-    """The comment block above a line: directly above it, else the nearest one above within its
-    paragraph (definitions written as a run share the comment that opens the run)."""
-    index -= 1
-    while index >= 0 and lines[index].strip() and not COMMENT_LINE.match(lines[index]):
-        if lines[index][0].isspace():
-            return ""
-        index -= 1
-    found = []
-    while index >= 0:
-        match = COMMENT_LINE.match(lines[index])
-        if not match:
-            break
-        found.append(match.group(1).strip())
-        index -= 1
-    return " ".join(reversed(found)).strip()
 
 
 def parse_entry_name(code, prefix):
@@ -1196,53 +1175,15 @@ def render_report(measures):
     return "\n".join(lines) + "\n"
 
 
-def _render_rows(texts, definitions):
-    rows = ["| Name | What |", "|---|---|"]
-    for text, definition in zip(texts, definitions):
-        if definition.required:
-            comment = _read_comment_above(text.splitlines(), definition.line - 1)
-            rows.append("| `%s` | %s |" % (definition.signature, comment.replace("|", "\\|")))
-    return rows
-
-
-def render_module_skeleton(text, path):
-    """A module's section to start a page from: each export with the comment above it."""
-    exports = read_module_exports(path, text)
-    if exports is None:
-        raise ReferenceFault("%s declares no module" % path)
-    marker = "<!-- reference: module %s %s -->" % (exports.module, path)
-    return "\n".join([marker, ""] + _render_rows([text] * len(exports.definitions), exports.definitions)) + "\n"
-
-
-def render_method_skeleton(sources, prefix, path):
-    """The same for the members of a prefix across a file or folder, its sources each (file, text)."""
-    rows = []
-    for file, text in sources:
-        definitions = read_method_exports([(file, text)], prefix).definitions
-        rows.extend(_render_rows([text] * len(definitions), definitions)[2 if rows else 0:])
-    marker = "<!-- reference: methods %s %s -->" % (prefix, path)
-    return "\n".join([marker, ""] + (rows or _render_rows([], []))) + "\n"
-
-
 def main(argv):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[2])
-    parser.add_argument("--skeleton", metavar="FILE")
-    parser.add_argument("--skeleton-methods", nargs=2, metavar=("PREFIX", "PATH"))
     parser.add_argument("--report", action="store_true", help="each section's state, and the counts")
     parser.add_argument("--examples", action="store_true",
                         help="also D3: every `lua` block compiles, and the names it uses are exports of their arity")
     options = parser.parse_args(argv)
     layout = Layout.for_repository(options.root)
     try:
-        if options.skeleton:
-            text = (layout.root / options.skeleton).read_text(encoding="utf-8")
-            sys.stdout.write(render_module_skeleton(text, options.skeleton))
-            return 0
-        if options.skeleton_methods:
-            prefix, path = options.skeleton_methods
-            sys.stdout.write(render_method_skeleton(_read_sources(layout, path), prefix, path))
-            return 0
         if options.report:
             sys.stdout.write(render_report(measure_reference(layout)))
             return 0

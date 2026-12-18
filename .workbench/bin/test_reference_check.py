@@ -271,18 +271,6 @@ class CheckTest(unittest.TestCase):
             rc.check_reference(layout)
         self.assertTrue(str(caught.exception).startswith("lua/fixture/entity/shared.lua:3: "), str(caught.exception))
 
-    def test_a_skeleton_lists_each_export_with_its_comment(self):
-        skeleton = rc.render_module_skeleton(LUA_MODULE, "lua/fixture/host.lua")
-        self.assertIn("<!-- reference: module fixture.host lua/fixture/host.lua -->", skeleton)
-        self.assertIn("| `Install (host)` | Installs it. |", skeleton)
-        self.assertIn("| `NEXTBOT` |", skeleton)
-
-    def test_a_skeleton_shares_a_comment_within_a_paragraph_only(self):
-        skeleton = rc.render_module_skeleton(LUA_MODULE, "lua/fixture/host.lua")
-        self.assertIn("| `IsFresh ()` | Whether it is spent, and whether it is not. |", skeleton)
-        self.assertIn("| `Alone ()` |  |", skeleton)
-        self.assertIn("| `After ()` |  |", skeleton)
-
 
 LUA_ANNOTATED = """\
 module ("fixture.doors")

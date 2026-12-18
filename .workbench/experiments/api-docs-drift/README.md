@@ -28,7 +28,8 @@ All three read the repository they are in (`--root` for another) and write nothi
 ## What each measures, and its limits
 
 - `drift.py` reuses `reference_check.py`'s own section reader and comment reader
-  (`_read_comment_above`), so "the source comment" is exactly what `--skeleton` would print.
+  (`_read_comment_above`), so "the source comment" was exactly what `--skeleton` printed. Both
+  have since left `reference_check.py`.
   Description against comment is a word measure, not a reading: `copy` is a difflib ratio of
   0.85 or more over the content words, `near-copy` 0.6 of the description's words found in the
   comment (or ratio 0.6), `reworded` 0.3, `unrelated` below. Comment form: `above` (a `--` line
