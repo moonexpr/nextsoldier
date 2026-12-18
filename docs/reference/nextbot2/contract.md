@@ -15,12 +15,17 @@ A test in jaycemod (`tests/nextbot2_body_contract_test.lua`) holds both bodies t
 every name, a bot player's method takes the entity's parameters with `me` first, and both answer
 alike in the cases it sets up.
 
+The contract of each export (its description, parameters and returns) is written in the source
+beside the code, and the site fills it in under each section. On GitHub, where nothing is
+filled in, the page shows only the overview and the examples.
+
 <!-- reference: module nextbot2.contract lua/nextbot2/contract.lua -->
 
 ## `nextbot2.contract.CORE`
 
-The methods both bodies answer, as a `core.port` (foundation's interface type) named
-`"NextBot2 body"`. `CORE:Check (value)` refuses a value lacking one, naming each it lacks.
+<!-- reference: entry nextbot2.contract.CORE -->
+
+The same methods by group:
 
 | Group | Methods |
 |---|---|
@@ -36,5 +41,4 @@ for _, name in ipairs (nextbot2.contract.CORE:Methods ()) do print (name) end
 
 ## `nextbot2.contract.FIELDS`
 
-The class fields both bodies read, each `nil` until a class sets it: `{ "Vision" }`, the class's
-own vision, the keys its vision is made with (`ENT.Vision`, `BOT.Vision`).
+<!-- reference: entry nextbot2.contract.FIELDS -->
