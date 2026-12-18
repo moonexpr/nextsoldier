@@ -66,7 +66,9 @@ function Locomotion:IsRunning (ply) return self.inputController.state.loco.runni
 ---@param speed number The speed, in units a second.
 ---@return boolean done Always true, which tells the engine the call is answered.
 function Locomotion:SetDesiredSpeed (ply, speed) self.inputController.state.loco.speed = speed return true end
---- The speed the bot moves at: the one it was set, else its input controller's `GetDesiredSpeed`.
+--- The speed the bot wants to move at: the one it was set, else its input controller's
+--- `GetDesiredSpeed`. With none set, it moves at its pace, which its root holds to its walk while its
+--- battery is exhausted, so an exhausted bot may move slower than this answers.
 ---@param ply Player The bot.
 ---@return number speed The speed, in units a second.
 function Locomotion:GetDesiredSpeed (ply)
