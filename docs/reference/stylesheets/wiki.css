@@ -139,3 +139,12 @@ body { background-color: var(--wiki-ground); }
 .md-typeset table.methods td + td { color: var(--wiki-muted); padding: .15rem 0 0 1.05rem; }
 .md-typeset table.methods code.sig { scroll-margin-top: 3.6rem; }
 .md-typeset table.methods code.sig:target { background-color: rgb(55 132 248 / 18%); }
+
+/* ==A reminder== is a highlight; the theme's own mark is too faint on the dark scheme. Faculty Glyphic has a
+   regular weight and no italic, so the browser draws the bold and italic. */
+.md-typeset mark {
+	background-color: rgb(255 213 0 / .35);
+	color: inherit;
+	padding: 0 .2em;
+	border-radius: .15em;
+}

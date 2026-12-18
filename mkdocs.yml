@@ -13,6 +13,9 @@ use_directory_urls: true
 
 theme:
   name: material
+  font:
+    text: Faculty Glyphic
+    code: PT Mono
   features:
     - navigation.sections
     - navigation.indexes
@@ -56,6 +59,7 @@ markdown_extensions:
   - pymdownx.highlight
   - pymdownx.superfences
   - pymdownx.inlinehilite
+  - pymdownx.mark
   - pymdownx.emoji:
       emoji_index: !!python/name:material.extensions.emoji.twemoji
       emoji_generator: !!python/name:material.extensions.emoji.to_svg
