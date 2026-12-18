@@ -37,20 +37,22 @@ ENT.IsNextSoldier = true
 --- anyone by default. `Factions` lists the factions it joins as it is made, and it hates each one's
 --- enemy, as the host names it.
 ---@type table
-ENT.NextBotDefaults = {
+ENT.NextBotDefaults =
+{
 	SpawnHealth = 100,
 	RagdollOnDeath = true,
 	Factions = {},
-	DefaultRelationship = D_NU,
+	DefaultRelationship = D_NU
 }
 --- Its profile's locomotion: a walk of 90 units a second, a run of 220, and a death drop of 200 units.
 --- `GetDesiredSpeed` chooses between the walk and the run.
 ---@type table
-ENT.LocomotionDefaults = {
+ENT.LocomotionDefaults =
+{
 	-- its paces: GetDesiredSpeed chooses between them
 	WalkSpeed = 90,
 	RunSpeed = 220,
-	DeathDropHeight = 200,
+	DeathDropHeight = 200
 }
 -- None by default: BloodColor, CollisionBounds (its half width and height,
 -- else a player's hull: _Hull), IdleAnimation, WalkAnimation, RunAnimation
@@ -59,39 +61,42 @@ ENT.LocomotionDefaults = {
 --- as it spawns, none by default. `BloodColor`, `CollisionBounds`, `IdleAnimation`, `WalkAnimation`,
 --- `RunAnimation`, `OnDamageSounds` and `OnDeathSounds` are unset, and a class may set them.
 ---@type table
-ENT.BodyDefaults = {
+ENT.BodyDefaults =
+{
 	Model = "models/player/kleiner.mdl",
-	Weapons = {},
+	Weapons = {}
 }
 --- Its profile's ranges, in units: beyond `ReachEnemyRange`, 600, it chases its enemy; nearer than
 --- `AvoidEnemyRange`, 0, it backs away; it fires within `RangeAttackRange`, 1500, and strikes within
 --- `MeleeAttackRange`, 60.
 ---@type table
-ENT.IntentionDefaults = {
+ENT.IntentionDefaults =
+{
 	ReachEnemyRange = 600,
 	AvoidEnemyRange = 0,
 	RangeAttackRange = 1500,
-	MeleeAttackRange = 60,
+	MeleeAttackRange = 60
 }
 
 --- The profile's tables, `base_nextbot2`'s four and the soldier's `IntentionDefaults`.
 ---@type table
 ENT.ProfileTables = { "NextBotDefaults", "LocomotionDefaults", "BodyDefaults", "BatteryDefaults", "IntentionDefaults" }
 
-local BaseClass = baseclass.Get("base_nextbot2")
+local BaseClass = baseclass.Get ("base_nextbot2")
 
 local NETWORKED
 
 --- What the server tells the clients, each an NW2 variable: `base_nextbot2`'s fields, its attention's
 --- focus, with `fighting`, whether it fights, and `enemy`, the enemy it fights, which its aim sets.
 ---@return table fields Each field by name, the same table at every call.
-function ENT:NetworkedFields()
+function ENT:NetworkedFields ()
 	if not NETWORKED then
-		NETWORKED = {
-			fighting = self.NetworkedField("Bool", "Fighting", false),
-			enemy = self.NetworkedField("Entity", "Enemy", NULL),
+		NETWORKED =
+		{
+			fighting = self.NetworkedField ("Bool", "Fighting", false),
+			enemy = self.NetworkedField ("Entity", "Enemy", NULL)
 		}
-		for name, field in pairs(BaseClass.NetworkedFields(self)) do NETWORKED[name] = field end
+		for name, field in pairs (BaseClass.NetworkedFields (self)) do NETWORKED [name] = field end
 	end
 	return NETWORKED
 end
@@ -99,20 +104,19 @@ end
 --- Reads what it needs of its model, as `base_nextbot2` does, and of its guns' models: each gun's
 --- muzzle attachment, found once and built again with the rest.
 ---@return nil
-function ENT:SetupCache()
-	BaseClass.SetupCache(self)
-	self.state.cache.muzzles = setmetatable({}, { __mode = "k" })
+function ENT:SetupCache ()
+	BaseClass.SetupCache (self)
+	self.state.cache.muzzles = setmetatable ({}, { __mode = "k" })
 	local body = self.state.body
 	if body and body.weapons then
-		for _, weapon in pairs(body.weapons) do
-			if IsValid(weapon) then self:_CacheMuzzle(weapon) end
+		for _, weapon in pairs (body.weapons) do
+			if IsValid (weapon) then self:_CacheMuzzle (weapon) end
 		end
 	end
 end
 
 -- A gun's muzzle attachment, kept in its cache when the gun has one.
-function ENT:_CacheMuzzle(weapon)
-	local muzzle = weapon:LookupAttachment("muzzle")
-	self.state.cache.muzzles[weapon] = muzzle and muzzle > 0 and muzzle or nil
+function ENT:_CacheMuzzle (weapon)
+	local muzzle = weapon:LookupAttachment ("muzzle")
+	self.state.cache.muzzles [weapon] = muzzle and muzzle > 0 and muzzle or nil
 end
-

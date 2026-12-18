@@ -44,14 +44,15 @@ function New (spec)
 	if type (spec.windup) ~= "number" or spec.windup < 0 or spec.windup > spec.interval then
 		Refuse ("windup", "must be from 0 to its interval", spec.windup)
 	end
-	return setmetatable ({
-		range = spec.range,
-		windup = spec.windup,
-		interval = spec.interval,
-		-- when its blow comes (nil: none coming), and when the next swing may start
-		impactAt = nil,
-		readyAt = nil,
-	}, Interval)
+	return setmetatable (
+		{
+			range = spec.range,
+			windup = spec.windup,
+			interval = spec.interval,
+			-- when its blow comes (nil: none coming), and when the next swing may start
+			impactAt = nil,
+			readyAt = nil
+		}, Interval)
 end
 
 --- Whether a swing may start: its interval has passed since the last one started.

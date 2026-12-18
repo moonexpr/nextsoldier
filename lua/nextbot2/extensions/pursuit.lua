@@ -11,7 +11,7 @@
 --            moves at all
 -- Points are tables of x, y, z; distances in units, times in seconds.
 local error, huge, max, min, pairs, setmetatable, tostring = error, math.huge, math.max, math.min, pairs, setmetatable,
-	tostring
+tostring
 module ("nextbot2.extensions.pursuit")
 
 --- The most a chased target is led by, in seconds: it is chased where it will be this far ahead.
