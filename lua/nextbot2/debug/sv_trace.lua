@@ -223,8 +223,8 @@ end
 local TRACK_USAGE = "nb2_track start [" .. table.concat (Trace.COMPONENTS, " ") .. "] | stop | clear"
 
 --- Starts recording the selected bots' steps, of every component or of those named (`behavior`,
---- `vision`, `locomotion`, `body`, or a prefix of one); stops recording, keeping what was recorded;
---- or forgets it.
+--- `vision`, `locomotion`, `body`, or the start of a name in lower case, which names the first of
+--- them in that order to begin with it); stops recording, keeping what was recorded; or forgets it.
 function COMMANDS.nb2_track (key, args)
 	local session, verb = SessionOf (key), args [1]
 	if verb == "start" then

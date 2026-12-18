@@ -102,8 +102,9 @@ local function ComponentOf (token)
 	return nil
 end
 
---- A set of components read from `nb2_track start`'s arguments: every one where none is named, and
---- a prefix of a component's name names it.
+--- A set of components read from `nb2_track start`'s arguments: every one where none is named. A
+--- token names the first component in `COMPONENTS`' order whose name begins with it, in lower case,
+--- so `b` names `behavior` and never `body`.
 ---@param tokens table The components named, a list of strings.
 ---@return table? components component -> true; nil where a token names none.
 ---@return string? token The token that names no component.
@@ -133,9 +134,9 @@ local function WatchText (watch)
 	return text
 end
 
---- A watch read from `nb2_watch add`'s arguments: a component (a prefix of its name), a kind of step
---- or `*`, and a pattern found within a step's detail, `*` matching any run of characters. With no
---- pattern it matches any detail.
+--- A watch read from `nb2_watch add`'s arguments: a component, named as `ParseComponents` names
+--- one, a kind of step or `*`, and a pattern found within a step's detail, `*` matching any run of
+--- characters. With no pattern it matches any detail.
 ---@param tokens table The arguments after `add`, a list of strings.
 ---@return table? watch `{ component, kind, pattern, glob, text }`; nil where refused.
 ---@return string? why Why it was refused.

@@ -465,8 +465,8 @@ COMMANDS.nb2_debug_select = function(self, ply, sub, args)
 	self:Changed(ply, sub)
 end
 
---- Toggles the caller's overlay layers, each named by its name or a prefix of it; no argument turns
---- all off. `HELP` lists each claimed custom slot with its label and toggles nothing.
+--- Toggles the caller's overlay layers, each named by the start of its name in any case, which
+--- names the first layer in order to begin with it; no argument turns all off. `HELP` lists each claimed custom slot with its label and toggles nothing.
 COMMANDS.nb2_debug = function(self, ply, sub, args)
 	local unknown, help = sub:SetLayers(args)
 	for _, token in ipairs(unknown) do
