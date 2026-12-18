@@ -1167,7 +1167,8 @@ pub(crate) unsafe fn attach(l: L, index: c_int, sees: bool) {
 /// itself.
 ///
 /// @param bot Entity A NextBot or a bot player made by `player.CreateNextBot2`.
-/// @param sees boolean False to leave its vision unmade (`base_nextbot2`'s `ENT.Cut.vision`); where none is given, or nil, it is made.
+/// @param sees boolean False to leave its vision unmade, as `base_nextbot2` passes it: its own vision
+/// (CLuaNextBotVision) takes the place of the engine's IVision. Where none is given, or nil, it is made.
 /// @return Entity bot The bot.
 unsafe extern "C-unwind" fn components(l: L) -> c_int {
     let given = l.gettop() >= 2;

@@ -132,7 +132,7 @@ LoadClient ("nextbot2/debug/cl.lua")
 LoadClient ("nextbot2/debug/cl_menu.lua")
 
 -- A base_nextbot2 bot's components: their interfaces, which implementation of each a class
--- builds (ENT.Cut, ENT.NextBotOverrideComponents), and the stand-ins for those cut; on the server alone: no
+-- builds (ENT.NextBotFeatures, ENT.NextBotOverrideComponents), and the stand-ins for those cut; on the server alone: no
 -- client builds a bot
 LoadServer ("nextbot2/components.lua")
 LoadServer ("nextbot2/components/standins.lua")
