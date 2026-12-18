@@ -158,8 +158,13 @@ if SERVER then
 		}
 	)
 
-	-- A bot player called botName of the class named, nextbot_walker where none is: as
-	-- player.CreateNextBot makes GMod's own. nextbot2.player.Create's answers: the player, or nil and why
+	--- Makes a bot player, as GMod's own `player.CreateNextBot` makes one of GMod's: the short way to
+	--- call `nextbot2.player.Create`, the bot's name first and its class optional. It answers as
+	--- `Create` does, and is refused with an error where `Create` is.
+	---@param botName string The player's name in the game.
+	---@param class? string A registered class, `"nextbot_walker"` where none is given.
+	---@return Player|nil bot The player, or nil where none was made.
+	---@return string|nil why Why none was made, as `nextbot2.player.Create` gives it.
 	function player.CreateNextBot2 (botName, class)
 		return nextbot2.player.Create (class or "nextbot_walker", botName)
 	end
@@ -169,7 +174,7 @@ if SERVER then
 	--- `player.CreateNextBot` made, which NextBot2 does not drive, as the binary's
 	--- `nextbot2.engine.IsNextBotPlayer` tells them (`nextbot2.player.NextBots`); `true` is refused,
 	--- naming why, where the binary is missing or unbound. The server's alone, as `nextbot2.player` is.
-	---@param bIncludeRegularNextBots boolean? Whether GMod's own NextBot players are listed too.
+	---@param bIncludeRegularNextBots? boolean Whether GMod's own NextBot players are listed too.
 	---@return table bots A new list of players.
 	function player.GetNextBots (bIncludeRegularNextBots)
 		return nextbot2.player.NextBots (player.GetBots (), bIncludeRegularNextBots)

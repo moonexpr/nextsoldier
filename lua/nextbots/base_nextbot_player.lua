@@ -69,7 +69,16 @@ local KINDS = { "locomotion", "body", "vision" }
 
 -- The profile's defaults, by component, a player's own: a class sets only the values it
 -- changes, in a table of the same name. Its health is not among them: the gamemode spawns it.
+
+--- The profile's values for the bot as a whole, empty for a player: its health is the gamemode's to
+--- set as it spawns. `DefaultRelationship`, where a class sets it, is how it regards a body it shares
+--- no faction with (`GetDisposition`).
+---@type table
 BOT.NextBotDefaults = {}
+--- The profile's values for its legs: its two paces, `WalkSpeed` 200 and `RunSpeed` 400 (between
+--- which `GetDesiredSpeed` chooses), and what a path is planned by, `StepHeight` 18, `MaxJumpHeight`
+--- 58 and `DeathDropHeight` 200.
+---@type table
 BOT.LocomotionDefaults =
 {
 	-- its paces: GetDesiredSpeed chooses between them
@@ -80,12 +89,18 @@ BOT.LocomotionDefaults =
 	MaxJumpHeight = 58,
 	DeathDropHeight = 200
 }
+--- The profile's values for its hull, standing and crouched: `HullWidth` 32, `HullHeight` 72 and
+--- `CrouchHullHeight` 36.
+---@type table
 BOT.BodyDefaults =
 {
 	HullWidth = 32,
 	HullHeight = 72,
 	CrouchHullHeight = 36
 }
+--- The profile's values its vision component answers the engine by: `FieldOfView` 90,
+--- `MaxVisionRange` 2000 and `MinRecognizeTime` 0.2.
+---@type table
 BOT.VisionDefaults =
 {
 	FieldOfView = 90,
@@ -93,9 +108,11 @@ BOT.VisionDefaults =
 	MinRecognizeTime = 0.2
 }
 
--- Its battery (nextbot2.behavior.battery), base_nextbot2's: its capacity, recharge a second,
--- the charge it is spent at and the one it recovers at; what its actions cost and what clever
--- play gives back.
+--- The profile's values for its battery (`nextbot2.behavior.battery`), as base_nextbot2's:
+--- `Capacity` 100, `Recharge` 8 a second, `Empty` 5 (the charge it is spent at) and `Recovered` 50
+--- (the one it recovers at); what a second of sprint costs, `SprintCost` 10; and what clever play
+--- gives back, `ManeuverReward` 12 and `AmbushReward` 25.
+---@type table
 BOT.BatteryDefaults =
 {
 	Capacity = 100,
@@ -107,11 +124,12 @@ BOT.BatteryDefaults =
 	AmbushReward = 25
 }
 
--- The profile's tables: a class with more lists them all.
+--- The names of the profile's tables, the five above. A class that adds a table lists all of them.
+---@type table
 BOT.ProfileTables = { "NextBotDefaults", "LocomotionDefaults", "BodyDefaults", "VisionDefaults", "BatteryDefaults" }
 
--- What it runs, by name in action_registry: its behaviour, the action at its Behavior's root
--- (NextBotPlayer, or a class's deriving from it).
+--- The name, in `action_registry`, of the action at the root of its behaviour: `"NextBotPlayer"`, or
+--- a class's own deriving from it.
 BOT.Behavior = "NextBotPlayer"
 
 -------------------------------------------------------------------------------
@@ -130,6 +148,8 @@ BOT.Behavior = "NextBotPlayer"
 
 local InputController = Player.InputController
 local Root = Registry.Register ("NextBotPlayer", {})
+--- The root action `"NextBotPlayer"` itself, for a class that calls its hooks through.
+---@type table
 BOT.ROOT = Root
 
 -- Alive, its pace: the class's, held to its walk while its battery is exhausted; faster than its
@@ -168,8 +188,10 @@ end
 -------------------------------------------------------------------------------
 -- The bot: setup, life
 
--- Gives the input controller its own copy of each profile table, under the same name, reading through to its
--- class's (each class's to its base's).
+--- Gives the input controller its own copy of each profile table, under the same name, reading
+--- through to its class's. `Initialize` calls it.
+---@param me Player The bot player.
+---@return nil
 function BOT:SetupProfile (me)
 	local class = Player.Get (self.ClassName)
 	for _, key in ipairs (self.ProfileTables) do
@@ -177,10 +199,14 @@ function BOT:SetupProfile (me)
 	end
 end
 
--- Its profile first, which the class has its say over (OnProfile); then its state, its components and
--- last its root in the engine's Behavior, which hands its actions the player. A class with more
--- calls this through, then builds its own. The engine is bound: no bot player is made where it is
--- not (nextbot2.player.Refused).
+--- Called once, by `nextbot2.player.Attach`. It sets up the profile (`SetupProfile`, `OnProfile`),
+--- makes `self.state`, begins a life (`Reset`), connects its components to the engine
+--- (`SetupComponents`), and puts its root action and the responder it equips, if any
+--- (`GetResponder`), in the engine's behaviour. A class with more to build calls this through
+--- first. The engine is always bound here, since no bot player is made where it is not
+--- (`nextbot2.player.Refused`), so a class need not check.
+---@param me Player The bot player.
+---@return nil
 function BOT:Initialize (me)
 	local engine = Player.current.Engine
 	self:SetupProfile (me)
@@ -195,10 +221,14 @@ function BOT:Initialize (me)
 	self.state.debug = Action.DebugNpc (me, engine.Stack, engine.GroupStack)
 end
 
--- Its components answer the engine from Lua, each the input controller's own table (its
--- inputController field, reading through to the class's: state.components.of[kind], GetComponent);
--- one the binary does not override is driven from Lua alone through it, and
--- state.components.refused[kind] says why.
+--- Gives the engine a table of its own for each kind of component, reading through to the class's
+--- (`ComponentClass`), its `inputController` field the input controller
+--- (`engine.OverrideComponent`). Where the binary cannot override a kind,
+--- `self.state.components.refused [kind]` says why, and the component is reached from Lua alone.
+--- `Initialize` calls it.
+---@param me Player The bot player.
+---@param engine table The binary's `nextbot2.engine`.
+---@return nil
 function BOT:SetupComponents (me, engine)
 	local components = self.state.components
 	local refused = engine.OverrideComponentRefused or {}
@@ -216,24 +246,39 @@ function BOT:SetupComponents (me, engine)
 	end
 end
 
--- The table its component of kind answers from (nil: the engine's own component): the base's.
+--- The table a class's component of a kind answers the engine from. The base's is
+--- `nextbot2.player.COMPONENTS [kind]`.
+---@param me Player The bot player.
+---@param kind string `"locomotion"`, `"body"` or `"vision"`.
+---@return table|nil class The table, or nil to leave the engine's own component.
 function BOT:ComponentClass (me, kind) return Player.COMPONENTS [kind] end
 
--- Its own component of kind, the input controller's (SetupComponents), bound or not; nil when its class has none.
+--- This bot's own component of a kind, a table reading through to its class's, whether the engine
+--- took it or not (`SetupComponents`).
+---@param me Player The bot player.
+---@param kind string `"locomotion"`, `"body"` or `"vision"`.
+---@return table|nil component Its component, or nil where its class has none.
 function BOT:GetComponent (me, kind) return self.state.components.of [kind] end
 
--- Its behaviour (BOT.Behavior), one per bot: a class whose root takes more than its name
--- returns its own, and one whose mode inserts each life's tree itself (engine.End, then
--- engine.Insert: the AI war's soldiers) returns none, so none is in the way.
+--- A new instance of its root action (`action_registry.New (self.Behavior)`), one per bot. A class
+--- whose root takes more than a name to make returns its own, and one whose mode inserts each
+--- life's tree itself (`engine.End`, then `engine.Insert`) returns none, so none is in the way.
+---@param me Player The bot player.
+---@return table|nil root The root action, or nil for none.
 function BOT:GetRootAction (me) return Registry.New (self.Behavior) end
 
--- The responder it equips, or none: an optional second tree beside its behaviour, which its
--- intention runs after it and tells the engine's events after it (legs, as L4D2's survivors
--- have). No bot has one by default; a class that wants one returns its first action (a
--- registered action's instance, or a native kind's root made by the binary that registered it).
+--- A hook: the responder the bot equips, the first action of an optional second tree that runs
+--- beside the main one, after it, each update, and hears the engine's events after it (legs, as
+--- Left 4 Dead 2's survivors have). `Initialize` gives it to the engine with `engine.InsertGroup`.
+--- None by default.
+---@param me Player The bot player.
+---@return table|nil responder A registered action's instance, or a native kind's root made by the
+--- binary that registered it; nil for none.
 function BOT:GetResponder (me) end
 
--- Its first behaviour, an engine action contained under its root; none by default.
+--- A hook: the first action the bot runs, contained under its root. None by default.
+---@param me Player The bot player.
+---@return table|nil action An action's instance, or nil for none.
 function BOT:GetInitialAction (me) end
 
 -- Its vision, for a class that declares its vision (BOT.Vision): made the first time through
@@ -259,8 +304,11 @@ local function Sees (self, me)
 	self.vision = vision
 end
 
--- Begins again (TF2's INextBot::Reset): a new life, what its components mean to do and its
--- input afresh, and its vision, where its class declares its sight.
+--- Begins a life again, as TF2's `INextBot::Reset` does: fresh `self.state.life`, `loco`, `body`,
+--- `vision` and `input`, its kept move let go, its vision made or reset where its class sets
+--- `BOT.Vision`, and a full battery made from `BatteryDefaults`. `Initialize` and `OnSpawn` call it.
+---@param me Player The bot player.
+---@return nil
 function BOT:Reset (me)
 	local state = self.state
 	state.life = { alive = true }
@@ -283,39 +331,69 @@ function BOT:Reset (me)
 	)
 end
 
--- Its battery, and whether it is spent and not yet recovered: then it walks and would rather
--- retreat (its root's ShouldRetreat).
+--- Its battery.
+---@param me Player The bot player.
+---@return nextbot2.behavior.battery.Battery battery Its battery, made anew each life.
 function BOT:GetBattery (me) return self.state.battery end
+--- Whether its battery is spent and not yet recovered. While it is, the root holds the bot to its
+--- walk and answers `ShouldRetreat` with yes.
+---@param me Player The bot player.
+---@return boolean exhausted True while its battery is spent.
 function BOT:IsExhausted (me) return self.state.battery:Exhausted (Player.current.Now ()) end
 
--- An action's cost drawn from its battery: a BatteryDefaults name (SprintCost) or an amount,
--- scaled; what it spent.
+--- Draws a cost from its battery.
+---@param me Player The bot player.
+---@param cost string|number A `BatteryDefaults` name, such as `"SprintCost"`, or an amount.
+---@param scale? number What the cost is multiplied by, 1 where none is given.
+---@return number spent What it spent.
 function BOT:SpendBattery (me, cost, scale)
 	local amount = type (cost) == "string" and self.BatteryDefaults [cost] or cost
 	return self.state.battery:Draw (Player.current.Now (), (amount or 0) * (scale or 1))
 end
 
--- Clever play rewarded: a BatteryDefaults name (ManeuverReward) or an amount.
+--- Gives charge back to its battery, for clever play.
+---@param me Player The bot player.
+---@param reward string|number A `BatteryDefaults` name, such as `"ManeuverReward"`, or an amount.
+---@return nil
 function BOT:RewardBattery (me, reward)
 	local amount = type (reward) == "string" and self.BatteryDefaults [reward] or reward
 	self.state.battery:Reward (Player.current.Now (), amount or 0)
 end
 
+--- Whether the player is alive.
+---@param me Player The bot player.
+---@return boolean alive `me:Alive ()`.
 function BOT:IsAlive (me) return me:Alive () end
+--- Whether the player is dead, the opposite of `IsAlive`.
+---@param me Player The bot player.
+---@return boolean dead True while it is not alive.
 function BOT:IsDead (me) return not self:IsAlive (me) end
+--- Whether it is down: never here. A class with a downed state answers it.
+---@param me Player The bot player.
+---@return boolean down False.
 function BOT:IsDown (me) return false end
 
--- A life begins (PlayerSpawn).
+--- A life begins, on GMod's `PlayerSpawn`. The base calls `Reset`, and a class calls it through.
+---@param me Player The bot player.
+---@return nil
 function BOT:OnSpawn (me) self:Reset (me) end
 
--- Hurt, before the damage is taken: whoever did it is remembered.
+--- Hurt, before the damage is taken, on GMod's `EntityTakeDamage`. The base remembers the attacker
+--- in `self.state.attacker`, and a class calls it through.
+---@param me Player The bot player.
+---@param dmg CTakeDamageInfo The damage.
+---@return nil
 function BOT:OnInjured (me, dmg)
 	local attacker = dmg:GetAttacker ()
 	if attacker ~= me then self.state.attacker = attacker end
 end
 
--- Dead (DoPlayerDeath): this life over, where it was going and looking let go, then the
--- class's OnDeath.
+--- Dead, on GMod's `DoPlayerDeath`. The base ends the life, lets go of where it was going and
+--- aiming and of its kept move, so a bot does not resume its last errand when it respawns, then
+--- calls `OnDeath`, which a class overrides in place of this.
+---@param me Player The bot player.
+---@param dmg CTakeDamageInfo The damage that killed it.
+---@return nil
 function BOT:OnKilled (me, dmg)
 	local state = self.state
 	state.life.alive = false
@@ -325,8 +403,11 @@ function BOT:OnKilled (me, dmg)
 	self:OnDeath (me, dmg)
 end
 
--- Removed: what its root holds ends now, while it is whole. The binary's own EntityRemoved may
--- have let its tree go already, and then there is nothing to end.
+--- The player is leaving the game, on GMod's `EntityRemoved`: what its root holds is ended now,
+--- while it is whole. A class calls it through.
+---@param me Player The bot player.
+---@return nil
+-- The binary's own EntityRemoved may have let its tree go already, and then there is nothing to end.
 function BOT:OnRemove (me)
 	pcall (Player.current.Engine.End, me)
 end
@@ -336,10 +417,20 @@ end
 -- hook runs Think and BodyUpdate each tick. GMod's CLuaBehaviour, which calls BehaveStart and
 -- BehaveUpdate on an entity, never runs on a bot player, so it has neither.
 
+--- A hook, every tick after its kept move is stepped (`UpdateMove`). Empty by default.
+---@param me Player The bot player.
+---@return nil
 function BOT:Think (me) end
+--- A hook, every tick after `Think`. Empty by default.
+---@param me Player The bot player.
+---@return nil
 function BOT:BodyUpdate (me) end
 
--- How fast it wants to go now: its run, or its walk while it walks.
+--- How fast the bot wants to go now. The base's is `RunSpeed` while `self.state.loco.running` is
+--- true, as it is from each spawn, else `WalkSpeed`. The root holds it to the walk while the battery
+--- is exhausted.
+---@param me Player The bot player.
+---@return number speed In units a second.
 function BOT:GetDesiredSpeed (me)
 	local defaults = self.LocomotionDefaults
 	return self.state.loco.running and defaults.RunSpeed or defaults.WalkSpeed
@@ -362,15 +453,27 @@ local BUILTINS =
 	impulse = function (self, _, args) self.state.input.impulse = tonumber (args [1]) end
 }
 
--- Runs the console commands of a line as it.
+--- Runs a line of console commands as the bot, as if its client had typed them. The line is split
+--- at semicolons and line ends outside double quotes (`nextbot2.player.commands.Parse`), and each
+--- command goes to `ClientCommand`.
+---@param me Player The bot player.
+---@param text string The line.
+---@return nil
 function BOT:RunCommand (me, text)
 	for _, command in ipairs (Commands.Parse (text)) do
 		self:ClientCommand (me, command.name, command.args, command.argStr)
 	end
 end
 
--- Runs one console command as it: its class's OnCommand first, then a key held or let go, a
--- player's own, then Lua's. Whether anything ran it.
+--- Runs one console command as the bot. The first that takes it wins: the class's `OnCommand`; a
+--- held key, `+name` holding the button `name` and `-name` letting it go (held keys are pressed in
+--- every user command until let go); a player's own commands, `say`, `say_team`, `kill`,
+--- `use <weapon class>` and `impulse <number>`; and last a Lua console command (`concommand.Run`).
+---@param me Player The bot player.
+---@param name string The command's name.
+---@param args table The words after it.
+---@param argStr string The text after it, as given.
+---@return boolean ran True where anything ran it.
 function BOT:ClientCommand (me, name, args, argStr)
 	if self:OnCommand (me, name, args, argStr) then return true end
 	local input = self.state.input
@@ -390,12 +493,20 @@ end
 -------------------------------------------------------------------------------
 -- The user command
 
--- What it presses at its next command, in place of what it would: a usercmd's fields, parsed
--- now (refused now when they are not one).
+--- Gives the bot the user command it presses at its next tick, in place of what it would compose.
+--- It lasts one tick: a key held is run as `+name` through `RunCommand`. The fields are parsed now,
+--- and fields that are no user command are refused with an error now.
+---@param me Player The bot player.
+---@param fields table A user command's fields, as `nextbot2.player.usercmd.New` takes them.
+---@return nil
 function BOT:SetUserCmd (me, fields) self.state.input.given = Usercmd.New (fields) end
 
--- Where it looks this tick: what it aims at (unexpired), else the way its body was turned.
--- A point, and whether to look level.
+--- Where the bot looks this tick: what its body aims at while that has not expired, else the way
+--- its body was last turned (`FaceTowards`).
+---@param me Player The bot player.
+---@param now number The game's time, in seconds.
+---@return Vector|nil point The point it looks at, or nil for none.
+---@return boolean|nil level Whether to look level, or nil for no point.
 function BOT:GetLookTarget (me, now)
 	local body = self.state.body
 	local aim = body.aim
@@ -412,9 +523,12 @@ function BOT:GetLookTarget (me, now)
 	return nil
 end
 
--- The command its components mean: toward its locomotion's goal at its pace, its eyes where its
--- body aims (else along its way, else as they are), a jump asked of it, ducking while its body
--- would crouch. Its goal reached, it is let go.
+--- The user command its state means: moving toward `self.state.loco.goal` at its pace, its eyes
+--- where its body aims (else along its way), a jump where one was asked, and ducking while its
+--- body's posture is crouched. A goal it has reached is cleared. A class that composes its own keys
+--- from scratch overrides it.
+---@param me Player The bot player.
+---@return table cmd The user command, a `nextbot2.player.usercmd` value.
 function BOT:ComposeUserCmd (me)
 	local state, now = self.state, Player.current.Now ()
 	local loco, body = state.loco, state.body
@@ -450,12 +564,16 @@ function BOT:ComposeUserCmd (me)
 	return Usercmd.New (fields)
 end
 
--- Each tick's command (StartCommand): what it was given, else what it means, with the keys its
--- commands hold and an impulse asked; then its class's last word (OnUserCmd), written onto the
--- engine's CUserCmd, and the weapon it names selected. While its kept move drives it, its keys
--- are the drive's: nothing is written. Where a drive ended with the game holding it on a ladder,
--- jump is pressed over its class's word until the ladder lets it go (engine.LettingGoOfLadder):
--- GMod's ladders hold a player while its ladder is set, and only the jump key clears it.
+--- Each tick's command, on GMod's `StartCommand`. It takes the command `SetUserCmd` gave, once,
+--- else what `ComposeUserCmd` returns; adds the keys its console commands hold and any impulse
+--- asked; lets `OnUserCmd` replace it; writes it onto the engine's command; and selects the weapon
+--- it names. While its kept move drives it, the keys are the drive's and nothing is written. Where a
+--- drive ended with the bot held on a ladder, jump is pressed over what `OnUserCmd` returns until the
+--- ladder lets it go (`engine.LettingGoOfLadder`): GMod's ladders hold a player for as long as its
+--- ladder is set, and only the jump key clears it.
+---@param me Player The bot player.
+---@param cmd CUserCmd The engine's command for this tick.
+---@return nil
 function BOT:StartCommand (me, cmd)
 	local moving = self.state.moving
 	if moving and moving.driven then return end
@@ -478,11 +596,16 @@ end
 -- under the tick's shared budget, the engine's follower driven along it, and the move settled
 -- once the follower lets the path go. Opt-in: a class driving its own paths asks none of this.
 
--- The route names its moves take, each handed to GetPathSpec to price.
+--- The route names its moves take, `{ default = true }`, each handed to `GetPathSpec` to price. A
+--- move naming another is refused.
+---@type table
 BOT.Routes = { [Move.DEFAULT_ROUTE] = true }
 
 -- How often a chase may plan again, and how far its target moves on before it does.
 local CHASE_REPLAN, CHASE_DRIFT = 0.5, 64
+--- How a chase is laid again: `CHASE_REPLAN`, 0.5, the fewest seconds between its searches, and
+--- `CHASE_DRIFT`, 64, how far its target moves before it is laid again.
+---@type number
 BOT.CHASE_REPLAN, BOT.CHASE_DRIFT = CHASE_REPLAN, CHASE_DRIFT
 
 --- How its drive pans its eyes along its way (engine.Drive's `pan`, which the binary requires):
@@ -502,15 +625,25 @@ local OUTCOMES =
 	stuck   = { "failed", Move.FAIL_STUCK }
 }
 
--- A path follower for its moves: NextBot2's, calibrated to follow.
+--- The path follower its moves are laid on, made once a life: `Path ("follow")`, calibrated again
+--- to each move's mode as the move is laid.
+---@param me Player The bot player.
+---@return PathFollower path The path follower.
 function BOT:NewPath (me) return Path ("follow") end
 
--- Whether its hull fits the mesh's areas and openings: its host's (nextbot2.host).
+--- Its host's clearance handle for its hull, whether it fits the mesh's areas and openings
+--- (`nextbot2.host`'s `PathClearance`).
+---@param me Player The bot player.
+---@return userdata|nil clearance The handle, or nil where every one fits.
 function BOT:PathClearance (me) return nextbot2.host.current:PathClearance (me) end
 
--- Its path's cost as the engine's search takes it, for a route its moves name (one of Routes):
--- its walker's limits and clearance, laid where its body fits. A class prices its own routes by
--- returning another spec for them (a pricer's handle, its rooms...); fit is set after it.
+--- The spec a move's path is priced by, for a route its moves name: by default its jump and drop
+--- (`MaxJumpHeight`, `DeathDropHeight`) and its clearance. A class prices a route its own way by
+--- returning another spec for it, such as a pricer's handle or its rooms. The spec's `fit` is set
+--- after it.
+---@param me Player The bot player.
+---@param route string A name in `BOT.Routes`.
+---@return table spec The path spec.
 function BOT:GetPathSpec (me, route)
 	local profile = self.LocomotionDefaults
 	return
@@ -523,21 +656,26 @@ end
 
 --- Keeps a move to a goal that stands, or nearly, as an entity's `FollowPath` does (the core
 --- contract, nextbot2.contract): searched and driven by its tick (`UpdateMove`), its behaviours told
---- how it ended. Asked again for the same goal and route, the move under way.
+--- how it ended. Asked again for the same goal and route, the move under way. The engine's follower
+--- decides arrival by the path's goal tolerance: `how.tolerance` where given, else the follow mode's
+--- 20 units.
 ---@param me Player The bot player.
 ---@param goal Vector|Entity A point, or an entity where it stands.
 ---@param how? table `{ tolerance?, route? }`: how near counts, and a route in `BOT.Routes`.
 ---@return table move The move kept (nextbot2.locomotion.move's).
 function BOT:FollowPath (me, goal, how) return self.state.mover:Start (Move.FOLLOW, goal, how) end
 
---- Keeps a chase of a moving target, laid again once it has moved on.
+--- Keeps a chase of a moving target, laid again once the target has moved `BOT.CHASE_DRIFT` units,
+--- at most every `BOT.CHASE_REPLAN` seconds.
 ---@param me Player The bot player.
 ---@param target Entity The body chased.
 ---@param how? table `{ tolerance?, route? }`, as `FollowPath` takes it.
 ---@return table move The move kept.
 function BOT:ChasePath (me, target, how) return self.state.mover:Start (Move.CHASE, target, how) end
 
---- Keeps a move to a spot to stand on exactly, its path laid to the precise mode.
+--- Keeps a move to a spot to stand on exactly, its path laid to the precise mode's goal tolerance
+--- (4 units) and lookahead (16), or to `how.tolerance`. A bot player keeps one path a life, laid to
+--- each move's mode as the move is laid.
 ---@param me Player The bot player.
 ---@param goal Vector The spot.
 ---@param how? table `{ tolerance?, route? }`, as `FollowPath` takes it.
@@ -546,7 +684,7 @@ function BOT:PrecisePath (me, goal, how) return self.state.mover:Start (Move.PRE
 
 --- The move it keeps.
 ---@param me Player The bot player.
----@return table? move The move under way, or nil.
+---@return table|nil move The move under way, or nil.
 function BOT:GetMove (me) return self.state.mover:Current () end
 
 --- Ends the move it keeps quietly, and lets its drive go.
@@ -557,10 +695,14 @@ function BOT:StopMoving (me)
 	StopDriving (self, me)
 end
 
--- Its kept move, a tick on (the game's Think, before Think): a move replaced or stopped lets its
--- drive go; one not yet laid is searched for (nil: the budget spent, asked again next tick); a
--- laid one is settled once the follower lets its path go, and a chase is laid again once its
--- target has moved on.
+--- Steps the kept move. NextBot2 calls it each tick, on GMod's `Think`, before `Think`. A move
+--- replaced or stopped lets its drive go. One not yet laid gives the engine `GetBodyMeasures` once a
+--- life, is searched for by `ComputePath` (asked again the next tick where the tick's budget is
+--- spent) and drives the engine's follower. A laid one is settled from
+--- `nextbot2.engine.PathOutcome` once the follower lets its path go, and a chase is laid again once
+--- its target has moved on.
+---@param me Player The bot player.
+---@return nil
 function BOT:UpdateMove (me)
 	local state = self.state
 	local mover, moving = state.mover, state.moving
@@ -661,12 +803,12 @@ end
 --- A class's own vision, as base_nextbot2's `ENT.Vision`: nil, so a bot player has none. A class
 --- that sets it (the keys of `nextbot2.vision.Vision`: reaction, memory, range, fieldOfView,
 --- noticeNear...) is given a vision at spawn by them.
----@type table?
+---@type table|nil
 BOT.Vision = nil
 
 --- The enemy its vision has settled on, while it is there.
 ---@param me Player The bot player.
----@return Entity? enemy Nil without a vision, or with no enemy.
+---@return Entity|nil enemy Nil without a vision, or with no enemy.
 function BOT:GetEnemy (me)
 	local vision = self.vision
 	if not vision then return nil end
@@ -722,8 +864,8 @@ function BOT:LeaveFaction (me, faction)
 	end
 end
 
---- The factions it is in: its mode's for a player (the host's PlayerFactions, where it has one),
---- then those it joined, each once.
+--- The factions it is in: its mode's for a player (the host's `PlayerFactions`, where it has one),
+--- then those it joined, each once. Every vision reads this of it (`nextbot2.vision.Factions`).
 ---@param me Player The bot player.
 ---@return table factions A list of faction names.
 function BOT:GetFactions (me)
@@ -765,14 +907,20 @@ local Travel = nextbot2.world.travel
 
 local function Queries () return Travel.Default (navmesh, nextbot2.engine, Vector) end
 
--- Every path it follows, { path, owner }s: its kept move's, then each action's own kept as
--- self.path, found on the engine's stacks (nextbot2.behavior.action's PathsOf).
+--- Every path it follows: its kept move's, as its locomotion's, then each action's own kept as
+--- `self.path` on its stacks (`nextbot2.behavior.action.PathsOf`).
+---@param me Player The bot player.
+---@return table paths A list of `{ path, owner }`s.
 function BOT:GetPaths (me)
 	local moving = self.state.moving
 	return nextbot2.behavior.action.PathsOf (me, moving and moving.path)
 end
 
--- The spec its queries are priced by, for route.
+--- The spec its spatial queries are priced by: `GetPathSpec`'s for the route, with the annotations
+--- binding it. A route its moves do not take is refused with an error.
+---@param me Player The bot player.
+---@param route? string A name in `BOT.Routes`, the default route where none is given.
+---@return table spec The path spec.
 function BOT:GetTravelSpec (me, route)
 	route = route or Move.DEFAULT_ROUTE
 	if not self.Routes [route] then error ("no route its body takes is " .. tostring (route), 3) end
@@ -781,16 +929,40 @@ function BOT:GetTravelSpec (me, route)
 	return spec
 end
 
+--- Whether it can walk to a goal.
+---@param me Player The bot player.
+---@param goal Entity|Vector|table The goal: a point, or an entity where it stands.
+---@param route? string A name in `BOT.Routes`, the default route where none is given.
+---@return boolean reaches True where its walk reaches the goal's area.
 function BOT:CanReach (me, goal, route) return Queries ():CanReach (me, self:GetTravelSpec (me, route), goal) end
 
+--- The cost of its walk to a goal.
+---@param me Player The bot player.
+---@param goal Entity|Vector|table The goal: a point, or an entity where it stands.
+---@param route? string A name in `BOT.Routes`, the default route where none is given.
+---@return number|nil cost The walk's cost, or nil where it or the goal is off the mesh or the walk
+--- does not reach the goal.
 function BOT:GetTravelDistance (me, goal, route)
 	return Queries ():Distance (me, self:GetTravelSpec (me, route), goal)
 end
 
+--- Every area its walk reaches within a range, with its cost.
+---@param me Player The bot player.
+---@param range number How far the walk goes, at the most.
+---@param route? string A name in `BOT.Routes`, the default route where none is given.
+---@return table areas The cost of each area reached, by its id; empty where it is off the mesh.
 function BOT:GetReachableAreas (me, range, route)
 	return Queries ():Areas (me, self:GetTravelSpec (me, route), range)
 end
 
+--- The area its walk reaches nearest a goal, for a goal it may not reach.
+---@param me Player The bot player.
+---@param goal Entity|Vector|table The goal: a point, or an entity where it stands.
+---@param range? number How far the walk goes, at the most.
+---@param route? string A name in `BOT.Routes`, the default route where none is given.
+---@return CNavArea|nil area The area reached nearest the goal, or nil where none is.
+---@return number|nil cost The walk's cost to that area, or nil where none is.
+---@return number|nil away How far the goal is from that area's floor, or nil where none is.
 function BOT:GetNearestReachableArea (me, goal, range, route)
 	return Queries ():Nearest (me, self:GetTravelSpec (me, route), goal, range)
 end
@@ -799,17 +971,22 @@ end
 -- Its paths: searched for by the engine on the player itself (a NextBotPlayer is an INextBot: no
 -- other body stands in for it), as base_nextbot2's are.
 
--- Its annotations as its path's cost reads them (info_annotator's closed areas and factors for
--- its class, its team, a player), or nil where none prices.
+--- The map's path annotations that apply to this bot, as a path's cost reads them: the closed areas
+--- and factors `info_annotator` briefs for its class, its team or the player.
+---@param me Player The bot player.
+---@return table|nil annotations `{ closed, factors }`, or nil where none prices.
 function BOT:GetPricedAnnotations (me)
 	local Annotator = nav_notes.Annotator
 	return Annotator and Annotator ():BriefPathCost (me) or nil
 end
 
--- What its locomotion and body answer the engine of its legs and hull (engine.SetBodyMeasures's measures),
--- read from the player and its profile: the step its movement takes, the jump and the drop its
--- paths are planned by, its hulls standing and crouched, what stops a player. Given the binary
--- once a life (its hull is the gamemode's to set as it spawns), never asked for.
+--- What the engine is told of the bot's legs and hull, read from the player and its profile: the
+--- step its movement takes, the jump and the drop its paths are planned by, its hulls standing and
+--- crouched, and what stops a player. `UpdateMove` gives it to `nextbot2.engine.SetBodyMeasures`
+--- once a life, since its hull is the gamemode's to set as it spawns.
+---@param me Player The bot player.
+---@return table measures `{ stepHeight, maxJumpHeight, deathDropHeight, hullWidth, standHeight,
+--- crouchHeight, solidMask, climbs, jumpsGaps }`.
 function BOT:GetBodyMeasures (me)
 	local profile = self.LocomotionDefaults
 	local mins, maxs = me:GetHull ()
@@ -828,11 +1005,17 @@ function BOT:GetBodyMeasures (me)
 	}
 end
 
--- path (a PathFollower) computed to goal by the engine's own search, priced by spec with no Lua a
--- link (a path spec without cost or extra: a walker, its rooms, its clearance), the annotations
--- binding it added, under the budget every bot's searches share in a tick (Path.ComputeBudgeted):
--- whether it found the goal, or nil where the tick's budget is spent, to ask again next tick. A
--- search a debugger watches (DebugPathWatch, on it or on the player) is reported as OnPathComputed.
+--- Computes a path to a goal by the engine's own search on the player itself, priced by a spec
+--- with no Lua a link and with the annotations binding it added, under the budget every bot's
+--- searches share in a tick (`Path.ComputeBudgeted`). A search the debug layer watches
+--- (`DebugPathWatch`, on the input controller or on the player) is reported through the
+--- `OnPathComputed` hook.
+---@param me Player The bot player.
+---@param path PathFollower The path to compute.
+---@param goal Vector The goal.
+---@param spec table The path spec, without `cost` or `extra`.
+---@return boolean|nil found Whether it found the goal, or nil where the tick's budget is spent, to
+--- ask again the next tick.
 function BOT:ComputePath (me, path, goal, spec)
 	spec.annotations = self:GetPricedAnnotations (me)
 	local watch = self.DebugPathWatch or me.DebugPathWatch
@@ -871,6 +1054,11 @@ end
 -- as the engine holds it, when it holds anything; else the class's own name for what it does
 -- (DebugBehavior).
 
+--- The stack of actions the debug layer shows for the bot: the engine's own where it holds any,
+--- else one frame named by `self.DebugBehavior` or the class.
+---@param me Player The bot player.
+---@return string class The class's name.
+---@return table stack The frames, each `{ depth, name, short }`.
 function BOT:DebugStack (me)
 	local debug = self.state.debug
 	if debug and #Player.current.Engine.Stack (me) > 1 then return debug:Stack () end
@@ -885,12 +1073,21 @@ function BOT:DebugStack (me)
 	}
 end
 
+--- Has the debug layer's log told each change to the bot's stack.
+---@param me Player The bot player.
+---@param log table The debug layer's behaviour log.
+---@return nil
 function BOT:DebugWatch (me, log)
 	local debug = self.state.debug
 	if debug then debug:Watch (log) end
 	self.DebugBehaviorLog = log
 end
 
+--- Tells a watching log that the class's own named behaviour changed.
+---@param me Player The bot player.
+---@param from string|nil The behaviour it had, or nil for none.
+---@param to string The behaviour it has now.
+---@return nil
 function BOT:DebugBehaviorChanged (me, from, to)
 	local log = self.DebugBehaviorLog
 	if log and from ~= to then log:Event ((from or "(none)") .. " -> " .. to) end
@@ -898,25 +1095,85 @@ end
 
 -------------------------------------------------------------------------------
 -- The hooks' defaults, for a class that does not define one or calls this one through:
--- base_nextbot2's, and a player's own, each handed the player first.
+-- base_nextbot2's, and a player's own, each handed the player first. Nothing in this class calls
+-- the enemy and sight hooks: they are there for a class, or the code driving its vision, to call.
 
+--- A hook, called once from `Initialize` after `SetupProfile` and before anything is built from the
+--- profile: the place to change this bot's own values. Empty by default.
+---@param me Player The bot player.
+---@return nil
 function BOT:OnProfile (me) end
+--- A hook: it settled on an enemy, having had none. Empty by default.
+---@param me Player The bot player.
+---@param enemy Entity The enemy.
+---@return nil
 function BOT:OnNewEnemy (me, enemy) end
+--- A hook: its enemy changed. Empty by default.
+---@param me Player The bot player.
+---@param old Entity The enemy it had.
+---@param new Entity The enemy it has now.
+---@return nil
 function BOT:OnEnemyChange (me, old, new) end
+--- A hook: it lost its last enemy. Empty by default.
+---@param me Player The bot player.
+---@param enemy Entity The enemy it lost.
+---@return nil
 function BOT:OnLastEnemy (me, enemy) end
+--- A hook: it caught sight of an entity. Empty by default.
+---@param me Player The bot player.
+---@param ent Entity What it saw.
+---@return nil
 function BOT:OnSpotted (me, ent) end
+--- A hook: it lost sight of an entity. Empty by default.
+---@param me Player The bot player.
+---@param ent Entity What it lost sight of.
+---@return nil
 function BOT:OnLost (me, ent) end
+--- A hook: the animation it plays, as base_nextbot2's. None by default.
+---@param me Player The bot player.
+---@return nil
 function BOT:GetAnimation (me) return nil end
+--- A hook: the bot died, called by `OnKilled`. Empty by default.
+---@param me Player The bot player.
+---@param dmg CTakeDamageInfo The damage that killed it.
+---@return nil
 function BOT:OnDeath (me, dmg) end
 -- After the game has done it (PlayerHurt, PlayerDeath), where OnInjured (EntityTakeDamage) and
 -- OnKilled (DoPlayerDeath) come before: hurt, only by damage the game let through; dead, among the
 -- death hooks, in no order of theirs.
+--- A hook, after the game applied damage it let through, on GMod's `PlayerHurt`. Empty by default.
+---@param me Player The bot player.
+---@param attacker Entity Whoever hurt it.
+---@param healthLeft number Its health after.
+---@param damage number The damage taken.
+---@return nil
 function BOT:OnHurt (me, attacker, healthLeft, damage) end
+--- A hook, among the game's death hooks, on GMod's `PlayerDeath`, in no order of theirs. Empty by
+--- default.
+---@param me Player The bot player.
+---@param inflictor Entity What killed it.
+---@param attacker Entity Whoever killed it.
+---@return nil
 function BOT:OnDied (me, inflictor, attacker) end
+--- A hook: the engine reported the bot stuck, which its root passes on. Empty by default.
+---@param me Player The bot player.
+---@return nil
 function BOT:OnStuck (me) end
--- A console command run as it, before any other hears it: true when the class handled it.
+--- A hook, asked first for every console command run as the bot, before any other hears it.
+---@param me Player The bot player.
+---@param name string The command's name.
+---@param args table The words after it.
+---@param argStr string The text after it, as given.
+---@return boolean|nil handled True where the class handled it.
 function BOT:OnCommand (me, name, args, argStr) return nil end
--- Its command this tick, to change: another (Usercmd.With, Usercmd.New), or nil for this one.
+--- A hook with the last word on each tick's command.
+---@param me Player The bot player.
+---@param command table The user command it would press.
+---@return table|nil command Another user command to press in its place (`usercmd.With`,
+--- `usercmd.New`), or nil to keep it.
 function BOT:OnUserCmd (me, command) return nil end
--- Whether its vision pays an entity no heed: nil leaves it to the component.
+--- Whether its vision pays an entity no heed.
+---@param me Player The bot player.
+---@param ent Entity The entity.
+---@return boolean|nil ignoring Nil by default, which leaves it to the component.
 function BOT:IsIgnoring (me, ent) return nil end

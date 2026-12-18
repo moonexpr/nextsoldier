@@ -13,7 +13,9 @@ local bor, band, bnot = bit.bor, bit.band, bit.bnot
 local error, ipairs, pairs, setmetatable, tostring, type = error, ipairs, pairs, setmetatable, tostring, type
 module ("nextbot2.player.usercmd")
 
--- Source's in_buttons.h, by the name of its + command.
+--- Source's button bits (`in_buttons.h`), each by the name of its `+` console command: `attack` 1,
+--- `jump` 2, `duck` 4 and so on, to `grenade2` at 16777216.
+---@type table
 BUTTONS =
 {
 	attack    = 1,
@@ -53,7 +55,9 @@ local function Number (field, value)
 	return value
 end
 
--- A mask of the buttons named.
+--- A mask of the buttons named. A name that is no button is refused with an error naming it.
+---@param names table A list of button names, each a key of `BUTTONS`.
+---@return number mask The buttons' bits, together.
 function Buttons (names)
 	local mask = 0
 	for _, name in ipairs (names) do
@@ -64,11 +68,22 @@ function Buttons (names)
 	return mask
 end
 
--- Whether a mask has the button named pressed.
+--- Whether a mask has a button pressed. The name is not checked: one that is no button raises an
+--- error from the bit operation, as it does for `Press` and `Release`.
+---@param mask number A mask of buttons.
+---@param name string A button's name, a key of `BUTTONS`.
+---@return boolean pressed True where the button's bit is set.
 function Has (mask, name) return band (mask, BUTTONS [name]) ~= 0 end
 
--- The mask with the button named pressed, and let go.
+--- A mask with a button pressed too.
+---@param mask number A mask of buttons.
+---@param name string A button's name, a key of `BUTTONS`.
+---@return number mask The mask with the button's bit set.
 function Press (mask, name) return bor (mask, BUTTONS [name]) end
+--- A mask with a button let go.
+---@param mask number A mask of buttons.
+---@param name string A button's name, a key of `BUTTONS`.
+---@return number mask The mask with the button's bit cleared.
 function Release (mask, name) return band (mask, bnot (BUTTONS [name])) end
 
 local function Mask (field, value)
@@ -125,9 +140,13 @@ local function Freeze (values)
 	return setmetatable ({}, { __index = values, __newindex = Command.__newindex })
 end
 
--- A user command of the fields given (a table as described above), each parsed; an unknown
--- field, or one that is not what its name says, refuses the whole of it. Its eyes are both
--- pitch and yaw, or neither.
+--- Makes a user command of the fields given, each parsed. An unknown field, or one that is not
+--- what its name says, refuses the whole command with an error naming it: a mask that is negative
+--- or not whole, a button name that does not exist, an impulse outside 0 to 255, a weapon that is
+--- not a string, a number that is NaN. Its eyes are a pitch and a yaw together, or neither.
+---@param fields table Any of the fields (`buttons`, `forward`, `side`, `up`, `pitch`, `yaw`, `roll`,
+--- `impulse`, `weapon`); those left out take their defaults.
+---@return table cmd The user command, a value whose fields cannot be set.
 function New (fields)
 	local values = {}
 	for name, default in pairs (DEFAULTS) do values [name] = default end
@@ -142,7 +161,11 @@ function New (fields)
 	return Freeze (values)
 end
 
--- The command with the buttons in mask pressed too, and the impulse given (nil: its own).
+--- A copy of a user command with more buttons pressed, and another impulse where one is given.
+---@param cmd table The user command.
+---@param mask number The buttons to press as well as its own.
+---@param impulse? number Its impulse, or nil to keep the command's own.
+---@return table cmd The new user command.
 function With (cmd, mask, impulse)
 	local values = {}
 	for name in pairs (FIELDS) do values [name] = cmd [name] end
@@ -151,21 +174,36 @@ function With (cmd, mask, impulse)
 	return Freeze (values)
 end
 
--- The forward and side moves that go along moveYaw at speed while the eyes look along eyeYaw.
+--- The forward and side moves that carry a player one way while its eyes look along another. A
+--- player's moves are relative to where it looks, so walking one way while looking another needs
+--- both.
+---@param eyeYaw number Where its eyes look, a yaw in degrees.
+---@param moveYaw number Where it goes, a yaw in degrees.
+---@param speed number How fast it goes, in units a second.
+---@return number forward The forward move, in units a second.
+---@return number side The side move, in units a second, positive to the right.
 function Steer (eyeYaw, moveYaw, speed)
 	local off = rad (moveYaw - eyeYaw)
 	return speed * cos (off), -speed * sin (off)
 end
 
--- The pitch and yaw from an eye to a point.
+--- The pitch and yaw from one point to another.
+---@param eye Vector|table The point looked from: a Vector, or a table of `x`, `y` and `z`.
+---@param at Vector|table The point looked at, in either form.
+---@return number pitch In degrees, positive looking down.
+---@return number yaw In degrees, 0 along +x.
 function AnglesTo (eye, at)
 	local dx, dy, dz = at.x - eye.x, at.y - eye.y, at.z - eye.z
 	return deg (atan2 (-dz, sqrt (dx * dx + dy * dy))), deg (atan2 (dy, dx))
 end
 
--- Writes the command onto the engine's CUserCmd, replacing what it held: its buttons, moves
--- and impulse, and its eyes when it has them (angle(pitch, yaw, roll) makes the engine's
--- Angle). Its weapon is the player's to select.
+--- Writes a user command onto the engine's `CUserCmd`, replacing what it held: its buttons, moves and
+--- impulse, and its eyes where the command has them. The command's weapon is not applied here:
+--- selecting it is the player's (`ply:SelectWeapon`), which `BOT:StartCommand` does.
+---@param cmd table The user command.
+---@param target CUserCmd The engine's command, as GMod's `StartCommand` hook hands it.
+---@param angle function Makes the engine's Angle of a pitch, a yaw and a roll: GMod's `Angle`.
+---@return nil
 function Apply (cmd, target, angle)
 	target:ClearMovement ()
 	target:ClearButtons ()

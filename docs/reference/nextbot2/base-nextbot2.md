@@ -53,14 +53,11 @@ Its behaviour, locomotion, vision and body methods are named this way. What is l
 A [bot player](base-nextbot-player.md) answers the [core contract](contract.md) as this base does,
 each method with the player first: the move intents, its enemy and sight, its relations and the
 spatial queries. It also has, under the same names, the profile tables, `Behavior`, `Routes`, its
-root and life methods (`Initialize`, `SetupProfile`, `Reset`, `IsAlive`, `IsDead`, `IsDown`, `GetDesiredSpeed`,
-`GetInitialAction`, `GetRootAction`, `Think`, `BodyUpdate`, `BehaveStart`, `BehaveUpdate`,
-`OnRemove`), its battery
-(`GetBattery`, `IsExhausted`, `SpendBattery`, `RewardBattery`), the hooks (`OnProfile`,
-`OnInjured`, `OnKilled`, `OnDeath`, `OnSpotted`, `OnLost`, `OnNewEnemy`, `OnEnemyChange`,
-`OnLastEnemy`, `GetAnimation`, `GetLinkCost`), `GetPricedAnnotations` and the debug layer's
+root and life methods, its battery, the hooks, `GetPricedAnnotations` and the debug layer's
 methods. Every other method and field on this page is **NPC-only**: a bot player does not answer
-it, and a behaviour meant for both bodies calls none of them.
+it, and a behaviour meant for both bodies calls none of them. The bot player's page lists them,
+read from the source as the site is built
+([What a bot player does not answer](base-nextbot-player.md#what-a-bot-player-does-not-answer)).
 
 ## Class fields
 

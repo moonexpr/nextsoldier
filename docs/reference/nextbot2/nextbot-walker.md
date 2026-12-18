@@ -22,45 +22,76 @@ of the walk runs in Lua
 ([how](locomotion.md#walking-a-bot-player-with-the-engines-follower)). Like every bot
 player, it needs the binary module.
 
-!!! warning "Stub"
-    This page lists every exported name with its signature and a one-line description from
-    the source. Parameters, returns and examples are not written yet.
+Its constants are read from the class: `nextbot2.player.Get ("nextbot_walker").UNREACHABLE`. Its
+console commands, `nb2_walker_add` and `nb2_walker_goto`, are for superadmins and the server's
+console, and are listed with the others on [Console](console.md).
+
+The contract of each method and field (its description, parameters and returns) is written in the
+source beside the code, and the site fills it in below. On GitHub, where nothing is filled in, the
+page shows only the overview and the example.
 
 <!-- reference: methods BOT lua/nextbots/nextbot_walker -->
 
 ## Walking
 
-| Name | What |
-|---|---|
-| `BOT:WalkTo (me, goal)` | Sends the bot to `goal` (a Vector or `{ x, y, z }`). Returns its route's points, or `nil` when there is no route (`WalkStatus` is then `UNREACHABLE`) |
-| `BOT:WalkStatus (me)` | How its walk stands: `MOVING`, `REACHED`, `STUCK`, `UNREACHABLE`, or `nil` when it was sent nowhere or its walk was ended by a death or a new life. A followed walk's status is the engine's word on its path, wherever the bot stands |
-| `BOT:FollowTo (me, goal)` | What `WalkTo` calls: computes the path and has the engine drive the bot along it. Returns its path's points, or `nil` where the search found no way |
-| `BOT:FollowStatus (me)` | What `WalkStatus` calls while the bot has a path, from [`engine.PathOutcome`](engine.md#bot-players): `REACHED` where the engine's follower arrived at the path's end, `STUCK` where it let the path go short of it (`"failed"`) or gave it up stuck (`"stuck"`), and `MOVING` until then. A path that is no longer valid and that the engine has no word on was let go of by something else, such as Lua or the mesh changing under it: that walk is `STUCK` too. Where the bot stands is not asked: at a ladder's foot it can be within a step of a goal above it |
-| `BOT:GetPaths (me)` | **Returns** every path it follows, `{ path, owner }`s: the path the engine's follower walks it along, as its locomotion's (`"locomotion"`), then each action's. With no followed path, the base's |
-| `BOT:StopFollowing (me)` | Lets go of its drive and the path it followed: its keys are its class's again |
-| `BOT:StartCommand (me, cmd)` | While the engine's follower walks it, composes no command; otherwise the base's |
-| `BOT:OnDeath (me, dmg)` | Ends its walk |
-| `BOT:OnSpawn (me)` | The base's, then ends its walk |
+### `BOT:WalkTo (me, goal)`
 
-## Class fields
+<!-- reference: entry BOT.WalkTo -->
 
-| Name | What |
-|---|---|
-| `BOT.NAME` | `"nextbot_walker"`: the class's name |
-| `BOT.Base` | `"base_nextbot_player"` |
-| `BOT.MOVING` | `"moving"`: the status of a walk under way |
-| `BOT.REACHED` | `"reached"`: the status of a walk that ended at its goal |
-| `BOT.STUCK` | `"stuck"`: the status of a walk let go of short of its goal, given up stuck, or whose path something else let go of |
-| `BOT.UNREACHABLE` | `"unreachable"`: the status of a walk with no path to its goal |
-| `BOT.COMMANDS` | Its console commands by name: `nb2_walker_add`, `nb2_walker_goto` |
-| `BOT.InstallCommands (add, allowed, tell)` | Adds each command with `add` (`concommand.Add`), run only for a caller `allowed (ply)`, answering through `tell (ply, text)`. NextBot2 calls it once the classes are loaded. Called with a dot |
+### `BOT:WalkStatus (me)`
 
-## Console commands
+<!-- reference: entry BOT.WalkStatus -->
 
-Its constants are read from the class: `nextbot2.player.Get ("nextbot_walker").UNREACHABLE`.
-The commands are for superadmins and the server console:
+### `BOT:GetPaths (me)`
 
-| Command | What |
-|---|---|
-| nb2_walker_add [name] | Puts a walker in the game, or says why none was made |
-| nb2_walker_goto [x y z] | Sends every walker to the point, or with no arguments to where the caller looks |
+<!-- reference: entry BOT.GetPaths -->
+
+### `BOT:FollowTo (me, goal)`
+
+<!-- reference: entry BOT.FollowTo -->
+
+### `BOT:FollowStatus (me)`
+
+<!-- reference: entry BOT.FollowStatus -->
+
+### `BOT:StopFollowing (me)`
+
+<!-- reference: entry BOT.StopFollowing -->
+
+## Its class
+
+### `BOT.NAME`
+
+<!-- reference: entry BOT.NAME -->
+
+### `BOT.Base`
+
+<!-- reference: entry BOT.Base -->
+
+### `BOT.MOVING`
+
+<!-- reference: entry BOT.MOVING -->
+
+### `BOT.REACHED`
+
+<!-- reference: entry BOT.REACHED -->
+
+### `BOT.STUCK`
+
+<!-- reference: entry BOT.STUCK -->
+
+### `BOT.UNREACHABLE`
+
+<!-- reference: entry BOT.UNREACHABLE -->
+
+### `BOT.COMMANDS`
+
+<!-- reference: entry BOT.COMMANDS -->
+
+### `BOT.InstallCommands (add, allowed, tell)`
+
+<!-- reference: entry BOT.InstallCommands -->
+
+## Its life and its command
+
+<!-- reference: rest BOT -->

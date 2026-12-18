@@ -42,9 +42,12 @@ local function Command (text)
 	}
 end
 
--- The commands of a line: split at semicolons and line ends outside double quotes, the blank
--- ones left out. Each is { name, args (its words after its name), argStr (the text after its
--- name, as given) }.
+--- Splits a line into its commands as the engine's `CCommand` does: at semicolons and line ends
+--- outside double quotes, the blank ones left out. Words in double quotes are one word, without
+--- the quotes.
+---@param text string The line.
+---@return table commands A list of `{ name, args, argStr }`: each command's name, the words after
+--- it, and the text after it as given.
 function Parse (text)
 	local commands = {}
 	local current = {}
@@ -67,8 +70,12 @@ function Parse (text)
 	return commands
 end
 
--- The held keys after a command: +name holds the key named (Usercmd.BUTTONS) and -name lets it
--- go, names free of case; nil for any other command.
+--- Applies a `+` or `-` key command to a mask of held keys: `+name` holds the button named and
+--- `-name` lets it go.
+---@param held number The mask of keys held now.
+---@param name string A command's name, such as `"+attack"` or `"-attack"`, in any case.
+---@return number|nil held The new mask, or nil where `name` is no `+` or `-` command of a button in
+--- `nextbot2.player.usercmd.BUTTONS`.
 function Hold (held, name)
 	if type (name) ~= "string" then return nil end
 	local sign, key = name:sub (1, 1), name:sub (2):lower ()
