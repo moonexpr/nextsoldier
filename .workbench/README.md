@@ -21,7 +21,7 @@
 | `bin/srcds-wine.Dockerfile` | GMod's win64 dedicated server under Wine, for a live run of gmsv_nextbot2_win64.dll and gmsv_nextsoldier_win64.dll. |
 | `bin/srcds_smoke/components_smoke.lua` | A bot player's components answered from Rust through NextBot2Components001, as another binary |
 | `bin/srcds_smoke/cscanner_smoke.lua` | A live smoke run of nextbot_cscanner on a bare server (no Wetsands): installed as an addon's |
-| `bin/srcds_smoke/ns_smoke.lua` | A live smoke run of gmsv_nextbot2_win64.dll's and gmsv_nextsoldier_win64.dll's native acts on a bare server: installed by |
+| `bin/srcds_smoke/ns_smoke.lua` | A live smoke run of gmsv_nextbot2_win64.dll's and gmsv_nextsoldier_win64.dll's native acts on a bare |
 | `bin/srcds_smoke/player_components_smoke.lua` | A bot player's components answering the engine from Lua (nextbot2.player.Locomotion, Body, |
 | `bin/srcds_smoke/precise_stand_smoke.lua` | How near the engine's follower stands a bot player to its goal (base_nextbot_player's kept move: |
 | `bin/srcds_smoke/query_smoke.lua` | ShouldAttack and ShouldPickUp asked of a Lua action by the engine, through their slots in |
