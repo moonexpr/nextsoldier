@@ -43,9 +43,8 @@ full; the rest are stubs.
 | [base_nextsoldier](nextsoldier/base-nextsoldier.md) | NextSoldier |
 | [nextsoldier_bot](nextsoldier/nextsoldier-bot.md) | NextSoldier |
 
-On `base_nextbot2` and `base_nextbot_player`, the methods a class is most likely to call or
-override have a section each; the remaining methods are in tables with a full sentence
-each, not a section of their own.
+On `base_nextbot2` and `base_nextbot_player`, every method and field has a section of its own,
+filled from its contract in the source.
 
 ## Guides (2)
 
@@ -99,8 +98,8 @@ them with these pages:
 
 It also holds every listing a guide quotes to the example file it is quoted from.
 
-On a contracted page (so far every NextBot2 and NextSoldier page but `base_nextbot2` and
-`nextbot2.contract`), the source owns each export's contract: its description, parameters and
+On a contracted page (so far every NextBot2 and NextSoldier page but `nextbot2.contract`), the
+source owns each export's contract: its description, parameters and
 returns are annotations beside its code, the check fails where one lacks any of them, and the
 site fills them into the page as it is built. The methods of the objects and ports those pages name are held the same way.
 
