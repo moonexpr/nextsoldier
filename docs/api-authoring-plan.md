@@ -98,7 +98,7 @@ function Battery:Level (now)
 | Port method | `---@field Name fun(...)` in the `---@class` above `Port.New` | a field for every name in the port's list, and none besides |
 | Returned object | `---@class` above the table, `---` above each method; the export's `@return` names the class | every method of a class that a public `@param` or `@return` names; the file-header listing is deleted in the same commit |
 | Action | `---@class` and a description at its `Extend` line; its responders in the description | one row an action; its hooks are the protocol of `action.md` and are owed no row |
-| Rust function | `///` whose first line stays the Lua call (`engine.SetupLook(bot, config)`), then prose, then `/// @param` and `/// @return` in the same tag syntax | the first line's parameters equal the tags; a macro's doc string (`body_value!`) is read as the first line with `-> type` |
+| Rust function | `///` whose first line stays the Lua call (`engine.SetupLook(bot, config)`), then prose, then `/// @param` and `/// @return` in the same tag syntax | the first line's parameters equal the tags; a macro's doc string (`body_value!`) is read as the first line with `-> type`, and a `///` block inside a macro's invocation before its first argument (`forward!`) as a function's |
 | Console command or convar | the help string given to `concommand.Add` or `CreateConVar`; a `COMMANDS` key takes `---` above it | a help string; the default and range are read from the call |
 
 Types are a closed vocabulary: Lua's primitives, the GMod classes the code uses (`Entity`,

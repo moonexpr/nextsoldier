@@ -954,14 +954,30 @@ def _list_rust_struct_docs(text):
     return _list_rust_item_docs(text, RUST_STRUCT)
 
 
+def _list_doc_lines(text, start, end):
+    """The `///` lines between two offsets, each (line number, text): a doc block written inside a
+    macro's invocation before its first argument, which the macro hands its function."""
+    found, at = [], start
+    for line in text[start:end].splitlines():
+        doc = RUST_DOC.match(line)
+        if doc:
+            found.append((_count_line(text, at), doc.group(1).strip()))
+        at += len(line) + 1
+    return tuple(found)
+
+
 def _list_rust_docs(text):
     """A Rust file's documented functions in line order: each `fn` under a `///` block, and each
     macro invoked at column 0 whose first argument is the function's name and whose last is its
-    doc string."""
+    doc string, or which holds a `///` block before its first argument."""
     docs = _list_rust_item_docs(text, RUST_FUNCTION)
     for invoked in RUST_MACRO.finditer(text):
         arguments = _scan_arguments(text, invoked.end(), "//", "\"")
         if not arguments or len(arguments) < 2 or not IDENTIFIER.match(arguments[0][0]):
+            continue
+        inside = _list_doc_lines(text, invoked.end(), arguments[0][1])
+        if inside:
+            docs.append(_RustDoc(arguments[0][0], _count_line(text, invoked.start()), inside))
             continue
         doc = _read_string(arguments[-1][0])
         if doc is None:
@@ -974,7 +990,7 @@ def _list_rust_docs(text):
 def read_rust_source(file, text):
     """A Rust file's documented functions, every one held to the grammar: each `fn` under a `///`
     block, and each macro invoked at column 0 whose first argument is the function's name and
-    whose last is its doc string."""
+    whose last is its doc string, or which holds a `///` block before its first argument."""
     return RustSource(file, tuple(
         (doc.symbol, _make_rust_contract(file, doc.symbol, doc.line, list(doc.entries))) for doc in _list_rust_docs(text)
     ))

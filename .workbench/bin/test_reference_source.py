@@ -442,6 +442,17 @@ class RustTest(unittest.TestCase):
         self.assertEqual((activity.kind, activity.name, activity.owner, activity.receiver), (Kind.METHOD, "body.GetActivity", "body", True))
         self.assertEqual((activity.arguments, activity.returns, activity.line), ((), (Return("number", "", ""),), 46))
 
+    def test_a_doc_block_inside_a_macro_before_its_first_argument_is_its_functions(self):
+        text = ("forward!(\n    /// intention:Insert(action[, me])\n    ///\n    /// Runs it.\n    ///\n"
+                "    /// @param action table The action.\n    /// @param me any Its hooks' first argument.\n"
+                "    /// @return nil\n    intention_insert,\n    engine::insert\n);\nforward!(intention_end, engine::end);\n")
+        source = rs.read_rust_source("b.rs", text)
+        insert = source.find_function("intention_insert")
+        self.assertEqual((insert.name, insert.receiver, insert.arguments, insert.description, insert.line),
+                         ("intention.Insert", True, ("action", "me?"), "Runs it.", 1))
+        self.assertEqual([p.name for p in insert.parameters], ["action", "me"])
+        self.assertIsNone(source.find_function("intention_end"))
+
     def test_a_table_is_its_registrations_in_order(self):
         registrations = rs.read_rust_registrations("b.rs", RUST_BINDING, "FUNCTIONS")
         self.assertEqual([(r.name, r.symbol, r.line) for r in registrations], [
