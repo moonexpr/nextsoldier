@@ -9,8 +9,8 @@
 --                 root.rs), so its behaviours are engine Actions all the way up: the engine
 --                 starts, updates, suspends and ends them, walks its queries through them and
 --                 hands them events. The NEXTBOT hooks (OnInjured, OnKilled, OnContact, ...)
---                 still fire, and the root calls BehaveStart and BehaveUpdate as
---                 CLuaBehaviour did (sv_main)
+--                 still fire; BehaveStart and BehaveUpdate are called only where GMod's
+--                 CLuaBehaviour stays, the behaviour refused or turned off (init.lua)
 --   locomotion    three ways to move (ChasePath, FollowPath, PrecisePath), each a pursuit
 --                 mode with TF2's repath guards; ledges, gaps, vaults and ladders climbed as
 --                 climbs; a path priced by its host's hull clearance (sv_locomotion,
