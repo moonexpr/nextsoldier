@@ -136,11 +136,13 @@ function Jumps.SprintPathGoal(bot, path)
 	return true
 end
 
--- A sprint jump on a command, now, from where it stands: to a point (a Vector), or into a nav
--- area by the jump the mesh laid into it from the area it stands on, within TAKEOFF_REACH of
--- that jump's take-off. Whether it took it; false and why where it is too far or cannot be made
--- (its run and jump fall short, no jump is laid, it is spent). Its path's own sprint jumps are
--- its locomotion's (Jumps.SprintPathGoal).
+--- Sprint jumps now, from where it stands, to a point, or into a nav area by the jump the mesh laid
+--- into it from the area it stands on. Its path's own sprint jumps are its locomotion's.
+---@param goal Vector|CNavArea A point, or a nav area reached by the jump laid into it.
+---@return boolean took True where it took the jump.
+---@return string? why Where it did not: its run and jump fall short, no jump is laid, its take-off is
+--- too far, or its battery is spent.
+-- An area's take-off is held within TAKEOFF_REACH (Jumps.SprintPathGoal is its path's).
 function ENT:PerformSprintJump(goal)
 	local run, height, gravity = Jumps.SprintLimits(self)
 	local pos = self:GetPos()
@@ -251,8 +253,10 @@ local function Radius(bot)
 	return math.max(maxs.x - mins.x, maxs.y - mins.y) / 2
 end
 
--- The tops its path goes round (its path cost's spec.passBeside): the mesh's, less those it
--- found no way round; nil when its class goes round none (PassBeside).
+--- The obstacle tops its path goes round, the mesh's less those it found no way round, which its
+--- path cost's spec takes as `passBeside`.
+---@return table? tops Each top's detour by its area id, or nil where its class goes round none
+--- (`PassBeside`).
 function ENT:GetBesideTops()
 	if not self.LocomotionDefaults.PassBeside then return nil end
 	local jumps = self.state.jumps
@@ -287,7 +291,9 @@ local function TopBeyond(segments, climb)
 	return nil
 end
 
--- Whether the area is a top it goes round.
+--- Whether a nav area is an obstacle's top it goes round.
+---@param area CNavArea The area.
+---@return boolean beside
 function ENT:IsBesideTop(area)
 	local tops = self:GetBesideTops()
 	return tops ~= nil and IsValid(area) and tops[area:GetID()] ~= nil
@@ -341,8 +347,13 @@ function Jumps.PassBesidePathGoal(bot, path)
 	return bot:IsClimbing()
 end
 
--- A ledge it jumps: ClimbLedge; not again for LEAP_RETRY after a jump
--- with no way up.
+--- A hook for whether to jump a ledge its path asks it to climb. Where it answers true, the base jumps
+--- onto it if the way up and across is clear and its body fits where it lands. The default agrees to
+--- a ledge above it while it can climb, and not for a second after a jump with no way up.
+---@param ledge Vector Where it would land.
+---@param height number How high the ledge is above it.
+---@param down boolean True for a ledge below it.
+---@return boolean climb
 function ENT:ShouldClimb(ledge, height, down)
 	return isvector(ledge) and not down and self:CanClimb() and not self.state.jumps.cooldowns:Active(LEAP)
 end
@@ -492,10 +503,11 @@ function Jumps.PushVault(bot)
 	end
 end
 
--- A vault on a command, now: over what stands toward a direction (a Vector, read flat), planned
--- here (Jumps.PlanVault), or a plan already made ({ from, top, land }). Whether it vaulted; false
--- and why where there is no way over. Planning, the push across each tick and the vault of what
--- holds up its path are its locomotion's (sv_locomotion asks Jumps).
+--- Vaults now, over what stands toward a direction or by a plan already made. Planning, the push
+--- across each tick and the vault of what holds up its path are its locomotion's own.
+---@param way Vector|table A direction, read flat, or a plan, `{ from, top, land }`.
+---@return boolean vaulted True where it vaulted.
+---@return string? why Where it did not: why there is no way over.
 function ENT:PerformVault(way)
 	local plan, why = way, nil
 	if isvector(way) then
@@ -532,11 +544,12 @@ function Jumps.VaultPath(bot)
 	return true
 end
 
--- The orders' hop when stuck (features.aiwar.ns_behaviors' Unstick, through
--- the soldier port's Hop): toward p, a vault if one fits, else a plain hop
--- (a soldier hopping beats one ramming a wall), run at its next step
--- (its locomotion's, as it next moves). Its jumps' hopWhy says why no vault fitted, for the AI war's
--- report. Whether it hops: always, but at p itself.
+--- Asks for a hop toward a point, for a stuck bot: a vault where one fits, else a plain hop, taken as
+--- it next moves along a path, whose step answers `"hopped"` or `"vaulted"`.
+---@param p Vector The point it hops toward.
+---@return boolean hops True, but where it stands at the point itself.
+-- The orders' hop when stuck (the soldier port's Hop): a soldier hopping beats one ramming a wall.
+-- Its jumps' hopWhy says why no vault fitted, for the AI war's report.
 function ENT:Hop(p)
 	local dir = p - self:GetPos()
 	dir.z = 0
@@ -549,8 +562,11 @@ function ENT:Hop(p)
 	return true
 end
 
--- A plain hop the way dir points: up as high as it climbs, HOP_SPEED across.
--- True, or false and why where dir points no way.
+--- Hops now the way a direction points, as high as it climbs.
+---@param dir Vector The direction, of length 1.
+---@return boolean hopped True where it hopped.
+---@return string? why Where it did not: the direction points no way.
+-- Up as high as ClimbLedgesMaxHeight, HOP_SPEED across.
 function ENT:PerformHop(dir)
 	if dir:LengthSqr() < 1e-6 then return false, "no direction to hop in" end
 	local up = math.sqrt(2 * self.loco:GetGravity() * self.LocomotionDefaults.ClimbLedgesMaxHeight)
