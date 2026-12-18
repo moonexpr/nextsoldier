@@ -230,8 +230,8 @@ near, or in view with the head steady long enough. An area is `{ id, center, siz
 
 <!-- reference: module nextbot2.body.area_exposure lua/nextbot2/body/area_exposure.lua -->
 
-What the exposure leaves (`ExposedArea`) is what NextSoldier's pace reads: a leader exposed to
-much walks.
+What the exposure leaves (`ExposedArea`) is the quantity NextSoldier's pace takes as its
+`exposedArea`, where a leader exposed to much walks. A bot player passes it 0 for now.
 
 ```lua
 local AreaExposure = nextbot2.body.area_exposure

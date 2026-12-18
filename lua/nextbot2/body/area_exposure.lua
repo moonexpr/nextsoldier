@@ -4,7 +4,8 @@
 -- NEAR_RANGE of the eyes, or in view (the dot from the view direction above VIEW_CONE) with the
 -- head steady ClearTime(size) seconds, CLEAR_RATE a side of its area, held to CLEAR_MAX; every
 -- PRUNE_INTERVAL seconds the areas no longer potentially visible from where it stands are
--- dropped. The exposed area left (ExposedArea) is what pace reads: a leader exposed to much walks.
+-- dropped. The exposed area left (ExposedArea) is the quantity pace takes as exposedArea; a bot
+-- player passes it 0 for now.
 --
 -- Positions are { x, y, z }; an area is { id, center, size } (size: its area in square units).
 local sqrt, setmetatable, ipairs = math.sqrt, setmetatable, ipairs

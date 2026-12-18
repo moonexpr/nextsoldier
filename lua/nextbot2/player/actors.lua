@@ -53,9 +53,9 @@ function Locomotion:Walk (ply) self.inputController.state.loco.running = false r
 ---@param ply Player The bot.
 ---@return boolean done Always true, which tells the engine the call is answered.
 function Locomotion:Stop (ply) self.inputController.state.loco.goal = nil return true end
---- Whether the bot runs.
+--- Whether the bot runs. It runs from the start of each life until it is told to walk.
 ---@param ply Player The bot.
----@return boolean? running True while it runs; nil before it was told to run or walk.
+---@return boolean running True while it runs.
 function Locomotion:IsRunning (ply) return self.inputController.state.loco.running end
 --- Sets the speed the bot moves at.
 ---@param ply Player The bot.

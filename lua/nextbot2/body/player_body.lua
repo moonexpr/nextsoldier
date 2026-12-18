@@ -36,8 +36,9 @@ CROUCH_JUMP_TIME = 0.5
 -- it is sent for BACKOFF_TIME, then goes on.
 --- How long it backs away when it is wedged in the air with no ground to jump from, in seconds.
 BACKOFF_TIME = 0.6
---- A gun fires once its aim is within the enemy's width at its distance, or within `FIRE_CONE` degrees
---- of its centre, whichever is wider; a melee weapon strikes within `MELEE_CONE` degrees.
+--- A gun fires once its aim is off the enemy's centre by no more than the angle its radius takes up at
+--- its distance, or within `FIRE_CONE` degrees of its centre, whichever is wider; a melee weapon strikes
+--- within `MELEE_CONE` degrees.
 FIRE_CONE, MELEE_CONE = 2, 30
 --- How long it waits before it uses a door again that still stands in the way, in seconds.
 USE_INTERVAL = 2
@@ -153,11 +154,11 @@ local function Off (eyePos, at, pitch, yaw)
 	return offYaw > off and offYaw or off
 end
 
---- Whether a gun at these eye angles is on an enemy: within the enemy's width at its distance, or
---- within `FIRE_CONE`, whichever is wider.
+--- Whether a gun at these eye angles is on an enemy: off its centre by no more than the angle its radius
+--- takes up at its distance, or within `FIRE_CONE`, whichever is wider.
 ---@param eyePos table Where the eye is, as `{ x, y, z }`.
 ---@param at table Where the enemy's centre is, as `{ x, y, z }`.
----@param radius number How wide the enemy is, in units.
+---@param radius number How far the enemy reaches from its centre, in units: half its width.
 ---@param pitch number The eye's pitch, in degrees.
 ---@param yaw number The eye's yaw, in degrees.
 ---@return boolean aimed True where it is on the enemy.
