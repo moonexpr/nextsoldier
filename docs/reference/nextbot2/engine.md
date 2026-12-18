@@ -212,10 +212,15 @@ a Lua table may stand in for (`OverrideComponent`). Its keys are its class's own
 has it drive itself every tick, along a path the engine's follower walks where its orders name
 one; `StopDriving` gives the keys back. `base_nextbot_player` drives its kept move this way.
 
+A class on `base_nextbot_player` searches and drives through its base
+([`BOT:ComputePath` and `BOT:Drive`](base-nextbot-player.md#paths)), which gives the engine its
+body's measures once a life, so it never calls `SetBodyMeasures` itself. The raw calls below are
+for a bot player with no class, such as one `CreateBotPlayer` makes alone.
+
 ```lua
 local nb = nextbot2.engine
 
--- measures: the bot's legs and hull, as base_nextbot_player's GetBodyMeasures gives them
+-- measures: the bot's legs and hull, as base_nextbot_player's GetBodyMeasures reads them
 nb.SetBodyMeasures (ply, measures)
 nb.Drive (ply, { now = CurTime (), interval = engine.TickInterval (), speed = 200, path = path })
 

@@ -273,9 +273,7 @@ lets the engine drive it: the engine's own path follower presses its movement ke
 
 ```lua
 function BOT:WalkTo (me, goal)
-	local nb2, ttt, profile = Player.current.Engine, self.state.ttt, self.LocomotionDefaults
-	local measures = self:GetBodyMeasures (me)
-	nb2.SetBodyMeasures (me, measures)
+	local ttt, profile = self.state.ttt, self.LocomotionDefaults
 	local found = self:ComputePath (
 		me,
 		ttt.path,
@@ -283,13 +281,12 @@ function BOT:WalkTo (me, goal)
 		{
 			clearance = nextbot2.host.current:PathClearance (me),
 			jumpHeight = profile.MaxJumpHeight,
-			deathDropHeight = profile.DeathDropHeight,
-			fit = measures
+			deathDropHeight = profile.DeathDropHeight
 		}
 	)
 	if found == nil then return nil end
 	if not (found and ttt.path:IsValid ()) then return false end
-	nb2.Drive (
+	self:Drive (
 		me,
 		{
 			now = CurTime (),
@@ -314,17 +311,17 @@ end
 
 Step by step:
 
-1. `nb2.SetBodyMeasures (me, measures)` tells the engine the body's measures: its hull, how high it
-   steps and jumps, how far it will drop
-   ([`BOT:GetBodyMeasures`](../nextbot2/base-nextbot-player.md#paths)).
-2. [`BOT:ComputePath`](../nextbot2/base-nextbot-player.md#paths) searches for the path with
+1. [`BOT:ComputePath`](../nextbot2/base-nextbot-player.md#paths) searches for the path with
    the engine's search. It shares one per-tick budget with every other bot, so it can
    answer `nil`: "not this tick, ask again".
-3. `nb2.Drive (me, orders)` hands the bot to the engine with the path in its orders. From
-   here until `StopDriving`, the bot's keys are the engine's.
+2. [`BOT:Drive`](../nextbot2/base-nextbot-player.md#paths) hands the bot to the engine with
+   the path in its orders. From here until `StopDriving`, the bot's keys are the engine's.
 
-The local is called `nb2`, not `engine`, so that GMod's own `engine.TickInterval ()` stays
-in reach.
+The class never tells the engine its body's measures (its hull, how high it steps and jumps,
+how far it will drop). Its base reads them from
+[`BOT:GetBodyMeasures`](../nextbot2/base-nextbot-player.md#paths) and gives them once a life,
+before the life's first search or drive, and `ComputePath` lays the path where that body fits.
+A class whose body differs overrides `GetBodyMeasures`.
 
 While it is driven, the class must not write a user command of its own, so `StartCommand`
 steps aside:

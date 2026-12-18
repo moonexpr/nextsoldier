@@ -344,8 +344,9 @@ the engine's follower along it and tells the behaviours how the move ended:
 after the bot was stuck on the way for 3 s). A move replaced, stopped or ended by a death is told
 nothing.
 
-This is opt-in. A class that drives its own paths (`nextbot2.engine.Drive`, as `nextbot_walker`
-does) keeps doing so, but must not use both at once: they share one drive.
+This is opt-in. A class that searches for and drives its own paths (`BOT:ComputePath` and
+`BOT:Drive`, as `nextbot_walker` does) keeps doing so, but must not use both at once: they share
+one drive.
 
 ```lua
 function Errand:OnStart (me)
@@ -519,9 +520,19 @@ budget.
 See [nextbot2.locomotion](locomotion.md#walking-a-bot-player-with-the-engines-follower)
 for how a bot player is walked along a path.
 
+The base gives the engine the body's measures (`BOT:GetBodyMeasures`) once a life, before the
+life's first search or drive, so a class never calls `nextbot2.engine.SetBodyMeasures` itself.
+The measures wait for that first search or drive because the gamemode sets the player's hull in
+`GM:PlayerSpawn`, after the hooks a life begins on. A class whose body differs overrides
+`GetBodyMeasures`, as `nextsoldier_bot` answers its soldier port's.
+
 ### `BOT:ComputePath (me, path, goal, spec)`
 
 <!-- reference: entry BOT.ComputePath -->
+
+### `BOT:Drive (me, orders)`
+
+<!-- reference: entry BOT.Drive -->
 
 ### `BOT:GetBodyMeasures (me)`
 

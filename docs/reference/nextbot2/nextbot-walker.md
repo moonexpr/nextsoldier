@@ -19,8 +19,11 @@ end)
 
 Its walks are the engine's: the path is searched for and followed by the engine, and nothing
 of the walk runs in Lua
-([how](locomotion.md#walking-a-bot-player-with-the-engines-follower)). Like every bot
-player, it needs the binary module.
+([how](locomotion.md#walking-a-bot-player-with-the-engines-follower)). It searches and drives
+through its base's `BOT:ComputePath` and `BOT:Drive`, which give the engine its body's measures.
+A search refused by the tick's shared budget leaves the goal pending: it is asked for again each
+tick, and `WalkStatus` answers `MOVING` meanwhile. Like every bot player, it needs the binary
+module.
 
 Its constants are read from the class: `nextbot2.player.Get ("nextbot_walker").UNREACHABLE`. Its
 console commands, `nb2_walker_add` and `nb2_walker_goto`, are for superadmins and the server's

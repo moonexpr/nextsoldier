@@ -21,38 +21,30 @@ the examples.
 
 A bot player's path across the nav mesh is searched for and followed by the binary module.
 Nothing of the walk runs in Lua: no route is planned, no steering is done, and no user
-command is composed while it is driven. The calls, as
-[`nextbot_walker`](nextbot-walker.md) makes them:
+command is composed while it is driven. The calls, as a class on `base_nextbot_player` makes
+them in one of its methods (`self` the input controller, `me` the bot player), as
+[`nextbot_walker`](nextbot-walker.md) does:
 
 ```lua
--- named nb2 here so that GMod's own `engine` library stays in reach
-local nb2 = nextbot2.engine
-local controller = nextbot2.player.InputController (bot)
-local profile = controller.LocomotionDefaults
+local profile = self.LocomotionDefaults
 
--- 1. Tell the binary the body's measures (once a life: its hull is set as it spawns).
-local measures = controller:GetBodyMeasures (bot)
-nb2.SetBodyMeasures (bot, measures)
-
--- 2. Search for the path. Path ("follow") is a PathFollower calibrated to follow.
+-- 1. Search for the path. Path ("follow") is a PathFollower calibrated to follow.
 local path = Path ("follow")
-local found = nb2.ComputePath (
+local found = self:ComputePath (
+	me,
 	path,
-	bot,
 	goal,
 	{
-		clearance = nextbot2.host.current:PathClearance (bot),
-		annotations = controller:GetPricedAnnotations (bot),
+		clearance = self:PathClearance (me),
 		jumpHeight = profile.MaxJumpHeight,
-		deathDropHeight = profile.DeathDropHeight,
-		fit = measures
+		deathDropHeight = profile.DeathDropHeight
 	}
 )
 
--- 3. Drive the bot along it. From here its keys are the engine's.
+-- 2. Drive the bot along it. From here its keys are the engine's.
 if found and path:IsValid () then
-	nb2.Drive (
-		bot,
+	self:Drive (
+		me,
 		{
 			now = CurTime (),
 			interval = engine.TickInterval (),
@@ -63,16 +55,25 @@ if found and path:IsValid () then
 	)
 end
 
--- 4. Later: how it ended, and letting go.
-local outcome = nb2.PathOutcome (bot) -- "arrived", "failed", "stuck", or nil while under way
-nb2.StopDriving (bot)
+-- 3. Later: how it ended, and letting go.
+local outcome = nextbot2.engine.PathOutcome (me) -- "arrived", "failed", "stuck", or nil while under way
+nextbot2.engine.StopDriving (me)
 ```
 
 Notes on those calls:
 
-- All of them are on [`nextbot2.engine`](engine.md) and exist only where the binary is bound,
-  on win64 and linux64 servers. On linux64, following a path has been checked live on two maps,
-  `ctf_2fort` and `gm_construct`.
+- The class never tells the binary its body's measures. Its base gives them
+  ([`BOT:GetBodyMeasures`](base-nextbot-player.md#paths)) once a life, before the life's first
+  search or drive, and `BOT:ComputePath` fills the spec's `fit` with them, so the path is laid
+  where that body fits. The raw calls, `nextbot2.engine.SetBodyMeasures` and a spec's `fit` passed
+  to `nextbot2.engine.ComputePath`, are for a bot player with no class, such as one
+  `nextbot2.engine.CreateBotPlayer` makes alone.
+- `BOT:ComputePath` searches under the per-tick budget every bot's searches share
+  ([`Path.ComputeBudgeted`](extensions.md#pathcomputebudgeted-follower-bot-goal-spec)), so it
+  answers `nil` where this tick's budget is spent: ask again the next tick.
+- The engine's calls are on [`nextbot2.engine`](engine.md) and exist only where the binary is
+  bound, on win64 and linux64 servers. On linux64, following a path has been checked live on two
+  maps, `ctf_2fort` and `gm_construct`.
 - `engine.DrivePathRefused` is set when the binary could not read GMod's own `Path:Update` in
   the running server, or when that server's path cost reads a nav ladder's length at another
   offset than a bot's climb reads it. It says why, and `engine.Drive` then takes no `path`. No bot player is
@@ -92,9 +93,6 @@ Notes on those calls:
   server, `engine.PathStartRefused` says why, and every search starts from the last area however
   far behind. Where the bot's `GetPos` or `navmesh.GetNearestNavArea` raises, `engine.ComputePath`
   raises an error naming it.
-- To share the per-tick search budget with every other bot, call
-  [`Path.ComputeBudgeted`](extensions.md#pathcomputebudgeted-follower-bot-goal-spec) or
-  [`BOT:ComputePath`](base-nextbot-player.md#paths) instead of `engine.ComputePath`.
 - `interval` is the server's tick interval, from GMod's own `engine.TickInterval ()`.
 
 ## nextbot2.locomotion.clearance

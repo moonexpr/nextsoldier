@@ -367,7 +367,9 @@ pub(crate) unsafe fn measures_at(l: L, index: c_int) -> Measures {
 ///
 /// Tells the binary a bot player's legs and hull, which its locomotion and body answer the engine
 /// from now on, driven now or later. It is given once, read from the player; until then the measures
-/// are a GMod player's.
+/// are a GMod player's. A class on `base_nextbot_player` never calls it: its base gives the class's
+/// `GetBodyMeasures` once a life, before the life's first search or drive. It is called directly only
+/// for a bot player with no class, such as one `engine.CreateBotPlayer` makes alone.
 ///
 /// @param ply Player A bot player made by `player.CreateNextBot2`.
 /// @param measures table `stepHeight`, `maxJumpHeight`, `deathDropHeight`, `hullWidth`, `standHeight` and `crouchHeight` (numbers), `solidMask`, a contents mask, and `climbs` and `jumpsGaps`, whether it jumps up to ledges and across gaps. One missing, or no measure, is refused with a Lua error naming it.
