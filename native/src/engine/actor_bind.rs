@@ -765,7 +765,9 @@ unsafe extern "C-unwind" fn body_aim_head(l: L) -> c_int {
 /// body:IsHeadSteady()
 ///
 /// Says whether the bot's head turns slower than its steady rate. For a bot whose head is not the
-/// binary's, it is the engine's own answer, which is always true.
+/// binary's, it is what its body's own `IsHeadSteady` answers: the engine's `IBody`, which turns no
+/// head and so is always true, or the Lua table's method where `engine.OverrideComponent` took a bot
+/// player's body over.
 ///
 /// @return boolean steady True while its head is steady.
 unsafe extern "C-unwind" fn body_head_steady(l: L) -> c_int {

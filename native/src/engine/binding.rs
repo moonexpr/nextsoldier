@@ -1999,7 +1999,7 @@ unsafe fn release_button(l: L, slot: usize) -> c_int {
 /// There is one for each of the buttons `Fire`, `AltFire`, `Melee`, `Use`, `Reload`, `Forward`,
 /// `Backward`, `Left`, `Right`, `Jump`, `Crouch` and `Walk`.
 ///
-/// @param ply Player A bot player made by `player.CreateNextBot2`; any other is refused with a Lua error.
+/// @param ply Player A NextBot player, as `engine.IsNextBotPlayer` counts them: one `player.CreateNextBot2` made or one GMod's `player.CreateNextBot` made. Any other is refused with a Lua error.
 /// @param seconds number How long it is held; -1, the SDK's default, where none is given, which holds it until its next command.
 /// @return number buttons The buttons it holds pressed after, as `IN_*` bits.
 unsafe extern "C-unwind" fn press_bound<const I: usize>(l: L) -> c_int {
@@ -2011,7 +2011,7 @@ unsafe extern "C-unwind" fn press_bound<const I: usize>(l: L) -> c_int {
 /// Releases one of a bot player's buttons through its own INextBotPlayerInput: its bit is cleared
 /// and its timer stopped. There is one for each button that `engine.Press<X>Button` presses.
 ///
-/// @param ply Player A bot player made by `player.CreateNextBot2`; any other is refused with a Lua error.
+/// @param ply Player A NextBot player, as `engine.IsNextBotPlayer` counts them: one `player.CreateNextBot2` made or one GMod's `player.CreateNextBot` made. Any other is refused with a Lua error.
 /// @return number buttons The buttons it holds pressed after, as `IN_*` bits.
 unsafe extern "C-unwind" fn release_bound<const I: usize>(l: L) -> c_int {
     release_button(l, crate::nb_player::input::BOUND_BUTTONS[I].release)
@@ -2035,7 +2035,7 @@ const BUTTON_FUNCTIONS: [(CFunction, CFunction); crate::nb_player::input::BOUND_
 /// Sets how far a bot player's move buttons push it, for the next 0.01 seconds. A mover sets it
 /// every tick.
 ///
-/// @param ply Player A bot player made by `player.CreateNextBot2`.
+/// @param ply Player A NextBot player, as `engine.IsNextBotPlayer` counts them: one `player.CreateNextBot2` made or one GMod's `player.CreateNextBot` made. Any other is refused with a Lua error.
 /// @param forward number How far forward, from -1 to 1.
 /// @param right number How far to the right, from -1 to 1.
 /// @return nil

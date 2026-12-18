@@ -340,6 +340,12 @@ walk its questions.
 
 ## Timings
 
+`FreePathClocks` times the binary's path work for a debug run, in four spans: `search`, the
+engine's search for `ComputePath` and its walk for `Travel`, each whole; `fit`, a computed path
+laid where its body fits, which is counted within the search as well; `clearance`, the hulls'
+clearances measured within a tick's budget; and `follow`, the engine's follower run once on a bot
+player. Nothing is counted until a run turns it on, and while it is off a span reads no clock.
+
 <!-- reference: rest nextbot2.engine -->
 
 <!-- reference: rust-fn nextbot2.engine native/src/engine/actor_bind.rs -->
