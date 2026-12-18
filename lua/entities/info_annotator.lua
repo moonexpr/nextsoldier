@@ -34,6 +34,17 @@ function nav_notes.FindAt (origin, radius)
 	return nav_notes.Annotator ():FindAt (origin, radius)
 end
 
+local NO_NOTES = {}
+
+-- The map's notes in drop order, walked as GMod's player.Iterator walks its players: for i, note
+-- in nav_notes.Iterator () do. The server's alone. It walks the annotator's own list, so no
+-- table is built for a loop and a drop or a removal is seen by the next loop; with no annotator
+-- the walk is empty and none is made.
+function nav_notes.Iterator ()
+	if not IsValid (current) then return ipairs (NO_NOTES) end
+	return ipairs (current.annotations:Notes ())
+end
+
 -- The map's annotator, made where it has none.
 function nav_notes.Annotator ()
 	if IsValid (current) then return current end

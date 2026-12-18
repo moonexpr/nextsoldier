@@ -282,7 +282,7 @@ fn message(payload: &(dyn Any + Send)) -> String {
 
 /// Runs a hook's body under `catch_unwind`, putting Lua's stack back as it was on a panic: a
 /// panic must not unwind into the engine's frames (that aborts srcds). One caught is kept by
-/// the engine (`engine.Panics()`, with `site`, formatted only then) and `fallback` answers.
+/// the engine (`engine.DrainPanicPool()`, with `site`, formatted only then) and `fallback` answers.
 ///
 /// # Safety
 /// After `open` or `adopt`.

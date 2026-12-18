@@ -46,7 +46,7 @@ function BOT:StopFollowing (me)
 	local state = self.state
 	if not state.follow then return end
 	state.follow = nil
-	Player.current.Engine.Undrive (me)
+	Player.current.Engine.StopDriving (me)
 end
 
 -- Sent to goal by the engine's follower: its path's points, or nil where the search found no
@@ -56,7 +56,7 @@ function BOT:FollowTo (me, goal)
 	local measures = self:GetBodyMeasures (me)
 	local path = state.followPath or self:NewPath (me)
 	state.followPath, state.loco.goal = path, nil
-	engine.Body (me, measures)
+	engine.SetBodyMeasures (me, measures)
 	local found = engine.ComputePath (
 		path,
 		me,
@@ -135,7 +135,7 @@ end
 
 local function Walkers ()
 	local list = {}
-	for _, ply in ipairs (Player.All ()) do
+	for _, ply in nextbot2.BotIterator () do
 		if Player.Of (ply) == NAME then list [#list + 1] = ply end
 	end
 	return list

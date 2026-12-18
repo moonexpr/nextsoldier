@@ -51,7 +51,7 @@ batteries, [docs/batteries.md](docs/batteries.md).
 | `native/src/body/` | `look` (IBody head aim, run every tick), `attention` (the focus model, which also has a Lua twin), `reach` (engine functions read from the Lua glue) |
 | `native/src/{locomotion,vision,outcome,scenarios}.rs` | Plain-Rust models that the tests cover: group separation, closest known entity, action results, the scenario registry |
 | `native/src/engine/unbound.rs` | The entry point on any build other than win64 and linux64. It publishes `nextbot2.engine` as refused and gives the reason |
-| `native/src/nb_player/component.rs`, `native/src/nb_player/actors.rs`, `native/src/nb_player/actors_bind.rs` | A bot player's `ILocomotion`, `IBody` and `IVision` answering from an actor (`engine.Actor`). `component.rs` is the pure interface: the `Locomotion`, `Body` and `Vision` traits, a typed method per slot, made from the one table of the slots an actor may take (as MSVC lays out the SDK's interfaces). `actors_bind.rs` is the lifting: a hook per slot that dispatches to the actor (a Lua table is one, `LuaActor`) and otherwise falls back to the component's own slot |
+| `native/src/nb_player/component.rs`, `native/src/nb_player/actors.rs`, `native/src/nb_player/actors_bind.rs` | A bot player's `ILocomotion`, `IBody` and `IVision` answering from an actor (`engine.OverrideComponent`). `component.rs` is the pure interface: the `Locomotion`, `Body` and `Vision` traits, a typed method per slot, made from the one table of the slots an actor may take (as MSVC lays out the SDK's interfaces). `actors_bind.rs` is the lifting: a hook per slot that dispatches to the actor (a Lua table is one, `LuaActor`) and otherwise falls back to the component's own slot |
 
 ## How it loads
 
@@ -162,7 +162,7 @@ engine.Insert(bot, kinds.TacticalMonitor({
 -- the tree beside it (NextLegs)
 engine.InsertGroup(bot, kinds.NextLegs({ initial = LegsAtEase }))
 -- the head: configured once, then turned in Rust every tick
-engine.Look(bot, { settle = ..., steady_rate = ..., turn_rate = ..., interval = ..., sources = { ... } })
+engine.SetupLook(bot, { settle = ..., steady_rate = ..., turn_rate = ..., interval = ..., sources = { ... } })
 ```
 
 `compiled`, `ContextOf`, `SidesOf`, `MakeRetreat` and `LegsAtEase` stand for
@@ -171,25 +171,25 @@ constructors
 ([tactical](native/nextsoldier/src/engine/act_bind.rs#L255-L257),
 [scenario](native/nextsoldier/src/engine/act_bind.rs#L380-L385),
 [NextLegs](native/nextsoldier/src/engine/act_bind.rs#L435-L436),
-[Look](native/src/engine/binding.rs#L1476-L1506)).
+[SetupLook](native/src/engine/binding.rs#L1476-L1506)).
 
 ### `nextbot2.engine` (bound servers only)
 
 | Function | What |
 |---|---|
-| `Adopt(bot, action[, me])` / `Adopted(bot)` | Put `action` at a NextBot's root in `CLuaBehaviour`'s place, keeping its `NEXTBOT` hooks' handlers (from `Initialize`); whether it still is |
+| `SetupNextBot2(bot, action[, me])` / `IsNextBot2(bot)` | Put `action` at a NextBot's root in `CLuaBehaviour`'s place, keeping its `NEXTBOT` hooks' handlers (from `Initialize`); whether it still is |
 | `Insert(bot, action[, me])` | Make `action` the bot's running action: under its root on a NextBot (`CLuaBehaviour`, or the one it adopted), or as the root on a NextSoldier |
 | `InsertGroup` / `EndGroup` / `GroupStack` | The legs, the second tree beside the main one (NextLegs): its intention runs them after the main tree and tells them the engine's events after it, on a NextBot as on a NextSoldier |
 | `Event(bot, name, ...)` | Deliver an event through the engine's own `OnCommandString`, so the engine's priorities and pending results apply |
 | `Query(bot, name, ...)` | Ask from the innermost action outward; returns the first answer |
 | `Command(bot, text)` | The same as `nb_command` |
 | `End(bot)` | Run every `OnEnd` while the bot still exists (an adopted root is not ended, only what it holds) |
-| `Pace(soldier)` / `Update(soldier, dt)` | Take the main tree off the engine's schedule and run it when Lua says |
-| `Look`, `LookWatch`, `LookClock`, `LookLines` | Configure the head once. After that, Rust turns it every tick |
+| `SetManualUpdate(soldier)` / `Update(soldier, dt)` | Take the main tree off the engine's schedule and run it when Lua says |
+| `SetupLook`, `LookWatch`, `LookClock`, `LookLines` | Configure the head once. After that, Rust turns it every tick |
 | `GroupPush`, `GroupSpacing`, `Separation` | The boids separation push |
-| `Stack(bot)`, `Live()`, `ShouldHurry(bot)` | Debugging: the engine's own stack, the live action count, the engine's query walk |
-| `Observe(fn)` / `Observe(nil)` | Debugging: `fn(me, event, name, reason, other)` is told each Lua action's `"start"`, `"end"`, `"suspend"` and `"resume"` as the engine applies it, with the reason its result gave (why it was started; why it ended or was suspended; for a resume, why what covered it is done) and the other action of it. Nothing is called into Lua while none is set. NextSoldier's `nb2_track` sets it (`debug/sv_trace.lua`) |
-| `Actor(ply, kind, table)` / `Unactor(ply, kind)` / `Actors(ply)` | A bot player's `"locomotion"`, `"body"` or `"vision"` answers the engine from `table`: each method it defines (`actors.rs`'s `SLOTS`) takes its slot in a copy of the component's vtable and is called `(table, ply, ...)`; answering nil leaves the call to the component. `actor_refused[kind]` says why a kind has no actor on this binary |
+| `Stack(bot)`, `GetActionCount()`, `ShouldHurry(bot)` | Debugging: the engine's own stack, the count of live actions across every bot, the engine's query walk |
+| `SetActionObserver(fn)` / `SetActionObserver(nil)` | Debugging: `fn(me, event, name, reason, other)` is told each Lua action's `"start"`, `"end"`, `"suspend"` and `"resume"` as the engine applies it, with the reason its result gave (why it was started; why it ended or was suspended; for a resume, why what covered it is done) and the other action of it. Nothing is called into Lua while none is set. NextSoldier's `nb2_track` sets it (`debug/sv_trace.lua`) |
+| `OverrideComponent(ply, kind, table)` / `RestoreComponent(ply, kind)` / `OverriddenComponents(ply)` | A bot player's `"locomotion"`, `"body"` or `"vision"` answers the engine from `table`: each method it defines (`actors.rs`'s `SLOTS`) takes its slot in a copy of the component's vtable and is called `(table, ply, ...)`; answering nil leaves the call to the component. `OverrideComponentRefused[kind]` says why a kind has no actor on this binary |
 | `TacticalMonitor{}`, `ScenarioMonitor{}`, `NextLegs{}` | Configs for the native action kinds |
 
 The function table is at
@@ -217,7 +217,7 @@ A live run: `.workbench/bin/run_srcds_smoke.sh DIR` builds both DLLs, the engine
 (EventProbe, an act that notes every hook it hears; never in a shipped build), runs GMod's win64
 server from `DIR` under Wine in Docker on gm_construct, and prints what
 `.workbench/bin/srcds_smoke/ns_smoke.lua` saw: the native acts' stacks, each hook the probe heard,
-and `engine.Panics()`.
+and `engine.DrainPanicPool()`.
 The Lua is tested by the host monorepo's LuaJIT harness (jaycemod:
 `.workbench/bin/check/check_lua.sh nextsoldier`). The pure Lua models with tests of their own here run
 under plain LuaJIT from the repository root: `luajit tests/lua/components_test.lua` and
@@ -225,16 +225,16 @@ under plain LuaJIT from the repository root: `luajit tests/lua/components_test.l
 
 ## Status
 
-- `engine.Actor` answers a bot player's `IBody` and `IVision` from Lua, their slots held
+- `engine.OverrideComponent` answers a bot player's `IBody` and `IVision` from Lua, their slots held
   by a test to those `actor.rs` reads from the binary. Its `ILocomotion` answers too:
   the class's slot order (103 slots under MSVC, the SDK's 102 and GMod's one extra) is read
   from the binary and held by a test on both engines. On linux64 a plain bot player's three
   components have answered from Lua on a live server (the smoke run), and CLuaNextBotPlayers
   with their own intentions have fought an 8v8 war on one, walked by the engine's
   `PathFollower` as on win64, on `ctf_2fort` alone ([ARCHITECTURE §1.1](docs/ARCHITECTURE.md#11-adopting-the-cluanextbotplayer)).
-- On linux64 a NextBot's vision and body bind (`engine.Components`, `NextBotVision`,
-  `NextBotBody`, a bot player's `"locomotion"`, `"body"` and `"vision"` actors), and a flyer's
-  physics (`engine.AdoptFlight`'s reads of and pushes on `vphysics.so`'s `CPhysicsObject`, held
+- On linux64 a NextBot's vision and body bind (`engine.Components`, `SetupVision`,
+  `SetupBody`, a bot player's `"locomotion"`, `"body"` and `"vision"` actors), and a flyer's
+  physics (`engine.SetupFlight`'s reads of and pushes on `vphysics.so`'s `CPhysicsObject`, held
   on a live server to GMod's own `PhysObj` methods, an order flown; `nextbot_cscanner` itself
   has not run there), and a bot player's keys (`engine.Press<X>Button`,
   `Release<X>Button`, `SetButtonScale`: pressed on a live server, carried by its commands,
@@ -256,7 +256,7 @@ under plain LuaJIT from the repository root: `luajit tests/lua/components_test.l
   go through `engine.Event`. An adopted root keeps `CLuaBehaviour`'s
   handlers, so its own `OnInjured` and `OnStuck` are the bot's `NEXTBOT`
   hooks, not its table's; the actions under it hear them as above.
-- `engine.Adopt` and `base_nextbot2` are checked against the binary's slots
+- `engine.SetupNextBot2` and `base_nextbot2` are checked against the binary's slots
   and by an offline run of the bases through a life, not yet on a live
   server.
 - The per-update cost of the engine-run trees has not been measured against

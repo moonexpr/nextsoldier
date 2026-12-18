@@ -5,7 +5,8 @@
 --   locomotion  the path strategies (ground, scatter, tfbot, hl2), and a strategy's walker as a
 --               pricer of NextBot2's paths
 --   behavior    the soldier port, NextLegs and its orders' behaviours, the MvM bomb carrier
---   squad       the squad above the leggings: its orders, radio, interactions and behaviours
+--   squad       the squad above the leggings: its orders, radio, interactions and behaviours, and
+--               its layer of nb2_debug (the squads, their leaders, orders and legs' modes)
 -- The mode hosting it gives what it needs through nextsoldier.host (and nextbot2.host). One
 -- line a file, never a loop; a collection comes after the ones its files read.
 nextsoldier = nextsoldier or {}
@@ -30,6 +31,12 @@ end
 -- neither realm, runs it as the server does).
 local function LoadServer (path)
 	if not CLIENT then include (path) end
+end
+
+-- A file only clients run: sent to them, and run on none but a client.
+local function LoadClient (path)
+	if SERVER then AddCSLuaFile (path) end
+	if CLIENT then include (path) end
 end
 
 if SERVER then AddCSLuaFile ("nextsoldier/sh_init.lua") end
@@ -65,6 +72,11 @@ LoadServer ("nextsoldier/squad/behaviors/occupy.lua")
 LoadServer ("nextsoldier/squad/behaviors/fortify.lua")
 LoadServer ("nextsoldier/squad/behaviors/snipe.lua")
 LoadServer ("nextsoldier/squad/behaviors/member.lua")
+-- its layer of nb2_debug (nextbot2.debug.model's first vacant addon slot): what it draws of the
+-- squads, both realms', the server's half sending it and the client's drawing it
+Load ("nextsoldier/squad/overlay.lua")
+LoadServer ("nextsoldier/squad/sv_overlay.lua")
+LoadClient ("nextsoldier/squad/cl_overlay.lua")
 
 -- Every action NextSoldier registers answers its families' responders (action_registry.Responders):
 -- one that does not is refused here, at load, naming it, before any soldier runs it (on the server:

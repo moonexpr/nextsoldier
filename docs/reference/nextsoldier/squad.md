@@ -1,6 +1,6 @@
 # nextsoldier.squad
 
-**Realm:** server · **Source:** `lua/nextsoldier/squad/`
+**Realm:** server, but for `overlay`, which is shared · **Source:** `lua/nextsoldier/squad/`
 
 The squad above a soldier's legs. A squad has an **order** (a mission: assault a room,
 ambush, occupy, fortify, snipe), a **radio** its leader speaks on, a **director** its
@@ -211,3 +211,20 @@ spots) or *objective* (holds over the scenario's objective).
 | `Pick (spots, prior, failed, taken, r)` | A spot to snipe from: near its prior one when it was bored fewer than twice since its last enemy, else any free one; `nil` with none free near |
 | `Snipe (fields)` | Makes a snipe order from `{ point, claims }`: `claims` is a lease the side's snipers share so that no two hold one spot |
 | `LegsSnipe` | Its legs action |
+
+## nextsoldier.squad.overlay
+
+NextSoldier's layer of the `nb2_debug` overlays (see [nextbot2.debug](../nextbot2/debug.md)). As it
+loads, NextSoldier claims the first vacant addon slot, `ADDON1` where nothing came before it. While
+a superadmin shows that slot, the server sends them the squads its soldiers make up, and their
+client draws a ring at each leader's feet, a line from each member to its leader, the order's
+point, and above the leader its order, its legs' mode and its strength. This module decides what
+is drawn; both realms load it, and only the server calls `Squads`.
+
+<!-- reference: module nextsoldier.squad.overlay lua/nextsoldier/squad/overlay.lua -->
+
+| Name | What |
+|---|---|
+| `HOLDER` | The holder NextSoldier claims its slot as |
+| `LABEL` | What `nb2_debug HELP` shows for NextSoldier's slot |
+| `Squads (soldiers)` | Each squad the soldiers (`{ me, at, index }`s) make up by the order their legs share, in the order its first member comes: `{ kind, mode, point, leader, leaderAt, members, lines }`. A soldier with no order is in none; a leader not among the soldiers given is not drawn |

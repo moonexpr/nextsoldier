@@ -1,6 +1,6 @@
 -- NextSoldier's debug operations, server side: select, track, watch and report a bot's steps
 -- (base_nextbot2's ENT:DebugStep, and its actions' starts, ends, suspensions and resumptions,
--- with the reason each result gave, which the binary's engine.Observe tells). The rules are
+-- with the reason each result gave, which the binary's engine.SetActionObserver tells). The rules are
 -- nextbot2.debug.trace's; this file keeps one session per superadmin and one for the server
 -- console (rcon's), marks the bots any session traces (DebugTraced) so no other bot pays for
 -- it, and writes reports.
@@ -32,7 +32,7 @@ local sessions = {}
 -- key -> { record, recording }: what nb2_routes records for each session
 local routes = {}
 local nextMark = 0
--- bot -> its action stack last seen, where the binary has no engine.Observe
+-- bot -> its action stack last seen, where the binary has no engine.SetActionObserver
 local stacks = setmetatable ({}, { __mode = "k" })
 
 local function Engine () return nextbot2.engine end
@@ -68,7 +68,7 @@ local function BotOf (ent) return { index = ent:EntIndex (), class = ent:GetClas
 
 local function LiveBots ()
 	local bots = {}
-	for ent in pairs (nextbot2.bots) do
+	for _, ent in nextbot2.NPCIterator () do
 		if IsValid (ent) then bots [#bots + 1] = ent end
 	end
 	return bots
@@ -100,7 +100,7 @@ hook.Add ("NextBot2DebugStep", "nextbot2.trace", function (ent, component, kind,
 	Record (ent, component, kind, detail)
 end)
 
--- What engine.Observe tells of a traced bot's actions, as its behaviour steps.
+-- What engine.SetActionObserver tells of a traced bot's actions, as its behaviour steps.
 local function Observed (me, event, name, reason, other)
 	local ent = type (me) == "table" and me.ent or me
 	if not (IsValid (ent) and ent.DebugTraced) then return end
@@ -108,7 +108,7 @@ local function Observed (me, event, name, reason, other)
 	if step then Record (ent, "behavior", step.kind, step.detail) end
 end
 
--- Without engine.Observe (an older binary): its action stack compared with the last tick's,
+-- Without engine.SetActionObserver (an older binary): its action stack compared with the last tick's,
 -- which gives what changed but not why.
 local function PollStack (ent)
 	local engine = Engine ()
@@ -165,7 +165,7 @@ local function Mark ()
 		any = any or traced
 	end
 	local engine = Engine ()
-	if engine and engine.Observe then engine.Observe (any and Observed or nil) end
+	if engine and engine.SetActionObserver then engine.SetActionObserver (any and Observed or nil) end
 end
 
 local function WatchesState ()
@@ -184,7 +184,7 @@ hook.Add ("Think", "nextbot2.trace", function ()
 		Mark ()
 	end
 	if next (sessions) == nil then return end
-	local observing = Engine () and Engine ().Observe
+	local observing = Engine () and Engine ().SetActionObserver
 	local states = WatchesState ()
 	if observing and not states then return end
 	for _, ent in ipairs (LiveBots ()) do

@@ -9,7 +9,9 @@
 -- context menu (C, right-click a bot) is cl_menu.lua.
 --
 --   nb2_debug_select [index]          the bot named, else under the crosshair
---   nb2_debug [LAYER...|ALL|OFF] PATH COST BEHAVIOR LOOK_AT VISION NAV NOTES MARKS
+--   nb2_debug [LAYER...|ALL|OFF|HELP] PATH COST BEHAVIOR LOOK_AT VISION NAV NOTES GAME1 ADDON1..3 MARKS
+--                                (the custom slots draw what the library that claimed each draws;
+--                                HELP lists each claimed slot with its label)
 --   nb2_debug_filter [token...]  by class or index
 --   nb2_behavior_print [index]   its action stack to your console
 --   nb2_dump                     the selected bot's last search, as JSON
@@ -29,8 +31,6 @@ local NW, SW = 0, 3 -- CNavArea::GetCorner's NavCornerType, first and last
 -- than wetsands' bit-packed event, so fewer fit one message.
 local COST_AREAS = 300
 
--- The layers this port draws (the model's AIWAR is wetsands').
-local LAYERS = { Debug.PATH, Debug.COST, Debug.BEHAVIOR, Debug.LOOK_AT, Debug.VISION, Debug.NAV, Debug.NOTES, Debug.MARKS }
 -- The bodies near a bot its VISION shows, at most.
 local MAX_SIGHTINGS = 24
 
@@ -77,11 +77,8 @@ end
 -- and the NextBotPlayers, and those a host offers through NextBot2DebugBots(found).
 function Controller:Collect()
 	local own = {}
-	for ent in pairs(nextbot2.bots) do
-		if IsValid(ent) and ent.DebugStack then own[#own + 1] = ent end
-	end
-	for _, ply in ipairs(nextbot2.player.All()) do
-		if IsValid(ply) then own[#own + 1] = ply end
+	for _, bot in nextbot2.Iterator() do
+		if IsValid(bot) and (bot:IsPlayer() or bot.DebugStack) then own[#own + 1] = bot end
 	end
 	local offered = {}
 	hook.Run("NextBot2DebugBots", offered)
@@ -341,9 +338,22 @@ end
 -------------------------------------------------------------------------------
 -- The tick and the hooks
 
+-- Each claimed slot's drawer on the server, handed the players who show it (none, once nobody
+-- does), so its holder sends them what to draw.
+function Controller:DrawSlots(now)
+	for _, claim in ipairs(Debug.Claims()) do
+		local viewers = {}
+		for ply, sub in pairs(self.subscriptions) do
+			if IsValid(ply) and sub:Shows(claim.slot) then viewers[#viewers + 1] = ply end
+		end
+		claim.draw(viewers, now)
+	end
+end
+
 function Controller:Tick(now)
 	if now < self.nextTick then return end
 	self.nextTick = now + TICK_INTERVAL
+	self:DrawSlots(now)
 	local subs = self:Subscriptions()
 	local anyActive = false
 	for _, sub in ipairs(subs) do anyActive = anyActive or sub:IsActive() end
@@ -461,9 +471,11 @@ COMMANDS.nb2_debug_select = function(self, ply, sub, args)
 end
 
 COMMANDS.nb2_debug = function(self, ply, sub, args)
-	for _, token in ipairs(sub:SetLayers(args)) do
-		Tell(ply, string.format("nb2_debug: invalid layer '%s' (%s, ALL or OFF)", token, table.concat(LAYERS, ", ")))
+	local unknown, help = sub:SetLayers(args)
+	for _, token in ipairs(unknown) do
+		Tell(ply, string.format("nb2_debug: invalid layer '%s' (%s)", token, Debug.Help()))
 	end
+	if help then Tell(ply, "nb2_debug: " .. Debug.Help()) end
 	Tell(ply, "nb2_debug: " .. Debug.DescribeLayers(sub.layers))
 	if (sub:Shows(Debug.COST) or sub:Shows(Debug.NAV) or sub:Shows(Debug.NOTES)) and sub.selected == nil then
 		Tell(ply, "nb2_debug: COST, NAV and NOTES draw the selected bot only; aim at one and run nb2_debug_select")
@@ -516,9 +528,11 @@ COMMANDS.nb2_behavior_print = function(self, ply, sub, args)
 	Tell(ply, "nb2_behavior_print: printed #" .. bot.index .. "'s behavior to your console")
 end
 
+-- The commands, registered once: the engine keeps a command's help from its first registration,
+-- so nb2_debug's names no claim and points to nb2_debug HELP, which prints them as they are now.
 for name, run in pairs(COMMANDS) do
 	concommand.Add(name, function(ply, _, args)
 		if not Wire.Allowed(ply) then return end
 		run(Controller, ply, Controller:SubscriptionOf(ply), args)
-	end)
+	end, nil, name == "nb2_debug" and Debug.CommandHelp() or nil)
 end

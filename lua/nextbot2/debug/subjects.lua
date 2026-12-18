@@ -8,7 +8,7 @@
 --   SUBJECT: Stack() -> class name, frames (its behaviour, as DebugStack gives it); Watch(log)
 --     (log hears each change of it, nil: none); PathWatch(watch) (its path searches reported
 --     as OnPathComputed while watched, nil: not); Vision() -> its CLuaNextBotVision or nil;
---     Sight() -> its sight's overrides (fieldOfView, noticeNear) or nil; Look() -> where its
+--     Sight() -> its class's own vision (Vision: fieldOfView, noticeNear) or nil; Look() -> where its
 --     head turns ({ looking, lookAt, look, urgent }, base_nextbot2's networked look) or nil
 --   Of(ent[, inputController]) -> the subject of a bot of its own, made once: from its input
 --     controller when it has one, else from its entity
@@ -29,7 +29,7 @@ function Own:Stack () return self.ent:DebugStack () end
 function Own:Watch (log) self.ent:DebugWatch (log) end
 function Own:PathWatch (watch) self.ent.DebugPathWatch = watch end
 function Own:Vision () return self.ent.vision end
-function Own:Sight () return self.ent.Sight end
+function Own:Sight () return self.ent.Vision end
 
 function Own:Look ()
 	local state = self.ent.state
@@ -44,7 +44,7 @@ function Controlled:Stack () return self.inputController:DebugStack (self.ent) e
 function Controlled:Watch (log) self.inputController:DebugWatch (self.ent, log) end
 function Controlled:PathWatch (watch) self.inputController.DebugPathWatch = watch end
 function Controlled:Vision () return nil end
-function Controlled:Sight () return self.inputController.Sight end
+function Controlled:Sight () return self.inputController.Vision end
 function Controlled:Look () return self.inputController.state.net end
 
 local made = setmetatable ({}, { __mode = "k" })

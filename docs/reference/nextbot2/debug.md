@@ -15,6 +15,18 @@ A gamemode whose bots the engine knows only as players offers them to the layer 
 the hook `NextBot2DebugBots (found)`, setting `found [ent]` to a subject (see
 `nextbot2.debug.subjects`).
 
+NextBot2 names no layer of a library above it. Four custom slots stand in their place, layers
+like the others: `GAME1` is the gamemode's, and `ADDON1` to `ADDON3` are the addons'. A slot draws
+nothing until a library claims it with `Claim (slot, holder, label, draw)`, on each realm: on the
+server its drawer is called each tick of the layer with the players who show the slot, so it can
+send them what to draw, and on a client it is called each frame the slot is shown, in the world
+pass. A library asks `FirstVacant (kind, holder)` or `IsVacant (slot)` before it claims one. A slot
+held by another holder is refused, naming that holder; the same holder claiming again replaces
+its own claim, so a live reload of the library is safe, and a live reload of the layer keeps every
+claim (`Shared`). NextSoldier claims the first vacant addon slot for its
+squads ([`nextsoldier.squad.overlay`](../nextsoldier/squad.md#nextsoldiersquadoverlay)), and
+Wetsands claims `GAME1` for the AI war's overlay.
+
 !!! warning "Stub"
     This page lists every exported name with its signature and a one-line description from
     the source. Parameters, returns and examples are not written yet. Where a constant has
@@ -36,13 +48,19 @@ the hook `NextBot2DebugBots (found)`, setting `found [ent]` to a subject (see
 | `VISION` | The layer showing its field of view, what is in sight, and its enemy |
 | `NAV` | The layer showing nav areas near the bot |
 | `NOTES` | The layer showing the live nav annotations near the selected bot, and what they brief it |
-| `AIWAR` | A layer for a hosting gamemode's own soldier overlay |
+| `GAME1` | The gamemode's custom slot |
+| `ADDON1` | An addon's custom slot, the first |
+| `ADDON2` | An addon's custom slot, the second |
+| `ADDON3` | An addon's custom slot, the third |
+| `SLOTS` | The custom slots, in order |
+| `SLOT_KINDS` | Each custom slot's kind: `"game"` for the gamemode's, `"addon"` for an addon's |
 | `MARKS` | The layer marking each time the system stepped in on the bot's movement |
 | `LAYERS` | The layers, in order |
 | `ALL_TOKEN` | A token meaning every layer |
 | `ALL_SHORTHAND` | `*`, the same |
 | `OFF_TOKEN` | A token meaning no layer |
-| `ParseLayers (current, tokens)` | The layers after an `nb2_debug` command: no token turns all off; a layer's name or any prefix of it toggles it. Returns the new set and the tokens that named no layer |
+| `HELP_TOKEN` | The token that asks `nb2_debug` for its help, the claimed slots and their labels among it |
+| `ParseLayers (current, tokens)` | The layers after an `nb2_debug` command: no token turns all off; `HELP`, the whole word, toggles nothing; a layer's name or any prefix of it toggles it. Returns the new set, the tokens that named no layer, and whether `HELP` was among them |
 | `LayerNames (layers)` | The layers that are on, in `LAYERS`' order |
 | `DescribeLayers (layers)` | The layers that are on, as text (read from its name) |
 | `NewFilter ()` | Makes an empty filter |
@@ -59,6 +77,21 @@ the hook `NextBot2DebugBots (found)`, setting `found [ent]` to a subject (see
 | `WatchesLookAt (subscriptions, bot)` | Whether some subscription shows the bot's `LOOK_AT` (read from its name) |
 | `WatchesVision (subscriptions, bot)` | Whether some subscription shows the bot's `VISION` (read from its name) |
 | `WatchesBehavior (subscriptions, bot)` | Whether some subscription shows the bot's `BEHAVIOR` |
+
+### Custom slots
+
+| Name | What |
+|---|---|
+| `Slots` | The class of a set of custom slots and their claims |
+| `NewSlots ()` | Makes a set of custom slots, every one vacant |
+| `Shared` | The layer's own set of slots, which the libraries above it claim from. A live reload of the file keeps it, so every claim on it stays |
+| `Claim (slot, holder, label, draw)` | Claims one of the layer's slots for a holder, its label shown by `nb2_debug HELP` and its drawer called from then on. A slot held by another holder, or an unknown slot, is refused |
+| `IsVacant (slot)` | Whether one of the layer's slots is free, and its holder when it is not |
+| `FirstVacant (kind, holder)` | The layer's first free slot of a kind (`"game"` or `"addon"`), or the one the holder already holds of it; `nil` when none is left |
+| `Release (slot, holder)` | Frees one of the layer's slots; another holder's release is refused, naming the holder |
+| `Claims ()` | The layer's claims in `SLOTS`' order, each `{ slot, holder, label, draw }` |
+| `Help ()` | What `nb2_debug HELP` prints: every layer, then each claimed slot with its label |
+| `CommandHelp ()` | The help the engine shows for `nb2_debug`. The engine keeps a command's help from its first registration, so this one names no claim and points to `nb2_debug HELP` for them |
 
 ### Marks
 
@@ -87,7 +120,7 @@ the hook `NextBot2DebugBots (found)`, setting `found [ent]` to a subject (see
 | `NOTICE_NEAR` | The native vision's notice range, used where a class sets none |
 | `CONE_LENGTH` | How long the field-of-view cone is drawn (read from its name) |
 | `SIGHTINGS_RADIUS` | The radius within which what is in sight is shown (read from its name) |
-| `Sight (overrides)` | A bot's field of view and notice: its class's (`ENT.Sight`) where set, else the native vision's |
+| `Sight (overrides)` | A bot's field of view and notice: its class's (`ENT.Vision`) where set, else the native vision's |
 | `ConeEdges (eyes, yaw, fov, length)` | The ends of a field of view's two edges from `eyes` |
 | `CostRecorder` | The class of a path search's cost recorder |
 | `NewCostRecorder ()` | Makes one. What a host's `PathDebug ()` object must offer |
@@ -219,8 +252,8 @@ The rules of the step-tracing commands (`nb2_select`, `nb2_track`, `nb2_watch`,
 | `ParseWatch (tokens)` | A watch: `{ component, kind, pattern }`, or `nil` and why |
 | `Matches (watch, step)` | Whether a step matches a watch |
 | `ParseStatePath (text)` | A path into a bot's `self.state` (`"loco.motion.climb"`), or `nil` |
-| `StackSteps (before, after)` | The behaviour steps between two action stacks, for a binary without `engine.Observe` |
-| `ObservedStep (event, name, reason, other)` | The behaviour step for what the engine tells `engine.Observe`'s observer |
+| `StackSteps (before, after)` | The behaviour steps between two action stacks, for a binary without `engine.SetActionObserver` |
+| `ObservedStep (event, name, reason, other)` | The behaviour step for what the engine tells `engine.SetActionObserver`'s observer |
 | `Session` | The class of a session: one admin's selection, tracking, watches and what they recorded |
 | `NewSession (cap)` | Makes a session |
 | `REPORT_KEY` | A key used by reports. Its use was not determined |

@@ -1,4 +1,4 @@
-//! `engine.Actor`: a bot player's `ILocomotion`, `IBody` or `IVision` answering from a
+//! `engine.OverrideComponent`: a bot player's `ILocomotion`, `IBody` or `IVision` answering from a
 //! `component::Actor`, through a copy of its vtable with the slots the actor answers taken
 //! (`actor`). What a CLuaNextBotPlayer (nextsoldier.player) gives its components, as the
 //! binding gives a NextSoldier's intention its Behavior.
@@ -196,7 +196,7 @@ unsafe fn base_slot(slot: &Slot, this: usize) -> usize {
     }
 }
 
-/// A Lua table answering as a component (`engine.Actor`): by its id, its table and player
+/// A Lua table answering as a component (`engine.OverrideComponent`): by its id, its table and player
 /// are in the registry; `defined`, the methods it had when it was made an actor.
 struct LuaActor {
     id: u32,
@@ -832,11 +832,11 @@ unsafe fn component_at(l: L) -> (usize, usize, Kind) {
     (entity, component, kind)
 }
 
-/// engine.Actor(ply, kind, table) -> the names it took: the bot player's component of `kind`
+/// engine.OverrideComponent(ply, kind, table) -> the names it took: the bot player's component of `kind`
 /// ("locomotion", "body", "vision") answers from `table` (`actors::SLOTS`), whose methods are
 /// called (table, ply, ...). Only the methods `table` defines now are taken: actor it again
 /// after adding one. Giving it an actor again replaces its actor. A kind this binary has no
-/// actor for is refused, saying why (`engine.actor_refused`).
+/// actor for is refused, saying why (`engine.OverrideComponentRefused`).
 pub(crate) unsafe extern "C-unwind" fn actor(l: L) -> c_int {
     let api = api();
     (api.settop)(l, 3);
@@ -977,7 +977,7 @@ pub(crate) unsafe fn player_component(entity: usize, kind: Kind) -> usize {
 }
 
 /// A bot player's component of `kind`, at `component`, answers from `actor`, a component in
-/// Rust, in every slot it answers; the rest stay the plain component's own, as `engine.Actor`
+/// Rust, in every slot it answers; the rest stay the plain component's own, as `engine.OverrideComponent`
 /// gives it a Lua actor. `owner` is the destructor's address of a component another binary
 /// installed (`engine::components_bind`), which `owned_by` finds it by; none for this binary's
 /// own. The names it took. Refused, saying why, when the kind is not read from this binary, the
@@ -1065,7 +1065,7 @@ pub(crate) unsafe fn unadopt(b: &Binding, component: usize) {
     release(b, component);
 }
 
-/// engine.Unactor(ply, kind) -> whether it had an actor: the component answers for itself again.
+/// engine.RestoreComponent(ply, kind) -> whether it had an actor: the component answers for itself again.
 pub(crate) unsafe extern "C-unwind" fn unactor(l: L) -> c_int {
     let (_, component, _) = component_at(l);
     let b = binding();
@@ -1075,7 +1075,7 @@ pub(crate) unsafe extern "C-unwind" fn unactor(l: L) -> c_int {
     1
 }
 
-/// engine.Actors(ply) -> { locomotion = { names }, ... }: what each component with an actor of the
+/// engine.OverriddenComponents(ply) -> { locomotion = { names }, ... }: what each component with an actor of the
 /// player's answers from Lua.
 pub(crate) unsafe extern "C-unwind" fn actors(l: L) -> c_int {
     let (entity, _) = entity_at(l, 1);
@@ -1097,7 +1097,7 @@ pub(crate) unsafe extern "C-unwind" fn actors(l: L) -> c_int {
     1
 }
 
-/// On the engine table at the top: `actor_refused`, by kind, why that kind has no actor on
+/// On the engine table at the top: `OverrideComponentRefused`, by kind, why that kind has no actor on
 /// this binary; absent when every kind is.
 pub(crate) unsafe fn publish_refusal(l: L, actors: &Actors) {
     let api = api();
@@ -1124,5 +1124,5 @@ pub(crate) unsafe fn publish_refusal(l: L, actors: &Actors) {
                 .as_ptr(),
         );
     }
-    (api.setfield)(l, -2, c"actor_refused".as_ptr());
+    (api.setfield)(l, -2, c"OverrideComponentRefused".as_ptr());
 }

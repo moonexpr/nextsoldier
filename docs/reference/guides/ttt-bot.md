@@ -164,7 +164,7 @@ function BOT:Suspect (me, ply) self.state.ttt.suspects [ply] = true end
 
 !!! note "Not NextBot2's vision component"
     NextBot2 has a native vision component for bots
-    ([nextbot2.senses.sight](../nextbot2/senses.md#nextbot2sensessight)) that remembers and
+    ([nextbot2.vision](../nextbot2/vision.md#nextbot2vision)) that remembers and
     ranks what it sees. This guide does not use it: its methods are not yet documented in
     this reference, and a plain test is enough for a bot this simple.
 
@@ -247,7 +247,7 @@ local CLASS = "nextbot_ttt_player"
 
 -- Calls fn (inputController, bot) for every live bot of the class.
 local function EachBot (fn)
-	for _, bot in ipairs (nextbot2.player.All ()) do
+	for _, bot in nextbot2.BotIterator () do
 		if nextbot2.player.Of (bot) == CLASS then fn (nextbot2.player.InputController (bot), bot) end
 	end
 end
@@ -274,7 +274,7 @@ lets the engine drive it: the engine's own path follower presses its movement ke
 function BOT:WalkTo (me, goal)
 	local nb2, ttt, profile = Player.current.Engine, self.state.ttt, self.LocomotionDefaults
 	local measures = self:GetBodyMeasures (me)
-	nb2.Body (me, measures)
+	nb2.SetBodyMeasures (me, measures)
 	local found = self:ComputePath (
 		me,
 		ttt.path,
@@ -307,20 +307,20 @@ function BOT:StopWalking (me)
 	local ttt = self.state.ttt
 	if not ttt.walking then return end
 	ttt.walking = false
-	Player.current.Engine.Undrive (me)
+	Player.current.Engine.StopDriving (me)
 end
 ```
 
 Step by step:
 
-1. `nb2.Body (me, measures)` tells the engine the body's measures: its hull, how high it
+1. `nb2.SetBodyMeasures (me, measures)` tells the engine the body's measures: its hull, how high it
    steps and jumps, how far it will drop
    ([`BOT:GetBodyMeasures`](../nextbot2/base-nextbot-player.md#paths)).
 2. [`BOT:ComputePath`](../nextbot2/base-nextbot-player.md#paths) searches for the path with
    the engine's search. It shares one per-tick budget with every other bot, so it can
    answer `nil`: "not this tick, ask again".
 3. `nb2.Drive (me, orders)` hands the bot to the engine with the path in its orders. From
-   here until `Undrive`, the bot's keys are the engine's.
+   here until `StopDriving`, the bot's keys are the engine's.
 
 The local is called `nb2`, not `engine`, so that GMod's own `engine.TickInterval ()` stays
 in reach.

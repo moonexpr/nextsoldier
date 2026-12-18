@@ -1,7 +1,7 @@
 //! `NextBot2Components001` over the binding (`nextbot2_api`'s `engine::components`): the table a
 //! binary finds in the registry on a server NextBot2 binds (`publish`, as the engine binds), its
 //! `install`, which makes a component another binary wrote in Rust the actor of a bot player's
-//! locomotion, body or vision through the same slots `engine.Actor` takes for a Lua table
+//! locomotion, body or vision through the same slots `engine.OverrideComponent` takes for a Lua table
 //! (`actors_bind::adopt_player`, its owner the component's destructor), and its
 //! `release_components`, which lets every component of one binary go as it closes
 //! (`actors_bind::owned_by`). What `install` is handed is checked first (`components::accept`):

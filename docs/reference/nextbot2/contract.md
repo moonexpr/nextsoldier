@@ -36,5 +36,5 @@ for _, name in ipairs (nextbot2.contract.CORE:Methods ()) do print (name) end
 
 ## `nextbot2.contract.FIELDS`
 
-The class fields both bodies read, each `nil` until a class sets it: `{ "Sight" }`, the class's
-own sight (`ENT.Sight`, `BOT.Sight`).
+The class fields both bodies read, each `nil` until a class sets it: `{ "Vision" }`, the class's
+own vision, the keys its vision is made with (`ENT.Vision`, `BOT.Vision`).

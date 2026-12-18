@@ -130,7 +130,7 @@ impl Outcome {
     }
 }
 
-/// The action `this` started from, as engine.Observe tells it: the engine's `prior`, or null
+/// The action `this` started from, as engine.SetActionObserver tells it: the engine's `prior`, or null
 /// for a first start, where the engine hands an action itself as its prior.
 pub fn started_from(this: *mut Action, prior: *mut Action) -> *mut Action {
     if prior == this {

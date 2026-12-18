@@ -51,7 +51,7 @@ quotes its files; the check fails when a quoted listing no longer matches its fi
 | [nextbot2.body](nextbot2/body.md) | NextBot2 |
 | [nextbot2.locomotion](nextbot2/locomotion.md) | NextBot2. The section on the engine's follower is written out |
 | [Extensions to navmesh and Path](nextbot2/extensions.md) | NextBot2 |
-| [nextbot2.senses](nextbot2/senses.md) | NextBot2 |
+| [nextbot2.vision](nextbot2/vision.md) | NextBot2 |
 | [nextbot2.components](nextbot2/components.md) | NextBot2 |
 | [nextbot2.player.actors](nextbot2/player-actors.md) | NextBot2 |
 | [nextbot_walker](nextbot2/nextbot-walker.md) | NextBot2 |

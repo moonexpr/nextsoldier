@@ -1,5 +1,5 @@
 -- Body (IBody): its hull and posture, its animation, its head's attention. self.body is the
--- bot's CLuaNextBotBody, in Rust (engine.NextBotBody: nextsoldier's native/src/nb_body/nextbot_body.rs):
+-- bot's CLuaNextBotBody, in Rust (engine.SetupBody: nextsoldier's native/src/nb_body/nextbot_body.rs):
 -- it keeps its posture and hull, picks what its animation plays each tick and keeps what its
 -- head is asked to look at; this file is what that body asks of a bot and its class
 -- (BodyHost), and the class's own hooks for it (OnBodyAim, GetHoldType: base_nextsoldier's sv_aim
@@ -36,7 +36,7 @@ local HOLD_DEFAULT = "normal"
 -- The hold type its acts are chosen for (the class's GetHoldType).
 local function HoldOf(bot) return bot:GetHoldType() end
 
--- What CLuaNextBotBody asks of its bot and class (engine.NextBotBody's host): each method is
+-- What CLuaNextBotBody asks of its bot and class (engine.SetupBody's host): each method is
 -- called with its table and the bot, then its own arguments.
 local BodyHost = {}
 
@@ -139,11 +139,11 @@ end
 Body.NATIVE = {
 	make = function(bot)
 		local engine = nextbot2.engine
-		if not (engine and engine.NextBotBody) then
-			error("nextbot2.engine has no NextBotBody" .. (engine and engine.refused and ": " .. engine.refused or ""), 0)
+		if not (engine and engine.SetupBody) then
+			error("nextbot2.engine has no SetupBody" .. (engine and engine.refused and ": " .. engine.refused or ""), 0)
 		end
 		local hullMins, hullMaxs = bot:_Hull()
-		return engine.NextBotBody(bot, {
+		return engine.SetupBody(bot, {
 			body = BodyHost,
 			mins = hullMins,
 			maxs = hullMaxs,
@@ -184,7 +184,7 @@ function ENT:GetEyePosition()
 	return self:GetPos() + Vector(0, 0, self:IsCrouching() and CROUCH_EYE_HEIGHT or EYE_HEIGHT)
 end
 
--- Where its eyes are for others' looks (nextbot2.senses.sight's snapshot, every tick for
+-- Where its eyes are for others' looks (nextbot2.vision's snapshot, every tick for
 -- every bot): its eyes attachment's offset from its origin, found once (EyeOffset), turned
 -- with it, lowered as it crouches; no bone setup, as GetEyePosition's attachment costs.
 function ENT:GetEyePoint()

@@ -83,7 +83,7 @@ pub struct Engine {
     /// Registers a kind (`REGISTERED`, `TAKEN`, `UNBOUND` or `BAD_SLOT`): the engine builds its
     /// vtables then, and makes an action of it for any config marked with its name.
     pub register_kind: unsafe extern "C-unwind" fn(*const Kind) -> c_int,
-    /// Keeps a panic a hook caught (its line, UTF-8), for `engine.Panics()`.
+    /// Keeps a panic a hook caught (its line, UTF-8), for `engine.DrainPanicPool()`.
     pub keep_panic: unsafe extern "C-unwind" fn(*const u8, usize),
     /// Pushes the Lua table (the config) of an action of ours.
     pub push_config: unsafe extern "C-unwind" fn(L, *mut LuaAction),

@@ -58,10 +58,10 @@ local function Where (goal)
 end
 
 -- Its kept move's drive let go, its keys its class's again.
-local function Undrive (self, me)
+local function StopDriving (self, me)
 	local moving = self.state.moving
 	self.state.moving = nil
-	if moving and moving.driven then Player.current.Engine.Undrive (me) end
+	if moving and moving.driven then Player.current.Engine.StopDriving (me) end
 end
 
 -- The components it actors, by the engine's names.
@@ -201,17 +201,17 @@ end
 -- says why.
 function BOT:ActorComponents (me, engine)
 	local actors = self.state.actors
-	local refused = engine.actor_refused or {}
+	local refused = engine.OverrideComponentRefused or {}
 	actors.refused, actors.of = {}, {}
 	for _, kind in ipairs (KINDS) do
 		local actor = self:Actor (me, kind)
 		local own = actor and setmetatable ({ inputController = self }, { __index = actor })
 		actors.of [kind] = own
-		local why = not engine.Actor and "nextbot2.engine has no Actor" or refused [kind]
+		local why = not engine.OverrideComponent and "nextbot2.engine has no Actor" or refused [kind]
 		if why then
 			actors.refused [kind] = why
 		elseif own then
-			actors [kind] = engine.Actor (me, kind, own)
+			actors [kind] = engine.OverrideComponent (me, kind, own)
 		end
 	end
 end
@@ -236,8 +236,8 @@ function BOT:GetResponder (me) end
 -- Its first behaviour, an engine action contained under its root; none by default.
 function BOT:GetInitialAction (me) end
 
--- Its vision, for a class that declares its sight (BOT.Sight): made the first time through
--- nextbot2.senses.sight.Vision, as base_nextbot2's is (hostile by its own relations, liking whoever
+-- Its vision, for a class that declares its vision (BOT.Vision): made the first time through
+-- nextbot2.vision.Vision, as base_nextbot2's is (hostile by its own relations, liking whoever
 -- shares a faction, else its default; the class's keys over these), and joined to the factions it
 -- is in; afterwards reset, so a new life forgets what the last one knew. The class looks with it
 -- (vision:Look ()) and hears its events (vision:Events ()) as it chooses, as the AI war's soldiers do.
@@ -253,8 +253,8 @@ local function Sees (self, me)
 		defaultDisposition = self.NextBotDefaults.DefaultRelationship or D_NU,
 		allyDisposition = D_LI
 	}
-	for key, value in pairs (self.Sight) do settings [key] = value end
-	local vision = nextbot2.senses.sight.Vision (me, settings)
+	for key, value in pairs (self.Vision) do settings [key] = value end
+	local vision = nextbot2.vision.Vision (me, settings)
 	for _, faction in ipairs (self:GetFactions (me)) do vision:Join (faction) end
 	self.vision = vision
 end
@@ -268,8 +268,8 @@ function BOT:Reset (me)
 	state.body = {}
 	state.vision = {}
 	state.input = { held = 0 }
-	if self.Sight then Sees (self, me) end
-	if state.moving then Undrive (self, me) end
+	if self.Vision then Sees (self, me) end
+	if state.moving then StopDriving (self, me) end
 	local function Tell (event, move, reason) Player.current.Engine.Event (me, event, move, reason) end
 	state.mover = Move.Mover (Tell, self.Routes)
 	local profile = self.BatteryDefaults
@@ -543,7 +543,7 @@ function BOT:GetMove (me) return self.state.mover:Current () end
 ---@return nil
 function BOT:StopMoving (me)
 	self.state.mover:Stop ()
-	Undrive (self, me)
+	StopDriving (self, me)
 end
 
 -- Its kept move, a tick on (the game's Think, before Think): a move replaced or stopped lets its
@@ -555,7 +555,7 @@ function BOT:UpdateMove (me)
 	local mover, moving = state.mover, state.moving
 	local move = mover:Current ()
 	if moving and moving.move ~= move then
-		Undrive (self, me)
+		StopDriving (self, me)
 		moving = nil
 	end
 	if not move then return end
@@ -568,7 +568,7 @@ function BOT:UpdateMove (me)
 	if moving.driven then
 		local settled = OUTCOMES [bound.PathOutcome (me)]
 		if settled then
-			Undrive (self, me)
+			StopDriving (self, me)
 			mover:Settle (settled [1], settled [2])
 			return
 		end
@@ -577,7 +577,7 @@ function BOT:UpdateMove (me)
 	end
 	if not state.life.measures then
 		state.life.measures = self:GetBodyMeasures (me)
-		bound.Body (me, state.life.measures)
+		bound.SetBodyMeasures (me, state.life.measures)
 	end
 	-- one path kept a life: laid to its move's mode, and the move's own tolerance, each time
 	Path.Calibrate (moving.path, Path.Mode (move.kind), move.tolerance)
@@ -587,7 +587,7 @@ function BOT:UpdateMove (me)
 	local found = self:ComputePath (me, moving.path, Vector (goal.x, goal.y, goal.z), spec)
 	if found == nil then return end
 	if not (found and moving.path:IsValid ()) then
-		Undrive (self, me)
+		StopDriving (self, me)
 		mover:Settle ("unreachable")
 		return
 	end
@@ -642,16 +642,16 @@ end
 -------------------------------------------------------------------------------
 -- Enemies, sight and relations: the core contract's (nextbot2.contract), base_nextbot2's with the
 -- player as me. A bot player's vision is its class's choice: a class that declares its sight
--- (BOT.Sight) is given one at spawn (Sees, above), kept as the input controller's `vision`; one
+-- (BOT.Vision) is given one at spawn (Sees, above), kept as the input controller's `vision`; one
 -- that declares none has none and pays nothing for it, and the getters answer as a body that sees
 -- nothing. Its relations are its own: the factions it is in, which every vision reads of it
--- (nextbot2.senses.sight's Factions), and how it regards another by them.
+-- (nextbot2.vision's Factions), and how it regards another by them.
 
---- A class's own sight, as base_nextbot2's `ENT.Sight`: nil, so a bot player has no vision. A class
---- that sets it (the keys of `nextbot2.senses.sight.Vision`: reaction, memory, range, fieldOfView,
+--- A class's own vision, as base_nextbot2's `ENT.Vision`: nil, so a bot player has none. A class
+--- that sets it (the keys of `nextbot2.vision.Vision`: reaction, memory, range, fieldOfView,
 --- noticeNear...) is given a vision at spawn by them.
 ---@type table?
-BOT.Sight = nil
+BOT.Vision = nil
 
 --- The enemy its vision has settled on, while it is there.
 ---@param me Player The bot player.
@@ -738,7 +738,7 @@ end
 ---@return number priority 0: a bot player sets no priorities.
 function BOT:GetDisposition (me, other)
 	local theirs = {}
-	for _, faction in ipairs (nextbot2.senses.sight.Factions (other) or {}) do theirs [faction] = true end
+	for _, faction in ipairs (nextbot2.vision.Factions (other) or {}) do theirs [faction] = true end
 	for _, faction in ipairs (self:GetFactions (me)) do
 		if theirs [faction] then return D_LI, 0 end
 	end
@@ -795,7 +795,7 @@ function BOT:GetPricedAnnotations (me)
 	return Annotator and Annotator ():BriefPathCost (me) or nil
 end
 
--- What its locomotion and body answer the engine of its legs and hull (engine.Body's measures),
+-- What its locomotion and body answer the engine of its legs and hull (engine.SetBodyMeasures's measures),
 -- read from the player and its profile: the step its movement takes, the jump and the drop its
 -- paths are planned by, its hulls standing and crouched, what stops a player. Given the binary
 -- once a life (its hull is the gamemode's to set as it spawns), never asked for.

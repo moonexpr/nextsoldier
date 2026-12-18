@@ -1,5 +1,5 @@
 -- Vision (IVision) and attention. self.vision is whatever implements nextbot2.components'
--- vision interface: natively the bot's CLuaNextBotVision, in Rust (engine.NextBotVision:
+-- vision interface: natively the bot's CLuaNextBotVision, in Rust (engine.SetupVision:
 -- nextsoldier's native/src/nb_vision/nextbot_vision.rs), which looks, remembers, ranks and tells; a
 -- stand-in; or a class's own. This file is what that vision asks of a bot and its class, the
 -- class's hooks it tells in turn, and the ENT methods through which the rest of the bot asks it
@@ -15,7 +15,7 @@
 --   :GetStress(now)           how stressed it is, from 0 to 1
 --   :Hurt(ent)  :Hear(ent, pos[, chanceDraw, delayDraw])  :Forget(ent)  :Reset()
 --
--- The bodies it may look at are the engine's roster, kept by nextbot2.senses.sight once a
+-- The bodies it may look at are the engine's roster, kept by nextbot2.vision once a
 -- game tick for every bot; the line traced and the PVS tested are the engine's own, from Rust.
 -- It never asks Lua: its class sets its relations, the threat it keeps to and its urgency, and
 -- hears its Events.
@@ -43,7 +43,7 @@ local AreaExposure = nextbot2.body.area_exposure
 local Watching = nextbot2.body.watching
 local ANSWER_YES = nextbot2.behavior.action.ANSWER_YES
 local Host = nextbot2.host
-local Sight = nextbot2.senses.sight
+local Vision = nextbot2.vision
 
 -- The events its vision tells, by kind (the binary's names for them).
 local SIGHT, LOST_SIGHT, CONTACT, CONTACT_LOST = "OnSight", "OnLostSight", "OnContact", "OnContactLost"
@@ -99,7 +99,7 @@ local function Hostile(disposition) return disposition == D_HT or disposition ==
 
 -------------------------------------------------------------------------------
 -- What it sets on its vision and hears from it: the vision never calls into Lua. The bodies it
--- looks at are every bot's (nextbot2.senses.sight's roster).
+-- looks at are every bot's (nextbot2.vision's roster).
 
 -- Its looks' urgency (ShouldWorry: its hurry, its mode's stress and its adherence), and
 -- whether its battery leaves it the means to look often.
@@ -115,11 +115,11 @@ local function Looked(bot, quickness)
 	bot:SpendBattery("ScanCost", quickness ^ curve)
 end
 
--- A class's own sight, each in place of the native vision's where set (nextbot2.senses.
--- sight's Vision): reaction and memory (seconds), range and noticeNear (units), fieldOfView
+-- A class's own vision, each key in place of the native vision's where set (nextbot2.vision's
+-- Vision): reaction and memory (seconds), range and noticeNear (units), fieldOfView
 -- (degrees). A class that notices nothing out of sight sets noticeNear = 0. A key the vision
 -- does not know, or a value out of range, refuses the bot at its spawn, naming it.
-ENT.Sight = nil
+ENT.Vision = nil
 
 -- Its vision as CLuaNextBotVision, which it needs: an error where the binary has none or
 -- refuses it. Whom it is hostile to is its own relations' (the vision's, below), neutral to
@@ -135,10 +135,10 @@ local function Setup(bot)
 		defaultDisposition = bot.NextBotDefaults.DefaultRelationship or D_NU,
 		allyDisposition = D_LI,
 	}
-	for key, value in pairs(bot.Sight or {}) do
+	for key, value in pairs(bot.Vision or {}) do
 		host[key] = value
 	end
-	bot.vision = Sight.Vision(bot, host)
+	bot.vision = Vision.Vision(bot, host)
 end
 
 -- The native vision, as nextbot2.components.Parts takes it: Setup's.

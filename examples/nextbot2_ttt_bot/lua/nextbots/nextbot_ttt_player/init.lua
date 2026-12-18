@@ -121,7 +121,7 @@ end
 function BOT:WalkTo (me, goal)
 	local nb2, ttt, profile = Player.current.Engine, self.state.ttt, self.LocomotionDefaults
 	local measures = self:GetBodyMeasures (me)
-	nb2.Body (me, measures)
+	nb2.SetBodyMeasures (me, measures)
 	local found = self:ComputePath (
 		me,
 		ttt.path,
@@ -154,7 +154,7 @@ function BOT:StopWalking (me)
 	local ttt = self.state.ttt
 	if not ttt.walking then return end
 	ttt.walking = false
-	Player.current.Engine.Undrive (me)
+	Player.current.Engine.StopDriving (me)
 end
 
 -- Called every update it should keep going to goal: "moving", "arrived" or "failed".

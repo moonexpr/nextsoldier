@@ -42,6 +42,17 @@ for note in nav_notes.FindAt (bot:GetPos ()):Filter (bot) do
 end
 ```
 
+`nav_notes.Iterator ()`, which the entity's file also puts on this table, walks the map's
+annotations in drop order, as GMod's `player.Iterator` walks the players:
+`for i, note in nav_notes.Iterator () do`. It is `ipairs` over the annotator's own list, so a
+loop builds no table, and a drop or a removal is seen by the next loop. With no annotator on
+the map, the walk is empty and none is made. It is the server's alone. Do not drop or remove
+annotations inside a loop over it.
+
+```lua
+for _, note in nav_notes.Iterator () do print (note.kind, note.name) end
+```
+
 <!-- reference: module nav_notes lua/includes/modules/nav_notes.lua -->
 
 | Name | What |

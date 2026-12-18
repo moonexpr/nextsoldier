@@ -124,7 +124,7 @@ local function specs(bot, goal, plain, far)
 		function clearance:Link() return true end
 		return base({ clearance = clearance })
 	end, length)
-	say("panics", util.TableToJSON(nextbot2.engine.Panics and nextbot2.engine.Panics() or {}))
+	say("panics", util.TableToJSON(nextbot2.engine.DrainPanicPool and nextbot2.engine.DrainPanicPool() or {}))
 end
 
 -- A ladder link: the bot stood at each ladder's foot in turn, a search to each area at its top.
@@ -198,13 +198,13 @@ local function run()
 				speed("in reach", bot, goal, 200)
 				speed("out of reach (the whole mesh)", bot, far:GetCenter(), 50)
 				ladders(bot, function()
-					say("panics", util.TableToJSON(engine.Panics and engine.Panics() or {}))
+					say("panics", util.TableToJSON(engine.DrainPanicPool and engine.DrainPanicPool() or {}))
 					file.Write(STAGE, "2")
 					say("changing level")
 					timer.Simple(1, function() RunConsoleCommand("changelevel", game.GetMap()) end)
 				end)
 			else
-				say("panics", util.TableToJSON(engine.Panics and engine.Panics() or {}))
+				say("panics", util.TableToJSON(engine.DrainPanicPool and engine.DrainPanicPool() or {}))
 				say("done")
 			end
 		end)

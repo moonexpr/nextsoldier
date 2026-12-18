@@ -85,7 +85,7 @@ nav:
       - nextbot2.player: nextbot2/player.md
       - nextbot2.player.actors: nextbot2/player-actors.md
       - nextbot2.player.usercmd: nextbot2/usercmd.md
-      - nextbot2.senses: nextbot2/senses.md
+      - nextbot2.vision: nextbot2/vision.md
       - nextbot2.world: nextbot2/world.md
   - NextSoldier libraries:
       - About NextSoldier: nextsoldier/index.md

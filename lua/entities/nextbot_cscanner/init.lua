@@ -2,7 +2,7 @@
 -- actions (behavior.lua) drive it by. The test subject of NextBot2's aerial locomotion and
 -- routes.
 --   its locomotion  ENT.NextBotOverrideComponents.locomotion, nextbot2.locomotion.flight: HL2's physics flyer,
---                   whole in the binary (nextbot2.engine.AdoptFlight), a physics box pushed toward
+--                   whole in the binary (nextbot2.engine.SetupFlight), a physics box pushed toward
 --                   the velocity it wants, at least HOVER_HEIGHT over the ground beneath its
 --                   goal (SCANNER_NOSPOTLIGHT_FLY_HEIGHT), held to FLY_SPEED (SCANNER_MAX_SPEED),
 --                   facing its enemy, else whom it inspects. A binary that cannot adopt it has its
@@ -16,7 +16,7 @@
 --                   nearest player or passive citizen in its own sight within INSPECT_RANGE that it
 --                   does not like (CNPC_CScanner::BestInspectTarget, IsValidInspectTarget) and
 --                   keeps them until its actions let them go (SetInspectTargetToEnt)
---   its sight       HL2's scanner's (ENT.Sight): 2048 units, a cone of 157 degrees, whom it sees
+--   its sight       HL2's scanner's (ENT.Vision): 2048 units, a cone of 157 degrees, whom it sees
 --                   fought at once, looking as often as its vision can
 --   its flash       a photograph (NPC_CScanner.TakePhoto) or its attack's (NPC_CScanner.AttackFlash),
 --                   each whiting out a player facing it in clear sight (CNPC_CScanner::BlindFlashTarget);
@@ -154,7 +154,7 @@ end
 
 -- Its sight, HL2's scanner's: CAI_Senses' look distance, a cone whose half's cosine is its
 -- m_flFieldOfView (CNPC_BaseScanner::Spawn), and whom it sees fought at once, as HL2's NPCs do.
-ENT.Sight =
+ENT.Vision =
 {
 	range       = 2048,
 	fieldOfView = 2 * math.deg (math.acos (0.2)),

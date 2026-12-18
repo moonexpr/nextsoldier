@@ -1,7 +1,7 @@
 //! Where the binary's path work spends a tick, counted for a debug run: the engine's search
 //! (`engine.ComputePath`), the hulls' clearances measured ahead of it, the fit of a computed path,
 //! and the engine's follower. Off until a run turns it on
-//! (`engine.PathTimers(true)`): while off a span costs one load and reads no clock.
+//! (`engine.FreePathClocks(true)`): while off a span costs one load and reads no clock.
 
 use std::ffi::CStr;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};

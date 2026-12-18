@@ -69,7 +69,7 @@ pub struct Tail {
     /// engine.End ran its OnEnd already: the engine's destructor must not again.
     pub ended: bool,
     /// Why it was started: the reason of the change or suspension that made it (none for a
-    /// first contained action), which engine.Observe's observer is told as it starts.
+    /// first contained action), which engine.SetActionObserver's observer is told as it starts.
     pub entered: crate::nb_intention::outcome::Reason,
     /// Why it last answered to leave (a change, a suspension or done): told as it ends or is
     /// suspended, and to what it uncovers as that resumes.

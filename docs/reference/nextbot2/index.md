@@ -25,7 +25,7 @@ The NextBot base, published as the global `nextbot2`, with its registry of actio
 | [nextbot2.body](body.md) | Attention, gaze, noise, a bot player's aim, sentences, melee timing | Stub |
 | [nextbot2.locomotion](locomotion.md) | Walking a bot player with the engine's follower; flight; retreat search | Stub |
 | [Extensions to navmesh and Path](extensions.md) | `Path ("follow")`, sprint jumps, `CNavArea` and `CNavLadder` additions | Stub |
-| [nextbot2.senses](senses.md) | Hearing gunfire; the vision component | Stub |
+| [nextbot2.vision](vision.md) | The vision component; hearing gunfire | Stub |
 | [nextbot2.behavior](behavior.md) | Event and query names, the battery, intention rules | Full |
 | [nextbot2.components](components.md) | A bot's four components; cutting and replacing them | Stub |
 | [nextbot2.player.actors](player-actors.md) | What a bot player's components answer the engine | Stub |

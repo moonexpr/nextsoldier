@@ -28,7 +28,7 @@ local function Released (engine, ply, released)
 		if after [kind] ~= released [kind] then Fail (kind, "still answered after release_components") end
 	end
 	ply:Kick ("smoke")
-	local panics, dropped = engine.Panics ()
+	local panics, dropped = engine.DrainPanicPool ()
 	Say ("done", "released", tostring (after.released), "panics", Json (panics), tostring (dropped))
 end
 
@@ -40,12 +40,12 @@ local function Held (engine, ply)
 	end
 	-- the probe refused as an unknown kind was released as it was refused
 	if tally.released ~= 1 then Fail ("released before release_components", tostring (tally.released)) end
-	Say ("held", Json (engine.Actors (ply)))
+	Say ("held", Json (engine.OverriddenComponents (ply)))
 	engine.ProbeComponentsRelease ()
 	local released = engine.ProbeComponentTally ()
-	Say ("held after release", Json (engine.Actors (ply)), "released", tostring (released.released))
+	Say ("held after release", Json (engine.OverriddenComponents (ply)), "released", tostring (released.released))
 	if released.released ~= 4 then Fail ("release_components released", tostring (released.released)) end
-	if next (engine.Actors (ply)) then Fail ("still held after release_components") end
+	if next (engine.OverriddenComponents (ply)) then Fail ("still held after release_components") end
 	timer.Simple (AFTER, function ()
 		local ok, err = pcall (Released, engine, ply, released)
 		if not ok then Fail ("released", err) end

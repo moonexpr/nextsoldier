@@ -21,8 +21,8 @@ FILES = {
     "lua/entities/fix_bot/init.lua": "function ENT:Hop (p) end\n",
     "lua/entities/fix_bot/cl_init.lua": "function ENT:Hop (p) end\n",
     "native/src/binding.rs": (
-        "/// fix.engine.Look(bot, config): Looks.\n/// @param bot NextBot The bot.\nfn look() {}\n"
-        'const FUNCTIONS: &[(&CStr, CFunction)] = &[\n    (c"Look", look),\n];\n'
+        "/// fix.engine.SetupLook(bot, config): Looks.\n/// @param bot NextBot The bot.\nfn look() {}\n"
+        'const FUNCTIONS: &[(&CStr, CFunction)] = &[\n    (c"SetupLook", look),\n];\n'
     ),
     "docs/reference/doors.md": (
         "# fix.doors\n\n## fix.doors\n\n<!-- reference: module fix.doors lua/fix/doors.lua -->\n\n"
@@ -31,7 +31,7 @@ FILES = {
     ),
     "docs/reference/bot.md": (
         "<!-- reference: methods ENT lua/entities/fix_bot -->\n\n### `ENT:Hop (p)`\n\n"
-        "<!-- reference: rust fix.engine FUNCTIONS native/src/binding.rs -->\n\n### `fix.engine.Look (bot, config)`\n"
+        "<!-- reference: rust fix.engine FUNCTIONS native/src/binding.rs -->\n\n### `fix.engine.SetupLook (bot, config)`\n"
     ),
     "docs/reference/more.md": "<!-- reference: module fix.doors lua/fix/doors.lua -->\n",
 }
@@ -69,8 +69,8 @@ class Tool(unittest.TestCase):
             "-- lua/entities/fix_bot/init.lua:1\n--- \n---@param p any\n---@return any\n"))
 
     def test_a_rust_stub_begins_with_the_lua_call(self):
-        self.assertEqual(self.run_tool("--stub", "fix.engine.Look")[1], (
-            "/// fix.engine.Look(bot, config): Looks.\n/// @param bot NextBot The bot.\n/// @param config any\n"
+        self.assertEqual(self.run_tool("--stub", "fix.engine.SetupLook")[1], (
+            "/// fix.engine.SetupLook(bot, config): Looks.\n/// @param bot NextBot The bot.\n/// @param config any\n"
             "/// @return any\n"))
 
     def test_a_stub_of_no_export_is_refused(self):
@@ -98,14 +98,14 @@ class Tool(unittest.TestCase):
 
     def test_names_are_a_rust_tables_rows_each_with_its_kind(self):
         code, out, _ = self.run_tool("--names", "native/src/binding.rs", "FUNCTIONS")
-        self.assertEqual((code, out), (0, "function Look\n"))
+        self.assertEqual((code, out), (0, "function SetupLook\n"))
 
     def test_names_of_rows_under_a_cfg_say_it(self):
         (self.root / "native/src/probe.rs").write_text(
-            'const FUNCTIONS: &[(&CStr, CFunction)] = &[\n    (c"Look", look),\n'
+            'const FUNCTIONS: &[(&CStr, CFunction)] = &[\n    (c"SetupLook", look),\n'
             '    #[cfg(feature = "probe")]\n    (c"Probe", probe),\n];\n', encoding="utf-8")
         code, out, _ = self.run_tool("--names", "native/src/probe.rs", "FUNCTIONS")
-        self.assertEqual((code, out), (0, 'function Look\nfunction Probe cfg(feature = "probe")\n'))
+        self.assertEqual((code, out), (0, 'function SetupLook\nfunction Probe cfg(feature = "probe")\n'))
 
     def test_names_without_a_table_are_those_registered_one_by_one(self):
         (self.root / "native/src/open.rs").write_text(
@@ -153,7 +153,7 @@ class Tool(unittest.TestCase):
         self.assertIn('parameters = {},\n\t\t\treturns = {}\n', witness)
         self.assertIn('name = "fix.doors.Shut"', witness)
         self.assertNotIn("Hop", witness)
-        self.assertNotIn("Look", witness)
+        self.assertNotIn("SetupLook", witness)
         compile_lua(self, path)
 
 

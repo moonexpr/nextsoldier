@@ -6,7 +6,7 @@
 --   locomotion  where a hull fits the mesh, a straight walk, a retreat's search, the native path
 --               cost, HL2's physics flyer and its routes over air nodes (base_nextbot2 keeps its
 --               own walker's rules, and its jumps' acts, in its components)
---   senses      sight
+--   vision      what a bot perceives: its vision, the bodies it looks at, gunfire heard
 --   behavior    what behaviours hear and are asked; actions, battery, intention
 --   components  a bot's components and their stand-ins
 --   player      the CLuaNextBotPlayer
@@ -105,8 +105,8 @@ LoadServer ("nextbot2/extensions/path.lua")
 -- A physics flyer's locomotion, the binary's flight on its physics box, on pursuit's modes
 LoadServer ("nextbot2/locomotion/flight.lua")
 
-LoadServer ("nextbot2/senses.lua")
-LoadServer ("nextbot2/senses/sight.lua")
+-- What a bot perceives: its vision, and gunfire heard
+LoadServer ("nextbot2/vision.lua")
 
 Load ("nextbot2/behavior.lua")
 LoadServer ("nextbot2/behavior/intention.lua")
@@ -134,11 +134,14 @@ LoadServer ("nextbot2/components.lua")
 LoadServer ("nextbot2/components/standins.lua")
 
 -- The CLuaNextBotPlayer: a bot player run by a Lua class, as a CLuaNextBot is by its ENT; its
--- components answer the engine from Lua (nextbot2.engine.Actor)
+-- components answer the engine from Lua (nextbot2.engine.OverrideComponent)
 LoadServer ("nextbot2/player.lua")
 LoadServer ("nextbot2/player/usercmd.lua")
 LoadServer ("nextbot2/player/commands.lua")
 LoadServer ("nextbot2/player/actors.lua")
+-- nextbot2.NPCIterator, BotIterator and Iterator over the live bots, after GMod's player.Iterator;
+-- nextbot2.bots' Add and Remove; the server's alone, where the bots are
+LoadServer ("nextbot2/iterators.lua")
 
 -- What its bots reach the game through, on the server: the engine's bot players. Where the binary
 -- is not bound none is made (nextbot2.player.Refused says why)
@@ -158,6 +161,17 @@ if SERVER then
 	-- player.CreateNextBot makes GMod's own. nextbot2.player.Create's answers: the player, or nil and why
 	function player.CreateNextBot2 (botName, class)
 		return nextbot2.player.Create (class or "nextbot_walker", botName)
+	end
+
+	--- The bot players NextBot2 drives, as a new list, beside GMod's own `player.GetBots`: every entry
+	--- a Player, never an NPC. With `bIncludeRegularNextBots`, also the players GMod's own
+	--- `player.CreateNextBot` made, which NextBot2 does not drive, as the binary's
+	--- `nextbot2.engine.IsNextBotPlayer` tells them (`nextbot2.player.NextBots`); `true` is refused,
+	--- naming why, where the binary is missing or unbound. The server's alone, as `nextbot2.player` is.
+	---@param bIncludeRegularNextBots boolean? Whether GMod's own NextBot players are listed too.
+	---@return table bots A new list of players.
+	function player.GetNextBots (bIncludeRegularNextBots)
+		return nextbot2.player.NextBots (player.GetBots (), bIncludeRegularNextBots)
 	end
 end
 

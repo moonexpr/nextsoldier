@@ -24,15 +24,15 @@ local Base = setmetatable ({}, StateChart.Action)
 Base.__index = Base
 
 -- The hooks every action inherits from the Lua twin without its class defining them: the
--- engine is told them (engine.Defaults), so a class without an Update of its own costs no call
+-- engine is told them (engine.SetDefaultHooks), so a class without an Update of its own costs no call
 -- into Lua on each of the engine's updates.
 INHERITED_HOOKS = { "OnStart", "Update", "OnEnd", "OnSuspend", "OnResume", "InitialContainedAction" }
 do
 	local engine = Engine ()
-	if engine and engine.Defaults then
+	if engine and engine.SetDefaultHooks then
 		local defaults = {}
 		for _, name in ipairs (INHERITED_HOOKS) do defaults [name] = StateChart.Action [name] end
-		engine.Defaults (defaults)
+		engine.SetDefaultHooks (defaults)
 	end
 end
 
@@ -265,7 +265,7 @@ function EngineRoot:Start ()
 		return
 	end
 	self.pending = nil
-	if self.paced then self.engine.Pace (self.ent) end
+	if self.paced then self.engine.SetManualUpdate (self.ent) end
 end
 
 -- Paced, it runs now, for whoever paces it (the AI war, whose orders run only while it has a

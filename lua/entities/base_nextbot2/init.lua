@@ -123,7 +123,7 @@ end
 -- class with more calls this through, then builds its own.
 function ENT:Initialize()
 	local engine = nextbot2.engine
-	if not (engine and engine.Adopt) then
+	if not (engine and engine.SetupNextBot2) then
 		local refused = engine and engine.refused
 		Refuse(self, "base_nextbot2 needs NextSoldier's binary (nextbot2.engine"
 			.. (refused and ": " .. refused or ", not loaded") .. ")")
@@ -184,12 +184,12 @@ function ENT:Initialize()
 		Refuse(self, "its components were refused: " .. tostring(why))
 		return
 	end
-	Bots[self] = true
+	Bots:Add(self)
 	-- turned off, GMod's CLuaBehaviour stays its root
 	if not parts:Kept(Components.BEHAVIOR) then return end
 	-- its behaviour, in CLuaBehaviour's place: CLuaNextBot::Spawn resets the intention before
 	-- it calls this, so the root holds for the bot's life
-	local adopted, why = pcall(engine.Adopt, self, self:GetRootAction(), self)
+	local adopted, why = pcall(engine.SetupNextBot2, self, self:GetRootAction(), self)
 	if not adopted then
 		Refuse(self, "its behaviour was refused: " .. tostring(why))
 		return
@@ -322,7 +322,7 @@ end
 -- equipped end now, while it is whole (the engine's own end comes from its destructor, when an OnEnd could
 -- no longer use it). Its root goes with it.
 function ENT:OnRemove()
-	Bots[self] = nil
+	Bots:Remove(self)
 	if self.state and self.state.debug then
 		nextbot2.engine.End(self)
 		nextbot2.engine.EndGroup(self)
@@ -410,7 +410,7 @@ end
 
 -- Whether its root is still its behaviour: false once something reset its intention, which
 -- put a CLuaBehaviour back.
-function ENT:IsAdopted() return nextbot2.engine.Adopted(self) end
+function ENT:IsAdopted() return nextbot2.engine.IsNextBot2(self) end
 
 -------------------------------------------------------------------------------
 -- The hooks' defaults, for a class that does not define one or calls this one through. The

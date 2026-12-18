@@ -15,8 +15,8 @@
 //! another binary registered, `nextbot2_api`'s `path_pricer`) prices each move in place of the
 //! base rule, native to native, by `path_cost::price_link`, the function `path_cost`'s prices
 //! by, over `spec.rooms` and `spec.uncrossable`, read raw.
-//! `spec.fit` (a bot player's measures, `engine.Body`'s) has the computed path laid where that
-//! body fits before anything follows it (`path_fit_bind`).
+//! `spec.fit` (a bot player's measures, `engine.SetBodyMeasures`'s) has the computed path laid
+//! where that body fits before anything follows it (`path_fit_bind`).
 //! `spec.parts` (the props' parts, docs/navgenplus-obstacles-plan.md §3) is refused, here and
 //! by `engine.Travel`: their rule judges a move out of an area by the link it was entered by, its
 //! parent in the search, which path_cost reads through the area's Lua methods, and here no area

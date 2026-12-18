@@ -96,7 +96,7 @@ function Battery:Level (now)
 | Port method | `---@field Name fun(...)` in the `---@class` above `Port.New` | a field for every name in the port's list, and none besides |
 | Returned object | `---@class` above the table, `---` above each method; the export's `@return` names the class | every method of a class that a public `@param` or `@return` names; the file-header listing is deleted in the same commit |
 | Action | `---@class` and a description at its `Extend` line; its responders in the description | one row an action; its hooks are the protocol of `action.md` and are owed no row |
-| Rust function | `///` whose first line stays the Lua call (`engine.Look(bot, config)`), then prose, then `/// @param` and `/// @return` in the same tag syntax | the first line's parameters equal the tags; a macro's doc string (`body_value!`) is read as the first line with `-> type` |
+| Rust function | `///` whose first line stays the Lua call (`engine.SetupLook(bot, config)`), then prose, then `/// @param` and `/// @return` in the same tag syntax | the first line's parameters equal the tags; a macro's doc string (`body_value!`) is read as the first line with `-> type` |
 | Console command or convar | the help string given to `concommand.Add` or `CreateConVar`; a `COMMANDS` key takes `---` above it | a help string; the default and range are read from the call |
 
 Types are a closed vocabulary: Lua's primitives, the GMod classes the code uses (`Entity`,
@@ -221,7 +221,7 @@ pilot is the calibration: what the PROMPTER changes on it is folded into the pro
 | Need | What covers it | Use |
 |---|---|---|
 | A contract two bodies answer | foundation's `core.port`; `lua/nextbot2/locomotion/move.lua` (the kept move) | used and extended |
-| A bot player's vision | `nextbot2.senses.sight.Vision (bot, opinion, sight)`, either body | used |
+| A bot player's vision | `nextbot2.vision.Vision (bot, sight)`, either body | used |
 | Attention's verbs and enum | `nextbot2.body.attention` and `nb_attention`; `core.enum` | extended |
 | Annotations drawn live | `nextbot2.debug`'s layers, `nav_notes`, GMod's `debugoverlay` | extended |
 | Health and ammo for the monitor | `nextsoldier.host`'s `PORT` | extended |
@@ -246,7 +246,7 @@ A section is legacy or contracted by its own markup, so mixed mode is supported 
 **B1, the core contract.** `lua/nextbot2/contract.lua` declares `CORE`, a `core.port` over: the move
 intents (`FollowPath`, `ChasePath`, `PrecisePath`, `GetMove`, `StopMoving`, `IsMoving`,
 `HasArrivedAt`, `DistanceTo`, `FaceTowards`), enemies and sight (`GetEnemy`, `HasEnemy`,
-`CanSeeEntity`, `Sight`) and relations (`JoinFaction`, `LeaveFaction`, `GetFactions`,
+`CanSeeEntity`, `Vision`) and relations (`JoinFaction`, `LeaveFaction`, `GetFactions`,
 `GetDisposition`). The test, `tests/nextbot2_body_contract_test.lua` in jaycemod, holds that `ENT`
 and `BOT` each define every name, that a `BOT` method's parameters are the `ENT` method's with `me`
 first, and that both answer alike in the cases it sets up with fakes. The failure reasons of A2
@@ -385,6 +385,14 @@ D-03 to D-09 run in parallel once the pilot is accepted. D-10 to D-13 wait for P
 | C-04 | The legacy path removed from the check; `status.md` reduced to what was checked live, its page lists generated from `--report` | programmer | `--report` prints `0 legacy`; `REF` passes | D-14 |
 
 Count: 5 precondition (2 done), 10 tooling, 3 pilot, 14 build, 12 documentation and 4 closing tasks; 48 in all.
+
+### Phase 3b: the renames (after phase 3 merges; one at a time, in this order)
+
+| Id | What | Role | Written first | Acceptance | After | Size |
+|---|---|---|---|---|---|---|
+| R-01 | B13: `nextbot2.senses` becomes `nextbot2.vision`, `senses.sight` lifted onto it, the contract field `Sight` becomes `Vision` on both bodies and every class, `senses.md` becomes `vision.md` with no redirect; every caller in the four repositories changed, no alias kept | programmer | a test that `nextbot2.vision` publishes `World`, `Factions`, `Vision` and `HeardLookAt` and that `nextbot2.senses` is gone; the contract test naming `Vision` | `LUA` with `ws features war`, `REF` and `RUST` pass; no old name left outside history | phase 3 | M |
+| R-03 | B15, B16, B17: the engine renames of `engine-names.md`; `player.GetNextBots (bIncludeRegularNextBots)` in place of `nextbot2.player.All`; `nextbot2.NPCIterator`, `BotIterator`, `Iterator` and `nav_notes.Iterator`, the debug loops on them | programmer | the registration test naming the new names and refusing the old; the iterators' tests (order, a set changed between loops, no table built by a loop); `GetNextBots`' cases | as R-01; a live probe first says how a GMod NextBot player is told from an engine bot | R-01 | L |
+| R-02 | B14: `AIWAR` leaves `nextbot2.debug.model`; `GAME1`, `ADDON1` to `ADDON3` with `Claim`, `IsVacant`, `FirstVacant`, `Release`; Wetsands' overlay claims `GAME1`; NextSoldier's layer (squads, leaders, orders, the legs' mode) claims the first vacant addon slot | programmer | the slots' cases (claim, a second holder refused naming the first, the same holder replacing its claim, release); NextSoldier's layer model | as R-01 | R-03 | M |
 
 ## 7. Working beside daily commits
 

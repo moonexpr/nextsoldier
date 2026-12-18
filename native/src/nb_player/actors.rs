@@ -1,5 +1,5 @@
 //! What a CLuaNextBotPlayer's components answer from Lua: the slots of a bot player's
-//! `ILocomotion`, `IBody` and `IVision` a Lua table may take over (`engine.Actor`), as a
+//! `ILocomotion`, `IBody` and `IVision` a Lua table may take over (`engine.OverrideComponent`), as a
 //! CLuaNextBot's `NEXTBOT` hooks take over its Lua base's.
 //!
 //! GMod's `NextBotPlayer<CGMOD_Player>` keeps the components `INextBot`'s constructor makes:
@@ -35,7 +35,7 @@ pub enum Kind {
 pub const KINDS: [Kind; 3] = [Kind::Locomotion, Kind::Body, Kind::Vision];
 
 impl Kind {
-    /// Its name in Lua (`engine.Actor(ply, "locomotion", table)`).
+    /// Its name in Lua (`engine.OverrideComponent(ply, "locomotion", table)`).
     pub fn name(self) -> &'static str {
         match self {
             Kind::Locomotion => "locomotion",

@@ -5,7 +5,8 @@
 -- entity index:
 -- - select it (COST, NAV, NOTES and MARKS draw the selected bot; a check marks it);
 -- - in Debug NPC: print its behavior to the console (its action stack in both
---   notations and its recent changes), and the layers, which the server turns
+--   notations and its recent changes), and the layers (the custom slots a library claimed by
+--   their labels), which the server turns
 --   on and off (their state comes back as NextBot2DebugState, from cl.lua).
 -- A host adds its own entries to Debug NPC through NextBot2DebugMenu(menu, index), and builds
 -- these menus elsewhere (a list of its bots) with nextbot2.debug.menu's SelectOption(menu,
@@ -77,6 +78,12 @@ local function DebugMenu(menu, index)
 	end)
 	menu:AddSpacer()
 	for _, layer in ipairs(EVERY_BOT_LAYERS) do LayerOption(menu, layer) end
+	-- the custom slots a library claimed, each by its label
+	for _, claim in ipairs(Debug.Claims()) do
+		Check(menu, claim.label, layers[claim.slot] == true, function()
+			RunConsoleCommand("nb2_debug", claim.slot)
+		end)
+	end
 	for _, layer in ipairs(SELECTED_LAYERS) do SelectedLayerOption(menu, layer, index) end
 	menu:AddSpacer()
 	menu:AddOption("All layers off", function()

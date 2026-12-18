@@ -31,9 +31,9 @@ NextBot2's own work filed under NextSoldier's name:
 | `locomotion/sv_locomotion.lua` | `host`, `components`, `engine`, `locomotion.path_cost`, `debug.route_record` |
 | `locomotion/sv_model.lua` | `body.noise`, `locomotion.path_delegate`, `player.actors` (comments) |
 | `locomotion/sv_jumps.lua` | `host`, `world.nav_gaps` |
-| `body/sv_body.lua` | `components`, `engine`, `senses.sight` |
+| `body/sv_body.lua` | `components`, `engine`, `vision` |
 | `body/sv_melee.lua`, `sv_speech.lua` | `body.melee_interval`, `body.sentences` |
-| `vision/sv_vision.lua` | `body.gaze`, `body.watching`, `behavior.action`, `host`, `senses.sight`, `engine` |
+| `vision/sv_vision.lua` | `body.gaze`, `body.watching`, `behavior.action`, `host`, `vision`, `engine` |
 
 Outside the addon, 56 files (the gamemode, wartactics, the dev workbench,
 tests) read these modules by their `nextsoldier.*` names.
@@ -58,7 +58,7 @@ NextBot2's, renamed.
 | root | `engine` (the binary's table), `host` (the `NEXTBOT` port), `bots`, `components` (+ `standins`), `action_registry` (stays a global) |
 | `behavior` | `action`, `battery`, `intention`; the contract's events and queries (`EVENTS`, `QUERIES`, `YES_NO_QUERIES`, `Responder`) |
 | `body` | `attention`, `gaze`, `watching`, `noise`, `player_body`, `sentences`, `melee_interval` |
-| `senses` | `sight` |
+| `vision` | none: `Factions`, `Vision` and `HeardLookAt` on it |
 | `locomotion` | `path_cost` (native), `path_delegate` |
 | `world` | `doors`, `portal`, `nav_gaps`, `nav_stairs`, `ClipFor`, `BrushSweep` |
 | `extensions` | `nav_ladder`, `nav_area`, `navmesh`, `pursuit`, `path` |
@@ -181,11 +181,11 @@ strategies' walker through it (`nextsoldier.engine.CreatePathWalker`), so NextBo
 `engine::components`, `NextBot2Components001` in the registry), and published only where the
 engine binds: a binary installs a `Component` (its state, whether it answers a slot by the
 slot's Lua name, its answer to a `SlotCall`, its destructor) as a bot player's `"locomotion"`,
-`"body"` or `"vision"`. The slots are the ones `engine.Actor` takes for a Lua table
+`"body"` or `"vision"`. The slots are the ones `engine.OverrideComponent` takes for a Lua table
 (`nb_player::actors::SLOTS`), and the engine calls the component at each, native to native,
 by the slot's index. `install` pushes the names taken, or the reason it was refused: an unknown
 kind or a null table is refused naming it before any player is read. NextBot2 owns the component
-from the call and frees it once: as the actor is let go (the player removed, `engine.Unactor`,
+from the call and frees it once: as the actor is let go (the player removed, `engine.RestoreComponent`,
 another actor given), as its binary closes (`release_components`, by its destructor), as NextBot2
 does, or at once on a refusal. `NextBot2Interface001` is unchanged.
 
@@ -408,4 +408,4 @@ pin hold. GMod refuses `quit` from Lua, and srcds under `script` ignores it on s
 3. **Attention's event half**, only once (2) settles who decides: attend on `OnSight`,
    `OnInjured`, `OnSound`, `OnContact`, let go on `OnLostSight`, as IAttention declares.
    `IHearing` (also unwired in Valve's NextBot) would make `nb_hearing` the same way, for
-   what is Lua today (`nextbot2.body.noise`, `nextbot2.senses.HeardLookAt`).
+   what is Lua today (`nextbot2.body.noise`, `nextbot2.vision.HeardLookAt`).

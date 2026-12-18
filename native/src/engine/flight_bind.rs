@@ -1,4 +1,4 @@
-//! A physics flyer in Lua: the handle `engine.AdoptFlight` returns (`CLuaNextBotFlight`), which
+//! A physics flyer in Lua: the handle `engine.SetupFlight` returns (`CLuaNextBotFlight`), which
 //! flies its body whole (`nb_locomotion::flyer`) over the engine's own traces and pushes its
 //! physics object itself (`engine::physics`); and a map's routes for it, `engine.NodeRoutes`
 //! (`nb_locomotion::node_routes`).
@@ -154,7 +154,7 @@ unsafe fn turn_rates(l: L, index: c_int) -> TurnRates {
 
 // The flight handle -------------------------------------------------------------------
 
-/// A flyer's locomotion, as `engine.AdoptFlight` returns it: what the engine asked to steer it
+/// A flyer's locomotion, as `engine.SetupFlight` returns it: what the engine asked to steer it
 /// (`flight`, its adopted `ILocomotion`), and its movement.
 pub(crate) struct NextBotFlight {
     flight: Rc<CLuaNextBotFlight>,
@@ -178,7 +178,7 @@ pub(crate) unsafe fn new_flight(
     flight: Rc<CLuaNextBotFlight>,
 ) -> NextBotFlight {
     if l.type_of(index) != TTABLE {
-        raise_where(l, "AdoptFlight's config is not a table".into());
+        raise_where(l, "SetupFlight's config is not a table".into());
     }
     let config = Config {
         speed: number_field(l, index, c"speed") as f32,

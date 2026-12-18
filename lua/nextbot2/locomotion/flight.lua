@@ -1,7 +1,7 @@
 -- A physics flyer's locomotion, as nextbot2.components' interface: HL2's physics flyer
 -- (CAI_BasePhysicsFlyingBot), whole in the binary. Making it adopts the bot's ground locomotion
 -- (NextBotGroundLocomotion, which would move the body each tick) by the binary's
--- CLuaNextBotFlight (nextbot2.engine.AdoptFlight), which moves nothing and is never on the ground,
+-- CLuaNextBotFlight (nextbot2.engine.SetupFlight), which moves nothing and is never on the ground,
 -- and gives the bot a physics box. Each tick its Update hands the binary the box: at HL2's NPC
 -- think (THINK_INTERVAL) it works out the velocity it wants (toward where the engine asked it to
 -- fly, a PathFollower's or a Lua loco:Approach's, else its order's goal along its course over the
@@ -71,7 +71,7 @@ Locomotor.__index = Locomotor
 -- Made each life (the base's Reset); an error where it cannot fly, which refuses the spawn.
 function New (bot, config)
 	local random = config.random
-	local flight = Engine ().AdoptFlight (
+	local flight = Engine ().SetupFlight (
 		bot,
 		{
 			speed   = config.speed,

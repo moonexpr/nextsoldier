@@ -37,6 +37,27 @@ local alice = player.CreateNextBot2 ("Alice")
 local bob   = player.CreateNextBot2 ("Bob", "my_bot_class")
 ```
 
+## `player.GetNextBots (bIncludeRegularNextBots)`
+
+The bot players NextBot2 drives, beside GMod's own `player.GetBots`, on the server alone.
+Every entry is a Player: no NPC is listed, and neither is a bot of the engine's own.
+
+| Parameter | Type | |
+|---|---|---|
+| `bIncludeRegularNextBots` | boolean | Also list the players GMod's `player.CreateNextBot` made. Default `false` |
+
+**Returns** a new list of players, which the caller may change. It is
+[`nextbot2.player.NextBots`](#nextbot2playernextbots-bots-includeregular) over
+`player.GetBots ()`.
+
+**Errors** with `true` where the binary is missing or did not bind, naming why: nothing in
+GMod's own Lua tells a NextBot player from an engine bot, and only the binary's
+[`engine.IsNextBotPlayer`](engine.md#bot-players) reads it from the player's class.
+
+```lua
+for _, bot in ipairs (player.GetNextBots ()) do bot:Kill () end
+```
+
 <!-- reference: module nextbot2.player lua/nextbot2/player.lua -->
 
 ## Making bots
@@ -132,13 +153,30 @@ if controller and controller:IsAlive (me) then controller:RunCommand (me, "+duck
 if nextbot2.player.Of (ply) == "nextbot_walker" then print (ply:Nick () .. " is a walker") end
 ```
 
-### `nextbot2.player.All ()`
+### `nextbot2.player.Driven ()`
 
-**Returns** a new list of the live bot players, in no particular order.
+**Returns** the bot players NextBot2 drives, in no particular order, as one array that is
+kept until a bot starts or stops being driven. A loop over it builds no table, and
+[`nextbot2.BotIterator`](bots.md#nextbot2botiterator) walks it. The array is shared: do not
+change it, and copy it before a loop that removes bots.
 
 ```lua
-for _, bot in ipairs (nextbot2.player.All ()) do bot:Kill () end
+for _, bot in ipairs (nextbot2.player.Driven ()) do print (bot:Nick ()) end
 ```
+
+### `nextbot2.player.NextBots (bots, includeRegular)`
+
+**Returns** a new list of the players among `bots` that NextBot2 drives, in their order. With
+`includeRegular`, the list also holds every other NextBot player among them: those GMod's own
+`player.CreateNextBot` made, and those of no class. Only the binary tells those from a player of
+the engine's own, by [`engine.IsNextBotPlayer`](engine.md#bot-players), so where it is missing,
+did not bind or has no such reader, `includeRegular` is refused with an error naming why. This is what
+[`player.GetNextBots`](#playergetnextbots-bincluderegularnextbots) asks of `player.GetBots ()`.
+
+| Parameter | Type | |
+|---|---|---|
+| `bots` | table | A list of players |
+| `includeRegular` | boolean | Whether GMod's own NextBot players are listed too. Default `false` |
 
 ## Classes
 

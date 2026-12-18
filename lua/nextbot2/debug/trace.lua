@@ -12,9 +12,9 @@
 --     detail, "*" any) }, or nil and why; Matches(watch, step)
 --   ParseStatePath(text) -> a path into a bot's self.state ("loco.motion.climb"), or nil
 --   ObservedStep(event, name, reason, other) -> the behaviour step for what the engine tells
---     engine.Observe's observer (with the reason the action's result gave)
+--     engine.SetActionObserver's observer (with the reason the action's result gave)
 --   StackSteps(before, after) -> the behaviour steps between two action stacks, where the
---     binary has no engine.Observe (no reasons)
+--     binary has no engine.SetActionObserver (no reasons)
 --   NewSession(cap) -> a session: one admin's (or the console's) selection, tracking,
 --     watches and what they recorded (see Session below)
 --   Report(session, options), ReportJson(session, options) -> lines
@@ -203,7 +203,7 @@ function StackSteps (before, after)
 	return steps
 end
 
--- What the engine tells engine.Observe's observer, as a behaviour step: an action started
+-- What the engine tells engine.SetActionObserver's observer, as a behaviour step: an action started
 -- ("enter", from the action it changed from or covers), ended ("done"), suspended or resumed,
 -- with the reason its result gave; nil for an event it does not know.
 local OBSERVED =

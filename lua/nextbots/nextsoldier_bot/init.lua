@@ -15,7 +15,7 @@
 -- What it does as a soldier is the mode's to run: it has no root of its own (GetRootAction), its
 -- tree inserted by whoever enlists it (Enlisted, with an entry { soldier, intention }); its
 -- components are the engine's own (Actor). Its port walks on base_nextbot_player's kept move
--- (FollowPath), judges threats on the vision its class opts into (BOT.Sight, A-05's) and is armed
+-- (FollowPath), judges threats on the vision its class opts into (BOT.Vision, A-05's) and is armed
 -- by the player's own class (EquipKit). Nothing in the class looks or steers on its own: each look
 -- (WetSands' LookAround, run by its war's calendar), the mode calls the port's Steer (now), which lays
 -- its kept move, then its vision's Look () and hands TellSight (me, vision:Events ()) what it saw;
@@ -28,11 +28,11 @@ local CONTACT, CONTACT_LOST, LOOKED = "OnContact", "OnContactLost", "OnLooked"
 
 BOT.Base = Player.ROOT_CLASS
 
---- A soldier's sight, the vision its class opts into (base_nextbot_player's `BOT.Sight`): TF2's
+--- A soldier's sight, the vision its class opts into (base_nextbot_player's `BOT.Vision`): TF2's
 --- bots see 4000 units across 90 degrees, notice an enemy within 256 whichever way they face, keep
 --- one out of sight 5 seconds, and recognize one they see in a fifth of a second.
 ---@type table
-BOT.Sight = { range = 4000, fieldOfView = 90, noticeNear = 256, memory = 5, reaction = 0.2, cullByPVS = true }
+BOT.Vision = { range = 4000, fieldOfView = 90, noticeNear = 256, memory = 5, reaction = 0.2, cullByPVS = true }
 
 -- The port class is one table kept across a reload of the class and filled again in place, so a
 -- live bot's port takes the new methods at once. A port's metatable is the class itself.
@@ -87,7 +87,7 @@ function BOT:Enlistment (me) return self.state.enlisted end
 ---@return table soldier A port of its class's `soldierPort`.
 function BOT:CreateSoldierPort (me, team)
 	local marksmanship = nextbot2.host.current:Marksmanship ()
-	local skill = { track = marksmanship.track, pan = marksmanship.pan, reaction = self.Sight.reaction }
+	local skill = { track = marksmanship.track, pan = marksmanship.pan, reaction = self.Vision.reaction }
 	return self.soldierPort.New (me, team, self.vision, skill)
 end
 

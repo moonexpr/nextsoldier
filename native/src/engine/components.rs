@@ -3,7 +3,7 @@
 //! slot asks the component, native to native, by the slot's index in `actors::SLOTS`. What
 //! `install` takes is checked here, once, before the binding touches a player: a kind that is
 //! none of `KINDS`, or a null table, is refused naming it. The binding (`components_bind`)
-//! does the rest as `engine.Actor` does for a Lua table.
+//! does the rest as `engine.OverrideComponent` does for a Lua table.
 //!
 //! The actor owns the component: dropping it (the binding letting its entry go) releases it,
 //! once.

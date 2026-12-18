@@ -9,9 +9,9 @@
 -- stack and its recent changes), LOOK_AT (its attention's focus: what its head
 -- turns to, and whether it snaps there), VISION (its field of view, what near it
 -- is in sight, its enemy and where it believes the enemy is), NAV (nav areas near the NPC), NOTES (the
--- live nav annotations near it and what they brief it), AIWAR (the
--- AI war's soldier overlay: roles, squads, contacts) and MARKS (each time
--- the system stepped in on the NPC's movement: recovered, hopped, sent
+-- live nav annotations near it and what they brief it), the custom slots GAME1 (the gamemode's)
+-- and ADDON1 to ADDON3 (the addons'), each drawing what the library that claimed it draws, and
+-- MARKS (each time the system stepped in on the NPC's movement: recovered, hopped, sent
 -- aside..., marked where it happened). An admin's
 -- Subscription holds the layers, a filter and a selection; the controller
 -- watches an NPC only while some subscription wants it (PathWatch,
@@ -29,15 +29,30 @@ module ("nextbot2.debug.model")
 -------------------------------------------------------------------------------
 -- Layers (nb_debug)
 
-PATH, COST, BEHAVIOR, LOOK_AT, VISION, NAV, AIWAR, MARKS = "PATH", "COST", "BEHAVIOR", "LOOK_AT", "VISION", "NAV", "AIWAR", "MARKS"
+PATH, COST, BEHAVIOR, LOOK_AT, VISION, NAV, MARKS = "PATH", "COST", "BEHAVIOR", "LOOK_AT", "VISION", "NAV", "MARKS"
 --- The layer showing the live nav annotations near the selected bot, and what they brief it.
 NOTES = "NOTES"
+--- The custom slots: layers that draw nothing until a library above NextBot2 claims one with
+--- `Claim`. `GAME1` is the gamemode's, and `ADDON1` to `ADDON3` are the addons'.
+GAME1, ADDON1, ADDON2, ADDON3 = "GAME1", "ADDON1", "ADDON2", "ADDON3"
+--- The custom slots, in order.
+SLOTS = { GAME1, ADDON1, ADDON2, ADDON3 }
+--- Each custom slot's kind: `"game"` for the gamemode's, `"addon"` for an addon's.
+SLOT_KINDS =
+{
+	[GAME1] = "game",
+	[ADDON1] = "addon",
+	[ADDON2] = "addon",
+	[ADDON3] = "addon"
+}
 --- The layers, in order. `NOTES` follows `NAV`, so the prefix `N` still names `NAV`.
-LAYERS = { PATH, COST, BEHAVIOR, LOOK_AT, VISION, NAV, NOTES, AIWAR, MARKS }
+LAYERS = { PATH, COST, BEHAVIOR, LOOK_AT, VISION, NAV, NOTES, GAME1, ADDON1, ADDON2, ADDON3, MARKS }
 local LAYER = Sets.Named ("nb2_debug layer", LAYERS)
 
 -- Tokens beside the layers' names: nb_debug's "*" means all.
 ALL_TOKEN, ALL_SHORTHAND, OFF_TOKEN = "ALL", "*", "OFF"
+--- The token that asks nb2_debug for its help, the claimed slots and their labels among it.
+HELP_TOKEN = "HELP"
 
 local function Copy (set)
 	local copy = {}
@@ -55,15 +70,18 @@ local function LayerOf (token)
 end
 
 -- The layers after a nb2_debug command: no token turns every layer
--- off; ALL (or *) turns every one on, OFF every one off; a layer's name, or
--- any prefix of it, toggles it. Returns the new set (`current` is left
--- alone) and the tokens that named no layer.
+-- off; ALL (or *) turns every one on, OFF every one off; HELP, the whole word, asks
+-- for the help and toggles nothing; a layer's name, or any prefix of it, toggles
+-- it. Returns the new set (`current` is left alone), the tokens that named no
+-- layer, and whether HELP was among them.
 function ParseLayers (current, tokens)
-	if #tokens == 0 then return {}, {} end
-	local layers, unknown = Copy (current), {}
+	if #tokens == 0 then return {}, {}, false end
+	local layers, unknown, help = Copy (current), {}, false
 	for _, token in ipairs (tokens) do
 		local layer = LayerOf (token)
-		if token == ALL_SHORTHAND or upper (token) == ALL_TOKEN then
+		if upper (token) == HELP_TOKEN then
+			help = true
+		elseif token == ALL_SHORTHAND or upper (token) == ALL_TOKEN then
 			layers = {}
 			for _, each in ipairs (LAYERS) do layers [each] = true end
 		elseif upper (token) == OFF_TOKEN then
@@ -74,7 +92,7 @@ function ParseLayers (current, tokens)
 			unknown [#unknown + 1] = token
 		end
 	end
-	return layers, unknown
+	return layers, unknown, help
 end
 
 -- The layers that are on, in LAYERS' order.
@@ -90,6 +108,208 @@ function DescribeLayers (layers)
 	local names = LayerNames (layers)
 	if #names == 0 then return "off" end
 	return concat (names, " ")
+end
+
+-------------------------------------------------------------------------------
+-- The custom slots: a library claims one, with a drawer and a label for `nb2_debug HELP`
+
+-- A kind of slot, as FirstVacant takes it.
+local SLOT_KIND = Sets.Named ("nb2_debug slot kind", { "game", "addon" })
+
+-- An unknown slot is the caller's mistake, blamed on whoever called the function at level.
+local function KnownSlot (slot, level)
+	if SLOT_KINDS [slot] == nil then error (format ("nb2_debug: no custom slot %s", tostring (slot)), level + 1) end
+end
+
+local function Refuse (slot, holder, level)
+	error (format ("nb2_debug: the slot %s is held by %s", slot, holder), level + 1)
+end
+
+--- A set of custom slots and their claims. The layer's own functions (`Claim`, `IsVacant`,
+--- `FirstVacant`, `Release`, `Claims`, `Help`) are one set's; a test makes its own with `NewSlots`.
+---@class nextbot2.debug.model.Slots
+Slots = {}
+Slots.__index = Slots
+
+--- Makes a set of custom slots, every one vacant.
+---@return nextbot2.debug.model.Slots slots
+function NewSlots ()
+	return setmetatable ({ held = {} }, Slots)
+end
+
+local function ClaimSlot (self, slot, holder, label, draw, level)
+	KnownSlot (slot, level + 1)
+	if type (holder) ~= "string" then error ("nb2_debug: a claim names its holder", level + 1) end
+	if type (label) ~= "string" then error ("nb2_debug: a claim has a label for the command's help", level + 1) end
+	if type (draw) ~= "function" then error ("nb2_debug: a claim has a drawer", level + 1) end
+	local held = self.held [slot]
+	if held and held.holder ~= holder then Refuse (slot, held.holder, level + 1) end
+	self.held [slot] =
+	{
+		slot = slot,
+		holder = holder,
+		label = label,
+		draw = draw
+	}
+end
+
+local function IsSlotVacant (self, slot, level)
+	KnownSlot (slot, level + 1)
+	local held = self.held [slot]
+	if held then return false, held.holder end
+	return true
+end
+
+local function FirstVacantSlot (self, kind, holder)
+	SLOT_KIND:Check (kind)
+	for _, slot in ipairs (SLOTS) do
+		local held = self.held [slot]
+		if SLOT_KINDS [slot] == kind and held and held.holder == holder then return slot end
+	end
+	for _, slot in ipairs (SLOTS) do
+		if SLOT_KINDS [slot] == kind and self.held [slot] == nil then return slot end
+	end
+	return nil
+end
+
+local function ReleaseSlot (self, slot, holder, level)
+	KnownSlot (slot, level + 1)
+	local held = self.held [slot]
+	if held and held.holder ~= holder then Refuse (slot, held.holder, level + 1) end
+	self.held [slot] = nil
+end
+
+local function SlotClaims (self)
+	local claims = {}
+	for _, slot in ipairs (SLOTS) do
+		local held = self.held [slot]
+		if held then
+			claims [#claims + 1] =
+			{
+				slot = held.slot,
+				holder = held.holder,
+				label = held.label,
+				draw = held.draw
+			}
+		end
+	end
+	return claims
+end
+
+local LAYERS_HELP = "Toggle bot debug layers: " .. concat (LAYERS, " ") .. ", ALL or OFF"
+
+local function SlotsHelp (self)
+	local parts = { LAYERS_HELP }
+	for _, claim in ipairs (SlotClaims (self)) do parts [#parts + 1] = claim.slot .. ": " .. claim.label end
+	return concat (parts, "; ")
+end
+
+--- Claims a slot for a holder, which draws it from then on: on a client the drawer is called
+--- each frame the viewer shows the slot, in the world pass; on the server it is called each
+--- tick of the layer with the players who show it, to send them what to draw. The same holder
+--- claiming again replaces its own claim, so a live reload is safe.
+---@param slot string A custom slot (`SLOTS`); an unknown one is refused.
+---@param holder string The library claiming it.
+---@param label string What `nb2_debug HELP` shows for it.
+---@param draw function Its drawer: `draw ()` on a client, `draw (viewers, now)` on the server.
+---@return nil
+function Slots:Claim (slot, holder, label, draw)
+	ClaimSlot (self, slot, holder, label, draw, 2)
+end
+
+--- Whether a slot is free, and who holds it when it is not.
+---@param slot string A custom slot; an unknown one is refused.
+---@return boolean vacant True while nobody holds it.
+---@return string? holder Its holder, while it is held.
+function Slots:IsVacant (slot)
+	return IsSlotVacant (self, slot, 2)
+end
+
+--- The first free slot of a kind, or the one the holder already holds of it.
+---@param kind string `"game"` or `"addon"`; another is refused.
+---@param holder? string The library asking.
+---@return string? slot Nil where every slot of the kind is held by another.
+function Slots:FirstVacant (kind, holder)
+	return FirstVacantSlot (self, kind, holder)
+end
+
+--- Frees a slot its holder holds; another holder's release is refused, naming the holder.
+---@param slot string A custom slot; an unknown one is refused.
+---@param holder string The library releasing it.
+---@return nil
+function Slots:Release (slot, holder)
+	ReleaseSlot (self, slot, holder, 2)
+end
+
+--- The claims, in `SLOTS`' order, each `{ slot, holder, label, draw }`.
+---@return table claims A new list.
+function Slots:Claims ()
+	return SlotClaims (self)
+end
+
+--- What `nb2_debug HELP` prints: every layer, then each claimed slot with its label.
+---@return string help
+function Slots:Help ()
+	return SlotsHelp (self)
+end
+
+--- The layer's own set of slots, which the libraries above it claim from. A live reload of this file
+--- keeps the set and gives it the new methods, so every claim on it stays.
+---@type nextbot2.debug.model.Slots
+Shared = Shared or NewSlots ()
+setmetatable (Shared, Slots)
+
+--- Claims one of the layer's slots (`Slots:Claim`).
+---@param slot string A custom slot; an unknown one is refused.
+---@param holder string The library claiming it.
+---@param label string What `nb2_debug HELP` shows for it.
+---@param draw function Its drawer: `draw ()` on a client, `draw (viewers, now)` on the server.
+---@return nil
+function Claim (slot, holder, label, draw)
+	ClaimSlot (Shared, slot, holder, label, draw, 2)
+end
+
+--- Whether one of the layer's slots is free, and who holds it when it is not.
+---@param slot string A custom slot; an unknown one is refused.
+---@return boolean vacant True while nobody holds it.
+---@return string? holder Its holder, while it is held.
+function IsVacant (slot)
+	return IsSlotVacant (Shared, slot, 2)
+end
+
+--- The layer's first free slot of a kind, or the one the holder already holds of it.
+---@param kind string `"game"` or `"addon"`; another is refused.
+---@param holder? string The library asking.
+---@return string? slot Nil where every slot of the kind is held by another.
+function FirstVacant (kind, holder)
+	return FirstVacantSlot (Shared, kind, holder)
+end
+
+--- Frees one of the layer's slots; another holder's release is refused, naming the holder.
+---@param slot string A custom slot; an unknown one is refused.
+---@param holder string The library releasing it.
+---@return nil
+function Release (slot, holder)
+	ReleaseSlot (Shared, slot, holder, 2)
+end
+
+--- The layer's claims, in `SLOTS`' order, each `{ slot, holder, label, draw }`.
+---@return table claims A new list.
+function Claims ()
+	return SlotClaims (Shared)
+end
+
+--- What `nb2_debug HELP` prints: the layers, and each of the layer's claimed slots with its label.
+---@return string help
+function Help ()
+	return SlotsHelp (Shared)
+end
+
+--- The help the engine shows for `nb2_debug`. The engine keeps a command's help from its first
+--- registration, so this one names no claim and points to `nb2_debug HELP` for them.
+---@return string help
+function CommandHelp ()
+	return LAYERS_HELP .. "; HELP lists the custom slots claimed, each with its label"
 end
 
 -------------------------------------------------------------------------------
@@ -218,11 +438,11 @@ function NewSubscription ()
 		}, Subscription)
 end
 
--- Returns the tokens that named no layer.
+-- Returns the tokens that named no layer, and whether HELP was among the tokens.
 function Subscription:SetLayers (tokens)
-	local layers, unknown = ParseLayers (self.layers, tokens)
+	local layers, unknown, help = ParseLayers (self.layers, tokens)
 	self.layers = layers
-	return unknown
+	return unknown, help
 end
 
 function Subscription:SetFilter (tokens)
@@ -360,7 +580,7 @@ end
 -------------------------------------------------------------------------------
 -- VISION: what a bot's sight is drawn by. Its field of view and what it notices
 -- wherever it stands are the native vision's defaults (native/src/nextbot/
--- vision.rs: FIELD_OF_VIEW, NOTICE_NEAR), unless its class sets its own (Sight); its range
+-- vision.rs: FIELD_OF_VIEW, NOTICE_NEAR), unless its class sets its own (Vision); its range
 -- (SIGHT_RANGE, 15000) is too far to draw, so the cone is CONE_LENGTH long and
 -- the bodies drawn are those within SIGHTINGS_RADIUS of it.
 
@@ -369,7 +589,7 @@ NOTICE_NEAR = 200
 CONE_LENGTH = 400
 SIGHTINGS_RADIUS = 1500
 
--- A bot's field of view and notice: its class's (ENT.Sight's fieldOfView and
+-- A bot's field of view and notice: its class's (ENT.Vision's fieldOfView and
 -- noticeNear, which base_nextbot2 gives its vision) where set, else the native
 -- vision's.
 function Sight (overrides)

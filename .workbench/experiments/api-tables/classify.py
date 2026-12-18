@@ -253,7 +253,7 @@ READINGS = {
         "the global `ResponseRules` (`responserules.lua:26-27`), which base_nextbot2 speaks through "
         "(`sv_speech.lua:16`, `:54`); reached by its global name alone, and no page names it"),
     ("lua/entities/base_nextbot2/body/sv_body.lua", "BodyHost"): ("PUBLIC",
-        "the `host.body` that `engine.NextBotBody (bot, host)` takes (`engine.md:79`), whose methods the binary "
+        "the `host.body` that `engine.SetupBody (bot, host)` takes (`engine.md:79`), whose methods the binary "
         "calls by name (`native/src/engine/nextbot_bind.rs:164`, `:190`): the table is base_nextbot2's (handed over at "
         "`sv_body.lua:146-147`), the interface the binary's"),
     ("lua/entities/base_nextbot2/body/sv_body.lua", "BodyState"): ("PRIVATE",

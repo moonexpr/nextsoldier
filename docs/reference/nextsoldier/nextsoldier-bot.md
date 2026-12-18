@@ -23,7 +23,7 @@ A derived class's parts include the same files by their LUA path
 (`include ("nextbots/nextsoldier_bot/sv_port.lua").Extend (MyPort)`) and then define what is
 the mode's, so a reload of the derived class reaches a live bot's port.
 
-It opts into a vision (`BOT.Sight`), and its port judges threats on it. What it does as a
+It opts into a vision (`BOT.Vision`), and its port judges threats on it. What it does as a
 soldier is its mode's to run: it has no root of its own, and whoever enlists it inserts its
 tree and hands it an entry, `{ soldier, intention }`. Nothing in the class looks or steers on
 its own, so each look the mode makes three calls (WetSands' `LookAround`, run by its war's
@@ -44,7 +44,7 @@ plain `nextsoldier_bot` walking on the kept move under a mode that makes these c
 | Name | What |
 |---|---|
 | `BOT.Base` | `"base_nextbot_player"` |
-| `BOT.Sight` | A soldier's sight, the vision it opts into: 4000 units across 90 degrees, noticing an enemy within 256 whichever way it faces |
+| `BOT.Vision` | A soldier's vision, the one it opts into: 4000 units across 90 degrees, noticing an enemy within 256 whichever way it faces |
 | `BOT.soldierPort` | Its port class, `nextsoldier.behavior.PORT` whole, filled again in place on a reload |
 | `BOT:GetRootAction (me)` | None: whoever enlists it inserts each life's tree |
 | `BOT:Actor (me, kind)` | None: its components are the engine's own |

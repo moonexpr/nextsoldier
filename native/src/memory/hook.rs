@@ -3,7 +3,7 @@
 //!
 //! - `guard`: a hook's body run under `catch_unwind`. A panic must not unwind out of an
 //!   `extern "C"` function into the engine's frames (that aborts srcds), so a hook that
-//!   panics answers its fallback instead, and its message is kept for `engine.Panics()`.
+//!   panics answers its fallback instead, and its message is kept for `engine.DrainPanicPool()`.
 //!   Lua's own errors never reach a hook's frames: every call a hook makes into Lua is a
 //!   pcall (engine.rs's `call_*`), so only Rust panics are caught here.
 //! - `Swap`: SourceHook's semantics for a vtable pointer: installed only over the vtable it

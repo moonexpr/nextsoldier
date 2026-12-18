@@ -1,6 +1,7 @@
-//! `engine.PathTimers([on]) -> readings`: the path timers (`timers`) read from Lua and begun
-//! afresh, each span a table `{ calls, ms, worst }`; `on` (a boolean) keeps counts from now on,
-//! or stops. A debug run's: nothing is counted until one turns it on.
+//! `engine.FreePathClocks([on]) -> readings`: the path timers (`timers`) read from Lua and begun
+//! afresh, each span a table `{ calls, ms, worst }`. The call returns the readings it frees, so a
+//! second reader sees only what came after. `on` (a boolean) keeps counts from now on, or stops.
+//! A debug run's: nothing is counted until one turns it on.
 
 use crate::debug::timers::{Span, TIMERS};
 use foundation::lua::{api, L, TBOOLEAN};
@@ -31,10 +32,10 @@ unsafe extern "C-unwind" fn path_timers(l: L) -> c_int {
     1
 }
 
-/// Puts `PathTimers` on the engine table at the top.
+/// Puts `FreePathClocks` on the engine table at the top.
 ///
 /// # Safety
 /// `l` is a live state, the engine table at its top.
 pub(crate) unsafe fn provide(l: L) {
-    foundation::lua::set_function(l, c"PathTimers", path_timers);
+    foundation::lua::set_function(l, c"FreePathClocks", path_timers);
 }

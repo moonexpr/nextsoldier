@@ -70,7 +70,7 @@ and 3.
 
 These stay in the library because other code reads them: `body/sentences`
 (`responserules`), `body/gaze` (Club Random's `core/sh_nextsoldier.lua`),
-`body/melee_interval` (Club Random), `senses/sight`, `behavior/intention`
+`body/melee_interval` (Club Random), `vision`, `behavior/intention`
 (`base_nextsoldier`, `host`), and `host`.
 
 Target layout:
@@ -656,12 +656,12 @@ Live checks still owed (instance 2, after fast-forwarding Sandcastle's copies):
   (`DebugBehaviorChanged` as `changes`).
 - Behaviour with reasons (native): each Lua action's tail keeps why it was
   entered and why it last answered to leave (`remember_reasons` in
-  `decode`); `engine.Observe (fn)` has `fn (me, event, name, reason, other)`
+  `decode`); `engine.SetActionObserver (fn)` has `fn (me, event, name, reason, other)`
   told each `start`, `end`, `suspend` and `resume` from our vtable's hooks
   (nothing called while none is set). Steps read
   `enter Wander -> FightBack: "hit by player 2"`. Native kinds' own actions
   (the tactical and scenario monitors, NextLegs) are not observed; the Lua
-  actions under them are. Without `engine.Observe` (the binary not yet
+  actions under them are. Without `engine.SetActionObserver` (the binary not yet
   rebuilt), sv_trace compares each traced bot's stack per tick instead, with
   no reasons.
 - Not reported yet: the held weapon (Club Random's humanoid holds it; base
@@ -674,7 +674,7 @@ checked it with `cargo clippy --target x86_64-pc-windows-msvc -- -D warnings`
 and `cargo test` (the pure `Outcome::entering`/`leaving`/`Reason::text`),
 but could not link it.
 Live checks still owed (instance 2):
-1. No Lua errors; `lua_run print (nextbot2.engine.Observe)` is a function.
+1. No Lua errors; `lua_run print (nextbot2.engine.SetActionObserver)` is a function.
 2. `nb2_select` aimed at a citizen, `nb2_track start`, `nb2_watch add
    behavior enter FightBack`; hit the citizen: the alert prints once (with
    the last 20 steps), and `nb2_report` shows its sight, the `FightBack`
@@ -784,7 +784,7 @@ Live checks still owed (instance 2, after fast-forwarding Sandcastle's
 
 **Live, 2026-11-27, instance 1** (Sandcastle's NextSoldier fast-forwarded to b71b15a, the
 DLL rebuilt; foundation already current):
-- Boot on `gm_mobenix_v3_final`: no Lua errors. `engine.Observe` is a function. The
+- Boot on `gm_mobenix_v3_final`: no Lua errors. `engine.SetActionObserver` is a function. The
   extensions are on GMod's objects, `nextbot2.extensions.navmesh` is nil, and
   `Path ("follow")` is a PathFollower.
 - Phase 7 probe: `nb2_probe` over four lobby points reached 4 of 4 in 10.6 s, its
