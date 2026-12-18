@@ -440,7 +440,12 @@ pub(crate) unsafe extern "C-unwind" fn vision(l: L) -> c_int {
             format!("the engine's trace and PVS are not bound: {why}"),
         );
     }
-    let world = EngineWorld::new();
+    // an NPC's vision is its IVision, which tells its INextBot what it sees, as the stock's does
+    let world = if own.is_some() {
+        EngineWorld::telling()
+    } else {
+        EngineWorld::new()
+    };
     let vision = Rc::new(CLuaNextBotVision::new(
         me,
         Rc::new(world),

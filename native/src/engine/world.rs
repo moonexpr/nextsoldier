@@ -15,6 +15,7 @@
 //! 256-byte buffer on the stack. What it reads of an entity is not read here: the bodies come
 //! once a game tick, shared by every bot (`Snapshot`).
 
+use crate::debug::nextbot_debug;
 use crate::engine::binding;
 use crate::engine::component_world::{Body, Pvs, World};
 use crate::engine::module::{self, Library};
@@ -39,6 +40,7 @@ const TRACE_SLOTS_AT_LEAST: usize = 18;
 const CLUSTER_FOR_ORIGIN: usize = 11;
 const PVS_FOR_CLUSTER: usize = 12;
 const CLUSTER_COUNT: usize = 114;
+const IS_DEDICATED_SERVER: usize = 2;
 const SERVER_SLOTS: usize = 132;
 /// The most a PVS takes, in bytes: a map of 65536 clusters.
 const PVS_BYTES_MOST: usize = 8192;
@@ -84,7 +86,7 @@ pub(crate) unsafe fn open() -> Result<Engine, String> {
 
 /// The vtable (RVA) of the engine's `class`, held to `slots` slots: as many when `exactly`,
 /// else at least; the reason when the image has no such class or it is another size.
-fn class_table(
+pub(crate) fn class_table(
     image: &crate::memory::image::Image,
     class: &str,
     slots: usize,
@@ -103,7 +105,7 @@ fn class_table(
     Ok(table)
 }
 
-unsafe fn slot<T>(object: usize, index: usize) -> T {
+pub(crate) unsafe fn slot<T>(object: usize, index: usize) -> T {
     let function = *(*(object as *const *const usize)).add(index);
     std::mem::transmute_copy(&function)
 }
@@ -300,6 +302,16 @@ impl Engine {
         trace
     }
 
+    /// `IVEngineServer::IsDedicatedServer`: a server with no host playing on it, where the
+    /// engine's debug overlay draws nothing (`NDebugOverlay`'s own check, by its listen host).
+    ///
+    /// # Safety
+    /// As `trace_line_masked`.
+    pub(crate) unsafe fn is_dedicated(&self) -> bool {
+        let dedicated: unsafe extern "C" fn(usize) -> bool = slot(self.server, IS_DEDICATED_SERVER);
+        dedicated(self.server)
+    }
+
     /// The cluster of the map `at` stands in; negative outside it.
     ///
     /// # Safety
@@ -351,12 +363,24 @@ impl Snapshot {
 pub(crate) struct EngineWorld {
     /// The game time it last asked for: what the snapshot is of.
     now: Cell<f64>,
+    /// Whether a change of sight is told to the looker's own INextBot: an NPC's vision, in the
+    /// engine's place.
+    tells: bool,
 }
 
 impl EngineWorld {
     pub(crate) fn new() -> EngineWorld {
         EngineWorld {
             now: Cell::new(0.0),
+            tells: false,
+        }
+    }
+
+    /// The world of a vision in the engine's place, which tells the engine what it sees.
+    pub(crate) fn telling() -> EngineWorld {
+        EngineWorld {
+            tells: true,
+            ..EngineWorld::new()
         }
     }
 }
@@ -427,6 +451,21 @@ impl World for EngineWorld {
     fn culls_by_pvs(&self) -> bool {
         // SAFETY: Lua's one thread, while the binding is open
         unsafe { crate::engine::binding() }.cull_by_pvs.get()
+    }
+
+    fn tell_sight(&self, me: Entity, who: Entity, at: Option<Vector>) {
+        if !self.tells {
+            return;
+        }
+        // SAFETY: Lua's one thread, while the binding is open; `me` is looking and `who` is of
+        // this tick's bodies (or was, and the engine keeps it until the frame ends); the vision
+        // asks once nothing of it is borrowed
+        unsafe {
+            let debug = crate::engine::nextbot_debug_bind::debugger();
+            let eye = || self.body_of(me).map(|body| body.eyes);
+            nextbot_debug::tell_sight(&debug, self.now.get(), me, who, at, eye);
+            crate::engine::nextbot_debug_bind::tell_sight(me, who, at.is_some());
+        }
     }
 }
 

@@ -127,6 +127,13 @@ pub trait World {
 
     /// Whether looks skip tracing for what the PVS leaves out at all (a convar's say).
     fn culls_by_pvs(&self) -> bool;
+
+    /// Tells the engine that `who` came into the sight of `me` (`at`, its centre where it was
+    /// seen) or left it (none): `me`'s own `INextBot::OnSight` or `OnLostSight`, which the engine
+    /// passes on to its components and its intention's actions, and what `nb_debug VISION`
+    /// writes of it. Asked only on a change of sight; nothing by default, as for a bot player,
+    /// whose class tells its intention itself.
+    fn tell_sight(&self, _me: Entity, _who: Entity, _at: Option<Vector>) {}
 }
 
 /// How urgent its looks are, each from 0 to 1, and whether it can afford to look often.

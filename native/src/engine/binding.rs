@@ -128,6 +128,8 @@ pub(crate) struct Binding {
     /// The engine's own trace and PVS for a bot's sight (`engine_world`); or why not, which
     /// refuses engine.SetupVision.
     pub(crate) world: Result<crate::engine::world::Engine, String>,
+    /// The console and the overlay `nb_debug`'s output goes to (`nextbot_debug_bind`).
+    pub(crate) debug: crate::engine::nextbot_debug_bind::Output,
     /// Where a body's last known nav area is (`CBaseCombatCharacter::m_lastNavArea`, by the
     /// getter NextBot:GetLastKnownArea calls), which a bot player's search starts from
     /// (`path_start`); or why not, which leaves its searches to start where the engine says and
@@ -2898,6 +2900,7 @@ unsafe fn bind(l: L) -> Result<Binding, String> {
         ]))
     };
     let world = crate::engine::world::open();
+    let debug = crate::engine::nextbot_debug_bind::Output::open(&world);
     let clearance =
         crate::nb_locomotion::clearance_bind::State::new(&world, still_brushes(), mesh_layout);
     let path_compute = crate::nb_locomotion::path_compute::read(&image);
@@ -2981,6 +2984,7 @@ unsafe fn bind(l: L) -> Result<Binding, String> {
         )),
         cull_by_pvs: Cell::new(true),
         world,
+        debug,
         last_area: crate::memory::last_area::read(&image, bots[0].0),
         clearance,
         physics: crate::engine::physics::open(),
