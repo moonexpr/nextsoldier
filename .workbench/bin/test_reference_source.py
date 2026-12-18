@@ -902,6 +902,33 @@ class SectionKindReaderTest(unittest.TestCase):
             rs.read_rust_registered(root, "native/src/engine/binding.rs")
         self.assertEqual(raised.exception.line, 2)
 
+    def test_loop_names_take_the_doc_whose_first_line_names_their_pattern(self):
+        root = self.make_root({"native/src/engine/binding.rs": RUST_BUTTON_LOOP, "native/src/nb_player/input.rs": RUST_BUTTON_TABLE})
+        found = {c.name: c for c in rs.read_rust_registered(root, "native/src/engine/binding.rs")}
+        press = found["PressAltFireButton"]
+        self.assertEqual((press.signature, press.arguments, press.description),
+                         ("engine.PressAltFireButton(ply[, seconds])", ("ply", "seconds?"), "presses one."))
+        self.assertEqual((press.file, press.line), ("native/src/engine/binding.rs", 12))
+        self.assertEqual((found["ReleaseFireButton"].description, found["ReleaseFireButton"].arguments), ("", None))
+
+    def test_a_pair_in_a_calls_arguments_is_no_row(self):
+        text = 'unsafe fn name(l: L) {\n    let name = string_at(l, -1).map_or(c"Action", intern).as_ptr();\n}\n'
+        root = self.make_root({"native/src/a.rs": text})
+        self.assertEqual(rs.read_rust_registered(root, "native/src/a.rs"), ())
+
+    def test_a_row_naming_a_constant_is_no_function(self):
+        text = ('unsafe fn known(l: L) {\n    let flags: [(&CStr, usize); 2] = [\n        (c"posSeen", KNOWN_POSITION_SEEN),\n'
+                '        (c"visible", crate::layout::KNOWN_VISIBLE),\n    ];\n}\n')
+        root = self.make_root({"native/src/a.rs": text})
+        self.assertEqual(rs.read_rust_registered(root, "native/src/a.rs"), ())
+
+    def test_a_name_set_on_a_global_fetched_just_before_is_that_globals(self):
+        text = ('pub unsafe fn open(l: L) {\n    set_function(l, c"Insert", insert);\n'
+                '    (api.getfield)(l, GLOBALSINDEX, c"player".as_ptr());\n    set_function(l, c"CreateNextBot2", create);\n'
+                '    (api.settop)(l, -2);\n}\n')
+        root = self.make_root({"native/src/a.rs": text})
+        self.assertEqual([c.name for c in rs.read_rust_registered(root, "native/src/a.rs")], ["Insert"])
+
     def test_a_handles_methods_are_its_table_joined_to_their_docs(self):
         root = self.make_root({"native/src/actor.rs": RUST_HANDLES})
         vision = rs.read_rust_handle(root, "native/src/actor.rs", "CLuaVision")
