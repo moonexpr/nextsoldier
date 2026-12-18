@@ -71,8 +71,8 @@ nb2.StopDriving (bot)
 Notes on those calls:
 
 - All of them are on [`nextbot2.engine`](engine.md) and exist only where the binary is bound,
-  on win64 and linux64 servers. On linux64, following a path has been checked live on one map
-  only, `ctf_2fort`.
+  on win64 and linux64 servers. On linux64, following a path has been checked live on two maps,
+  `ctf_2fort` and `gm_construct`.
 - `engine.DrivePathRefused` is set when the binary could not read GMod's own `Path:Update` in
   the running server, or when that server's path cost reads a nav ladder's length at another
   offset than a bot's climb reads it. It says why, and `engine.Drive` then takes no `path`. No bot player is

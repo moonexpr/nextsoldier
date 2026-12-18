@@ -9,8 +9,9 @@ from what `reference_check.py --report` counts of each page.
 - **Bot players need the binary module.** None is made without it
   ([`nextbot2.player.Refused`](nextbot2/player.md#nextbot2playerrefused)).
 - **One map on linux64.** On a linux64 server, a bot player's components have answered the
-  engine from Lua and its keys have been pressed. Bot players have walked their paths on one map
-  only, `ctf_2fort`. The offsets the binding reads were taken from one build of the server
+  engine from Lua and its keys have been pressed. Bot players have walked the engine's paths on two maps:
+  an 8v8 war on `ctf_2fort`, and the scripted moves of `gm_construct` (ladders, hops, vaults and
+  sprint jumps). The offsets the binding reads were taken from one build of the server
   (27328237), and the smoke run has used that build alone.
 - **Windows.** An adopted root has run on srcds under Wine.
 - **Not yet checked live.** A page says so in a note where a part is held by the tests alone:
