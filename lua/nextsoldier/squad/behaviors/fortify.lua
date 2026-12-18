@@ -271,8 +271,9 @@ function Hold:Rout () return false end
 
 --- Makes a fortification's order on a room, its sentry facing the entrance the most of the enemy comes
 --- in by, or, with none known, the one furthest from where the squad came in.
----@param room table The room, as an assault's: `{ lo, hi, center, entry, entrances, exits, watched? }`,
---- `entry` where the squad came in.
+---@param room table The room, as an assault's: `{ lo, hi, center, entry, entrances, exits, watched?, seen? }`,
+--- `entry` where the squad came in. Without `seen`, no teleporter's exit hides outside the quietest
+--- entrance.
 ---@param home? table Where the squad set out from, a point, where a teleporter's entrance may stand.
 ---@return nextsoldier.squad.behaviors.fortify.Fortify order The order.
 function Fortify (room, home)

@@ -25,8 +25,8 @@ end
 --- What a squad's legs action does first each update, for what its orders now say. A new order, or
 --- none, changes it back to ease, where the base's legs take the order up. A danger near the member
 --- suspends it for the base's retreat (`DangerRetreat`). The first to see its leader lost takes the
---- lead, and the leader recharges the squad's battery and calls the fall back on a danger near the
---- squad's point or heavy casualties.
+--- lead. The leader reads the squad's battery (`Recharge`: spent, the squad musters) and calls the fall
+--- back on a danger near the squad's point or heavy casualties.
 ---@param self table The legs action.
 ---@param me table The member.
 ---@return table result The action's result: `Continue` where the action goes on.
