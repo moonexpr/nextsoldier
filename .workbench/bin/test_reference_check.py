@@ -715,9 +715,10 @@ EXAMPLED_PAGE = """\
 
 LACKS_FILES = {
     "lua/entities/base_door/init.lua": (
-        "ENT.Type = \"nextbot\"\nfunction ENT:Hop (p) end\nfunction ENT:Rest () end\nfunction ENT:_Hidden () end\n"
+        "ENT.Type = \"nextbot\"\nENT.Base = \"base_nextbot\"\nENT.Tuned = true\nfunction ENT:Hop (p) end\n"
+        "function ENT:Rest () end\nfunction ENT:_Hidden () end\nfunction ENT:Think () end\n"
         "if SERVER then\n\tfunction ENT:Nested () end\nend\n"),
-    "lua/entities/base_door/cl_init.lua": "function ENT:Draw () end\n",
+    "lua/entities/base_door/cl_init.lua": "function ENT:Draw () end\nfunction ENT:Think () end\n",
     "lua/nextbots/base_door_player.lua": "--- Rests.\n---@param me Player The bot.\n---@return nil\nfunction BOT:Rest (me) end\n",
 }
 
@@ -738,8 +739,11 @@ ENT_SECTION = """\
 <!-- reference: methods ENT lua/entities/base_door -->
 
 ### `ENT.Type`
+### `ENT.Base`
+### `ENT.Tuned`
 ### `ENT:Hop (p)`
 ### `ENT:Rest ()`
+### `ENT:Think ()`
 ### `ENT:Draw ()`
 
 """
@@ -781,15 +785,22 @@ class LacksTest(unittest.TestCase):
         section, = rc.read_page_sections("door.md", LACKS_PAGE)
         lacking = rc.list_lacking(layout, section, section.lacks[0])
         self.assertEqual([(contract.name, contract.receiver) for contract in lacking],
-                         [("ENT.Draw", True), ("ENT.Hop", True), ("ENT.Type", False)])
+                         [("ENT.Hop", True), ("ENT.Think", True), ("ENT.Tuned", False)])
+
+    def test_the_members_lacking_leave_out_gmods_registration_fields_and_what_only_clients_define(self):
+        layout = self.make_tree(LACKS_PAGE)
+        section, = rc.read_page_sections("door.md", LACKS_PAGE)
+        names = [contract.name for contract in rc.list_lacking(layout, section, section.lacks[0])]
+        for name in ("ENT.Type", "ENT.Base", "ENT.Draw"):
+            self.assertNotIn(name, names)
 
     def test_a_page_whose_lacks_marker_names_real_members_passes(self):
         self.assertEqual(self.check(LACKS_PAGE), [])
 
     def test_a_lacks_marker_naming_no_source_or_no_member_is_a_problem(self):
-        self.assertIn("docs/reference/door.md:16: no such source: lua/entities/base_window",
+        self.assertIn("docs/reference/door.md:19: no such source: lua/entities/base_window",
                       self.check(LACKS_PAGE.replace("base_door -->", "base_window -->")))
-        self.assertIn("docs/reference/door.md:16: lua/entities/base_door defines no member of NPC",
+        self.assertIn("docs/reference/door.md:19: lua/entities/base_door defines no member of NPC",
                       self.check(LACKS_PAGE.replace("lacks ENT", "lacks NPC")))
 
 

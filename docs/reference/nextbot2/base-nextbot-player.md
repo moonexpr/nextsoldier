@@ -570,9 +570,15 @@ code driving its vision, to call.
 
 A bot player answers the [core contract](contract.md) as a
 [`base_nextbot2`](base-nextbot2.md) entity does, and shares the profile, the root, the life
-hooks, the battery and the debug methods under the same names. The methods and fields of
-`base_nextbot2` listed here are an NPC's alone: a bot player does not answer them, and a
-behaviour meant for both bodies calls none of them. The list is read from the source as the
-site is built, so it holds whatever either class defines today.
+hooks, the battery and the debug methods under the same names. The members of `base_nextbot2`
+listed here are the ones `base_nextbot_player` does not define. Most are an NPC's alone, and a
+behaviour meant for both bodies calls none of them. A bot player is still a GMod player, so
+where GMod's `Entity` or `Player` has a method of the same name, such as `IsOnGround`, a bot
+player answers it with GMod's own.
+
+The list is read from the source as the site is built, so it holds whatever either class
+defines today. It leaves out the fields that register an entity class with GMod (`Type`, `Base`,
+`PrintName` and the like), since a bot class registers with `nextbot2.player` and derives by its
+own `Base`. It also leaves out what only clients define, since a behaviour runs on the server.
 
 <!-- reference: lacks ENT lua/entities/base_nextbot2 -->

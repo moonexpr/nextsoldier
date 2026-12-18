@@ -50,7 +50,8 @@
 #   <!-- reference: lacks ENT lua/entities/base_nextbot2 -->
 #       in a methods section: the build lists the public members of ENT under that path that the
 #       section's own source does not define for its class (B1's NPC-only list, on the bot
-#       player's page); the check holds its source to exist and to define members of ENT
+#       player's page), less GMod's registration fields and what only clients define; the check
+#       holds its source to exist and to define members of ENT
 #
 # D3, the examples (plan section 2.4, point 3), is held only under --examples until D-14 turns it on:
 # every fenced `lua` block of every page compiles under `luajit -b`, and every nextbot2.* and
@@ -558,16 +559,33 @@ def _compare_names(section, exports, path, missing=True):
     return problems
 
 
+# The fields of GMod's scripted entity structure (the wiki's Structures/ENT): what registers an
+# entity class with the game, not what a behaviour asks of a body. A bot class has its own (its Base).
+ENTITY_STRUCTURE = frozenset({
+    "AdminOnly", "Author", "AutomaticFrameAdvance", "Base", "Category", "ClassName", "ClassNameOverride",
+    "Contact", "DisableDuplicator", "DoNotDuplicate", "Editable", "Folder", "IconOverride", "Instructions",
+    "PhysicsSolidMask", "PhysicsSounds", "PrintName", "Purpose", "RenderGroup", "ScriptedEntityType",
+    "Spawnable", "Type", "WantsTranslucency"})
+
+
+def _client_only(file):
+    """Whether a source file runs on clients alone, by GMod's naming (`cl_init.lua`, `cl_*.lua`)."""
+    return Path(file).name.startswith("cl_")
+
+
 def list_lacking(layout, section, lack):
     """The public members of `lack.prefix` in its source that the methods section's own source does
-    not define for its prefix, each once, by name: what one body answers and the other does not."""
+    not define for its prefix, each once, by name: what one body answers and the other does not.
+    GMod's registration fields (ENTITY_STRUCTURE) are left out, and so is a member only clients
+    define, since a behaviour runs on the server."""
     prefix = section.args[0].split("=")[0]
     own = {c.name.rpartition(".")[2] for file, text in _read_sources(layout, section.args[-1])
            for c in read_lua_source(file, text).contracts if c.owner == prefix}
     found = _keep_first_described(
-        (c.name, c) for file, text in _read_sources(layout, lack.path) for c in read_lua_source(file, text).contracts
-        if c.owner == lack.prefix and c.visibility is Visibility.PUBLIC)
-    return tuple(found[name] for name in sorted(found) if name.rpartition(".")[2] not in own)
+        (c.name, c) for file, text in _read_sources(layout, lack.path) if not _client_only(file)
+        for c in read_lua_source(file, text).contracts if c.owner == lack.prefix and c.visibility is Visibility.PUBLIC)
+    return tuple(found[name] for name in sorted(found)
+                 if name.rpartition(".")[2] not in own | ENTITY_STRUCTURE)
 
 
 def _check_lacks(layout, section):

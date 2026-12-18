@@ -298,7 +298,7 @@ class Filling(Fixture):
         page = ("<!-- reference: methods BOT lua/nextbots/fix_walker -->\n\n"
                 "What it lacks:\n\n<!-- reference: lacks ENT lua/entities/fix_bot -->\n")
         text = self.fill(page)
-        self.assertIn("What it lacks:\n\n`ENT:Both`, `ENT:Draw`, `ENT:Walk`.\n", text)
+        self.assertIn("What it lacks:\n\n`ENT:Both`, `ENT:Walk`.\n", text)
         self.assertNotIn("<!-- reference: lacks", text)
         self.assertNotIn("<!-- reference: lacks", rs.mark_page("page.md", text, self.realms))
 

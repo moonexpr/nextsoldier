@@ -54,9 +54,9 @@ A [bot player](base-nextbot-player.md) answers the [core contract](contract.md) 
 each method with the player first: the move intents, its enemy and sight, its relations and the
 spatial queries. It also has, under the same names, the profile tables, `Behavior`, `Routes`, its
 root and life methods, its battery, the hooks, `GetPricedAnnotations` and the debug layer's
-methods. Every other method and field on this page is **NPC-only**: a bot player does not answer
-it, and a behaviour meant for both bodies calls none of them. The bot player's page lists them,
-read from the source as the site is built
+methods. Its other methods and fields are **NPC-only**, apart from the fields that register the
+class with GMod and what only clients draw, and a behaviour meant for both bodies calls none of
+them. The bot player's page lists them, read from the source as the site is built
 ([What a bot player does not answer](base-nextbot-player.md#what-a-bot-player-does-not-answer)).
 
 ## Class fields
