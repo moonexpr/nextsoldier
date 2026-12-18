@@ -235,18 +235,25 @@ function HoldsLegs (class)
 	return class
 end
 
+-- What the legs' tree is named where it begins in an actor's stack: a root of its own, after its
+-- main tree's (nextbot2.debug.model's notations and lines read the frame's `root`).
+local LEGS_ROOT = "Legs"
+
 local function Shape (frames)
 	local parts = {}
 	for i, frame in ipairs (frames) do
-		parts [i] = frame.name .. (frame.suspended and " (suspended)" or "")
+		local root = frame.root and frame.root .. ": " or ""
+		parts [i] = root .. frame.name .. (frame.suspended and " (suspended)" or "")
 	end
 	return concat (parts, " > ")
 end
 
 --- Makes the object the debug layer reads an actor's running actions through. It has two methods:
---- `Stack ()`, which returns the actor's class name and its frames, and `Watch (log)`, after which
---- `log:Event (text)` is told each time the stack's shape changes. The engine announces nothing as
---- it changes the stack, so a change is noticed when `Stack` is next called.
+--- `Stack ()`, which returns the actor's class name and its frames, its main tree's and then its
+--- legs', the first of those marked `root = "Legs"` as the root of a tree of its own; and
+--- `Watch (log)`, after which `log:Event (text)` is told each time the stack's shape changes. The
+--- engine announces nothing as it changes the stack, so a change is noticed when `Stack` is next
+--- called.
 ---@param ent Entity The actor.
 ---@param stack function `stack (ent)`, which returns its actions' frames (`nextbot2.engine.Stack`).
 ---@param groupStack function? `groupStack (ent)`, which returns the frames of its legs' tree
@@ -258,7 +265,10 @@ function DebugNpc (ent, stack, groupStack)
 	function npc:Stack ()
 		local frames = stack (ent)
 		if groupStack then
-			for _, frame in ipairs (groupStack (ent)) do frames [#frames + 1] = frame end
+			for i, frame in ipairs (groupStack (ent)) do
+				if i == 1 then frame.root = LEGS_ROOT end
+				frames [#frames + 1] = frame
+			end
 		end
 		local now = Shape (frames)
 		if log and now ~= shape then log:Event (now) end
