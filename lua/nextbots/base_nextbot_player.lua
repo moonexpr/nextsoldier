@@ -494,8 +494,8 @@ end
 -- The user command
 
 --- Gives the bot the user command it presses at its next tick, in place of what it would compose.
---- It lasts one tick: a key held is run as `+name` through `RunCommand`. The fields are parsed now,
---- and fields that are no user command are refused with an error now.
+--- It lasts that one tick. To hold a key longer, run `+name` through `RunCommand`. The fields are
+--- parsed now, and fields that are no user command are refused with an error.
 ---@param me Player The bot player.
 ---@param fields table A user command's fields, as `nextbot2.player.usercmd.New` takes them.
 ---@return nil
@@ -523,10 +523,11 @@ function BOT:GetLookTarget (me, now)
 	return nil
 end
 
---- The user command its state means: moving toward `self.state.loco.goal` at its pace, its eyes
---- where its body aims (else along its way), a jump where one was asked, and ducking while its
---- body's posture is crouched. A goal it has reached is cleared. A class that composes its own keys
---- from scratch overrides it.
+--- The user command its state means: moving toward `self.state.loco.goal` at its pace, a jump where
+--- one was asked, and ducking while its body's posture is crouched. Its eyes go where `GetLookTarget`
+--- says: at what its body aims at, or level toward where it was turned by `FaceTowards`. With
+--- neither, they look level along its way, and with no way either they stay as they are. A goal it
+--- has reached is cleared. A class that composes its own keys from scratch overrides it.
 ---@param me Player The bot player.
 ---@return table cmd The user command, a `nextbot2.player.usercmd` value.
 function BOT:ComposeUserCmd (me)
