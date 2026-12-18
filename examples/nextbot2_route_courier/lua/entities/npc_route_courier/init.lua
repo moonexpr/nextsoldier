@@ -11,7 +11,7 @@ end
 -- Its cost calculator: what a courier is, for good, on every path it plans.
 
 -- A courier never goes into water, and would rather not crouch.
-function ENT:GetLinkCost (from, to, ladder)
+function ENT:GetLinkCost (from, to, ladder, route)
 	if to:IsUnderwater () then return -1 end
 	if to:HasAttributes (NAV_MESH_CROUCH) then return self.CROUCH_COST end
 end

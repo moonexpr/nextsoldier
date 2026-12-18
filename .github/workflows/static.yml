@@ -46,8 +46,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      # test_reference_check.py compiles blocks with LuaJIT. The check's own --examples switch (D3)
-      # stays off here, as it is by default, until the guides' blocks pass it (D-13).
+      # The check compiles every page's `lua` blocks with LuaJIT (D3), and so does
+      # test_reference_check.py.
       - name: Install LuaJIT
         run: sudo apt-get update && sudo apt-get install -y luajit
       # The site's tests build pages through reference_site.py, which imports MkDocs.

@@ -4,16 +4,16 @@ The soldier AI on NextBot2, published as the global `nextsoldier`. Use it when y
 bot that holds weapons, belongs to factions, speaks, and works in a squad; for a plain bot,
 [NextBot2](../nextbot2/index.md) alone is enough.
 
-| Page | What it covers | State |
-|---|---|---|
-| [nextsoldier.host](host.md) | What a soldier needs of its gamemode, and the default host | Full |
-| [base_nextsoldier](base-nextsoldier.md) | The soldier entity: factions, intention, weapons, aim | Full |
-| [nextsoldier_bot](nextsoldier-bot.md) | The soldier as a bot player: its port, walk, legs and threats | Full |
-| [nextsoldier.body](body.md) | Gestures, guns, response rules (speech) | Full |
-| [nextsoldier.behavior](behavior.md) | The soldier port, the legs and their actions, danger and pace | Full |
-| [nextsoldier.squad](squad.md) | Orders, radio, director, chain of command, missions | Full |
-| [nextsoldier.locomotion](locomotion.md) | Path cost strategies | Full |
-| [nextsoldier.engine](engine.md) | The binary module's native action kinds and path walkers | Full |
+| Page | What it covers |
+|---|---|
+| [nextsoldier.host](host.md) | What a soldier needs of its gamemode, and the default host |
+| [base_nextsoldier](base-nextsoldier.md) | The soldier entity: factions, intention, weapons, aim |
+| [nextsoldier_bot](nextsoldier-bot.md) | The soldier as a bot player: its port, walk, legs and threats |
+| [nextsoldier.body](body.md) | Gestures, guns, response rules (speech) |
+| [nextsoldier.behavior](behavior.md) | The soldier port, the legs and their actions, danger and pace |
+| [nextsoldier.squad](squad.md) | Orders, radio, director, chain of command, missions |
+| [nextsoldier.locomotion](locomotion.md) | Path cost strategies |
+| [nextsoldier.engine](engine.md) | The binary module's native action kinds and path walkers |
 
 ## How the pieces fit
 

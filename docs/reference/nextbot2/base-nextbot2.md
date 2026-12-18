@@ -392,7 +392,7 @@ change, not every tick, and keep `range` short.
 function Hunt:Update (me, interval)
 	local enemy = me:GetEnemy ()
 	if enemy and not me:CanReach (enemy) then return self:SuspendFor (Action ("Snipe")) end
-	...
+	-- the hunt goes on
 end
 ```
 
@@ -480,7 +480,7 @@ How these compare with annotations dropped on the map, and when to use which:
 
 ```lua
 -- this bot avoids water
-function ENT:GetLinkCost (from, to, ladder)
+function ENT:GetLinkCost (from, to, ladder, route)
 	if to:IsUnderwater () then return -1 end
 end
 ```

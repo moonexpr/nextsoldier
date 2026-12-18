@@ -109,6 +109,13 @@ keys it presses ([`BOT:ComposeUserCmd`](../nextbot2/base-nextbot-player.md#the-u
 To press exact keys for one tick instead, give it a user command with
 [`BOT:SetUserCmd`](../nextbot2/base-nextbot-player.md#the-user-command), as above.
 
+**The engine's questions reach the components.** When the engine asks a bot player's locomotion,
+body or vision something (a path follower's `Approach`, an action's `AimHeadTowards`), NextBot2's
+own tables answer and keep what it asks on that same state. A class with answers of its own returns its tables
+from `BOT:GetComponentClass (me, kind)`, extending `nextbot2.player.Locomotion`,
+`nextbot2.player.Body` or `nextbot2.player.Vision`
+([the components](../nextbot2/player.md#components)).
+
 **The game's hooks reach the class.** `PlayerSpawn`, `EntityTakeDamage`, `DoPlayerDeath`,
 `PlayerHurt` and `PlayerDeath` arrive as `BOT:OnSpawn`, `BOT:OnInjured`, `BOT:OnKilled`,
 `BOT:OnHurt` and `BOT:OnDied`. When you override one the base does work in (`OnSpawn`,

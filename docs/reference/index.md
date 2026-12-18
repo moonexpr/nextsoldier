@@ -47,12 +47,13 @@ The sidebar has the **guides**, the **libraries** (tables of functions you call)
 **entities** (classes you spawn or derive from, bot player classes among them) apart. An open
 page lists its functions under it.
 
-Pages come in two states, and each says which it is at its top:
+An entry's contract (its description, parameters and returns) is written in the source beside
+the code, and the build fills it in under the entry. [Status](status.md) says what has been
+checked on a running server, and lists each page with the sections and examples the build counts
+on it.
 
-- **Full**: every entry has a description, parameters, returns and an example.
-- **Stub**: every exported name is listed with its signature and a one-line description
-  from the source, and nothing more yet.
-
-[Status](status.md) lists which pages are which. A script in the repository
-(`.workbench/bin/reference_check.py`) holds every page to the source: a name the source
-exports with no entry here, or an entry whose name is gone from the source, fails it.
+A script in the repository (`.workbench/bin/reference_check.py`) holds every page to the source:
+a name the source exports with no entry here, or an entry whose name is gone from the source,
+fails it. It holds the examples too: every `lua` block compiles under LuaJIT, and every
+`nextbot2`, `nextsoldier`, `ENT` and `BOT` name in it is a current export, called with as many
+arguments as it takes.
