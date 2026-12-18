@@ -386,7 +386,7 @@ function BOT:FightKeys (me, enemy)
 		buttons [1] = "attack"
 	end
 	ttt.pulled = buttons [1] == "attack"
-	self:SetUserCmd (
+	self:SetVInputCmd (
 		me,
 		{
 			pitch = pitch,
@@ -398,7 +398,7 @@ function BOT:FightKeys (me, enemy)
 end
 ```
 
-`SetUserCmd` lasts one tick, so the action calls this every update while it fights. The
+`SetVInputCmd` lasts one tick, so the action calls this every update while it fights. The
 trigger is pulled every other tick because a gun that is not automatic fires on the pull,
 not while held.
 

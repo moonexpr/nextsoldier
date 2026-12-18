@@ -207,7 +207,7 @@ function BOT:FightKeys (me, enemy)
 		buttons [1] = "attack"
 	end
 	ttt.pulled = buttons [1] == "attack"
-	self:SetUserCmd (
+	self:SetVInputCmd (
 		me,
 		{
 			pitch = pitch,

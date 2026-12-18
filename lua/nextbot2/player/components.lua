@@ -3,7 +3,7 @@
 -- their own. As TF2's PlayerLocomotion and PlayerBody do for CTFBot, these turn what the engine
 -- asks (a path follower's Approach, an action's AimHeadTowards) into what the bot player means to do,
 -- kept on its input controller's state (loco, body, vision), which its user command is made from
--- each tick (base_nextbot_player's ComposeUserCmd); and they answer its questions from the bot player's
+-- each tick (base_nextbot_player's ComposeVInputCmd); and they answer its questions from the bot player's
 -- profile. They are tables of methods on the collection itself: nextbot2.player.Locomotion, Body and
 -- Vision, and COMPONENTS by kind.
 --

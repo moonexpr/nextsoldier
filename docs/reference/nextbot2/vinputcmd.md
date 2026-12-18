@@ -13,7 +13,7 @@ binary's VInputs make the same shape each tick they are dispatched
 ([`nextbot2.engine.VInputCmd`](engine.md#nextbot2enginevinputcmd-ply)). This module makes one as an immutable table, and writes
 it onto the engine's `CUserCmd`. [`base_nextbot_player`](base-nextbot-player.md#the-user-command)
 builds one for its bot player every tick; you make them to give a bot player exact keys
-(`BOT:SetUserCmd`) or to change its command (`BOT:OnUserCmd`).
+(`BOT:SetVInputCmd`) or to change its command (`BOT:OnVInputCmd`).
 
 ### The fields
 
@@ -116,7 +116,7 @@ local pitch, yaw = VInputCmd.AnglesTo (me:EyePos (), enemy:WorldSpaceCenter ())
 local _, moveYaw = VInputCmd.AnglesTo (me:GetPos (), goal)
 local forward, side = VInputCmd.Steer (yaw, moveYaw, 200)
 
-controller:SetUserCmd (me, { pitch = pitch, yaw = yaw, forward = forward, side = side })
+controller:SetVInputCmd (me, { pitch = pitch, yaw = yaw, forward = forward, side = side })
 ```
 
 <!-- reference: rest nextbot2.player.vinputcmd -->
