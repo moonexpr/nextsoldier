@@ -218,6 +218,17 @@ What `self.state` holds, by the table each part of it keeps:
 
 ## Battery
 
+Its battery is its fatigue and the budget of its costly work, a
+[battery](behavior.md#nextbot2behaviorbattery) made anew each life from `BatteryDefaults`. Its root
+reads it each update: a pace faster than its walk is a sprint, which draws `SprintCost` from it by
+the second, and while it is exhausted the root holds the bot to its walk and answers
+`ShouldRetreat` yes.
+
+!!! note "Off by default"
+    Batteries are off until `nextbot2.behavior.battery.Enable (true)`. While they are off,
+    `SpendBattery` spends nothing and answers 0, `RewardBattery` gives nothing back and
+    `IsExhausted` is always false, so the sprint's cost and the retreat do nothing.
+
 ```lua
 if not self:IsExhausted (me) then self:SpendBattery (me, 15) end
 ```

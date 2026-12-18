@@ -32,8 +32,8 @@
 --                 its behaviours OnMoveToSuccess(me, move) or OnMoveToFailure(me, move, reason)
 --                 (nextbot2.locomotion.move); StopMoving, GetMove. Opt-in: a class may drive its
 --                 own paths (engine.Drive) instead, and must not do both at once
---   user command  each tick (StartCommand) it presses what SetUserCmd gave it (once; a
---                 nextbot2.player.usercmd's fields), else what its components mean to do
+--   user command  each tick no kept move drives it (StartCommand) it presses what SetUserCmd gave
+--                 it (once; a nextbot2.player.usercmd's fields), else what its components mean to do
 --                 (ComposeUserCmd), with the keys its commands hold; OnUserCmd has the last word,
 --                 but for the jump a drive's end on a ladder presses (engine.LettingGoOfLadder)
 local Player = nextbot2.player
@@ -493,9 +493,11 @@ end
 -------------------------------------------------------------------------------
 -- The user command
 
---- Gives the bot the user command it presses at its next tick, in place of what it would compose.
---- It lasts that one tick. To hold a key longer, run `+name` through `RunCommand`. The fields are
---- parsed now, and fields that are no user command are refused with an error.
+--- Gives the bot the user command it presses the next tick it makes one, in place of what it would
+--- compose. It lasts that one tick. While its kept move drives it, the keys are the drive's and no
+--- command is made, so the one given waits until the drive ends. To hold a key longer, run `+name`
+--- through `RunCommand`. The fields are parsed now, and fields that are no user command are refused
+--- with an error.
 ---@param me Player The bot player.
 ---@param fields table A user command's fields, as `nextbot2.player.usercmd.New` takes them.
 ---@return nil
@@ -783,8 +785,9 @@ function BOT:DistanceTo (me, target)
 	return me:GetPos ():Distance (target)
 end
 
---- Turns it toward a point, or a body where it stands: its body faces it at its next command,
---- where it aims at nothing (GetLookTarget).
+--- Turns it toward a point, or a body where it stands: its body faces it the next tick it composes
+--- a command, where it aims at nothing (GetLookTarget). While its kept move drives it, no command is
+--- composed, so the turn waits until the drive ends.
 ---@param me Player The bot player.
 ---@param target Vector|Entity What it turns to.
 ---@return nil
@@ -1167,7 +1170,9 @@ function BOT:OnStuck (me) end
 ---@param argStr string The text after it, as given.
 ---@return boolean|nil handled True where the class handled it.
 function BOT:OnCommand (me, name, args, argStr) return nil end
---- A hook with the last word on each tick's command.
+--- A hook with the last word on each tick's command it makes, but for the jump a drive's end on a
+--- ladder presses over it (`engine.LettingGoOfLadder`). While its kept move drives it, no command is
+--- made and it is not asked.
 ---@param me Player The bot player.
 ---@param command table The user command it would press.
 ---@return table|nil command Another user command to press in its place (`usercmd.With`,
