@@ -54,4 +54,6 @@ on it.
 
 A script in the repository (`.workbench/bin/reference_check.py`) holds every page to the source:
 a name the source exports with no entry here, or an entry whose name is gone from the source,
-fails it.
+fails it. It holds the examples too: every `lua` block compiles under LuaJIT, and every
+`nextbot2`, `nextsoldier`, `ENT` and `BOT` name in it is a current export, called with as many
+arguments as it takes.

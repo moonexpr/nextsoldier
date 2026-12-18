@@ -5,7 +5,7 @@ the bots of Team Fortress 2 or Left 4 Dead 2, this addon is for you. It gives yo
 libraries, one built on the other, so you can take as much or as little as your bot needs.
 
 - **NextBot2** (the global `nextbot2`) is the base every bot stands on: the entity
-  `base_nextbot2`, bot players run by a Lua class, and what both read (actions, senses,
+  `base_nextbot2`, bot players run by a Lua class, and what both read (actions, vision,
   locomotion helpers, a debug layer). It reads nothing of NextSoldier, so a plain bot needs
   nothing more.
 - **NextSoldier** (the global `nextsoldier`) is a soldier built on NextBot2: the entity

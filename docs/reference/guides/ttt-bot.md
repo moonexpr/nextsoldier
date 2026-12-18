@@ -163,10 +163,11 @@ function BOT:Suspect (me, ply) self.state.ttt.suspects [ply] = true end
 ```
 
 !!! note "Not NextBot2's vision component"
-    NextBot2 has a native vision component for bots
-    ([nextbot2.vision](../nextbot2/vision.md#nextbot2vision)) that remembers and
-    ranks what it sees. This guide does not use it: its methods are not yet documented in
-    this reference, and a plain test is enough for a bot this simple.
+    NextBot2 has a native vision for bots ([nextbot2.vision](../nextbot2/vision.md#nextbot2vision))
+    that remembers and ranks what it sees. A class is given one when it sets
+    [`BOT.Vision`](../nextbot2/base-nextbot-player.md#enemies-sight-and-relations), and keeps it on
+    its input controller. This class sets none, so it pays nothing for a vision: a plain test is
+    enough for a bot this simple.
 
 `GetEnemy` is the choice. A suspect comes first, whatever the bot's role. Only a traitor looks
 further, for someone nobody else would see die:
