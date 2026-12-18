@@ -1,8 +1,11 @@
--- A VInputCmd: the user command a CLuaNextBotPlayer is given (nextbot2.player), a player's keys
--- and mouse as a value, in the shape of what the engine's CUserCmd carries from a client each tick.
--- The binary's VInputs make the same shape each tick they are dispatched (engine.VInputCmd). Parsed once from a table
--- (New), refused whole when any field is not one, and written onto the engine's CUserCmd
--- (Apply) as the bot player's StartCommand. A command is a value: With makes another.
+-- VInputCmd, a global library: the user command a CLuaNextBotPlayer is given (nextbot2.player), a
+-- player's keys and mouse as a value, in the shape of what the engine's CUserCmd carries from a
+-- client each tick. The binary's VInputs make the same shape each tick they are dispatched
+-- (engine.VInputCmd). Calling the library makes one, as Vector makes a vector: VInputCmd (fields)
+-- is New (fields), parsed once and refused whole when any field is not one. A command is a value:
+-- its methods (With, Press, Release, Hold, Has, Apply) read it or make another, and Apply writes it
+-- onto the engine's CUserCmd as the bot player's StartCommand. This file's module,
+-- nextbot2.player.vinputcmd, is the same table.
 --
 -- Its fields: buttons (Source's IN_ bits: a mask, or a list of names of BUTTONS), forward,
 -- side and up (its moves, Source's units a second: side positive to the right), pitch, yaw and
@@ -15,6 +18,7 @@ local atan2, deg, rad, cos, sin, sqrt = math.atan2, math.deg, math.rad, math.cos
 local floor, max, min = math.floor, math.max, math.min
 local bor, band, bnot = bit.bor, bit.band, bit.bnot
 local error, ipairs, pairs, setmetatable, tostring, type = error, ipairs, pairs, setmetatable, tostring, type
+local G = _G
 module ("nextbot2.player.vinputcmd")
 
 --- Degrees one mouse count turns the eyes at a sensitivity of 1: Source's `m_yaw` and `m_pitch`
@@ -160,9 +164,69 @@ local Command =
 	__newindex = function (_, field) error ("a user command is a value: " .. tostring (field) .. " is not set", 2) end
 }
 
+--- A user command: its fields are read as a table's (`cmd.buttons`, `cmd.yaw`) and none can be set.
+--- Its methods read it or make another command from it; the library's functions of the same names
+--- work on a bare button mask instead.
+---@class nextbot2.player.vinputcmd.VInputCmd
+local Methods = {}
+
+-- A command of these values: a field reads its value, any other name the command's methods.
 local function Freeze (values)
-	return setmetatable ({}, { __index = values, __newindex = Command.__newindex })
+	return setmetatable ({},
+	{
+		__index = function (_, key)
+			local value = values [key]
+			if value ~= nil then return value end
+			return Methods [key]
+		end,
+		__newindex = Command.__newindex
+	})
 end
+
+-- A copy of cmd with these buttons, and this impulse where one is given.
+local function Copy (cmd, buttons, impulse)
+	local values = {}
+	for name in pairs (FIELDS) do values [name] = cmd [name] end
+	values.buttons = buttons
+	if impulse then values.impulse = impulse end
+	return Freeze (values)
+end
+
+--- A copy of the command with more buttons pressed, and another impulse where one is given.
+---@param mask number The buttons to press as well as its own.
+---@param impulse? number Its impulse, or nil to keep its own.
+---@return table cmd The new command.
+function Methods:With (mask, impulse) return Copy (self, bor (self.buttons, mask), impulse) end
+
+--- A copy of the command with the button named pressed.
+---@param name string A button's name, a key of `BUTTONS`.
+---@return table cmd The new command.
+function Methods:Press (name) return Copy (self, Press (self.buttons, name)) end
+
+--- A copy of the command with the button named let go.
+---@param name string A button's name, a key of `BUTTONS`.
+---@return table cmd The new command.
+function Methods:Release (name) return Copy (self, Release (self.buttons, name)) end
+
+--- A copy of the command after a `+` or `-` console command: `+name` presses the button named and
+--- `-name` lets it go, names free of case (`nextbot2.player.commands.Hold`).
+---@param word string The console command, such as `"+jump"`.
+---@return table|nil cmd The new command, or nil for a word that is no `+` or `-` command.
+function Methods:Hold (word)
+	local held = G.nextbot2.player.commands.Hold (self.buttons, word)
+	return held and Copy (self, held) or nil
+end
+
+--- Whether the command has the button named pressed.
+---@param name string A button's name, a key of `BUTTONS`.
+---@return boolean pressed True while it is.
+function Methods:Has (name) return Has (self.buttons, name) end
+
+--- Writes the command onto the engine's `CUserCmd`, as `Apply` does.
+---@param target CUserCmd The engine's command, as GMod's `StartCommand` hook hands it.
+---@param angle function Makes the engine's Angle of a pitch, a yaw and a roll: GMod's `Angle`.
+---@return nil
+function Methods:Apply (target, angle) return Apply (self, target, angle) end
 
 --- Makes a user command of the fields given, each parsed. An unknown field, or one that is not
 --- what its name says, refuses the whole command with an error naming it: a mask that is negative
@@ -190,13 +254,7 @@ end
 ---@param mask number The buttons to press as well as its own.
 ---@param impulse? number Its impulse, or nil to keep the command's own.
 ---@return table cmd The new user command.
-function With (cmd, mask, impulse)
-	local values = {}
-	for name in pairs (FIELDS) do values [name] = cmd [name] end
-	values.buttons = bor (cmd.buttons, mask)
-	if impulse then values.impulse = impulse end
-	return Freeze (values)
-end
+function With (cmd, mask, impulse) return Copy (cmd, bor (cmd.buttons, mask), impulse) end
 
 --- The forward and side moves that carry a player one way while its eyes look along another. A
 --- player's moves are relative to where it looks, so walking one way while looking another needs
@@ -285,3 +343,7 @@ function Apply (cmd, target, angle)
 	target:SetMouseY (cmd.mousedy)
 	if cmd.yaw then target:SetViewAngles (angle (cmd.pitch, cmd.yaw, cmd.roll or 0)) end
 end
+
+-- The library as the global VInputCmd, which makes a command when called: VInputCmd (fields) is
+-- New (fields), and VInputCmd () a command of the defaults.
+G.VInputCmd = setmetatable (_M, { __call = function (_, fields) return New (fields or {}) end })

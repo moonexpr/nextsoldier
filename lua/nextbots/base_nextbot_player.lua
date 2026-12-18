@@ -35,11 +35,11 @@
 --                 (ComputePath) and dispatch (DispatchVInputs) its own paths instead, and must not do both at
 --                 once; either gives the engine its body's measures (GetBodyMeasures) once a life
 --   user command  each tick no kept move dispatches it (StartCommand) it presses what SetVInputCmd gave
---                 it (once; a nextbot2.player.vinputcmd's fields), else what its components mean to do
+--                 it (once; a VInputCmd's fields), else what its components mean to do
 --                 (ComposeVInputCmd), with the keys its commands hold; OnVInputCmd has the last word,
 --                 but for the jump a dispatch's end on a ladder presses (engine.LettingGoOfLadder)
 local Player = nextbot2.player
-local VInputCmd = nextbot2.player.vinputcmd
+local VInputCmd = VInputCmd
 local Commands = nextbot2.player.commands
 local Action = nextbot2.behavior.action
 local Battery = nextbot2.behavior.battery
@@ -514,9 +514,9 @@ end
 --- through `RunCommand`. The fields are parsed now, and fields that are no user command are refused
 --- with an error.
 ---@param me Player The bot player.
----@param fields table A user command's fields, as `nextbot2.player.vinputcmd.New` takes them.
+---@param fields table A user command's fields, as `VInputCmd (fields)` takes them.
 ---@return nil
-function BOT:SetVInputCmd (me, fields) self.state.input.given = VInputCmd.New (fields) end
+function BOT:SetVInputCmd (me, fields) self.state.input.given = VInputCmd (fields) end
 
 --- Where the bot player looks this tick: what its body aims at while that has not expired, else the way
 --- its body was last turned (`FaceTowards`).
@@ -546,10 +546,10 @@ end
 --- neither, they look level along its way, and with no way either they stay as they are. They get
 --- there as the binary's VInputs move theirs: an aim pans as a hand does (`VInputsPan`), any other
 --- turn goes at `nextbot2.body.player_body.TURN_RATE`, and the turn is a mouse's counts
---- (`nextbot2.player.vinputcmd.Mouse`). A goal it has reached is cleared. A class that composes its
+--- (`VInputCmd.Mouse`). A goal it has reached is cleared. A class that composes its
 --- own keys from scratch overrides it.
 ---@param me Player The bot player.
----@return table cmd The user command, a `nextbot2.player.vinputcmd` value.
+---@return table cmd The user command, a `VInputCmd` value.
 function BOT:ComposeVInputCmd (me)
 	local state, now = self.state, Player.current.Now ()
 	local loco, body = state.loco, state.body
@@ -609,7 +609,7 @@ function BOT:ComposeVInputCmd (me)
 	end
 	if body.posture == Player.Body.CROUCH then buttons = VInputCmd.Press (buttons, "duck") end
 	fields.buttons = buttons
-	return VInputCmd.New (fields)
+	return VInputCmd (fields)
 end
 
 --- Each tick's command, on GMod's `StartCommand`. It takes the command `SetVInputCmd` gave, once,
@@ -638,13 +638,13 @@ function BOT:StartCommand (me, cmd)
 	local input = self.state.input
 	local given = input.given
 	input.given = nil
-	local command = VInputCmd.With (given or self:ComposeVInputCmd (me), input.held, input.impulse)
+	local command = (given or self:ComposeVInputCmd (me)):With (input.held, input.impulse)
 	input.impulse = nil
 	command = self:OnVInputCmd (me, command) or command
 	if Player.current.Engine.LettingGoOfLadder (me) then
-		command = VInputCmd.With (command, VInputCmd.BUTTONS.jump)
+		command = command:Press ("jump")
 	end
-	VInputCmd.Apply (command, cmd, Player.current.Angle)
+	command:Apply (cmd, Player.current.Angle)
 	if command.weapon then me:SelectWeapon (command.weapon) end
 end
 
@@ -1247,8 +1247,8 @@ function BOT:OnCommand (me, name, args, argStr) return nil end
 --- no command is made and it is not asked.
 ---@param me Player The bot player.
 ---@param command table The user command it would press.
----@return table|nil command Another user command to press in its place (`vinputcmd.With`,
---- `vinputcmd.New`), or nil to keep it.
+---@return table|nil command Another user command to press in its place (`command:With (mask)`,
+--- `command:Press (name)`, `VInputCmd (fields)`), or nil to keep it.
 function BOT:OnVInputCmd (me, command) return nil end
 --- Whether its vision pays an entity no heed.
 ---@param me Player The bot player.

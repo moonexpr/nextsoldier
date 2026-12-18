@@ -245,6 +245,12 @@ def _name_entry(code, kind, args):
         # a prefix shown as a dotted collection (`Player=nextbot2.player`): the name after it, as shown
         rest = parse_entry_name(code[len(shown) + 1:], "")
         return rest and "%s.%s" % (shown, rest)
+    if kind == "module":
+        # a module published as a global by its last part (`nextbot2.player.vinputcmd` as
+        # `VInputCmd`): its entries written by that part, in any case, as a class's are by its own
+        last = args[0].rpartition(".")[2]
+        if code[:len(last) + 1].lower() == last.lower() + ".":
+            return parse_entry_name(code[len(last) + 1:], "")
     return parse_entry_name(code, _section_prefix(kind, args))
 
 

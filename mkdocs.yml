@@ -95,7 +95,7 @@ nav:
       - nextbot2.host: nextbot2/host.md
       - nextbot2.locomotion: nextbot2/locomotion.md
       - nextbot2.player: nextbot2/player.md
-      - nextbot2.player.vinputcmd: nextbot2/vinputcmd.md
+      - VInputCmd: nextbot2/vinputcmd.md
       - nextbot2.vision: nextbot2/vision.md
       - nextbot2.world: nextbot2/world.md
   - NextSoldier libraries:
