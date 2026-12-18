@@ -6,27 +6,23 @@
 -- line) is no danger yet. A soldier judges each threat for itself and for each friend, and fires
 -- only on one dangerous to any of them; it is available to help (SurvivorBot::IsAvailable) when
 -- not hit within HIT_GRACE, under no immediate threat and able to move.
---
---   Rate(threat) -> TIER, threat a plain table of what the host measured between one enemy and
---     one subject: range, alert (roused: fighting or aware), facing (it looks at the subject),
---     lineClear (the subject's line to it is clear), boss, packNear (other enemies within
---     PACK_RANGE of it)
---   Worst(tiers) -> the highest of a list, NONE for none
---   MoreDangerous(a, b) -> the threat of the higher tier, the nearer of a tie, or nil when
---     neither is a danger (SurvivorBehavior::SelectMoreDangerousThreat)
---   Available(situation) -> whether a soldier may go help: { hurtSince (seconds, or nil for
---     never), worst (the worst tier among its threats), canMove }
 local Enum = core.enum
 local ipairs = ipairs
 module ("nextsoldier.behavior.danger")
 
+--- The tiers of danger, a `core.enum` from 0 in rising order: `NONE`, `DANGEROUS` and `IMMEDIATE`.
+---@type table
 TIER = Enum.New ("DangerTier", 0, { "NONE", "DANGEROUS", "IMMEDIATE" })
 
+--- The ranges a threat is rated by, in units. Within `VERY_CLOSE` an alert enemy facing its subject
+--- in a clear line is immediate; within `MEDIUM_RANGE` an enemy is dangerous and a boss immediate;
+--- within `FAR_RANGE` an enemy with a pack near it is dangerous; within `VERY_FAR` a boss is dangerous.
+--- A pack is `PACK_SIZE` other enemies within `PACK_RANGE` of it.
 -- L4D2's: very close (a common in our face), sb_threat_medium_range, sb_threat_far_range,
 -- sb_threat_very_far_range; a pack is iManyThreats within 250.
 VERY_CLOSE, MEDIUM_RANGE, FAR_RANGE, VERY_FAR = 100, 300, 600, 1500
 PACK_RANGE, PACK_SIZE = 250, 3
--- Seconds after a hit a soldier is too busy being beaten upon to help.
+--- How long, in seconds, a soldier hit is too busy being beaten upon to help.
 HIT_GRACE = 1
 
 local function Dangerous (threat)
@@ -41,6 +37,12 @@ local function Immediate (threat)
 	return threat.range < VERY_CLOSE and threat.alert and threat.facing
 end
 
+--- Rates a threat to one subject. One behind cover, with no clear line, is no danger yet.
+---@param threat table What the host measured between one enemy and one subject, `{ range, alert, facing,
+--- lineClear, boss, packNear }`: how far it is, whether it is roused (fighting or aware), whether it
+--- looks at the subject, whether the subject's line to it is clear, whether it is a boss, and how many
+--- other enemies are within `PACK_RANGE` of it.
+---@return number tier Its tier, one of `TIER`.
 function Rate (threat)
 	if not threat.lineClear then return TIER.NONE end
 	if Immediate (threat) then return TIER.IMMEDIATE end
@@ -48,6 +50,9 @@ function Rate (threat)
 	return TIER.NONE
 end
 
+--- The highest of a list of tiers.
+---@param tiers table The tiers, a list of `TIER` numbers.
+---@return number tier The highest, or `TIER.NONE` for an empty list.
 function Worst (tiers)
 	local worst = TIER.NONE
 	for _, tier in ipairs (tiers) do
@@ -56,6 +61,11 @@ function Worst (tiers)
 	return worst
 end
 
+--- The more dangerous of two threats, after `SurvivorBehavior::SelectMoreDangerousThreat`: the one of
+--- the higher tier, or the nearer of a tie.
+---@param a table A threat, as `Rate` takes it.
+---@param b table Another threat.
+---@return table|nil threat The more dangerous, or nil where neither is a danger.
 function MoreDangerous (a, b)
 	local ra, rb = Rate (a), Rate (b)
 	if ra == TIER.NONE and rb == TIER.NONE then return nil end
@@ -63,6 +73,11 @@ function MoreDangerous (a, b)
 	return a.range <= b.range and a or b
 end
 
+--- Whether a soldier may go and help a friend, after `SurvivorBot::IsAvailable`: not hit within
+--- `HIT_GRACE`, under no immediate threat, and able to move.
+---@param situation table `{ hurtSince, worst, canMove }`: the seconds since it was last hurt, or nil
+--- for never; the worst tier among its threats; and whether it can move.
+---@return boolean available True where it may.
 function Available (situation)
 	if situation.hurtSince and situation.hurtSince < HIT_GRACE then return false end
 	if situation.worst == TIER.IMMEDIATE then return false end

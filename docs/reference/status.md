@@ -7,7 +7,7 @@ full; the rest are stubs.
 - **Full**: each entry has a description, its parameters and returns, and an example.
 - **Stub**: each entry has its signature and a one-line description taken from the source.
 
-## Full pages (22)
+## Full pages (23)
 
 | Page | |
 |---|---|
@@ -33,6 +33,7 @@ full; the rest are stubs.
 | [base_nextbot2](nextbot2/base-nextbot2.md) | NextBot2 |
 | [nextsoldier.host](nextsoldier/host.md) | NextSoldier |
 | [nextsoldier.engine](nextsoldier/engine.md) | NextSoldier |
+| [nextsoldier.behavior](nextsoldier/behavior.md) | NextSoldier |
 
 On `base_nextbot2` and `base_nextbot_player`, the methods a class is most likely to call or
 override have a section each; the remaining methods are in tables with a full sentence
@@ -49,7 +50,7 @@ quotes its files; the check fails when a quoted listing no longer matches its fi
 | [Creating an NPC: a haunted doll](guides/haunted-doll.md) | `examples/nextbot2_haunted_doll/` | Its listings against its files |
 | [Shaping routes: the cost calculator and nav annotations](guides/route-costs.md) | `examples/nextbot2_route_courier/` | Its listings against its files |
 
-## Stub pages (15)
+## Stub pages (14)
 
 | Page | |
 |---|---|
@@ -66,7 +67,6 @@ quotes its files; the check fails when a quoted listing no longer matches its fi
 | [nextsoldier_bot](nextsoldier/nextsoldier-bot.md) | NextSoldier |
 | [nextsoldier.body](nextsoldier/body.md) | NextSoldier |
 | [nextsoldier.locomotion](nextsoldier/locomotion.md) | NextSoldier |
-| [nextsoldier.behavior](nextsoldier/behavior.md) | NextSoldier |
 | [nextsoldier.squad](nextsoldier/squad.md) | NextSoldier |
 
 ## What to know before relying on a page
@@ -78,7 +78,7 @@ quotes its files; the check fails when a quoted listing no longer matches its fi
   was left unsaid instead of guessed. Where a stub says a description was "read from its
   name", the source has no comment on that export.
 - **Methods of returned objects.** Stub pages list each module's exports. The methods of
-  the objects those exports return (a vision, an order) are listed only where
+  the objects those exports return (a vision) are listed only where
   the module's own header describes them.
 
 ## How the reference is kept honest
