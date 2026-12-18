@@ -3,7 +3,7 @@
 -- player with an INextBot in it, which this gives an input controller, an instance of a BOT class.
 -- The input controller coordinates the bot player: base_nextbot2's interface for it (its profile, its
 -- root in the engine's Behavior, its life and hooks) and what a player has besides: the console
--- commands it runs (its parts commands) and the user command it is given each tick (usercmd). The
+-- commands it runs (its parts commands) and the user command it is given each tick (vinputcmd). The
 -- player is handed to it as me, as the engine's stack hands an action its actor: every method of an
 -- input controller is (inputController, me, ...), and nothing of the input controller is put in
 -- the player, whose own methods (GMod's Player and Entity) stay its own. Its components

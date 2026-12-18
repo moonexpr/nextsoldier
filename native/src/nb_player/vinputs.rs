@@ -42,6 +42,27 @@ pub const MELEE_CONE: f64 = 30.0;
 /// if it still stands in the way.
 pub const USE_INTERVAL: f64 = 2.0;
 
+/// Degrees one mouse count turns the eyes at a sensitivity of 1: Source's `m_yaw` and `m_pitch`
+/// defaults.
+pub const DEGREES_PER_COUNT: f64 = 0.022;
+/// The sensitivity its mouse counts are reckoned at when its pan names none. An assumption, not
+/// a reading of any player's convar.
+pub const SENSITIVITY: f64 = 3.0;
+
+/// `IN_ATTACK`: fires.
+pub const IN_ATTACK: u32 = 1 << 0;
+/// `IN_JUMP`.
+pub const IN_JUMP: u32 = 1 << 1;
+/// `IN_DUCK`.
+pub const IN_DUCK: u32 = 1 << 2;
+/// `IN_USE`: uses what is ahead.
+pub const IN_USE: u32 = 1 << 5;
+/// `IN_RELOAD`.
+pub const IN_RELOAD: u32 = 1 << 13;
+/// `IN_WALK`: at a walk. Set in the command and pressed on no input slot: GMod's input has no
+/// walk of its own (its `Walk` presses `IN_SPEED`, the sprint).
+pub const IN_WALK: u32 = 1 << 18;
+
 /// How its hand pans its aim: a spring of `frequency` hertz, damped by `damping` (1:
 /// critically), following `pursuit`'s share of the enemy's own sweep.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -52,6 +73,10 @@ pub struct Pan {
     pub damping: f64,
     /// The share of a crossing enemy's sweep it keeps up with.
     pub pursuit: f64,
+    /// Its mouse's sensitivity, as a player's `sensitivity` convar: given, its eyes turn by whole
+    /// mouse counts ([`DEGREES_PER_COUNT`] times it each), as a player's do; none, they turn as the
+    /// pan says and the counts follow them, the remainder carried to the next tick.
+    pub sensitivity: Option<f64>,
 }
 
 /// What it holds, as its fire needs it.
@@ -140,27 +165,72 @@ pub fn lifted(centre: V3, lift: f64) -> V3 {
     [centre[0], centre[1], centre[2] + lift]
 }
 
-/// A tick's command.
+/// A tick's VInputCmd: what a player's keys and mouse would make of it, in the shape of the
+/// engine's `CUserCmd` (its view angles, its moves, its `IN_` buttons, its mouse counts), so Lua's
+/// user command and the binary's speak one language.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Command {
-    /// The way it moves; none: it stands.
-    pub move_yaw: Option<f64>,
-    /// At a walk.
-    pub walk: bool,
-    /// Crouched.
-    pub duck: bool,
-    /// Jumps.
-    pub jump: bool,
-    /// Uses what is ahead.
-    pub use_ahead: bool,
-    /// Fires.
-    pub attack: bool,
-    /// Reloads.
-    pub reload: bool,
-    /// Its eyes' new pitch.
+pub struct VInputCmd {
+    /// Its eyes' new pitch (`viewangles`' pitch).
     pub pitch: f64,
-    /// Its eyes' new yaw.
+    /// Its eyes' new yaw (`viewangles`' yaw).
     pub yaw: f64,
+    /// Its move along its eyes, a share of its run speed from -1 to 1 (`forwardmove`, as the
+    /// input's `SetButtonScale` takes it).
+    pub forward: f64,
+    /// Its move across its eyes, to its right, a share of its run speed from -1 to 1
+    /// (`sidemove`).
+    pub side: f64,
+    /// Its `IN_` buttons.
+    pub buttons: u32,
+    /// How far a player's mouse would have moved for its eyes' turn this tick, in counts across
+    /// (`mousedx`, positive turning right).
+    pub mousedx: i32,
+    /// The same, up and down (`mousedy`, positive looking down).
+    pub mousedy: i32,
+}
+
+impl VInputCmd {
+    /// Whether it presses `bit`.
+    pub fn has(&self, bit: u32) -> bool {
+        self.buttons & bit != 0
+    }
+
+    /// The command moving along `way` (none: standing), its move split against its eyes' yaw as
+    /// Source's is (right is yaw - 90).
+    pub fn with_move(self, way: Option<f64>) -> VInputCmd {
+        let (forward, side) = match way {
+            Some(way) => {
+                let off = (way - self.yaw).to_radians();
+                (off.cos(), -off.sin())
+            }
+            None => (0.0, 0.0),
+        };
+        VInputCmd {
+            forward,
+            side,
+            ..self
+        }
+    }
+
+    /// The way it moves, or none while it stands.
+    pub fn move_yaw(&self) -> Option<f64> {
+        if self.forward == 0.0 && self.side == 0.0 {
+            return None;
+        }
+        Some(normal(
+            self.yaw + (-self.side).atan2(self.forward).to_degrees(),
+        ))
+    }
+}
+
+/// A mouse's counts for a turn of `degrees` at `per_count` degrees a count, with the remainder
+/// `rest` carried from the last: the whole counts, and the remainder left. Clamped to a `short`,
+/// as `CUserCmd` holds them.
+fn counts(degrees: f64, per_count: f64, rest: &mut f64) -> i32 {
+    let exact = degrees / per_count + *rest;
+    let whole = exact.round().clamp(i16::MIN as f64, i16::MAX as f64);
+    *rest = exact - whole;
+    whole as i32
 }
 
 /// A hand's rates, degrees a second: its aim's pan.
@@ -192,6 +262,8 @@ pub struct VInputs {
     /// Its aim's pan.
     hand: Hand,
     in_jump_area: bool,
+    /// The mouse counts' remainders, across and up and down, carried from tick to tick.
+    mouse_rest: (f64, f64),
 }
 
 /// An angle in (-180, 180].
@@ -345,7 +417,7 @@ impl VInputs {
     }
 
     /// The command for this tick.
-    pub fn command(&mut self, now: f64, dt: f64, sense: &Sense) -> Command {
+    pub fn command(&mut self, now: f64, dt: f64, sense: &Sense) -> VInputCmd {
         let pos = sense.pos;
         let mut move_yaw = match sense.target {
             Some(target) if distance_2d(pos, target) > ARRIVE => Some(yaw_to(pos, target)),
@@ -439,6 +511,30 @@ impl VInputs {
                 turn(eye.pitch, eye.yaw, to_pitch, to_yaw, TURN_RATE * dt)
             }
         };
+        // its turn as a mouse's counts: a player's eyes move a whole count at a time
+        let per_count = DEGREES_PER_COUNT * sense.pan.sensitivity.unwrap_or(SENSITIVITY);
+        let (mousedx, mousedy, pitch, yaw) = match sense.pan.sensitivity {
+            Some(_) => {
+                // the eyes go where the counts take them; what is left of the turn is the pan's
+                // next tick
+                self.mouse_rest = (0.0, 0.0);
+                let dx = counts(-normal(yaw - eye.yaw), per_count, &mut self.mouse_rest.0);
+                let dy = counts(pitch - eye.pitch, per_count, &mut self.mouse_rest.1);
+                self.mouse_rest = (0.0, 0.0);
+                (
+                    dx,
+                    dy,
+                    eye.pitch + dy as f64 * per_count,
+                    normal(eye.yaw - dx as f64 * per_count),
+                )
+            }
+            None => (
+                counts(-normal(yaw - eye.yaw), per_count, &mut self.mouse_rest.0),
+                counts(pitch - eye.pitch, per_count, &mut self.mouse_rest.1),
+                pitch,
+                yaw,
+            ),
+        };
         let (mut attack, mut reload) = (false, false);
         if let Some(weapon) = sense.weapon {
             let loaded = weapon.melee || weapon.clip != 0;
@@ -451,17 +547,28 @@ impl VInputs {
             }
         }
         self.attacked = attack;
-        Command {
-            move_yaw,
-            walk: sense.walk && move_yaw.is_some(),
-            duck: sense.crouch_area || crouch_jump || lintel,
-            jump,
-            use_ahead,
-            attack,
-            reload,
+        let mut buttons = 0;
+        for (bit, pressed) in [
+            (IN_WALK, sense.walk && move_yaw.is_some()),
+            (IN_DUCK, sense.crouch_area || crouch_jump || lintel),
+            (IN_JUMP, jump),
+            (IN_USE, use_ahead),
+            (IN_ATTACK, attack),
+            (IN_RELOAD, reload),
+        ] {
+            if pressed {
+                buttons |= bit;
+            }
+        }
+        VInputCmd {
             pitch,
             yaw,
+            buttons,
+            mousedx,
+            mousedy,
+            ..VInputCmd::default()
         }
+        .with_move(move_yaw)
     }
 }
 
@@ -517,22 +624,15 @@ pub fn ladder_keys(presses: &Presses) -> LadderKeys {
 }
 
 /// What `cmd` presses.
-pub fn presses(cmd: &Command) -> Presses {
-    let (forward, right) = match cmd.move_yaw {
-        Some(yaw) => {
-            let off = (yaw - cmd.yaw).to_radians();
-            (off.cos(), -off.sin())
-        }
-        None => (0.0, 0.0),
-    };
+pub fn presses(cmd: &VInputCmd) -> Presses {
     Presses {
-        forward,
-        right,
-        crouch: cmd.duck,
-        jump: cmd.jump,
-        use_ahead: cmd.use_ahead,
-        fire: cmd.attack,
-        reload: cmd.reload,
+        forward: cmd.forward,
+        right: cmd.side,
+        crouch: cmd.has(IN_DUCK),
+        jump: cmd.has(IN_JUMP),
+        use_ahead: cmd.has(IN_USE),
+        fire: cmd.has(IN_ATTACK),
+        reload: cmd.has(IN_RELOAD),
     }
 }
 
@@ -572,7 +672,11 @@ mod tests {
         // half left, half ahead: both
         let both = ladder_keys(&moving(FRAC_1_SQRT_2, -FRAC_1_SQRT_2));
         assert!(both.forward && both.left && !both.right && !both.back);
-        assert_eq!(ladder_keys(&moving(0.0, 0.0)), LadderKeys::default(), "no move");
+        assert_eq!(
+            ladder_keys(&moving(0.0, 0.0)),
+            LadderKeys::default(),
+            "no move"
+        );
     }
 
     const TICK: f64 = 0.015;
@@ -581,6 +685,7 @@ mod tests {
         frequency: 3.0,
         damping: 1.0,
         pursuit: 1.0,
+        sensitivity: None,
     };
     /// Settled aim, degrees.
     const SETTLED: f64 = 0.5;
@@ -642,8 +747,8 @@ mod tests {
 
     /// Commands for seconds of ticks, the eye following the VInputs' own turns and the clock
     /// running on; the last command.
-    fn run(vinputs: &mut VInputs, now: f64, seconds: f64, mut sense: Sense) -> Command {
-        let mut cmd = Command::default();
+    fn run(vinputs: &mut VInputs, now: f64, seconds: f64, mut sense: Sense) -> VInputCmd {
+        let mut cmd = VInputCmd::default();
         for i in 1..=((seconds / TICK + 0.5).floor() as usize) {
             cmd = vinputs.command(now + i as f64 * TICK, TICK, &sense);
             sense.eye = Angles {
@@ -662,8 +767,8 @@ mod tests {
     fn test_command_sent_somewhere_moves_straight_at_it_and_stands_once_there() {
         let mut vinputs = VInputs::new();
         let cmd = vinputs.command(0.0, TICK, &sent(NORTH));
-        assert!(near(cmd.move_yaw.expect("moves"), 90.0, 1e-6), "north");
-        assert!(!cmd.walk, "runs");
+        assert!(near(cmd.move_yaw().expect("moves"), 90.0, 1e-6), "north");
+        assert!(!cmd.has(IN_WALK), "runs");
         let cmd = vinputs.command(
             0.0,
             TICK,
@@ -672,16 +777,16 @@ mod tests {
                 ..sent(NORTH)
             },
         );
-        assert!(cmd.walk, "walks at a walk");
+        assert!(cmd.has(IN_WALK), "walks at a walk");
         assert_eq!(
             vinputs
                 .command(0.0, TICK, &sent([ARRIVE - 1.0, 0.0, 0.0]))
-                .move_yaw,
+                .move_yaw(),
             None,
             "there: stands"
         );
         assert_eq!(
-            vinputs.command(0.0, TICK, &sense()).move_yaw,
+            vinputs.command(0.0, TICK, &sense()).move_yaw(),
             None,
             "sent nowhere: stands"
         );
@@ -698,7 +803,10 @@ mod tests {
                 ..aiming(NORTH)
             },
         );
-        assert!(near(cmd.move_yaw.expect("moves"), 0.0, 1e-6), "moving east");
+        assert!(
+            near(cmd.move_yaw().expect("moves"), 0.0, 1e-6),
+            "moving east"
+        );
         assert!(near(cmd.yaw, 90.0, SETTLED), "aiming north: {}", cmd.yaw);
     }
 
@@ -742,10 +850,11 @@ mod tests {
                     frequency: 2.0,
                     damping,
                     pursuit: 1.0,
+                    sensitivity: None,
                 },
                 ..aiming(NORTH)
             };
-            let (mut furthest, mut cmd) = (0.0f64, Command::default());
+            let (mut furthest, mut cmd) = (0.0f64, VInputCmd::default());
             for i in 1..=((2.0 / TICK) as usize) {
                 cmd = vinputs.command(i as f64 * TICK, TICK, &s);
                 s.eye = Angles {
@@ -777,10 +886,11 @@ mod tests {
                     frequency: 2.0,
                     damping: 1.0,
                     pursuit,
+                    sensitivity: None,
                 },
                 ..sense()
             };
-            let mut cmd = Command::default();
+            let mut cmd = VInputCmd::default();
             let mut aim = [0.0; 3];
             for i in 1..=((3.0 / TICK) as usize) {
                 let t = i as f64 * TICK;
@@ -854,10 +964,13 @@ mod tests {
     fn test_command_fires_only_once_on_the_enemy_and_not_when_told_to_hold() {
         let mut vinputs = VInputs::new();
         assert!(
-            !vinputs.command(0.0, TICK, &aiming(NORTH)).attack,
+            !vinputs.command(0.0, TICK, &aiming(NORTH)).has(IN_ATTACK),
             "still turning"
         );
-        assert!(run(&mut vinputs, 0.0, 1.0, aiming(NORTH)).attack, "on target");
+        assert!(
+            run(&mut vinputs, 0.0, 1.0, aiming(NORTH)).has(IN_ATTACK),
+            "on target"
+        );
         let held = run(
             &mut vinputs,
             1.0,
@@ -867,7 +980,7 @@ mod tests {
                 ..aiming(NORTH)
             },
         );
-        assert!(!held.attack, "held");
+        assert!(!held.has(IN_ATTACK), "held");
     }
 
     #[test]
@@ -905,7 +1018,7 @@ mod tests {
         };
         let mut vinputs = VInputs::new();
         let presses: Vec<bool> = (0..3)
-            .map(|i| vinputs.command(i as f64 * TICK, TICK, &s).attack)
+            .map(|i| vinputs.command(i as f64 * TICK, TICK, &s).has(IN_ATTACK))
             .collect();
         assert_eq!(
             presses,
@@ -918,7 +1031,8 @@ mod tests {
         };
         let mut vinputs = VInputs::new();
         assert!(
-            vinputs.command(0.0, TICK, &s).attack && vinputs.command(TICK, TICK, &s).attack,
+            vinputs.command(0.0, TICK, &s).has(IN_ATTACK)
+                && vinputs.command(TICK, TICK, &s).has(IN_ATTACK),
             "held"
         );
     }
@@ -934,8 +1048,8 @@ mod tests {
                 ..aiming(EAST)
             },
         );
-        assert!(!cmd.attack, "no shot");
-        assert!(cmd.reload, "reloads");
+        assert!(!cmd.has(IN_ATTACK), "no shot");
+        assert!(cmd.has(IN_RELOAD), "reloads");
         empty.reserve = 0;
         let cmd = VInputs::new().command(
             0.0,
@@ -945,7 +1059,7 @@ mod tests {
                 ..aiming(EAST)
             },
         );
-        assert!(!cmd.reload, "nothing to reload with");
+        assert!(!cmd.has(IN_RELOAD), "nothing to reload with");
     }
 
     #[test]
@@ -967,8 +1081,8 @@ mod tests {
                 },
             )
         };
-        assert!(at(40.0).attack, "in reach");
-        assert!(!at(200.0).attack, "out of reach");
+        assert!(at(40.0).has(IN_ATTACK), "in reach");
+        assert!(!at(200.0).has(IN_ATTACK), "out of reach");
     }
 
     #[test]
@@ -979,9 +1093,9 @@ mod tests {
             ..sent(EAST)
         };
         let cmd = run(&mut vinputs, 0.0, STUCK_TIME - 0.1, stuck.clone());
-        assert!(!cmd.jump, "not stuck long enough");
+        assert!(!cmd.has(IN_JUMP), "not stuck long enough");
         let cmd = run(&mut vinputs, STUCK_TIME - 0.1, 0.1 + TICK, stuck.clone());
-        assert!(cmd.jump, "jumps");
+        assert!(cmd.has(IN_JUMP), "jumps");
         let cmd = vinputs.command(
             STUCK_TIME + 2.0 * TICK,
             TICK,
@@ -990,13 +1104,13 @@ mod tests {
                 ..stuck.clone()
             },
         );
-        assert!(!cmd.jump, "the jump is let go");
-        assert!(cmd.duck, "ducks in the air: a crouch jump");
+        assert!(!cmd.has(IN_JUMP), "the jump is let go");
+        assert!(cmd.has(IN_DUCK), "ducks in the air: a crouch jump");
         let cmd = vinputs.command(STUCK_TIME + CROUCH_JUMP_TIME + 0.1, TICK, &stuck);
-        assert!(!cmd.duck, "stands again on landing");
-        assert!(!cmd.jump, "and waits to be stuck again");
+        assert!(!cmd.has(IN_DUCK), "stands again on landing");
+        assert!(!cmd.has(IN_JUMP), "and waits to be stuck again");
         assert!(
-            !run(&mut VInputs::new(), 0.0, STUCK_TIME + 0.1, sent(EAST)).jump,
+            !run(&mut VInputs::new(), 0.0, STUCK_TIME + 0.1, sent(EAST)).has(IN_JUMP),
             "a soldier on the move never jumps"
         );
         assert!(
@@ -1009,7 +1123,7 @@ mod tests {
                     ..sense()
                 }
             )
-            .jump,
+            .has(IN_JUMP),
             "nor one standing by choice"
         );
     }
@@ -1027,24 +1141,27 @@ mod tests {
                         ..sent(EAST)
                     }
                 )
-                .duck,
+                .has(IN_DUCK),
             "crouch area"
         );
         let jump_area = Sense {
             jump_area: true,
             ..sent(EAST)
         };
-        assert!(vinputs.command(TICK, TICK, &jump_area).jump, "jump area");
         assert!(
-            !vinputs.command(2.0 * TICK, TICK, &jump_area).jump,
+            vinputs.command(TICK, TICK, &jump_area).has(IN_JUMP),
+            "jump area"
+        );
+        assert!(
+            !vinputs.command(2.0 * TICK, TICK, &jump_area).has(IN_JUMP),
             "once, not held"
         );
         assert!(
-            !vinputs.command(3.0 * TICK, TICK, &sent(EAST)).jump,
+            !vinputs.command(3.0 * TICK, TICK, &sent(EAST)).has(IN_JUMP),
             "left it"
         );
         assert!(
-            vinputs.command(4.0 * TICK, TICK, &jump_area).jump,
+            vinputs.command(4.0 * TICK, TICK, &jump_area).has(IN_JUMP),
             "a jump area again"
         );
     }
@@ -1064,18 +1181,22 @@ mod tests {
             )
         };
         assert!(
-            near(engage_at(chase + 100.0).move_yaw.expect("moves"), 0.0, 1e-6),
+            near(
+                engage_at(chase + 100.0).move_yaw().expect("moves"),
+                0.0,
+                1e-6
+            ),
             "closes in"
         );
         assert!(
             near(
-                engage_at(avoid - 100.0).move_yaw.expect("moves").abs(),
+                engage_at(avoid - 100.0).move_yaw().expect("moves").abs(),
                 180.0,
                 1e-6
             ),
             "backs off"
         );
-        assert_eq!(engage_at((chase + avoid) / 2.0).move_yaw, None, "holds");
+        assert_eq!(engage_at((chase + avoid) / 2.0).move_yaw(), None, "holds");
         let sent_north = VInputs::new().command(
             0.0,
             TICK,
@@ -1087,13 +1208,13 @@ mod tests {
             },
         );
         assert!(
-            near(sent_north.move_yaw.expect("moves"), 90.0, 1e-6),
+            near(sent_north.move_yaw().expect("moves"), 90.0, 1e-6),
             "sent somewhere, it goes there whatever its enemy"
         );
         assert_eq!(
             VInputs::new()
                 .command(0.0, TICK, &aiming([5000.0, 0.0, 64.0]))
-                .move_yaw,
+                .move_yaw(),
             None,
             "no ranges: it stands"
         );
@@ -1109,7 +1230,7 @@ mod tests {
                 ..sent(EAST)
             },
         );
-        assert!(low.jump, "jumps the low obstacle");
+        assert!(low.has(IN_JUMP), "jumps the low obstacle");
         let head = VInputs::new().command(
             0.0,
             TICK,
@@ -1118,8 +1239,8 @@ mod tests {
                 ..sent(EAST)
             },
         );
-        assert!(head.duck, "ducks under the high one");
-        assert!(!head.jump, "and does not jump into it");
+        assert!(head.has(IN_DUCK), "ducks under the high one");
+        assert!(!head.has(IN_JUMP), "and does not jump into it");
         let wall = VInputs::new().command(
             0.0,
             TICK,
@@ -1130,7 +1251,7 @@ mod tests {
             },
         );
         assert!(
-            !(wall.jump || wall.duck),
+            !(wall.has(IN_JUMP) || wall.has(IN_DUCK)),
             "a wall is neither: being stuck deals with it"
         );
         assert!(
@@ -1143,7 +1264,7 @@ mod tests {
                         ..sense()
                     }
                 )
-                .jump,
+                .has(IN_JUMP),
             "standing still, nothing"
         );
         let mut vinputs = VInputs::new();
@@ -1154,19 +1275,23 @@ mod tests {
             ..sent(EAST)
         };
         assert!(
-            vinputs.command(0.0, TICK, &focused).use_ahead,
+            vinputs.command(0.0, TICK, &focused).has(IN_USE),
             "uses the door while looking at it"
         );
         assert!(
-            !vinputs.command(TICK, TICK, &focused).use_ahead,
+            !vinputs.command(TICK, TICK, &focused).has(IN_USE),
             "once, not held"
         );
         assert!(
-            !vinputs.command(USE_INTERVAL - TICK, TICK, &focused).use_ahead,
+            !vinputs
+                .command(USE_INTERVAL - TICK, TICK, &focused)
+                .has(IN_USE),
             "not again while it swings"
         );
         assert!(
-            vinputs.command(USE_INTERVAL + TICK, TICK, &focused).use_ahead,
+            vinputs
+                .command(USE_INTERVAL + TICK, TICK, &focused)
+                .has(IN_USE),
             "again when it stayed shut"
         );
     }
@@ -1182,7 +1307,7 @@ mod tests {
             ..aiming(EAST)
         };
         let first = vinputs.command(0.0, TICK, &fields);
-        assert!(!first.use_ahead, "does not use before turning");
+        assert!(!first.has(IN_USE), "does not use before turning");
         assert!(
             first.yaw > 0.0,
             "turns toward the door instead of the enemy"
@@ -1193,7 +1318,7 @@ mod tests {
         };
         let command = vinputs.command(1.0, TICK, &fields);
         assert!(near(command.yaw, 90.0, 1e-6), "looks directly at the door");
-        assert!(command.use_ahead, "uses once it is looking at the door");
+        assert!(command.has(IN_USE), "uses once it is looking at the door");
     }
 
     #[test]
@@ -1206,9 +1331,9 @@ mod tests {
                 ..sent(EAST)
             },
         );
-        assert!(cmd.jump, "jumps");
+        assert!(cmd.has(IN_JUMP), "jumps");
         assert!(
-            near(cmd.move_yaw.expect("moves"), 0.0, 1e-6),
+            near(cmd.move_yaw().expect("moves"), 0.0, 1e-6),
             "toward the target"
         );
     }
@@ -1229,24 +1354,29 @@ mod tests {
         let mut vinputs = VInputs::new();
         let cmd = run(&mut vinputs, 0.0, STUCK_TIME / 2.0, wedged());
         assert!(
-            near(cmd.move_yaw.expect("moves"), 0.0, 1e-6),
+            near(cmd.move_yaw().expect("moves"), 0.0, 1e-6),
             "not yet: still toward it"
         );
         let cmd = run(&mut vinputs, STUCK_TIME / 2.0, STUCK_TIME, wedged());
         assert!(
-            near(cmd.move_yaw.expect("moves").abs(), 180.0, 1e-6),
+            near(cmd.move_yaw().expect("moves").abs(), 180.0, 1e-6),
             "wedged: away"
         );
-        assert!(!cmd.jump, "no ground to jump from");
+        assert!(!cmd.has(IN_JUMP), "no ground to jump from");
     }
 
     #[test]
     fn test_command_having_backed_away_it_goes_on_toward_where_it_is_sent() {
         let mut vinputs = VInputs::new();
         run(&mut vinputs, 0.0, STUCK_TIME * 1.5, wedged());
-        let cmd = run(&mut vinputs, STUCK_TIME * 1.5, BACKOFF_TIME * 1.5, sent(EAST));
+        let cmd = run(
+            &mut vinputs,
+            STUCK_TIME * 1.5,
+            BACKOFF_TIME * 1.5,
+            sent(EAST),
+        );
         assert!(
-            near(cmd.move_yaw.expect("moves"), 0.0, 1e-6),
+            near(cmd.move_yaw().expect("moves"), 0.0, 1e-6),
             "toward it again"
         );
     }
@@ -1258,25 +1388,29 @@ mod tests {
             ..wedged()
         };
         let cmd = run(&mut VInputs::new(), 0.0, STUCK_TIME * 2.0, falling);
-        assert!(near(cmd.move_yaw.expect("moves"), 0.0, 1e-6), "toward it");
+        assert!(near(cmd.move_yaw().expect("moves"), 0.0, 1e-6), "toward it");
     }
 
     #[test]
     fn test_presses_a_move_along_its_eyes_is_forward_and_none_is_nothing() {
-        let along = presses(&Command {
-            move_yaw: Some(30.0),
-            yaw: 30.0,
-            ..Command::default()
-        });
+        let along = presses(
+            &VInputCmd {
+                yaw: 30.0,
+                ..VInputCmd::default()
+            }
+            .with_move(Some(30.0)),
+        );
         assert!(
             near(along.forward, 1.0, 1e-9) && near(along.right, 0.0, 1e-9),
             "{along:?}"
         );
-        let still = presses(&Command {
-            move_yaw: None,
-            yaw: 30.0,
-            ..Command::default()
-        });
+        let still = presses(
+            &VInputCmd {
+                yaw: 30.0,
+                ..VInputCmd::default()
+            }
+            .with_move(None),
+        );
         assert_eq!(
             (still.forward, still.right),
             (0.0, 0.0),
@@ -1286,35 +1420,43 @@ mod tests {
 
     #[test]
     fn test_presses_a_move_to_its_left_is_negative_right_and_behind_is_backward() {
-        let left = presses(&Command {
-            move_yaw: Some(90.0),
-            yaw: 0.0,
-            ..Command::default()
-        });
+        let left = presses(
+            &VInputCmd {
+                yaw: 0.0,
+                ..VInputCmd::default()
+            }
+            .with_move(Some(90.0)),
+        );
         assert!(
             near(left.forward, 0.0, 1e-9) && near(left.right, -1.0, 1e-9),
             "Source's right is yaw - 90: {left:?}"
         );
-        let right = presses(&Command {
-            move_yaw: Some(-90.0),
-            yaw: 0.0,
-            ..Command::default()
-        });
+        let right = presses(
+            &VInputCmd {
+                yaw: 0.0,
+                ..VInputCmd::default()
+            }
+            .with_move(Some(-90.0)),
+        );
         assert!(near(right.right, 1.0, 1e-9), "{right:?}");
-        let behind = presses(&Command {
-            move_yaw: Some(180.0),
-            yaw: 0.0,
-            ..Command::default()
-        });
+        let behind = presses(
+            &VInputCmd {
+                yaw: 0.0,
+                ..VInputCmd::default()
+            }
+            .with_move(Some(180.0)),
+        );
         assert!(
             near(behind.forward, -1.0, 1e-9) && near(behind.right, 0.0, 1e-9),
             "{behind:?}"
         );
-        let diagonal = presses(&Command {
-            move_yaw: Some(45.0),
-            yaw: 0.0,
-            ..Command::default()
-        });
+        let diagonal = presses(
+            &VInputCmd {
+                yaw: 0.0,
+                ..VInputCmd::default()
+            }
+            .with_move(Some(45.0)),
+        );
         let half = 0.5f64.sqrt();
         assert!(
             near(diagonal.forward, half, 1e-9) && near(diagonal.right, -half, 1e-9),
@@ -1324,13 +1466,9 @@ mod tests {
 
     #[test]
     fn test_presses_carry_the_commands_keys() {
-        let keys = presses(&Command {
-            duck: true,
-            jump: true,
-            use_ahead: true,
-            attack: true,
-            reload: false,
-            ..Command::default()
+        let keys = presses(&VInputCmd {
+            buttons: IN_DUCK | IN_JUMP | IN_USE | IN_ATTACK,
+            ..VInputCmd::default()
         });
         assert_eq!(
             (

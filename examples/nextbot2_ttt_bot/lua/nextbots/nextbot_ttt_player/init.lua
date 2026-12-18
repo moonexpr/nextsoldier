@@ -8,7 +8,7 @@
 -- A bot player's class is this file's global BOT. Every method is (self, me, ...): self the
 -- bot's input controller, an instance of the class, and me the player.
 local Player = nextbot2.player
-local Usercmd = nextbot2.player.usercmd
+local VInputCmd = nextbot2.player.vinputcmd
 
 -- How often it looks about for someone to fight or a gun to fetch, in seconds.
 local THINK_EVERY = 0.5
@@ -198,7 +198,7 @@ end
 function BOT:FightKeys (me, enemy)
 	local ttt = self.state.ttt
 	local eye, at = me:EyePos (), enemy:WorldSpaceCenter ()
-	local pitch, yaw = Usercmd.AnglesTo (eye, at)
+	local pitch, yaw = VInputCmd.AnglesTo (eye, at)
 	local buttons = {}
 	local gun = me:GetActiveWeapon ()
 	if IsValid (gun) and gun:Clip1 () == 0 then

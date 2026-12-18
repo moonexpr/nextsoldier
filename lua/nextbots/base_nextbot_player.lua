@@ -35,11 +35,11 @@
 --                 (ComputePath) and dispatch (DispatchVInputs) its own paths instead, and must not do both at
 --                 once; either gives the engine its body's measures (GetBodyMeasures) once a life
 --   user command  each tick no kept move dispatches it (StartCommand) it presses what SetUserCmd gave
---                 it (once; a nextbot2.player.usercmd's fields), else what its components mean to do
+--                 it (once; a nextbot2.player.vinputcmd's fields), else what its components mean to do
 --                 (ComposeUserCmd), with the keys its commands hold; OnUserCmd has the last word,
 --                 but for the jump a dispatch's end on a ladder presses (engine.LettingGoOfLadder)
 local Player = nextbot2.player
-local Usercmd = nextbot2.player.usercmd
+local VInputCmd = nextbot2.player.vinputcmd
 local Commands = nextbot2.player.commands
 local Action = nextbot2.behavior.action
 local Battery = nextbot2.behavior.battery
@@ -49,6 +49,9 @@ local Move = nextbot2.locomotion.move
 local Distance2D = math.geometry.Distance2D
 local ipairs, math_min, pcall, select, setmetatable, tonumber, type =
 ipairs, math.min, pcall, select, setmetatable, tonumber, type
+
+-- The longest gap between turns its hand pans across: past it, the hand starts at rest.
+local PAN_GAP = 0.1
 
 -- How near its goal it stops (player_body's).
 local ARRIVE = PlayerBody.ARRIVE
@@ -511,9 +514,9 @@ end
 --- through `RunCommand`. The fields are parsed now, and fields that are no user command are refused
 --- with an error.
 ---@param me Player The bot player.
----@param fields table A user command's fields, as `nextbot2.player.usercmd.New` takes them.
+---@param fields table A user command's fields, as `nextbot2.player.vinputcmd.New` takes them.
 ---@return nil
-function BOT:SetUserCmd (me, fields) self.state.input.given = Usercmd.New (fields) end
+function BOT:SetUserCmd (me, fields) self.state.input.given = VInputCmd.New (fields) end
 
 --- Where the bot player looks this tick: what its body aims at while that has not expired, else the way
 --- its body was last turned (`FaceTowards`).
@@ -540,10 +543,13 @@ end
 --- The user command its state means: moving toward `self.state.loco.goal` at its pace, a jump where
 --- one was asked, and ducking while its body's posture is crouched. Its eyes go where `GetLookTarget`
 --- says: at what its body aims at, or level toward where it was turned by `FaceTowards`. With
---- neither, they look level along its way, and with no way either they stay as they are. A goal it
---- has reached is cleared. A class that composes its own keys from scratch overrides it.
+--- neither, they look level along its way, and with no way either they stay as they are. They get
+--- there as the binary's VInputs move theirs: an aim pans as a hand does (`VInputsPan`), any other
+--- turn goes at `nextbot2.body.player_body.TURN_RATE`, and the turn is a mouse's counts
+--- (`nextbot2.player.vinputcmd.Mouse`). A goal it has reached is cleared. A class that composes its
+--- own keys from scratch overrides it.
 ---@param me Player The bot player.
----@return table cmd The user command, a `nextbot2.player.usercmd` value.
+---@return table cmd The user command, a `nextbot2.player.vinputcmd` value.
 function BOT:ComposeUserCmd (me)
 	local state, now = self.state, Player.current.Now ()
 	local loco, body = state.loco, state.body
@@ -552,39 +558,65 @@ function BOT:ComposeUserCmd (me)
 	local moveYaw
 	if goal then
 		if Distance2D (pos, goal) > ARRIVE then
-			moveYaw = select (2, Usercmd.AnglesTo (pos, goal))
+			moveYaw = select (2, VInputCmd.AnglesTo (pos, goal))
 		else
 			loco.goal = nil
 		end
 	end
 	local look, level = self:GetLookTarget (me, now)
+	local toPitch, toYaw
 	if look then
-		fields.pitch, fields.yaw = Usercmd.AnglesTo (me:EyePos (), look)
-		if level then fields.pitch = 0 end
+		toPitch, toYaw = VInputCmd.AnglesTo (me:EyePos (), look)
+		if level then toPitch = 0 end
 	elseif moveYaw then
-		fields.pitch, fields.yaw = 0, moveYaw
+		toPitch, toYaw = 0, moveYaw
 	end
-	body.onTarget = look ~= nil and not level
+	local hand = body.hand or PlayerBody.Hand ()
+	body.hand = hand
+	-- the time since it last turned, capped so a turn after a while of none (a dispatch, a death)
+	-- starts its hand afresh instead of springing across the gap
+	local dt = now - (body.turnedAt or now)
+	body.turnedAt = now
+	if dt > PAN_GAP then hand.pitch, hand.yaw, dt = 0, 0, 0 end
+	body.onTarget = false
+	if toPitch then
+		local eye = me:EyeAngles ()
+		local pitch, yaw = math.NormalizeAngle (eye.p), eye.y
+		local panned, swung
+		if look and not level then
+			panned, swung = PlayerBody.Pan (hand, pitch, yaw, toPitch, toYaw, 0, 0, dt, self.VInputsPan)
+		else
+			hand.pitch, hand.yaw = 0, 0
+			panned, swung = PlayerBody.Turn (pitch, yaw, toPitch, toYaw, PlayerBody.TURN_RATE * dt)
+		end
+		body.mouseRest = body.mouseRest or { x = 0, y = 0 }
+		fields.mousedx, fields.mousedy, fields.pitch, fields.yaw =
+			VInputCmd.Mouse (pitch, yaw, panned, swung, self.VInputsPan.sensitivity, body.mouseRest)
+		body.onTarget = look ~= nil and not level
+			and PlayerBody.Aimed (me:EyePos (), look, 0, fields.pitch, fields.yaw)
+	else
+		hand.pitch, hand.yaw = 0, 0
+	end
 	if moveYaw then
 		local eyeYaw = fields.yaw or me:EyeAngles ().y
-		fields.forward, fields.side = Usercmd.Steer (eyeYaw, moveYaw,
+		fields.forward, fields.side = VInputCmd.Steer (eyeYaw, moveYaw,
 			loco.speed or loco.pace or self:GetDesiredSpeed (me))
 	end
 	local buttons = 0
 	if loco.jump then
-		buttons = Usercmd.Press (buttons, "jump")
+		buttons = VInputCmd.Press (buttons, "jump")
 		loco.jump = nil
 	end
-	if body.posture == Player.Body.CROUCH then buttons = Usercmd.Press (buttons, "duck") end
+	if body.posture == Player.Body.CROUCH then buttons = VInputCmd.Press (buttons, "duck") end
 	fields.buttons = buttons
-	return Usercmd.New (fields)
+	return VInputCmd.New (fields)
 end
 
 --- Each tick's command, on GMod's `StartCommand`. It takes the command `SetUserCmd` gave, once,
 --- else what `ComposeUserCmd` returns; adds the keys its console commands hold and any impulse
 --- asked; lets `OnUserCmd` replace it; writes it onto the engine's command; and selects the weapon
 --- it names. While its kept move's VInputs are dispatched, the keys are the engine's and nothing is
---- written. Where a dispatch ended with the bot player held on a ladder, jump is pressed over what
+--- written but the mouse counts they made, where `WriteVInputMouse` asks for them. Where a dispatch ended with the bot player held on a ladder, jump is pressed over what
 --- `OnUserCmd` returns until the ladder lets it go (`engine.LettingGoOfLadder`): GMod's ladders hold
 --- a player for as long as its ladder is set, and only the jump key clears it.
 ---@param me Player The bot player.
@@ -592,17 +624,27 @@ end
 ---@return nil
 function BOT:StartCommand (me, cmd)
 	local moving = self.state.moving
-	if moving and moving.dispatched then return end
+	if moving and moving.dispatched then
+		local engine = Player.current.Engine
+		if self.WriteVInputMouse and engine.VInputCmd then
+			local made = engine.VInputCmd (me)
+			if made then
+				cmd:SetMouseX (made.mousedx)
+				cmd:SetMouseY (made.mousedy)
+			end
+		end
+		return
+	end
 	local input = self.state.input
 	local given = input.given
 	input.given = nil
-	local command = Usercmd.With (given or self:ComposeUserCmd (me), input.held, input.impulse)
+	local command = VInputCmd.With (given or self:ComposeUserCmd (me), input.held, input.impulse)
 	input.impulse = nil
 	command = self:OnUserCmd (me, command) or command
 	if Player.current.Engine.LettingGoOfLadder (me) then
-		command = Usercmd.With (command, Usercmd.BUTTONS.jump)
+		command = VInputCmd.With (command, VInputCmd.BUTTONS.jump)
 	end
-	Usercmd.Apply (command, cmd, Player.current.Angle)
+	VInputCmd.Apply (command, cmd, Player.current.Angle)
 	if command.weapon then me:SelectWeapon (command.weapon) end
 end
 
@@ -626,9 +668,16 @@ BOT.CHASE_REPLAN, BOT.CHASE_DRIFT = CHASE_REPLAN, CHASE_DRIFT
 
 --- How its VInputs pan its eyes along its way (engine.DispatchVInputs' `pan`, which the binary requires):
 --- the rate its eyes turn at, in hertz, their damping (1: critically) and the share of the way's
---- own turn they pursue. Its moves aim at nothing.
+--- own turn they pursue. Its moves aim at nothing. A class may add `sensitivity`, a player's mouse
+--- sensitivity: given, its eyes turn by whole mouse counts, as a player's do.
 ---@type table
 BOT.VInputsPan = { frequency = 2, damping = 1, pursuit = 1 }
+
+--- Whether its VInputs' mouse counts are written into the engine's command each tick while they are
+--- dispatched (`engine.VInputCmd`), for what reads a player's mouse. Off by default: the eyes turn
+--- without it, and writing it costs a call from Lua each tick.
+---@type boolean
+BOT.WriteVInputMouse = false
 
 -- How the follower let a path go (engine.PathOutcome), and what each settles: arrived, failed (its
 -- follower fails a path only where its body cannot go on along it) or stuck (the dispatch gave the
@@ -1198,8 +1247,8 @@ function BOT:OnCommand (me, name, args, argStr) return nil end
 --- no command is made and it is not asked.
 ---@param me Player The bot player.
 ---@param command table The user command it would press.
----@return table|nil command Another user command to press in its place (`usercmd.With`,
---- `usercmd.New`), or nil to keep it.
+---@return table|nil command Another user command to press in its place (`vinputcmd.With`,
+--- `vinputcmd.New`), or nil to keep it.
 function BOT:OnUserCmd (me, command) return nil end
 --- Whether its vision pays an entity no heed.
 ---@param me Player The bot player.

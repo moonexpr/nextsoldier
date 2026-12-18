@@ -2563,6 +2563,7 @@ const FUNCTIONS: &[(&CStr, CFunction)] = &[
         crate::nb_player::vinputs_bind::vinputs_report,
     ),
     (c"PathOutcome", crate::nb_player::vinputs_bind::path_outcome),
+    (c"VInputCmd", crate::nb_player::vinputs_bind::vinput_cmd),
     (
         c"LettingGoOfLadder",
         crate::nb_player::vinputs_bind::letting_go_of_ladder,

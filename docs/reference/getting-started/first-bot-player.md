@@ -144,4 +144,4 @@ shows the calls.
 - [Creating a bot player: a simple TTT bot](../guides/ttt-bot.md): a complete worked example.
 - [nextbot2.player](../nextbot2/player.md): registering classes and making bot players.
 - [base_nextbot_player](../nextbot2/base-nextbot-player.md): every method and hook of the class.
-- [nextbot2.player.usercmd](../nextbot2/usercmd.md): the user command's fields and buttons.
+- [nextbot2.player.vinputcmd](../nextbot2/vinputcmd.md): the user command's fields and buttons.

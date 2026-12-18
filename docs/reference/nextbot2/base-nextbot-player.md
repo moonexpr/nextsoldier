@@ -263,7 +263,7 @@ controller:RunCommand (me, 'say "On my way"; +duck')
 
 <!-- reference: entry BOT.ClientCommand -->
 
-Button names are those of [`usercmd.BUTTONS`](usercmd.md#nextbot2playerusercmdbuttons).
+Button names are those of [`vinputcmd.BUTTONS`](vinputcmd.md#nextbot2playervinputcmdbuttons).
 
 ### `BOT:OnCommand (me, name, args, argStr)`
 
@@ -304,11 +304,11 @@ controller:SetUserCmd (me, { buttons = { "attack" }, pitch = 0, yaw = 90 })
 <!-- reference: entry BOT.OnUserCmd -->
 
 ```lua
-local Usercmd = nextbot2.player.usercmd
+local VInputCmd = nextbot2.player.vinputcmd
 
 -- this bot always holds its walk key
 function BOT:OnUserCmd (me, command)
-	return Usercmd.With (command, Usercmd.BUTTONS.walk)
+	return VInputCmd.With (command, VInputCmd.BUTTONS.walk)
 end
 ```
 

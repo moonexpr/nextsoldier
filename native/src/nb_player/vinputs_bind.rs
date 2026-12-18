@@ -28,7 +28,7 @@ use crate::nb_player::component_slots::{place_of, Kind, IS_STUCK};
 use crate::nb_player::override_bind::{adopt_player, player_component, unadopt};
 use crate::nb_player::component::{Implementation, Vector};
 use crate::nb_player::vinputs::{
-    ladder_keys, lifted, presses, Angles, LadderKeys, Pan, Sense, VInputs, Weapon, V3,
+    ladder_keys, lifted, presses, Angles, LadderKeys, Pan, Sense, VInputCmd, VInputs, Weapon, V3,
 };
 use crate::nb_player::follow::{judge_outcome, Leash, Outcome, StuckJudge};
 use crate::nb_player::follow_bind::{self, Run, Slot};
@@ -64,6 +64,10 @@ pub(crate) struct Dispatching {
     stuck: StuckJudge,
     /// The ladder legs of the path it follows it has set out on.
     climbed: Climbed,
+    /// Its last tick's VInputCmd.
+    last: VInputCmd,
+    /// The mouse counts made since `engine.VInputCmd` last took them, across and up and down.
+    mouse_owed: (i32, i32),
 }
 
 /// The ladder legs of a followed path a bot player has set out on: the path, by its address, the
@@ -163,6 +167,7 @@ unsafe fn commands_at(l: L) -> (Sense, f32, f64, f64) {
         frequency: required(l, p, c"frequency"),
         damping: required(l, p, c"damping"),
         pursuit: required(l, p, c"pursuit"),
+        sensitivity: number(l, p, c"sensitivity"),
     })
     .unwrap_or_else(|| raise_where(l, "the commands have no pan".into()));
     let weapon = table(l, t, c"weapon", |w| Weapon {
@@ -340,6 +345,8 @@ pub(crate) unsafe extern "C-unwind" fn dispatch_vinputs(l: L) -> c_int {
             entindex,
             stuck: StuckJudge::default(),
             climbed: Climbed::default(),
+            last: VInputCmd::default(),
+            mouse_owed: (0, 0),
         });
     });
     0
@@ -421,6 +428,45 @@ pub(crate) unsafe extern "C-unwind" fn stop_dispatching_vinputs(l: L) -> c_int {
         unadopt(binding(), player_component(entity, Kind::Body));
     }
     l.pushboolean(was as c_int);
+    1
+}
+
+/// engine.VInputCmd(ply)
+///
+/// Gives the VInputCmd a bot player's dispatched VInputs made last tick, in the shape of the
+/// engine's `CUserCmd`. Its mouse counts are those made since the last call, which takes them, so
+/// a class that writes them into the engine's command writes each count once.
+///
+/// @param ply Player A bot player made by `player.CreateNextBot2`.
+/// @return table|nil cmd `{ pitch, yaw, forward, side, buttons, mousedx, mousedy }`: its eyes' angles, its moves as shares of its run speed, its `IN_` buttons, and the mouse counts owed; nil for a bot player whose VInputs are not dispatched.
+pub(crate) unsafe extern "C-unwind" fn vinput_cmd(l: L) -> c_int {
+    l.settop(1);
+    let (_, intention) = soldier_at(l);
+    let Some((cmd, (mousedx, mousedy))) = with_soldier(intention, |s| {
+        s.vinputs.as_mut().map(|dispatching| {
+            (
+                dispatching.last,
+                std::mem::take(&mut dispatching.mouse_owed),
+            )
+        })
+    })
+    .flatten() else {
+        l.pushnil();
+        return 1;
+    };
+    l.createtable(0, 7);
+    for (name, value) in [
+        (c"pitch", cmd.pitch),
+        (c"yaw", cmd.yaw),
+        (c"forward", cmd.forward),
+        (c"side", cmd.side),
+        (c"buttons", cmd.buttons as f64),
+        (c"mousedx", mousedx as f64),
+        (c"mousedy", mousedy as f64),
+    ] {
+        l.pushnumber(value);
+        l.setfield(-2, name);
+    }
     1
 }
 
@@ -810,6 +856,11 @@ pub(crate) unsafe fn upkeep(intention: usize, entity: usize) {
     let cmd = dispatching
         .vinputs
         .command(dispatching.now, dispatching.interval, &sense);
+    dispatching.last = cmd;
+    dispatching.mouse_owed = (
+        dispatching.mouse_owed.0.saturating_add(cmd.mousedx),
+        dispatching.mouse_owed.1.saturating_add(cmd.mousedy),
+    );
     let mut keys = presses(&cmd);
     // off a ladder: its climb's end, or held on one it uses none of
     keys.jump |= jumps_off(held, loco.using_ladder(), asked.let_go);
