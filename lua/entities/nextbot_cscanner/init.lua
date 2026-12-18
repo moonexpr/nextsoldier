@@ -2,7 +2,7 @@
 -- actions (behavior.lua) drive it by. The test subject of NextBot2's aerial locomotion and
 -- routes.
 --   its locomotion  ENT.NextBotOverrideComponents.locomotion, nextbot2.locomotion.flight: HL2's physics flyer,
---                   whole in the binary (nextbot2.engine.AdoptFlight), a physics box pushed toward
+--                   whole in the binary (nextbot2.engine.SetupFlight), a physics box pushed toward
 --                   the velocity it wants, at least HOVER_HEIGHT over the ground beneath its
 --                   goal (SCANNER_NOSPOTLIGHT_FLY_HEIGHT), held to FLY_SPEED (SCANNER_MAX_SPEED),
 --                   facing its enemy, else whom it inspects. A binary that cannot adopt it has its

@@ -75,7 +75,7 @@ local function Ask (engine, bot, other, item)
 
 	Say ("asked", tostring (heard.count))
 	engine.End (bot)
-	local panics, dropped = engine.Panics ()
+	local panics, dropped = engine.DrainPanicPool ()
 	Say ("done", "panics", util.TableToJSON (panics or {}), tostring (dropped))
 end
 

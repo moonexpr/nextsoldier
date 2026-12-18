@@ -5,7 +5,7 @@
 //! whose hooks are Lua tables' methods, and links them under it: the engine then
 //! starts, updates, suspends, ends and deletes them. A bot player has no statechart
 //! of its own, so `player.CreateNextBot2` gives it one. A NextBot may instead adopt a root
-//! of ours in CLuaBehaviour's place (`engine.Adopt`, `nb_intention::root`): base_nextbot2's way.
+//! of ours in CLuaBehaviour's place (`engine.SetupNextBot2`, `nb_intention::root`): base_nextbot2's way.
 //! Kinds of action implemented natively register at runtime (`nb_intention::kinds`), this
 //! binary's and another's (`gmsv_nextsoldier`'s), through the interface it publishes
 //! (`nextbot2_api::engine::interface`).

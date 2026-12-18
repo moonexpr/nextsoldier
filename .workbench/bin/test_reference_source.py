@@ -147,17 +147,17 @@ const OTHER: &[(&CStr, CFunction)] = &[
 ];
 
 const FUNCTIONS: &[(&CStr, CFunction)] = &[
-    (c"Look", look_config),
-    (c"Pace", pace),
+    (c"SetupLook", look_config),
+    (c"SetManualUpdate", pace),
     (
-        c"Actor",
+        c"OverrideComponent",
         crate::nb_player::actors_bind::actor,
     ),
     #[cfg(feature = "probe")]
     (c"Bare", bare),
 ];
 
-/// engine.Look(bot, config[, now]): where a bot's head turns.
+/// engine.SetupLook(bot, config[, now]): where a bot's head turns.
 /// It keeps the config until the next call.
 /// @param bot NextBot The bot.
 /// @param config table The sources and rates,
@@ -169,7 +169,7 @@ pub(crate) unsafe extern "C-unwind" fn look_config(l: L) -> c_int {
     0
 }
 
-/// engine.Pace(soldier): its main tree runs when engine.Update says.
+/// engine.SetManualUpdate(soldier): its main tree runs when engine.Update says.
 pub(crate) unsafe extern "C-unwind" fn pace(l: L) -> c_int {
     0
 }
@@ -197,7 +197,7 @@ body_value!(
 '''
 
 RUST_ACTORS = '''\
-/// engine.Actor(ply, kind) -> table
+/// engine.OverrideComponent(ply, kind) -> table
 /// @param ply Player The bot player.
 /// @param kind string Which of its components.
 pub(crate) unsafe extern "C-unwind" fn actor(l: L) -> c_int {
@@ -364,8 +364,8 @@ class ActionTest(unittest.TestCase):
 class RustTest(unittest.TestCase):
     def test_a_function_whose_first_line_is_the_lua_call(self):
         look = rs.read_rust_source("native/src/engine/binding.rs", RUST_BINDING).find_function("look_config")
-        self.assertEqual((look.kind, look.name, look.owner, look.receiver), (Kind.FUNCTION, "engine.Look", "engine", False))
-        self.assertEqual(look.signature, "engine.Look(bot, config[, now])")
+        self.assertEqual((look.kind, look.name, look.owner, look.receiver), (Kind.FUNCTION, "engine.SetupLook", "engine", False))
+        self.assertEqual(look.signature, "engine.SetupLook(bot, config[, now])")
         self.assertEqual(look.arguments, ("bot", "config", "now?"))
         self.assertEqual(look.description, "where a bot's head turns. It keeps the config until the next call.")
         self.assertEqual(look.parameters, (
@@ -445,16 +445,16 @@ class RustTest(unittest.TestCase):
     def test_a_table_is_its_registrations_in_order(self):
         registrations = rs.read_rust_registrations("b.rs", RUST_BINDING, "FUNCTIONS")
         self.assertEqual([(r.name, r.symbol, r.line) for r in registrations], [
-            ("Look", "look_config", 6), ("Pace", "pace", 7), ("Actor", "crate::nb_player::actors_bind::actor", 9), ("Bare", "bare", 13),
+            ("SetupLook", "look_config", 6), ("SetManualUpdate", "pace", 7), ("OverrideComponent", "crate::nb_player::actors_bind::actor", 9), ("Bare", "bare", 13),
         ])
 
     def test_a_tables_row_keeps_the_cfg_it_is_registered_under(self):
-        text = ('const FUNCTIONS: &[(&CStr, CFunction)] = &[\n    (c"Look", look),\n    #[cfg(feature = "probe")]\n'
+        text = ('const FUNCTIONS: &[(&CStr, CFunction)] = &[\n    (c"SetupLook", look),\n    #[cfg(feature = "probe")]\n'
                 '    (c"Probe", probe),\n    #[cfg(feature = "probe")]\n    (\n        c"ProbeMore",\n'
                 '        crate::debug::more,\n    ),\n    (c"After", after),\n];\n')
         registrations = rs.read_rust_registrations("b.rs", text, "FUNCTIONS")
         self.assertEqual([(r.name, r.condition) for r in registrations], [
-            ("Look", ""), ("Probe", 'feature = "probe"'), ("ProbeMore", 'feature = "probe"'), ("After", "")])
+            ("SetupLook", ""), ("Probe", 'feature = "probe"'), ("ProbeMore", 'feature = "probe"'), ("After", "")])
         holder = tempfile.TemporaryDirectory()
         self.addCleanup(holder.cleanup)
         root = Path(holder.name)
@@ -477,7 +477,7 @@ class RustTest(unittest.TestCase):
         (root / "native/src/engine/binding.rs").write_text(RUST_BINDING)
         (root / "native/src/nb_player/actors_bind.rs").write_text(RUST_ACTORS)
         contracts = rs.read_rust_table(root, "native/src/engine/binding.rs", "FUNCTIONS")
-        self.assertEqual([c.name for c in contracts], ["Look", "Pace", "Actor", "Bare"])
+        self.assertEqual([c.name for c in contracts], ["SetupLook", "SetManualUpdate", "OverrideComponent", "Bare"])
         look, pace, actor, bare = contracts
         self.assertEqual((look.owner, look.arguments, look.line), ("engine", ("bot", "config", "now?"), 24))
         self.assertEqual(pace.description, "its main tree runs when engine.Update says.")
@@ -498,7 +498,7 @@ class RustTest(unittest.TestCase):
     def test_a_table_holds_only_the_functions_it_registers_to_the_grammar(self):
         root = self.make_crate("\n/// Reads the kind.\n/// @see actor\nfn kind_at(l: L) -> Kind {\n}\n")
         contracts = rs.read_rust_table(root, "native/src/engine/binding.rs", "FUNCTIONS")
-        self.assertEqual([c.name for c in contracts], ["Look", "Pace", "Actor", "Bare"])
+        self.assertEqual([c.name for c in contracts], ["SetupLook", "SetManualUpdate", "OverrideComponent", "Bare"])
         with self.assertRaises(rs.SourceFault):
             rs.read_rust_source("a.rs", RUST_ACTORS + "\n/// @see actor\nfn kind_at(l: L) -> Kind {\n}\n")
 
@@ -648,7 +648,7 @@ class LegacyViewTest(unittest.TestCase):
 
     def test_a_rust_tables_exports_are_its_names(self):
         exports = rs.read_rust_exports("native/src/engine/binding.rs", RUST_BINDING, "FUNCTIONS")
-        self.assertEqual(exports.required, frozenset({"Look", "Pace", "Actor", "Bare"}))
+        self.assertEqual(exports.required, frozenset({"SetupLook", "SetManualUpdate", "OverrideComponent", "Bare"}))
 
     def test_the_console_exports_are_the_literal_names(self):
         self.assertEqual(len(rs.read_console_exports([("lua/fixture/console.lua", LUA_CONSOLE)]).required), 8)
@@ -765,7 +765,7 @@ unsafe extern "C-unwind" fn press_bound<const I: usize>(l: L) -> c_int {
 }
 
 pub unsafe fn open(l: L) {
-    set_function(l, c"Look", look);
+    set_function(l, c"SetupLook", look);
     let bound = crate::nb_player::input::BOUND_BUTTONS
         .iter()
         .zip(BUTTON_FUNCTIONS);
@@ -872,7 +872,7 @@ class SectionKindReaderTest(unittest.TestCase):
         root = self.make_root({"native/src/engine/binding.rs": RUST_BUTTON_LOOP, "native/src/nb_player/input.rs": RUST_BUTTON_TABLE})
         found = rs.read_rust_registered(root, "native/src/engine/binding.rs")
         self.assertEqual([c.name for c in found], [
-            "Look", "PressFireButton", "ReleaseFireButton", "PressAltFireButton", "ReleaseAltFireButton"])
+            "SetupLook", "PressFireButton", "ReleaseFireButton", "PressAltFireButton", "ReleaseAltFireButton"])
         press = found[1]
         self.assertEqual((press.kind, press.visibility, press.file, press.line), (Kind.FUNCTION, Visibility.PUBLIC,
                                                                                   "native/src/engine/binding.rs", 12))

@@ -1,5 +1,5 @@
 //! Components: a bot player's `ILocomotion`, `IBody` or `IVision` answered by a component another
-//! binary writes in Rust, as `engine.Actor` has one answered by a Lua table. The slots are the
+//! binary writes in Rust, as `engine.OverrideComponent` has one answered by a Lua table. The slots are the
 //! same (NextBot2's `nb_player::actors::SLOTS`): the component says which it answers by their
 //! Lua names (`"GetRunSpeed"`), and the engine calls it at those, native to native, with the
 //! slot's index (MSVC's, as `SLOTS` numbers it) and its arguments (`SlotCall`); every other slot
@@ -12,7 +12,7 @@
 //! are: `#[repr(C)]`, a later one may append (`size`), and what changes it bumps `VERSION`.
 //!
 //! An installed component is released exactly once: when NextBot2 lets it go (its player
-//! removed, another actor given the same component, `engine.Unactor`, NextBot2 closing), when
+//! removed, another actor given the same component, `engine.RestoreComponent`, NextBot2 closing), when
 //! its binary closes (`release_all`, before its code unloads), or at once where `install`
 //! refuses it, whichever is first.
 
@@ -27,7 +27,7 @@ pub const VERSION: u32 = 1;
 /// `*const Components` (foundation's Lua API has no light userdata).
 pub const KEY: &CStr = c"NextBot2Components001";
 
-/// The kinds a component is installed as, by the names `engine.Actor` takes.
+/// The kinds a component is installed as, by the names `engine.OverrideComponent` takes.
 pub const KINDS: [&CStr; 3] = [c"locomotion", c"body", c"vision"];
 
 /// `install`'s answers: the component answers for the player's, and the names it took are
@@ -168,7 +168,7 @@ pub struct Components {
     /// index given, and pushes one value: the names it took (a sequence, in vtable order) where it
     /// answers `INSTALLED`, else the reason it was refused. NextBot2 owns the component from the
     /// call, refused or not. A value at the index that is no entity raises Lua's error, as
-    /// `engine.Actor` does.
+    /// `engine.OverrideComponent` does.
     pub install: unsafe extern "C-unwind" fn(L, c_int, *const c_char, *const Component) -> c_int,
     /// Releases, now, every installed component freed by this destructor: what a binary calls as
     /// it closes, while its code is loaded. Each component it held answers for itself again.

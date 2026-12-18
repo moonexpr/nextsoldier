@@ -58,10 +58,10 @@ local function Where (goal)
 end
 
 -- Its kept move's drive let go, its keys its class's again.
-local function Undrive (self, me)
+local function StopDriving (self, me)
 	local moving = self.state.moving
 	self.state.moving = nil
-	if moving and moving.driven then Player.current.Engine.Undrive (me) end
+	if moving and moving.driven then Player.current.Engine.StopDriving (me) end
 end
 
 -- The components it actors, by the engine's names.
@@ -201,17 +201,17 @@ end
 -- says why.
 function BOT:ActorComponents (me, engine)
 	local actors = self.state.actors
-	local refused = engine.actor_refused or {}
+	local refused = engine.OverrideComponentRefused or {}
 	actors.refused, actors.of = {}, {}
 	for _, kind in ipairs (KINDS) do
 		local actor = self:Actor (me, kind)
 		local own = actor and setmetatable ({ inputController = self }, { __index = actor })
 		actors.of [kind] = own
-		local why = not engine.Actor and "nextbot2.engine has no Actor" or refused [kind]
+		local why = not engine.OverrideComponent and "nextbot2.engine has no Actor" or refused [kind]
 		if why then
 			actors.refused [kind] = why
 		elseif own then
-			actors [kind] = engine.Actor (me, kind, own)
+			actors [kind] = engine.OverrideComponent (me, kind, own)
 		end
 	end
 end
@@ -269,7 +269,7 @@ function BOT:Reset (me)
 	state.vision = {}
 	state.input = { held = 0 }
 	if self.Vision then Sees (self, me) end
-	if state.moving then Undrive (self, me) end
+	if state.moving then StopDriving (self, me) end
 	local function Tell (event, move, reason) Player.current.Engine.Event (me, event, move, reason) end
 	state.mover = Move.Mover (Tell, self.Routes)
 	local profile = self.BatteryDefaults
@@ -543,7 +543,7 @@ function BOT:GetMove (me) return self.state.mover:Current () end
 ---@return nil
 function BOT:StopMoving (me)
 	self.state.mover:Stop ()
-	Undrive (self, me)
+	StopDriving (self, me)
 end
 
 -- Its kept move, a tick on (the game's Think, before Think): a move replaced or stopped lets its
@@ -555,7 +555,7 @@ function BOT:UpdateMove (me)
 	local mover, moving = state.mover, state.moving
 	local move = mover:Current ()
 	if moving and moving.move ~= move then
-		Undrive (self, me)
+		StopDriving (self, me)
 		moving = nil
 	end
 	if not move then return end
@@ -568,7 +568,7 @@ function BOT:UpdateMove (me)
 	if moving.driven then
 		local settled = OUTCOMES [bound.PathOutcome (me)]
 		if settled then
-			Undrive (self, me)
+			StopDriving (self, me)
 			mover:Settle (settled [1], settled [2])
 			return
 		end
@@ -577,7 +577,7 @@ function BOT:UpdateMove (me)
 	end
 	if not state.life.measures then
 		state.life.measures = self:GetBodyMeasures (me)
-		bound.Body (me, state.life.measures)
+		bound.SetBodyMeasures (me, state.life.measures)
 	end
 	-- one path kept a life: laid to its move's mode, and the move's own tolerance, each time
 	Path.Calibrate (moving.path, Path.Mode (move.kind), move.tolerance)
@@ -587,7 +587,7 @@ function BOT:UpdateMove (me)
 	local found = self:ComputePath (me, moving.path, Vector (goal.x, goal.y, goal.z), spec)
 	if found == nil then return end
 	if not (found and moving.path:IsValid ()) then
-		Undrive (self, me)
+		StopDriving (self, me)
 		mover:Settle ("unreachable")
 		return
 	end
@@ -795,7 +795,7 @@ function BOT:GetPricedAnnotations (me)
 	return Annotator and Annotator ():BriefPathCost (me) or nil
 end
 
--- What its locomotion and body answer the engine of its legs and hull (engine.Body's measures),
+-- What its locomotion and body answer the engine of its legs and hull (engine.SetBodyMeasures's measures),
 -- read from the player and its profile: the step its movement takes, the jump and the drop its
 -- paths are planned by, its hulls standing and crouched, what stops a player. Given the binary
 -- once a life (its hull is the gamemode's to set as it spawns), never asked for.

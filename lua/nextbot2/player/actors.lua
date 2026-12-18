@@ -1,4 +1,4 @@
--- What a CLuaNextBotPlayer's components answer the engine by default (nextbot2.engine.Actor):
+-- What a CLuaNextBotPlayer's components answer the engine by default (nextbot2.engine.OverrideComponent):
 -- a bot player's ILocomotion, IBody and IVision are GMod's plain ones, which answer nothing of
 -- their own. As TF2's PlayerLocomotion and PlayerBody do for CTFBot, these turn what the engine
 -- asks (a path follower's Approach, an action's AimHeadTowards) into what the bot means to do,

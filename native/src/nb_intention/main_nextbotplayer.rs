@@ -41,7 +41,7 @@ pub(crate) struct Soldier {
     /// Its keys, made each tick in its Upkeep from its mode's standing orders (`engine.Drive`),
     /// or none: its keys are its mode's own.
     pub(crate) drive: Option<crate::nb_player::drive_bind::Driven>,
-    /// What its locomotion and body answer of its legs and hull (`engine.Body`).
+    /// What its locomotion and body answer of its legs and hull (`engine.SetBodyMeasures`).
     pub(crate) measures: crate::nb_player::measures::Measures,
 }
 

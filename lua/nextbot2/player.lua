@@ -7,7 +7,7 @@
 -- player is handed to it as me, as the engine's stack hands an action its bot: every method of an
 -- input controller is (inputController, me, ...), and nothing of the input controller is put in
 -- the player, whose own methods (GMod's Player and Entity) stay its own. Its components
--- (ILocomotion, IBody, IVision) answer the engine from Lua actors (actors, nextbot2.engine.Actor),
+-- (ILocomotion, IBody, IVision) answer the engine from Lua actors (actors, nextbot2.engine.OverrideComponent),
 -- each its input controller's, so what the engine asks of them (a path follower's Approach, an
 -- action's AimHeadTowards) becomes the keys it presses.
 --
@@ -216,10 +216,47 @@ end
 -- its input controller by.
 function InputController (ply) return inputControllers [ply] end
 
--- The live bots, a list.
-function All ()
+-- The live bots as a list, kept until one starts or stops being driven (Driven); nil while stale.
+local driven = nil
+
+--- The bot players NextBot2 drives, as one array kept until a bot starts or stops being driven
+--- (`Attach`, its removal), so a loop over it builds no table: `nextbot2.BotIterator` walks it.
+--- The array is shared, and a caller must not change it.
+---@return table bots The players, a list in no particular order.
+function Driven ()
+	if driven then return driven end
+	driven = {}
+	for ply in pairs (inputControllers) do driven [#driven + 1] = ply end
+	return driven
+end
+
+-- The binary's reader of a NextBot player, engine.IsNextBotPlayer, or an error saying why there is
+-- none: the binary is missing or unbound (its refused), or older than the reader.
+local function NextBotPlayerReader ()
+	local engine = current and current.Engine
+	if not engine then error ("no NextBotPlayer services installed (nextbot2.player.Install)", 3) end
+	if engine.refused then
+		error ("GMod's own NextBot players are told apart by nextbot2.engine.IsNextBotPlayer, and "
+			.. "nextbot2.engine is not bound: " .. tostring (engine.refused), 3)
+	end
+	if not engine.IsNextBotPlayer then error ("nextbot2.engine has no IsNextBotPlayer", 3) end
+	return engine.IsNextBotPlayer
+end
+
+--- The bot players among `bots` that NextBot2 drives, in their order, as a new list: what
+--- `player.GetNextBots` asks of `player.GetBots ()`. With `includeRegular`, also every other
+--- NextBot player among them, those GMod's own `player.CreateNextBot` made and those of no class,
+--- which only the binary tells from an engine bot (`nextbot2.engine.IsNextBotPlayer`); where the
+--- binary is missing, unbound or has no such reader, `includeRegular` is refused naming why.
+---@param bots table A list of players.
+---@param includeRegular boolean? Whether GMod's own NextBot players are listed too.
+---@return table bots A new list of players.
+function NextBots (bots, includeRegular)
+	local isNextBotPlayer = includeRegular and NextBotPlayerReader ()
 	local list = {}
-	for ply in pairs (inputControllers) do list [#list + 1] = ply end
+	for _, ply in ipairs (bots) do
+		if inputControllers [ply] or isNextBotPlayer and isNextBotPlayer (ply) then list [#list + 1] = ply end
+	end
 	return list
 end
 
@@ -241,6 +278,7 @@ function Attach (ply, name)
 	local inputController = { ClassName = name }
 	Adopt (inputController, Get (name))
 	inputControllers [ply] = inputController
+	driven = nil
 	inputController:Initialize (ply)
 	return ply
 end
@@ -338,6 +376,7 @@ local HOOKS =
 		local inputController = inputControllers [ent]
 		if not inputController then return end
 		inputControllers [ent] = nil
+		driven = nil
 		inputController:OnRemove (ent)
 	end
 }

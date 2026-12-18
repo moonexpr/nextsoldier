@@ -1,14 +1,14 @@
 //! The binding: finds the classes in the running server.dll, clones
 //! Action<CLuaNextBot>'s vtable with hooks that call Lua, and links Actions under a
-//! bot's CLuaBehaviour, or puts one of ours in its place (`engine.Adopt`, `root`). No engine
+//! bot's CLuaBehaviour, or puts one of ours in its place (`engine.SetupNextBot2`, `root`). No engine
 //! code or shared vtable is written: what changes is one link on a NextBot, one
 //! intention's vtable pointer on a NextSoldier, and an actor's component's vtable pointer on
-//! a bot player (`engine.Actor`, `actors_bind`).
+//! a bot player (`engine.OverrideComponent`, `actors_bind`).
 //!
 //! The engine's frames do not expect a Lua error to pass through them, so each
 //! hook is a pcall: a hook that fails is reported and answers as if undefined. Nor a Rust
 //! panic: each hook runs under `hook::guard`, which answers as if undefined and keeps the
-//! panic for engine.Panics(). The binding's state is shared (`binding()` is `&Binding`) and
+//! panic for engine.DrainPanicPool(). The binding's state is shared (`binding()` is `&Binding`) and
 //! what changes is behind a `Cell` or `RefCell`, borrowed only between calls into Lua or the
 //! engine, never across one: a hook that re-enters the binding (a Lua hook calling
 //! engine.Event) finds nothing held.
@@ -44,11 +44,11 @@ const ACTIONS: &CStr = c"nextbot2.engine.actions";
 /// `debug.traceback` as it was at load, in the registry: a hook's error handler, found by one
 /// lookup on every call into Lua instead of two (PERFORMANCE §3.1 #5).
 const TRACEBACK: &CStr = c"nextbot2.engine.traceback";
-/// The hooks an action's class inherits without defining (engine.Defaults: the Lua twin's
+/// The hooks an action's class inherits without defining (engine.SetDefaultHooks: the Lua twin's
 /// own, generator.state_chart's), in the registry: a hook that is one of these is no hook of
 /// the class's, so the engine answers it as if undefined rather than calling into Lua.
 const DEFAULTS: &CStr = c"nextbot2.engine.defaults";
-/// The function engine.Observe was given, in the registry: told each action's start, end,
+/// The function engine.SetActionObserver was given, in the registry: told each action's start, end,
 /// suspension and resumption, with why.
 const OBSERVER: &CStr = c"nextbot2.engine.observer";
 
@@ -76,7 +76,7 @@ pub(crate) struct Binding {
     free_ids: RefCell<Vec<u32>>,
     live: RefCell<HashSet<*mut LuaAction>>,
     reasons: RefCell<HashMap<Vec<u8>, &'static CStr>>,
-    /// Whether engine.Observe holds a function: the hooks call nothing into Lua unless so.
+    /// Whether engine.SetActionObserver holds a function: the hooks call nothing into Lua unless so.
     observing: Cell<bool>,
     pub(crate) player_vtable: usize,
     pub(crate) base_intention_vtable: usize,
@@ -95,7 +95,7 @@ pub(crate) struct Binding {
     /// CLuaNextBotIntention::Reset, which builds a Behavior over a fresh CLuaBehaviour.
     intention_reset: usize,
     behavior_vtables: (usize, usize),
-    /// The CLuaNextBots whose root is one of ours (`engine.Adopt`), by address, until removed:
+    /// The CLuaNextBots whose root is one of ours (`engine.SetupNextBot2`), by address, until removed:
     /// what unloading gives a CLuaBehaviour back.
     adopted: RefCell<HashSet<usize>>,
     /// The live players of this tick, read once for every soldier (`teammates`).
@@ -115,9 +115,9 @@ pub(crate) struct Binding {
     releasing: Cell<Option<usize>>,
     /// Where an Action's fields are: compiled, or as a gamedata file moves them (action_layout).
     pub(crate) action: ActionLayout,
-    /// A bot player's components answering from Lua (`engine.Actor`).
+    /// A bot player's components answering from Lua (`engine.OverrideComponent`).
     pub(crate) actors: RefCell<crate::nb_player::actors_bind::Actors>,
-    /// A CLuaNextBot's vision and body in Rust (`engine.NextBotVision`, `engine.NextBotBody`),
+    /// A CLuaNextBot's vision and body in Rust (`engine.SetupVision`, `engine.SetupBody`),
     /// by its address, until it is removed.
     pub(crate) npc_parts: RefCell<HashMap<usize, crate::engine::nextbot_bind::Parts>>,
     /// The factions each entity is in, every vision's one book (`engine.SetFactions`, a
@@ -126,7 +126,7 @@ pub(crate) struct Binding {
     /// Whether every bot's looks may cull by the PVS (`engine.SetCullByPVS`); true until said.
     pub(crate) cull_by_pvs: Cell<bool>,
     /// The engine's own trace and PVS for a bot's sight (`engine_world`); or why not, which
-    /// refuses engine.NextBotVision.
+    /// refuses engine.SetupVision.
     pub(crate) world: Result<crate::engine::world::Engine, String>,
     /// Every hull's clearance, and what measures them; or why none is measured.
     pub(crate) clearance: Result<crate::nb_locomotion::clearance_bind::State, String>,
@@ -135,7 +135,8 @@ pub(crate) struct Binding {
     pub(crate) physics: Result<crate::engine::physics::Physics, String>,
     /// The bodies of this game time, shared by every bot that looks in it.
     pub(crate) snapshot: RefCell<crate::engine::world::Snapshot>,
-    /// The bodies any bot may look at, as Lua keeps them (`engine.SightKeep`, `SightLeave`).
+    /// The bodies any bot may look at, as Lua keeps them (`engine.AddVisibleBody`,
+    /// `RemoveVisibleBody`).
     pub(crate) sight: RefCell<crate::nb_vision::bodies::Roster>,
 }
 
@@ -521,7 +522,7 @@ unsafe fn decode(l: L, owner: *mut LuaAction) -> (Outcome, i32) {
 }
 
 /// The reasons a result gives: the action it starts was entered for it, and the action
-/// answering leaves for it (what engine.Observe's observer is told).
+/// answering leaves for it (what engine.SetActionObserver's observer is told).
 unsafe fn remember_reasons(owner: *mut LuaAction, outcome: Outcome) {
     if let Some(reason) = outcome.leaving() {
         tail(owner).leaving = reason;
@@ -543,7 +544,7 @@ unsafe fn name_of(action: *mut Action) -> String {
     }
 }
 
-/// Tells engine.Observe's observer that `this` did `event` ("start", "end", "suspend",
+/// Tells engine.SetActionObserver's observer that `this` did `event` ("start", "end", "suspend",
 /// "resume"), why, and the other action of it (what it started from, ended for, was covered
 /// by, or was uncovered by), or nothing when no observer is set. An observer that fails is
 /// reported and the engine goes on.
@@ -578,14 +579,17 @@ unsafe fn observe(this: *mut LuaAction, event: &str, reason: Reason, other: *mut
     (api.settop)(l, top);
 }
 
-/// engine.Observe(fn) has fn(me, event, name, reason, other) told each action's start, end,
-/// suspension and resumption (see observe); engine.Observe(nil) stops it.
+/// engine.SetActionObserver(fn) has fn(me, event, name, reason, other) told each action's start, end,
+/// suspension and resumption (see observe); engine.SetActionObserver(nil) stops it.
 unsafe extern "C-unwind" fn observe_with(l: L) -> c_int {
     let api = api();
     (api.settop)(l, 1);
     let kind = (api.type_of)(l, 1);
     if kind != TFUNCTION && kind != foundation::lua::TNIL {
-        foundation::lua::raise_where(l, "engine.Observe takes a function, or nil to stop".into());
+        foundation::lua::raise_where(
+            l,
+            "engine.SetActionObserver takes a function, or nil to stop".into(),
+        );
     }
     (api.setfield)(l, REGISTRY, OBSERVER.as_ptr());
     binding().observing.set(kind == TFUNCTION);
@@ -1410,7 +1414,7 @@ unsafe fn delete_action(action: *mut Action) {
 
 /// engine.Insert(bot, action[, me]): action, a table of hooks, runs from the bot's next
 /// update: the engine starts it, and its hooks are given me (by default the bot). On a
-/// NextBot it goes under its root, CLuaBehaviour or the one it adopted (engine.Adopt), from
+/// NextBot it goes under its root, CLuaBehaviour or the one it adopted (engine.SetupNextBot2), from
 /// its BehaveStart or later; on a NextSoldier it is the root.
 pub(crate) unsafe extern "C-unwind" fn insert(l: L) -> c_int {
     let api = api();
@@ -1475,7 +1479,7 @@ unsafe fn bot_behavior_at(l: L, index: c_int) -> (usize, *mut u8) {
     (entity, behavior_of(l, index).0)
 }
 
-/// engine.Adopt(bot, action[, me]): action, a table of hooks, takes CLuaBehaviour's place at
+/// engine.SetupNextBot2(bot, action[, me]): action, a table of hooks, takes CLuaBehaviour's place at
 /// the root of the NextBot's Behavior, and runs from its next update: the engine starts it,
 /// updates it, and gives it what it contains (its InitialContainedAction). Its hooks are given
 /// me (by default the bot). The bot's `NEXTBOT` hooks (OnInjured, OnKilled, OnContact, ...)
@@ -1487,7 +1491,7 @@ unsafe fn bot_behavior_at(l: L, index: c_int) -> (usize, *mut u8) {
 /// Initialize: CLuaNextBot::Spawn resets the intention before it calls Initialize, so the root
 /// holds for the bot's life. Never from inside its BehaveStart, BehaveUpdate or NEXTBOT hooks:
 /// they run on the root this replaces and deletes. A later Reset of the bot's intention puts a
-/// CLuaBehaviour back (engine.Adopted says when).
+/// CLuaBehaviour back (engine.IsNextBot2 says when).
 unsafe extern "C-unwind" fn adopt(l: L) -> c_int {
     let api = api();
     (api.settop)(l, 3);
@@ -1530,7 +1534,7 @@ unsafe extern "C-unwind" fn adopt(l: L) -> c_int {
     0
 }
 
-/// engine.Adopted(bot) -> whether the NextBot's root is one of ours (engine.Adopt): false once a
+/// engine.IsNextBot2(bot) -> whether the NextBot's root is one of ours (engine.SetupNextBot2): false once a
 /// Reset of its intention has put a CLuaBehaviour back.
 unsafe extern "C-unwind" fn adopted(l: L) -> c_int {
     let (_, behavior) = bot_behavior_at(l, 1);
@@ -1607,7 +1611,7 @@ pub(crate) unsafe extern "C-unwind" fn query_hurry(l: L) -> c_int {
     1
 }
 
-/// Whether the function at the top of the stack is the default `name` engine.Defaults gave.
+/// Whether the function at the top of the stack is the default `name` engine.SetDefaultHooks gave.
 unsafe fn is_default(l: L, name: &CStr) -> bool {
     let api = api();
     (api.getfield)(l, REGISTRY, DEFAULTS.as_ptr());
@@ -1621,7 +1625,7 @@ unsafe fn is_default(l: L, name: &CStr) -> bool {
     same
 }
 
-/// engine.Defaults{ name = function, ... }: the hooks every action inherits from the Lua twin
+/// engine.SetDefaultHooks{ name = function, ... }: the hooks every action inherits from the Lua twin
 /// without its class defining them (nextsoldier.behavior.action gives them as it loads). The
 /// engine answers those as undefined, with no call into Lua.
 unsafe extern "C-unwind" fn defaults(l: L) -> c_int {
@@ -1632,8 +1636,10 @@ unsafe extern "C-unwind" fn defaults(l: L) -> c_int {
     0
 }
 
-/// engine.Panics() -> the panics hooks caught since it was last asked (each "hook: message",
-/// oldest first), and how many more were caught and not kept. A hook that panics answers as
+/// engine.DrainPanicPool() -> the Rust panics the hooks caught since it was last asked (each
+/// "hook: message", oldest first), and how many more were caught and not kept. The pool is
+/// emptied as it is read, so a second reader sees only what came after. These are faults of
+/// the binary, not a soldier's panic (NextLegs' `MODE.PANIC`). A hook that panics answers as
 /// if undefined; this is where it is seen.
 unsafe extern "C-unwind" fn panics(l: L) -> c_int {
     let api = api();
@@ -1647,7 +1653,7 @@ unsafe extern "C-unwind" fn panics(l: L) -> c_int {
     2
 }
 
-/// engine.Live() -> how many Actions of ours the engine holds.
+/// engine.GetActionCount() -> how many Actions of ours the engine holds, across every bot.
 unsafe extern "C-unwind" fn live(l: L) -> c_int {
     (api().pushnumber)(l, binding().live.borrow().len() as f64);
     1
@@ -1931,8 +1937,9 @@ pub(crate) unsafe extern "C-unwind" fn query(l: L) -> c_int {
     0
 }
 
-/// engine.Pace(soldier): its main tree runs when engine.Update says, as its mode allows, and
-/// not on the engine's own turn. Its group's tree stays on the engine's.
+/// engine.SetManualUpdate(soldier): its main tree runs when engine.Update says, as its mode
+/// allows, and not on the engine's own turn, from now on. Its group's tree stays on the
+/// engine's.
 pub(crate) unsafe extern "C-unwind" fn pace(l: L) -> c_int {
     let intention = soldier_at(l, 1);
     with_soldier(intention, |soldier| soldier.paced = true);
@@ -2109,6 +2116,39 @@ pub(crate) unsafe extern "C-unwind" fn group_stack(l: L) -> c_int {
     1
 }
 
+/// engine.IsNextBotPlayer(ply)
+///
+/// Whether the entity is a NextBot player: `true` for one GMod's `player.CreateNextBot` made
+/// and for one `player.CreateNextBot2` made, `false` for an engine bot (the `bot` command), a
+/// human, any other entity and `NULL`. It is read from the entity's class, the same check
+/// `player.CreateNextBot2` makes of the player it is given. Nothing in GMod's Lua tells such a
+/// player from an engine bot (`.workbench/experiments/gmod-nextbot-players`). A value that is
+/// no entity is refused.
+///
+/// @param ply Entity The entity to ask about.
+/// @return boolean Whether it is a NextBot player.
+unsafe extern "C-unwind" fn is_next_bot_player(l: L) -> c_int {
+    let api = api();
+    (api.settop)(l, 1);
+    if (api.type_of)(l, 1) != foundation::lua::TUSERDATA {
+        foundation::lua::raise_where(l, "engine.IsNextBotPlayer takes an entity".into());
+    }
+    let (entity, _) = entity_at(l, 1);
+    let vtable = if entity == 0 {
+        0
+    } else {
+        *(entity as *const usize)
+    };
+    (api.pushboolean)(
+        l,
+        c_int::from(crate::nb_player::kind::is_next_bot_player(
+            vtable,
+            binding().player_vtable,
+        )),
+    );
+    1
+}
+
 /// The intention of the soldier the player at `index` is (what `with_soldier` takes), or a
 /// Lua error.
 unsafe fn soldier_at(l: L, index: c_int) -> usize {
@@ -2172,7 +2212,7 @@ unsafe fn read_source(l: L) -> Source {
     }
 }
 
-/// engine.Look(soldier, { settle, steady_rate, turn_rate, interval, sources = { { kind,
+/// engine.SetupLook(soldier, { settle, steady_rate, turn_rate, interval, sources = { { kind,
 /// priority, reason, seconds[, range, every] }, ... } }): from now its head is Rust's.
 /// Lua configures it here, once, and is asked nothing after.
 unsafe extern "C-unwind" fn look_config(l: L) -> c_int {
@@ -2251,7 +2291,7 @@ unsafe extern "C-unwind" fn look_lines(l: L) -> c_int {
 }
 
 const FUNCTIONS: &[(&CStr, CFunction)] = &[
-    (c"Pace", pace),
+    (c"SetManualUpdate", pace),
     (c"Update", update_now),
     (c"InsertGroup", insert_group),
     (c"EndGroup", end_group),
@@ -2259,42 +2299,49 @@ const FUNCTIONS: &[(&CStr, CFunction)] = &[
     (c"GroupPush", group_push),
     (c"GroupSpacing", group_spacing),
     (c"Separation", separation),
-    (c"Look", look_config),
+    (c"SetupLook", look_config),
     (c"LookWatch", look_watch),
     (c"LookClock", look_clock),
     (c"LookLines", look_lines),
     (c"Insert", insert),
-    (c"Adopt", adopt),
-    (c"Adopted", adopted),
+    (c"SetupNextBot2", adopt),
+    (c"IsNextBot2", adopted),
+    (c"IsNextBotPlayer", is_next_bot_player),
     (c"Command", command),
     (c"Event", event),
     (c"End", end),
     (c"Query", query),
     (c"Stack", stack),
     (c"ShouldHurry", query_hurry),
-    (c"Live", live),
-    (c"Panics", panics),
-    (c"Defaults", defaults),
-    (c"Observe", observe_with),
-    (c"Actor", crate::nb_player::actors_bind::actor),
-    (c"Unactor", crate::nb_player::actors_bind::unactor),
-    (c"NextBotVision", crate::engine::nextbot_bind::vision),
-    (c"NextBotBody", crate::engine::nextbot_bind::body),
-    (c"AdoptFlight", crate::engine::nextbot_bind::adopt_flight),
+    (c"GetActionCount", live),
+    (c"DrainPanicPool", panics),
+    (c"SetDefaultHooks", defaults),
+    (c"SetActionObserver", observe_with),
+    (c"OverrideComponent", crate::nb_player::actors_bind::actor),
+    (c"RestoreComponent", crate::nb_player::actors_bind::unactor),
+    (c"SetupVision", crate::engine::nextbot_bind::vision),
+    (c"SetupBody", crate::engine::nextbot_bind::body),
+    (c"SetupFlight", crate::engine::nextbot_bind::adopt_flight),
     (c"NodeRoutes", crate::engine::flight_bind::node_routes),
     (c"SetFactions", crate::engine::nextbot_bind::set_factions),
     (
         c"SetCullByPVS",
         crate::engine::nextbot_bind::set_cull_by_pvs,
     ),
-    (c"SightKeep", crate::engine::nextbot_bind::sight_keep),
-    (c"SightLeave", crate::engine::nextbot_bind::sight_leave),
+    (c"AddVisibleBody", crate::engine::nextbot_bind::sight_keep),
+    (
+        c"RemoveVisibleBody",
+        crate::engine::nextbot_bind::sight_leave,
+    ),
     (c"TraceLine", crate::engine::nextbot_bind::trace_line),
     (c"InPVS", crate::engine::nextbot_bind::in_pvs),
-    (c"Actors", crate::nb_player::actors_bind::actors),
+    (
+        c"OverriddenComponents",
+        crate::nb_player::actors_bind::actors,
+    ),
     (c"Drive", crate::nb_player::drive_bind::drive),
-    (c"Undrive", crate::nb_player::drive_bind::undrive),
-    (c"Body", crate::nb_player::drive_bind::body),
+    (c"StopDriving", crate::nb_player::drive_bind::undrive),
+    (c"SetBodyMeasures", crate::nb_player::drive_bind::body),
     (c"DriveReport", crate::nb_player::drive_bind::report),
     (c"PathOutcome", crate::nb_player::drive_bind::path_outcome),
     (c"SetButtonScale", set_button_scale),
@@ -2920,6 +2967,33 @@ mod tests {
         Ok(functions)
     }
 
+    /// The functions and fields the reference reader reads `file` (from the repository's root) to
+    /// set one by one on a table.
+    fn read_reference_names(file: &str) -> Result<Vec<String>, Box<dyn Error>> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let output = Command::new("python3")
+            .arg(root.join(".workbench/bin/reference_tool.py"))
+            .arg("--root")
+            .arg(&root)
+            .args(["--names", file])
+            .output()?;
+        if !output.status.success() {
+            return Err(format!(
+                "reference_tool.py --names {file} failed: {}",
+                String::from_utf8_lossy(&output.stderr)
+            )
+            .into());
+        }
+        Ok(String::from_utf8(output.stdout)?
+            .lines()
+            .filter_map(|line| {
+                line.strip_prefix("function ")
+                    .or_else(|| line.strip_prefix("field "))
+            })
+            .map(|name| name.split(' ').next().unwrap_or(name).to_owned())
+            .collect())
+    }
+
     /// Whether a row's `#[cfg(...)]` holds in this build: the conditions this file registers
     /// under, each answered by the compiler; another is this test's to learn.
     fn holds(condition: &str) -> Result<bool, String> {
@@ -2940,6 +3014,87 @@ mod tests {
         let registered: Vec<String> = FUNCTIONS.iter().map(|(name, _)| text(name)).collect();
         assert_eq!(read_reference_functions(Some("FUNCTIONS"))?, registered);
         Ok(())
+    }
+
+    /// Every name a bound `gmod13_open` sets on `nextbot2.engine`, as the reference reader reads
+    /// them: `FUNCTIONS`, then each file it calls that sets a name on the table itself.
+    fn read_engine_names() -> Result<Vec<String>, Box<dyn Error>> {
+        let mut names = read_reference_functions(Some("FUNCTIONS"))?;
+        for file in [
+            "native/src/engine/actor_bind.rs",
+            "native/src/nb_player/actors_bind.rs",
+            "native/src/debug/timers_bind.rs",
+        ] {
+            names.extend(read_reference_names(file)?);
+        }
+        Ok(names)
+    }
+
+    /// B15's renames (`.workbench/artifacts/api-plan/engine-names.md`): each old name, and the
+    /// name the engine table gives it now.
+    const RENAMED: &[(&str, &str)] = &[
+        ("Adopt", "SetupNextBot2"),
+        ("Adopted", "IsNextBot2"),
+        ("AdoptFlight", "SetupFlight"),
+        ("Undrive", "StopDriving"),
+        ("Panics", "DrainPanicPool"),
+        ("PathTimers", "FreePathClocks"),
+        ("Live", "GetActionCount"),
+        ("Defaults", "SetDefaultHooks"),
+        ("NextBotVision", "SetupVision"),
+        ("NextBotBody", "SetupBody"),
+        ("Pace", "SetManualUpdate"),
+        ("Look", "SetupLook"),
+        ("Body", "SetBodyMeasures"),
+        ("Observe", "SetActionObserver"),
+        ("Actor", "OverrideComponent"),
+        ("Unactor", "RestoreComponent"),
+        ("Actors", "OverriddenComponents"),
+        ("SightKeep", "AddVisibleBody"),
+        ("SightLeave", "RemoveVisibleBody"),
+        ("componentsRefused", "ComponentsRefused"),
+        ("actor_refused", "OverrideComponentRefused"),
+    ];
+
+    #[test]
+    fn test_engine_names_are_the_renamed_ones() -> Result<(), Box<dyn Error>> {
+        let names = read_engine_names()?;
+        for (old, new) in RENAMED {
+            assert!(names.iter().any(|name| name == new), "{new} is registered");
+            assert!(
+                !names.iter().any(|name| name == old),
+                "{old} is not registered"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_engine_names_keep_drive_and_the_sdk_terms() -> Result<(), Box<dyn Error>> {
+        let names = read_engine_names()?;
+        for kept in ["Drive", "Update", "TraceLine", "Stack", "Components"] {
+            assert!(names.iter().any(|name| name == kept), "{kept} is kept");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_engine_names_include_is_next_bot_player() -> Result<(), Box<dyn Error>> {
+        let names = read_engine_names()?;
+        assert!(names.iter().any(|name| name == "IsNextBotPlayer"));
+        Ok(())
+    }
+
+    #[test]
+    fn test_intention_handle_names_its_manual_update_as_the_engine_does() {
+        use crate::engine::actor_bind::CLuaIntention;
+        use foundation::userdata::Native;
+        let methods: Vec<String> = CLuaIntention::METHODS
+            .iter()
+            .map(|(name, _)| text(name))
+            .collect();
+        assert!(methods.iter().any(|name| name == "SetManualUpdate"));
+        assert!(!methods.iter().any(|name| name == "Pace"));
     }
 
     #[test]

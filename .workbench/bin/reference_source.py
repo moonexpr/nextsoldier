@@ -12,7 +12,7 @@
 #                      a return may be named as LuaLS names one, `fun(self): stepHeight: number`
 #   returned object    `---@class name` above `local X = {}`, a `---` block above each method
 #   action             `---@class name` above `X = Action.Extend ("X"[, "Base"])`
-#   Rust function      `///` whose first line is the Lua call (`engine.Look(bot, config)`), optionally
+#   Rust function      `///` whose first line is the Lua call (`engine.SetupLook(bot, config)`), optionally
 #                      `-> type` (a comma, then the next return), then `: ` and prose, then
 #                      `/// @param` and `/// @return`; a first line whose brackets are open goes on at
 #                      the next; a macro invoked at column 0 whose last argument is a string is read

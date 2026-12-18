@@ -4,7 +4,7 @@
 //!
 //! Each tick: where it stands and looks, how it moves and whether it stands on something are
 //! read from the player (`engine::eye_position`, `eye_angles`, `abs_velocity`, `on_ground`),
-//! its enemy and where it believes it is from its vision (`engine.NextBotVision`'s, recognized
+//! its enemy and where it believes it is from its vision (`engine.SetupVision`'s, recognized
 //! and in sight), and the command made of them and the orders: its eyes set, its move as its
 //! input's button scale (its locomotion answering `GetRunSpeed` with its gait's speed, the base
 //! `ILocomotion`'s being 0: `player_locomotion`), its crouch as its body's posture (the base
@@ -326,7 +326,7 @@ pub(crate) unsafe fn measures_at(l: L, index: c_int) -> Measures {
     Measures::new(raw).unwrap_or_else(|why| raise_where(l, format!("its body's {why}")))
 }
 
-/// engine.Body(ply, measures): what the bot player's locomotion and body answer the engine of
+/// engine.SetBodyMeasures(ply, measures): what the bot player's locomotion and body answer the engine of
 /// its legs and hull from now on (`measures_at`), driven now or later. Given once, read from the
 /// player; until then they are a GMod player's (`Measures::PLAYER`).
 pub(crate) unsafe extern "C-unwind" fn body(l: L) -> c_int {
@@ -343,7 +343,7 @@ pub(crate) unsafe extern "C-unwind" fn body(l: L) -> c_int {
     0
 }
 
-/// engine.Undrive(ply) -> whether it was driven: its keys its own again, its locomotion plain.
+/// engine.StopDriving(ply) -> whether it was driven: its keys its own again, its locomotion plain.
 pub(crate) unsafe extern "C-unwind" fn undrive(l: L) -> c_int {
     let (entity, intention) = soldier_at(l);
     let driven = with_soldier(intention, |s: &mut Soldier| s.drive.take()).flatten();

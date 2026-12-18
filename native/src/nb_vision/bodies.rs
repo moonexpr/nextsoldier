@@ -1,5 +1,5 @@
 //! The bodies every bot's vision may look at, kept as Lua says they come, change and go
-//! (`engine.SightKeep`, `engine.SightLeave`), and read each game tick in Rust: each one's eye
+//! (`engine.AddVisibleBody`, `engine.RemoveVisibleBody`), and read each game tick in Rust: each one's eye
 //! position and eye angles from the engine, its centre and true eyes as offsets from that eye
 //! position, which Lua refreshes now and then (a NextBot's engine eye position is its hips),
 //! and its team, which is its mode's to say. Lua no longer walks every body every tick.

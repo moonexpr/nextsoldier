@@ -219,8 +219,8 @@ The rules of the step-tracing commands (`nb2_select`, `nb2_track`, `nb2_watch`,
 | `ParseWatch (tokens)` | A watch: `{ component, kind, pattern }`, or `nil` and why |
 | `Matches (watch, step)` | Whether a step matches a watch |
 | `ParseStatePath (text)` | A path into a bot's `self.state` (`"loco.motion.climb"`), or `nil` |
-| `StackSteps (before, after)` | The behaviour steps between two action stacks, for a binary without `engine.Observe` |
-| `ObservedStep (event, name, reason, other)` | The behaviour step for what the engine tells `engine.Observe`'s observer |
+| `StackSteps (before, after)` | The behaviour steps between two action stacks, for a binary without `engine.SetActionObserver` |
+| `ObservedStep (event, name, reason, other)` | The behaviour step for what the engine tells `engine.SetActionObserver`'s observer |
 | `Session` | The class of a session: one admin's selection, tracking, watches and what they recorded |
 | `NewSession (cap)` | Makes a session |
 | `REPORT_KEY` | A key used by reports. Its use was not determined |

@@ -141,7 +141,7 @@ function Part.Extend (Port)
 		return nil
 	end
 
-	-- What its locomotion and body answer the engine of its legs and hull (engine.Body's measures,
+	-- What its locomotion and body answer the engine of its legs and hull (engine.SetBodyMeasures's measures,
 	-- and its route's fit): its hulls, a stair step, its crouch jump, the fall it survives. One
 	-- table a soldier.
 	function Port:GetBodyMeasures ()

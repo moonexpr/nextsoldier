@@ -1,8 +1,8 @@
 -- Vision, on the server, after NextBot's IVision: everything a bot perceives, gunfire heard
--- included. A NextBot's CLuaNextBotVision (engine.NextBotVision, in Rust:
+-- included. A NextBot's CLuaNextBotVision (engine.SetupVision, in Rust:
 -- native/src/nb_vision/nextbot_vision.rs), and the world it looks at. The vision looks, remembers,
 -- ranks and tells, and never calls into Lua. The bodies it may look at are read by Rust every tick,
--- as Lua keeps them (engine.SightKeep, below); the line traced and the PVS tested are the
+-- as Lua keeps them (engine.AddVisibleBody, below); the line traced and the PVS tested are the
 -- engine's own (native/src/engine/world.rs); whether looks cull by the PVS is one setting for
 -- the server, which base_nextbot2's nextbot2_vision_pvs tells it (engine.SetCullByPVS).
 --
@@ -44,7 +44,7 @@ end
 -- come and go, never gathered again: one created joins the tick after (what it
 -- is, an NPC's class, is set after it is created), one removed leaves at once.
 -- Rust reads each one's eye position and eye angles every tick (the binary's
--- engine.SightKeep roster); Lua says only what Rust cannot read: where its true
+-- engine.AddVisibleBody roster); Lua says only what Rust cannot read: where its true
 -- eyes and its centre are from that eye position (a NextBot's engine eye
 -- position is its hips), and its team (its mode's), refreshed REFRESH_SECONDS
 -- apart, a few each tick.
@@ -94,10 +94,10 @@ end
 -- factions it is in.
 local function Keep (ent)
 	local engine = nextbot2.engine
-	if not (engine and engine.SightKeep) then return end
+	if not (engine and engine.AddVisibleBody) then return end
 	local host = nextbot2.host.current
 	local eye = ent:EyePos ()
-	engine.SightKeep (ent, EyesOf (ent) - eye, ent:WorldSpaceCenter () - eye, host:TeamOf (ent))
+	engine.AddVisibleBody (ent, EyesOf (ent) - eye, ent:WorldSpaceCenter () - eye, host:TeamOf (ent))
 	local factions = FactionsOf (ent)
 	if factions and engine.SetFactions then engine.SetFactions (ent, factions) end
 end
@@ -118,7 +118,7 @@ local function Leave (ent)
 	combatants [place], places [last] = last, place
 	combatants [#combatants], places [ent] = nil, nil
 	local engine = nextbot2.engine
-	if engine and engine.SightLeave then engine.SightLeave (ent) end
+	if engine and engine.RemoveVisibleBody then engine.RemoveVisibleBody (ent) end
 end
 
 hook.Add ("OnEntityCreated", "nextbot2.vision", function (ent)
@@ -142,7 +142,7 @@ end)
 for _, ent in ents.Iterator () do Admit (ent) end
 
 -- The vision of bot (a CLuaNextBot, or a bot player engine.CreateBotPlayer made), as sight
--- says: every key of sight is the host's (engine.NextBotVision parses them once,
+-- says: every key of sight is the host's (engine.SetupVision parses them once,
 -- and refuses a key it does not know or a value out of range, naming it): track, cullByPVS,
 -- reaction and memory (seconds), range and noticeNear (units), fieldOfView (degrees), hostility
 -- ("relations", the vision's own, with defaultDisposition and allyDisposition; or "teams").
@@ -150,12 +150,12 @@ for _, ent in ents.Iterator () do Admit (ent) end
 -- what changed from its Events. An error where the binary has no vision or refuses it.
 function Vision (bot, sight)
 	local engine = nextbot2.engine
-	if not (engine and engine.NextBotVision) then
-		error ("nextbot2.engine has no NextBotVision" .. (engine and engine.refused and ": " .. engine.refused or ""), 2)
+	if not (engine and engine.SetupVision) then
+		error ("nextbot2.engine has no SetupVision" .. (engine and engine.refused and ": " .. engine.refused or ""), 2)
 	end
 	local host = {}
 	for key, value in pairs (sight) do
 		host [key] = value
 	end
-	return engine.NextBotVision (bot, host)
+	return engine.SetupVision (bot, host)
 end

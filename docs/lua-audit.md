@@ -65,7 +65,7 @@ They are not call graphs.
   registered actions (`Action.Extend`, `Action.Monitor`); the registered root
   derives from foundation's `generator.state_chart` Action, so where there is
   no engine at all (the tests) its `Behavior` runs the same classes. The
-  engine skips the hooks a class inherits from it (`engine.Defaults`).
+  engine skips the hooks a class inherits from it (`engine.SetDefaultHooks`).
 - **Deprecate in steps, measured:** `senses/vision.lua`, onto the engine's
   `IVision` (`actor.vision`). This is the largest win: it removes both Lua code
   and the costliest per-update Lua work.

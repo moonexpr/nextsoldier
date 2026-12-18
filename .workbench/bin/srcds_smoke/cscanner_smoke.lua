@@ -95,7 +95,7 @@ local loaded = Try ("foundation", function ()
 end)
 Say ("foundation", tostring (loaded))
 loaded = Try ("nextbot2", include, "nextbot2/sh_init.lua")
-Say ("nextbot2", tostring (loaded), "engine", tostring (nextbot2 and nextbot2.engine ~= nil and nextbot2.engine.Adopt ~= nil))
+Say ("nextbot2", tostring (loaded), "engine", tostring (nextbot2 and nextbot2.engine ~= nil and nextbot2.engine.SetupNextBot2 ~= nil))
 loaded = Try ("nextsoldier", include, "nextsoldier/sh_init.lua")
 Say ("nextsoldier", tostring (loaded), "engine", tostring (nextsoldier and nextsoldier.engine ~= nil))
 
@@ -163,7 +163,7 @@ end
 local function Inert () return function () end end
 
 function VARIANTS.noloco ()
-	nextbot2.engine.AdoptFlight = function () return setmetatable ({}, { __index = Inert }) end
+	nextbot2.engine.SetupFlight = function () return setmetatable ({}, { __index = Inert }) end
 end
 
 function VARIANTS.nophys (class)
@@ -409,8 +409,8 @@ local function Run ()
 	Say ("variant", variant)
 	local class = scripted_ents.GetStored ("nextbot_cscanner").t
 	if variant == "enemyfree" then
-		local adopt = nextbot2.engine.AdoptFlight
-		nextbot2.engine.AdoptFlight = function (bot, config) config.force = nil return adopt (bot, config) end
+		local adopt = nextbot2.engine.SetupFlight
+		nextbot2.engine.SetupFlight = function (bot, config) config.force = nil return adopt (bot, config) end
 	end
 	if VARIANTS [variant] then VARIANTS [variant] (class) end
 	local start = ents.FindByClass ("info_player_start") [1]

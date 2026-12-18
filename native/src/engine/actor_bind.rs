@@ -627,7 +627,7 @@ unsafe fn body_at(l: L) -> (Actor, usize) {
     (actor, actor.component(l, GET_BODY))
 }
 
-/// `f` on the head a NextSoldier is given by engine.Look; None for any other actor, or one
+/// `f` on the head a NextSoldier is given by engine.SetupLook; None for any other actor, or one
 /// with no head. `f` must not call into Lua or the engine.
 unsafe fn with_head_of<R>(
     l: L,
@@ -645,7 +645,7 @@ unsafe fn with_head_of<R>(
 }
 
 /// body:AimHeadTowards(entity or Vector, reason) -> whether the head took it: reason names
-/// one of its head's `Asked` sources (engine.Look), which carries the priority and how long
+/// one of its head's `Asked` sources (engine.SetupLook), which carries the priority and how long
 /// the request holds, as IBody's arguments do. An entity is looked at where its eyes are now.
 unsafe extern "C-unwind" fn body_aim_head(l: L) -> c_int {
     let (actor, _) = body_at(l);
@@ -667,7 +667,10 @@ unsafe extern "C-unwind" fn body_aim_head(l: L) -> c_int {
         Some(None) => raise_where(l, format!("its head has no Asked source {reason:?}")),
         None => raise_where(
             l,
-            format!("actor {}'s head has no config: engine.Look", actor.entindex),
+            format!(
+                "actor {}'s head has no config: engine.SetupLook",
+                actor.entindex
+            ),
         ),
     };
     l.pushboolean(taken as c_int);
@@ -904,7 +907,7 @@ impl Native for CLuaIntention {
         (c"Stack", intention_stack),
         (c"Command", intention_command),
         (c"ShouldHurry", intention_should_hurry),
-        (c"Pace", intention_pace),
+        (c"SetManualUpdate", intention_pace),
         (c"Update", intention_update),
         (c"InsertGroup", intention_insert_group),
         (c"EndGroup", intention_end_group),
@@ -950,14 +953,14 @@ unsafe extern "C-unwind" fn components(l: L) -> c_int {
     1
 }
 
-/// What this adds to `nextsoldier.engine`, the table on the stack's top: `Components` where
-/// the components bound, else `componentsRefused`, saying why, as `refused` does for the whole.
+/// What this adds to `nextbot2.engine`, the table on the stack's top: `Components` where
+/// the components bound, else `ComponentsRefused`, saying why, as `refused` does for the whole.
 pub(crate) unsafe fn provide(l: L) {
     match &binding().components {
         Ok(_) => set_function(l, c"Components", components),
         Err(why) => {
             foundation::lua::push_str(l, why);
-            l.setfield(-2, c"componentsRefused");
+            l.setfield(-2, c"ComponentsRefused");
         }
     }
 }

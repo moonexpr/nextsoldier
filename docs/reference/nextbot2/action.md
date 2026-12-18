@@ -355,7 +355,7 @@ unchanged: `Start ()`, `Update (_, interval)`, `Event (_, name, ...)`, `Query (_
 | `me` | any | What its actions are handed as `me` |
 | `kind` | string | A name for it |
 | `engine` | table | `nextbot2.engine` |
-| `paced` | boolean | Whether its main tree runs only when `Update` is called (`engine.Pace`), not on the engine's own turn |
+| `paced` | boolean | Whether its main tree runs only when `Update` is called (`engine.SetManualUpdate`), not on the engine's own turn |
 
 ### `nextbot2.behavior.action.EngineBehaviorFor (ent, me, engine, paced)`
 

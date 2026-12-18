@@ -259,7 +259,7 @@ end
 
 local function StartWalk (case, now)
 	if case.setup then case.teardown = case.setup () end
-	Engine.Body (ply, measures)
+	Engine.SetBodyMeasures (ply, measures)
 	-- the drive made first, audited, so WalkTo's own Drive only gives it its path
 	Engine.Drive (
 		ply,

@@ -69,7 +69,7 @@ const OTHER: &[(&CStr, CFunction)] = &[
 ];
 
 const FUNCTIONS: &[(&CStr, CFunction)] = &[
-    (c"Pace", pace),
+    (c"SetManualUpdate", pace),
     (
         c"SetCullByPVS",
         set_cull,
@@ -148,7 +148,7 @@ class ExtractTest(unittest.TestCase):
 
     def test_rust_table_names_one_table_only(self):
         exports = rc.read_rust_exports("native/src/binding.rs", RUST_TABLE, "FUNCTIONS")
-        self.assertEqual(exports.required, frozenset({"Pace", "SetCullByPVS", "Probe"}))
+        self.assertEqual(exports.required, frozenset({"SetManualUpdate", "SetCullByPVS", "Probe"}))
 
     def test_rust_table_missing_is_refused(self):
         with self.assertRaises(rc.ReferenceFault):
@@ -179,7 +179,7 @@ class PageTest(unittest.TestCase):
         self.assertEqual(rc.parse_entry_name("nextbot2.host.Install (host)", "nextbot2.host"), "Install")
         self.assertEqual(rc.parse_entry_name("ENT:ChasePath (target)", ""), "ENT.ChasePath")
         self.assertEqual(rc.parse_entry_name("ENT.Behavior = \"NextBot2\"", ""), "ENT.Behavior")
-        self.assertEqual(rc.parse_entry_name("engine.Pace (bot)", "engine"), "Pace")
+        self.assertEqual(rc.parse_entry_name("engine.SetManualUpdate (bot)", "engine"), "SetManualUpdate")
         self.assertIsNone(rc.parse_entry_name("(nothing)", ""))
 
 

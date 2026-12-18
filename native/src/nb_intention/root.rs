@@ -1,4 +1,4 @@
-//! The root a NextBot adopts in place of GMod's CLuaBehaviour (`engine.Adopt`): an Action of
+//! The root a NextBot adopts in place of GMod's CLuaBehaviour (`engine.SetupNextBot2`): an Action of
 //! ours at the top of the bot's Behavior, whose lifecycle is a Lua table's (its start,
 //! update, end, suspend and resume, what it contains, the events Lua sends) and whose
 //! handlers for the events GMod raises as `NEXTBOT` hooks stay CLuaBehaviour's own, so

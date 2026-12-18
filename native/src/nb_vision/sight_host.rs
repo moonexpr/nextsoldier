@@ -1,4 +1,4 @@
-//! A host's sight, as `engine.NextBotVision(bot, host)` is given it, parsed once into the
+//! A host's sight, as `engine.SetupVision(bot, host)` is given it, parsed once into the
 //! values a vision is made of ([`Overrides`]): every key one it knows, every value one sight
 //! can have, or a [`HostError`] naming the key, which the binding raises in Lua (the host's
 //! mistake). Nothing past here checks them again.

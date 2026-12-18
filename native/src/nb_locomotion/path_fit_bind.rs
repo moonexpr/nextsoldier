@@ -2,7 +2,7 @@
 //! before anything follows it, laid where its body fits (`path_fit`). The points are the
 //! engine's own, in the path's memory (`path_segments`, held to the layout before anything is
 //! written); the world is the engine's traces (`engine::world`), with the hull and the mask of
-//! the measures `spec.fit` gives (`engine.Body`'s). No Lua is called.
+//! the measures `spec.fit` gives (`engine.SetBodyMeasures`'s). No Lua is called.
 //!
 //! What a sweep passes is what moves: whoever walks about (a player or an NPC, by its flags), and
 //! what the engine's own plain `ILocomotion` says a bot gets through in the end

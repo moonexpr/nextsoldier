@@ -84,11 +84,11 @@ unsafe extern "C-unwind" fn routes_count(l: L) -> c_int {
 
 BINDING = '''\
 const FUNCTIONS: &[(&CStr, CFunction)] = &[
-    (c"Pace", pace),
+    (c"SetManualUpdate", pace),
     (c"Probe", probe),
 ];
 
-/// engine.Pace(bot): sets the bot's pace.
+/// engine.SetManualUpdate(bot): sets the bot's pace.
 /// @param bot Entity The bot.
 unsafe extern "C-unwind" fn pace(l: L) -> c_int {
     0
@@ -349,7 +349,7 @@ class Building(Fixture):
         self.assertEqual(sorted(path.name for path in folder.iterdir()), ["fix.lua"])
         meta = (folder / "fix.lua").read_text(encoding="utf-8")
         self.assertIn("fix = {}\nfix.engine = {}\n", meta)
-        self.assertIn("---@param bot Entity The bot.\n---@return any\nfunction fix.engine.Pace (bot) end\n", meta)
+        self.assertIn("---@param bot Entity The bot.\n---@return any\nfunction fix.engine.SetManualUpdate (bot) end\n", meta)
         self.assertIn("function fix.engine.Probe (bot, arg2, arg3) end\n", meta)
         self.assertNotIn("\nengine = {}", meta)
         compile_lua(self, folder / "fix.lua")

@@ -77,11 +77,8 @@ end
 -- and the NextBotPlayers, and those a host offers through NextBot2DebugBots(found).
 function Controller:Collect()
 	local own = {}
-	for ent in pairs(nextbot2.bots) do
-		if IsValid(ent) and ent.DebugStack then own[#own + 1] = ent end
-	end
-	for _, ply in ipairs(nextbot2.player.All()) do
-		if IsValid(ply) then own[#own + 1] = ply end
+	for _, bot in nextbot2.Iterator() do
+		if IsValid(bot) and (bot:IsPlayer() or bot.DebugStack) then own[#own + 1] = bot end
 	end
 	local offered = {}
 	hook.Run("NextBot2DebugBots", offered)

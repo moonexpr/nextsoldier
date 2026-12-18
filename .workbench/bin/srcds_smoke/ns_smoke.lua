@@ -49,7 +49,7 @@ end
 -- util.TraceLine's (MASK_SHOT, the bot as its filter); and a clear line is a point in the PVS.
 local function sight_check(engine, origin, passing)
 	if not (engine.TraceLine and engine.InPVS) then
-		say("FAIL", "no engine.TraceLine or InPVS", tostring(engine.NextBotVision))
+		say("FAIL", "no engine.TraceLine or InPVS", tostring(engine.SetupVision))
 		return
 	end
 	local function point()
@@ -163,7 +163,7 @@ end
 
 -- A CLuaNextBot's vision and body, both ways. First the engine's own, through engine.Components
 -- (actor.vision, actor.body), held to what GMod's own NextBot methods say of the same bot; then
--- ours in their place (engine.NextBotVision, engine.NextBotBody), which GMod's methods and the
+-- ours in their place (engine.SetupVision, engine.SetupBody), which GMod's methods and the
 -- engine's handles must now answer from, through the slots our hooks took. (GMod's GetSolidMask
 -- is the entity's, not its body's, and GetHullMaxs returns a reference no actor answers.)
 local function components_check(engine, bot, other)
@@ -178,7 +178,7 @@ local function components_check(engine, bot, other)
 		end
 	end
 	if not engine.Components then
-		say("FAIL", "components refused", tostring(engine.componentsRefused))
+		say("FAIL", "components refused", tostring(engine.ComponentsRefused))
 		return
 	end
 	engine.Components(bot)
@@ -225,7 +225,7 @@ local function components_check(engine, bot, other)
 	vision:ForgetEntity(other)
 	hold("own known forgotten", table.HasValue(vision:GetKnownEntities(), other), false)
 
-	local ok, sight = try("NextBotVision", engine.NextBotVision, bot, {
+	local ok, sight = try("SetupVision", engine.SetupVision, bot, {
 		range = 777, fieldOfView = 66, track = { alpha = 0.5, beta = 0.1, gamma = 0.01 },
 	})
 	if ok then
@@ -239,7 +239,7 @@ local function components_check(engine, bot, other)
 		say("components", "sight", tostring(sight))
 	end
 	local mask = MASK_SHOT_HULL
-	local made, ours = try("NextBotBody", engine.NextBotBody, bot, {
+	local made, ours = try("SetupBody", engine.SetupBody, bot, {
 		body = setmetatable({}, { __index = function() return function() end end }),
 		mins = Vector(-13, -13, 0),
 		maxs = Vector(13, 13, 70),
@@ -255,9 +255,9 @@ local function components_check(engine, bot, other)
 	end) end)
 end
 
--- A bot player's components answered from Lua (engine.Actor): a plain bot player's locomotion,
+-- A bot player's components answered from Lua (engine.OverrideComponent): a plain bot player's locomotion,
 -- body and vision each take a table whose Update the engine must then call every tick, at the
--- slot our hook took; Unactor gives the component back, and the player leaving destroys the
+-- slot our hook took; RestoreComponent gives the component back, and the player leaving destroys the
 -- rest through the destructors we took.
 -- A bot player's keys: its own INextBotPlayerInput pressed through the binding. Each press
 -- answers the word of buttons it holds; what its commands then carry is read where GMod hands
@@ -298,7 +298,7 @@ local function player_keys(engine)
 	say("player keys", "the world for a player", tostring(refused), tostring(why))
 	-- its move is its locomotion's run speed by the scale, and a plain bot player's locomotion
 	-- (the base ILocomotion) answers none: one of ours does
-	try("Actor locomotion", engine.Actor, ply, "locomotion", { GetRunSpeed = function() return 200 end })
+	try("OverrideComponent locomotion", engine.OverrideComponent, ply, "locomotion", { GetRunSpeed = function() return 200 end })
 	local from = ply:GetPos()
 	hook.Add("Think", "ns_smoke_keys", function()
 		if not IsValid(ply) then return end
@@ -319,7 +319,7 @@ local function player_keys(engine)
 			"alive", tostring(ply:Alive()), "forwardmove", tostring(seen.forward),
 			"top speed", string.format("%.1f", seen.speed), "movetype", tostring(ply:GetMoveType()))
 		ply:Kick("smoke")
-		local panics, dropped = engine.Panics()
+		local panics, dropped = engine.DrainPanicPool()
 		say("player keys", "panics", json(panics), tostring(dropped))
 	end) end)
 end
@@ -334,7 +334,7 @@ local function player_actors(engine)
 	local updates, intervals = {}, {}
 	for _, kind in ipairs({ "locomotion", "body", "vision" }) do
 		updates[kind] = 0
-		local ok, names = try("Actor " .. kind, engine.Actor, ply, kind, {
+		local ok, names = try("OverrideComponent " .. kind, engine.OverrideComponent, ply, kind, {
 			Update = function(_, who, interval)
 				updates[kind] = updates[kind] + 1
 				intervals[kind] = (who == ply) and interval or "not the player"
@@ -350,31 +350,31 @@ local function player_actors(engine)
 			say("player actors", "updates", kind, tostring(count), tostring(intervals[kind]))
 			if count == 0 then say("FAIL", "player actors", kind, "its Update was never called") end
 		end
-		say("player actors", "held", json(engine.Actors(ply)))
-		try("Unactor locomotion", engine.Unactor, ply, "locomotion")
+		say("player actors", "held", json(engine.OverriddenComponents(ply)))
+		try("RestoreComponent locomotion", engine.RestoreComponent, ply, "locomotion")
 		local before = updates.locomotion
 		timer.Simple(1, function()
 			if updates.locomotion ~= before then
-				say("FAIL", "player actors", "locomotion still answers after Unactor")
+				say("FAIL", "player actors", "locomotion still answers after RestoreComponent")
 			end
-			say("player actors", "held after Unactor", json(engine.Actors(ply)))
+			say("player actors", "held after RestoreComponent", json(engine.OverriddenComponents(ply)))
 			ply:Kick("smoke")
 			timer.Simple(1, function()
-				local panics, dropped = engine.Panics()
+				local panics, dropped = engine.DrainPanicPool()
 				say("player actors", "left", tostring(IsValid(ply)), "panics", json(panics), tostring(dropped))
 			end)
 		end)
 	end)
 end
 
--- A physics flyer: a bot's locomotion adopted (engine.AdoptFlight), its box made a physics
+-- A physics flyer: a bot's locomotion adopted (engine.SetupFlight), its box made a physics
 -- object, then the binary's reads of that object held to GMod's own PhysObj methods (the largest
 -- difference of position, angles, velocity and angular velocity, while it moves and spins), and
 -- an order flown for three seconds: how far it was from the point and how far it is.
 local function flight_check(engine, at)
 	local bot = spawn(at)
 	local mins, maxs = Vector(-16, -16, -16), Vector(16, 16, 16)
-	local flight = engine.AdoptFlight(bot, {
+	local flight = engine.SetupFlight(bot, {
 		speed = 200, hover = 72, mins = mins, maxs = maxs, draws = { 0.1, 0.4, 0.6, 0.9 },
 		at = bot:GetPos(), yaw = bot:GetAngles().y, now = CurTime(),
 		gravity = -physenv.GetGravity().z,
@@ -592,7 +592,7 @@ local function run()
 		say("FAIL", "nextsoldier refused", kinds.refused)
 		return
 	end
-	say("bound", "actor_refused", json(engine.actor_refused))
+	say("bound", "OverrideComponentRefused", json(engine.OverrideComponentRefused))
 	say("kinds", tostring(kinds.TacticalMonitor), tostring(kinds.ScenarioMonitor),
 		tostring(kinds.NextLegs), tostring(engine.EventProbe))
 
@@ -702,9 +702,9 @@ local function run()
 			end
 			for _, hook in ipairs(order) do say("heard A", hook, tostring(count[hook])) end
 		end
-		local panics, dropped = engine.Panics()
+		local panics, dropped = engine.DrainPanicPool()
 		say("panics", json(panics), tostring(dropped))
-		say("live", tostring(engine.Live()))
+		say("live", tostring(engine.GetActionCount()))
 		say("done")
 		-- last, since nothing has run a bot player on this engine before
 		try("player actors", player_actors, engine)

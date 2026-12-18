@@ -32,7 +32,7 @@ local profile = controller.LocomotionDefaults
 
 -- 1. Tell the binary the body's measures (once a life: its hull is set as it spawns).
 local measures = controller:GetBodyMeasures (bot)
-nb2.Body (bot, measures)
+nb2.SetBodyMeasures (bot, measures)
 
 -- 2. Search for the path. Path ("follow") is a PathFollower calibrated to follow.
 local path = Path ("follow")
@@ -65,7 +65,7 @@ end
 
 -- 4. Later: how it ended, and letting go.
 local outcome = nb2.PathOutcome (bot) -- "arrived", "failed", or nil while under way
-nb2.Undrive (bot)
+nb2.StopDriving (bot)
 ```
 
 Notes on those calls:

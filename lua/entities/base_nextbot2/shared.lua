@@ -5,7 +5,7 @@
 --
 -- What it has that base_nextbot does not:
 --   its root      the engine's own Behavior holds an Action of ours at its root, in place of
---                 GMod's CLuaBehaviour (nextbot2.engine.Adopt, addons/nextsoldier/native's
+--                 GMod's CLuaBehaviour (nextbot2.engine.SetupNextBot2, addons/nextsoldier/native's
 --                 root.rs), so its behaviours are engine Actions all the way up: the engine
 --                 starts, updates, suspends and ends them, walks its queries through them and
 --                 hands them events. The NEXTBOT hooks (OnInjured, OnKilled, OnContact, ...)

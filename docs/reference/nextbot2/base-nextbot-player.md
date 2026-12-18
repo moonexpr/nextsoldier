@@ -288,7 +288,7 @@ called *actors* ([nextbot2.player.actors](player-actors.md)).
 |---|---|
 | `BOT:Actor (me, kind)` | **Returns** the actor the class uses for `kind` (`"locomotion"`, `"body"` or `"vision"`), or `nil` to leave the component to itself. The base returns `nextbot2.player.actors.DEFAULTS [kind]` |
 | `BOT:ActorOf (me, kind)` | **Returns** this bot's own actor of `kind`, or `nil` when its class has none |
-| `BOT:ActorComponents (me, engine)` | Connects each kind's actor to the engine (`engine.Actor`). Where the binary gives a kind no actor, `self.state.actors.refused [kind]` says why and the actor is reached from Lua alone. Called by `Initialize` |
+| `BOT:ActorComponents (me, engine)` | Connects each kind's actor to the engine (`engine.OverrideComponent`). Where the binary gives a kind no actor, `self.state.actors.refused [kind]` says why and the actor is reached from Lua alone. Called by `Initialize` |
 | `BOT:Think (me)` | A hook, every tick. Empty by default |
 | `BOT:BodyUpdate (me)` | A hook, every tick after `Think`. Empty by default |
 
@@ -389,7 +389,7 @@ budget.
 | Name | |
 |---|---|
 | `BOT:ComputePath (me, path, goal, spec)` | Computes `path` (a `PathFollower`) to `goal` with the engine's search, priced by `spec`, under the budget every bot's searches share in a tick (`Path.ComputeBudgeted`). **Returns** whether it found the goal, or `nil` when the tick's budget is spent (ask again next tick). A search being watched by the debug layer is reported through the `OnPathComputed` hook |
-| `BOT:GetBodyMeasures (me)` | **Returns** what the engine is told of the bot's legs and hull: `stepHeight`, `maxJumpHeight`, `deathDropHeight`, `hullWidth`, `standHeight`, `crouchHeight`, `solidMask`, `climbs`, `jumpsGaps`, read from the player and its profile. Given to `nextbot2.engine.Body` |
+| `BOT:GetBodyMeasures (me)` | **Returns** what the engine is told of the bot's legs and hull: `stepHeight`, `maxJumpHeight`, `deathDropHeight`, `hullWidth`, `standHeight`, `crouchHeight`, `solidMask`, `climbs`, `jumpsGaps`, read from the player and its profile. Given to `nextbot2.engine.SetBodyMeasures` |
 | `BOT:GetPricedAnnotations (me)` | **Returns** the map's path annotations that apply to this bot, as a path's cost reads them, or `nil` where there are none |
 
 See [nextbot2.locomotion](locomotion.md#walking-a-bot-player-with-the-engines-follower)

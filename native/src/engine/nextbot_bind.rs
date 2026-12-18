@@ -1,4 +1,4 @@
-//! `engine.NextBotVision`, `engine.NextBotBody` and `engine.AdoptFlight`: a CLuaNextBot's
+//! `engine.SetupVision`, `engine.SetupBody` and `engine.SetupFlight`: a CLuaNextBot's
 //! `IVision`, `IBody` and `ILocomotion` answering from `CLuaNextBotVision`, `CLuaNextBotBody` and
 //! `CLuaNextBotFlight` (`nb_vision`, `nb_body`, `nb_locomotion`), taken in the engine's own
 //! components' place through a copy of their vtables (`actors_bind::adopt`).
@@ -45,7 +45,7 @@ pub(crate) struct Parts {
     body: Option<Rc<CLuaNextBotBody>>,
 }
 
-/// The vision `engine.NextBotVision` made for the entity at `entity`, while it lives.
+/// The vision `engine.SetupVision` made for the entity at `entity`, while it lives.
 pub(crate) fn vision_of(b: &Binding, entity: usize) -> Option<Rc<CLuaNextBotVision>> {
     b.npc_parts
         .borrow()
@@ -398,13 +398,13 @@ pub(crate) unsafe extern "C-unwind" fn set_cull_by_pvs(l: L) -> c_int {
     0
 }
 
-/// engine.NextBotVision(bot, host) -> vision: a CLuaNextBot's `IVision` is `CLuaNextBotVision`,
+/// engine.SetupVision(bot, host) -> vision: a CLuaNextBot's `IVision` is `CLuaNextBotVision`,
 /// and `vision` is its handle; a NextSoldier bot player (`player.CreateNextBot2`) is given
 /// the same sight, which its mode reads and drives, its `IVision` left to its actor. `host` is
 /// `{ cullByPVS = bool, track = { alpha, beta, gamma } }` (its class's: whether its looks may
 /// cull by the PVS, where `engine.SetCullByPVS` lets every bot's), and what it says of its sight
 /// in place of the base's (`sight_host::parse`: an unknown key or a value sight cannot have is
-/// an error naming it). The bodies it looks at are the engine's roster (`engine.SightKeep`).
+/// an error naming it). The bodies it looks at are the engine's roster (`engine.AddVisibleBody`).
 /// The class says the rest through the handle (relations, `Pin`, `SetUrgency`) and hears what
 /// changed through `Events`; the vision never calls into Lua.
 pub(crate) unsafe extern "C-unwind" fn vision(l: L) -> c_int {
@@ -463,21 +463,30 @@ pub(crate) unsafe extern "C-unwind" fn vision(l: L) -> c_int {
     1
 }
 
-/// engine.SightKeep(entity, eyes, center, team): `entity` is a body every bot's vision may look
+/// engine.AddVisibleBody(entity, eyes, center, team): `entity` is a body every bot's vision may look
 /// at, its true eyes and its centre `eyes` and `center` (Vectors) from its engine eye position,
 /// on `team`; kept, or brought up to date.
 pub(crate) unsafe extern "C-unwind" fn sight_keep(l: L) -> c_int {
     let (entity, entindex) = crate::engine::entity_at(l, 1);
     let Some(who) = Entity::from_raw(entity) else {
-        raise_where(l, format!("engine.SightKeep: entity {entindex} is gone"))
+        raise_where(
+            l,
+            format!("engine.AddVisibleBody: entity {entindex} is gone"),
+        )
     };
     l.pushvalue(2);
     let Some(eyes) = vector_top(l) else {
-        raise_where(l, "engine.SightKeep: argument 2 is not a Vector".into())
+        raise_where(
+            l,
+            "engine.AddVisibleBody: argument 2 is not a Vector".into(),
+        )
     };
     l.pushvalue(3);
     let Some(center) = vector_top(l) else {
-        raise_where(l, "engine.SightKeep: argument 3 is not a Vector".into())
+        raise_where(
+            l,
+            "engine.AddVisibleBody: argument 3 is not a Vector".into(),
+        )
     };
     let team = l.checknumber(4) as i32;
     binding()
@@ -487,7 +496,7 @@ pub(crate) unsafe extern "C-unwind" fn sight_keep(l: L) -> c_int {
     0
 }
 
-/// engine.SightLeave(entity): `entity` is a body no more.
+/// engine.RemoveVisibleBody(entity): `entity` is a body no more.
 pub(crate) unsafe extern "C-unwind" fn sight_leave(l: L) -> c_int {
     let (entity, _) = crate::engine::entity_at(l, 1);
     if let Some(who) = Entity::from_raw(entity) {
@@ -496,7 +505,7 @@ pub(crate) unsafe extern "C-unwind" fn sight_leave(l: L) -> c_int {
     0
 }
 
-/// engine.NextBotBody(bot, host) -> body: the bot's `IBody` is `CLuaNextBotBody`, and `body`
+/// engine.SetupBody(bot, host) -> body: the bot's `IBody` is `CLuaNextBotBody`, and `body`
 /// is its handle. `host` is `{ body = {...}, mins = Vector, maxs = Vector, crouchHeight = n,
 /// solidMask = n }` (a crouch as high as a crouching player's, where none is said),
 /// `body`'s methods those of `Anatomy` and `Style` (`OnGround`, `Moving`, `Activity`,
@@ -539,7 +548,7 @@ pub(crate) unsafe extern "C-unwind" fn body(l: L) -> c_int {
     1
 }
 
-/// engine.AdoptFlight(bot, config) -> flight: the bot's `ILocomotion` is adopted by
+/// engine.SetupFlight(bot, config) -> flight: the bot's `ILocomotion` is adopted by
 /// `CLuaNextBotFlight`, which leaves its body to its physics object (a physics flyer's:
 /// `nextbot_cscanner`'s), its ground locomotion moving it no more, and keeps what the engine asks
 /// to steer it; `flight` is its handle, which flies the body by it (`flight_bind`), its measures
