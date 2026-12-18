@@ -180,19 +180,24 @@ pub struct Slot {
 }
 
 impl Slot {
-    /// Its place in the component's vtable in the server's binary. `index` is MSVC's, which
-    /// names the slot everywhere else. GCC's vtables have a second destructor, so every slot
-    /// is one later, and keep a name's overloads as declared where MSVC reverses them:
-    /// `AimHeadTowards`' two, the only overloads an override may take, change places.
+    /// Its place in the component's vtable in the server's binary ([`place_of`]).
     pub const fn place(&self) -> usize {
-        if !cfg!(engine = "linux64") {
-            return self.index;
-        }
-        match (self.kind, self.index) {
-            (Kind::Body, AIM_HEAD_TOWARDS_ENTITY) => AIM_HEAD_TOWARDS + 1,
-            (Kind::Body, AIM_HEAD_TOWARDS) => AIM_HEAD_TOWARDS_ENTITY + 1,
-            (_, index) => index + 1,
-        }
+        place_of(self.kind, self.index)
+    }
+}
+
+/// The place of `kind`'s slot `index` in its vtable in the server's binary. `index` is MSVC's,
+/// which names the slot everywhere else. GCC's vtables have a second destructor, so every slot
+/// is one later, and keep a name's overloads as declared where MSVC reverses them:
+/// `AimHeadTowards`' two, the only overloads an override may take, change places.
+pub const fn place_of(kind: Kind, index: usize) -> usize {
+    if !cfg!(engine = "linux64") {
+        return index;
+    }
+    match (kind, index) {
+        (Kind::Body, AIM_HEAD_TOWARDS_ENTITY) => AIM_HEAD_TOWARDS + 1,
+        (Kind::Body, AIM_HEAD_TOWARDS) => AIM_HEAD_TOWARDS_ENTITY + 1,
+        (_, index) => index + 1,
     }
 }
 

@@ -23,7 +23,7 @@ use crate::engine::{
 use crate::memory::layout::PLAYER_INEXTBOT_OFFSET;
 use crate::nb_intention::main_nextbotplayer::Soldier;
 use crate::nb_locomotion::path_compute_bind::path_at;
-use crate::nb_player::component_slots::{find, Kind, IS_STUCK};
+use crate::nb_player::component_slots::{place_of, Kind, IS_STUCK};
 use crate::nb_player::override_bind::{adopt_player, player_component, unadopt};
 use crate::nb_player::component::{Implementation, Vector};
 use crate::nb_player::drive::{
@@ -599,15 +599,14 @@ unsafe fn climb_due(
 /// # Safety
 /// `entity` is a live bot player, driven, on the game's thread.
 unsafe fn is_stuck(entity: usize) -> bool {
-    let Some(slot) = find(Kind::Locomotion, IS_STUCK) else {
-        return false;
-    };
+    /// `IsStuck`'s place in an `ILocomotion`'s vtable in the server's binary.
+    const PLACE: usize = place_of(Kind::Locomotion, IS_STUCK);
     let component = player_component(entity, Kind::Locomotion);
-    // SAFETY: the component is the player's live ILocomotion, whose slot at the place the binding
-    // holds for IsStuck (`component_slots::Slot::place`) is `bool IsStuck() const`, its own or the
-    // implementation's hook leaving it to its own.
+    // SAFETY: the component is the player's live ILocomotion, whose slot at IsStuck's place
+    // (`component_slots::place_of`) is `bool IsStuck() const`, its own or the implementation's
+    // hook leaving it to its own.
     let ask: unsafe extern "C" fn(usize) -> bool =
-        std::mem::transmute(*(*(component as *const *const usize)).add(slot.place()));
+        std::mem::transmute(*(*(component as *const *const usize)).add(PLACE));
     ask(component)
 }
 
