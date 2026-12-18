@@ -22,6 +22,9 @@ This reference is for addon and gamemode developers who know GLua and GMod's sto
 | Follow a complete worked example of a bot player | [Creating a player bot: a simple TTT bot](guides/ttt-bot.md) |
 | Follow a complete worked example of an NPC, with latency handled | [Creating an NPC: a haunted doll](guides/haunted-doll.md) |
 | Change where bots walk: by class, or on the map for a while | [Shaping routes: the cost calculator and nav annotations](guides/route-costs.md) |
+| Inspect and debug a bot, or isolate one of its components | [Developer tools](getting-started/developer-tools.md) |
+| Understand why bot player input is built as it is | [The input controller](architecture/input-controller.md) |
+| Understand how the nav mesh is queried and searched | [Spatial operations on the nav mesh](architecture/spatial-mesh-operations.md) |
 | Write a behaviour | [nextbot2.behavior.action](nextbot2/action.md) and [action_registry](nextbot2/action-registry.md) |
 
 ## How to read a page
@@ -43,7 +46,7 @@ Mod's own wiki:
 The block is read from how the source loads the file that defines the name. Most of NextBot2 is
 server only: clients never simulate a bot, so almost nothing is sent to them.
 
-The sidebar has the **guides**, the **libraries** (tables of functions you call) and the
+The sidebar has three collections of guides, with a glyph each: :fontawesome-solid-rocket: [Getting Started](getting-started/index.md), :fontawesome-solid-diagram-project: [Theory & Architecture](architecture/index.md) and :fontawesome-solid-flask: [Complete Examples](guides/index.md). Beside them are the **libraries** (tables of functions you call) and the
 **entities** (classes you spawn or derive from, bot player classes among them) apart. An open
 page lists its functions under it.
 

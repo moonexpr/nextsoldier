@@ -22,7 +22,7 @@ from what `reference_check.py --report` counts of each page.
 
 <!-- reference: pages -->
 
-## Guides
+## Complete examples
 
 Each guide is built round an example addon in the repository's `examples/` folder and quotes its
 files. The check fails when a quoted listing no longer matches its file.
