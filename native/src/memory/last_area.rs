@@ -153,13 +153,18 @@ mod tests {
 
     #[cfg(not(engine = "linux64"))]
     #[test]
-    fn test_read_holds_the_win64_binary() {
+    fn test_read_holds_the_win64_binary() -> Result<(), String> {
         let Some(bytes) = crate::memory::image::server_dll() else {
-            return;
+            return Ok(());
         };
-        let image = Image::parse(&bytes, None).unwrap();
-        let bot = image.vtables(crate::memory::layout::BOT_CLASS).unwrap()[0].0;
-        let found = read(&image, bot).unwrap();
+        let image = Image::parse(&bytes, None).map_err(|e| format!("{e:?}"))?;
+        let bot = image
+            .vtables(crate::memory::layout::BOT_CLASS)
+            .map_err(|e| format!("{e:?}"))?
+            .first()
+            .ok_or("no bot vtable")?
+            .0;
+        let found = read(&image, bot)?;
         assert_eq!(
             found,
             LastArea {
@@ -167,6 +172,7 @@ mod tests {
                 field: 0x2220
             }
         );
+        Ok(())
     }
 
     /// Where a running linux64 server (build 27328237) registered `NextBot:GetLastKnownArea`: its
@@ -176,13 +182,18 @@ mod tests {
 
     #[cfg(engine = "linux64")]
     #[test]
-    fn test_read_from_holds_the_linux64_binary() {
+    fn test_read_from_holds_the_linux64_binary() -> Result<(), String> {
         let Some(binary) = crate::memory::image::ServerBinary::find() else {
-            return;
+            return Ok(());
         };
         let image = binary.image();
-        let bot = image.vtables(crate::memory::layout::BOT_CLASS).unwrap()[0].0;
-        let found = read_from(&image, REGISTERED, bot).unwrap();
+        let bot = image
+            .vtables(crate::memory::layout::BOT_CLASS)
+            .map_err(|e| format!("{e:?}"))?
+            .first()
+            .ok_or("no bot vtable")?
+            .0;
+        let found = read_from(&image, REGISTERED, bot)?;
         assert_eq!(
             found,
             LastArea {
@@ -190,5 +201,6 @@ mod tests {
                 field: 0x2238
             }
         );
+        Ok(())
     }
 }
