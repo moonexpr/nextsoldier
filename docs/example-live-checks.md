@@ -4,9 +4,9 @@ The two examples' rules are tested under LuaJIT and their files compile. Neither
 Garry's Mod. This is the list to go through when one is; strike a line once it has been seen to
 hold. It is kept here and not on the reference site.
 
-## The TTT bot: `examples/nextbot2_ttt_bot/`
+## The TTT bot: `examples/nextbot2_troublebot/`
 
-- The class loads from `lua/nextbots/` and `ttt_bot_add` puts a bot in the game; on a
+- The class loads from `lua/nextbots/` and `troublebot_add` puts a bot in the game; on a
   server without the binary module it makes none and says why.
 - TTT gives the bot a role and spawns it each round; `BOT:Role` reads it.
 - Wander: a path is found and the engine walks the bot; `PathOutcome` reports arrival and

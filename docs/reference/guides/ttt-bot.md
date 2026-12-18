@@ -1,7 +1,7 @@
 # Creating a bot player: a simple TTT bot
 
-This guide builds `nextbot_ttt_player`, a bot **player** that plays *Trouble in Terrorist
-Town* at a simple level. The addon is complete, at `examples/nextbot2_ttt_bot/` in the
+This guide builds `player_troublebot`, a bot **player** that plays *Trouble in Terrorist
+Town* at a simple level. The addon is complete, at `examples/nextbot2_troublebot/` in the
 repository: copy it into `garrysmod/addons/`. Every listing on this page is quoted from those
 files.
 
@@ -28,11 +28,11 @@ takes any killer for a suspect, guilty or not.
 ## The files
 
 ```
-examples/nextbot2_ttt_bot/
+examples/nextbot2_troublebot/
     addon.json
-    lua/nextbots/nextbot_ttt_player/init.lua     the class: its life, walking, keys and actions
-    lua/nextbots/nextbot_ttt_player/vision.lua   what it sees, and the enemy it chooses
-    lua/autorun/server/ttt_bot.lua               a console command, and two game hooks
+    lua/nextbots/player_troublebot/init.lua     the class: its life, walking, keys and actions
+    lua/nextbots/player_troublebot/vision.lua   what it sees, and the enemy it chooses
+    lua/autorun/server/troublebot.lua               a console command, and two game hooks
 ```
 
 A bot player's class is a file in a `nextbots/` folder, or, as here, a folder whose `init.lua`
@@ -43,7 +43,7 @@ never call `Register` yourself.
 
 ## Step 1: the class
 
-<!-- reference: quote examples/nextbot2_ttt_bot/lua/nextbots/nextbot_ttt_player/init.lua -->
+<!-- reference: quote examples/nextbot2_troublebot/lua/nextbots/player_troublebot/init.lua -->
 
 ```lua
 local Player = nextbot2.player
@@ -80,7 +80,7 @@ local function Base () return Player.Get (Player.ROOT_CLASS) end
 `Initialize` runs once for each bot player. It calls the base's `Initialize`, then makes the
 state this class keeps beside the base's:
 
-<!-- reference: quote examples/nextbot2_ttt_bot/lua/nextbots/nextbot_ttt_player/init.lua -->
+<!-- reference: quote examples/nextbot2_troublebot/lua/nextbots/player_troublebot/init.lua -->
 
 ```lua
 function BOT:Initialize (me)
@@ -113,19 +113,19 @@ The addon adds a console command that makes a bot player with
 returns the bot player of a class, or `nil` and the reason: the binary module is missing or
 did not bind, or the server is full. The command tells its caller which:
 
-<!-- reference: quote examples/nextbot2_ttt_bot/lua/autorun/server/ttt_bot.lua -->
+<!-- reference: quote examples/nextbot2_troublebot/lua/autorun/server/troublebot.lua -->
 
 ```lua
-concommand.Add ("ttt_bot_add", function (ply, _, args)
+concommand.Add ("troublebot_add", function (ply, _, args)
 	if IsValid (ply) and not ply:IsSuperAdmin () then return end
 	local bot, why = nextbot2.player.Create (CLASS, args [1] or "TTT Bot")
 	local said = bot and (bot:Nick () .. " is in the game") or why
 	if IsValid (ply) then
-		ply:PrintMessage (HUD_PRINTCONSOLE, "ttt_bot_add: " .. said)
+		ply:PrintMessage (HUD_PRINTCONSOLE, "troublebot_add: " .. said)
 	else
-		print ("ttt_bot_add: " .. said)
+		print ("troublebot_add: " .. said)
 	end
-end, nil, "Adds a TTT example bot: ttt_bot_add [name]")
+end, nil, "Adds a TTT example bot: troublebot_add [name]")
 ```
 
 From then on the bot player is a regular player: TTT gives it a role, spawns it and scores it
@@ -136,7 +136,7 @@ like anyone else.
 `vision.lua` is the bot player's eyes. It sees with GMod's own tests: an entity is seen when it is
 within 60 degrees of where the bot player looks and `Player:Visible` finds a clear line to it.
 
-<!-- reference: quote examples/nextbot2_ttt_bot/lua/nextbots/nextbot_ttt_player/vision.lua -->
+<!-- reference: quote examples/nextbot2_troublebot/lua/nextbots/player_troublebot/vision.lua -->
 
 ```lua
 -- Half its field of view, as a cosine: what lies within 60 degrees of where it looks.
@@ -169,7 +169,7 @@ function BOT:Suspect (me, ply) self.state.ttt.suspects [ply] = true end
 `GetEnemy` makes the choice. A suspect comes first, whatever the bot player's role. Only a traitor looks
 further, for someone nobody else would see die:
 
-<!-- reference: quote examples/nextbot2_ttt_bot/lua/nextbots/nextbot_ttt_player/vision.lua -->
+<!-- reference: quote examples/nextbot2_troublebot/lua/nextbots/player_troublebot/vision.lua -->
 
 ```lua
 local function IsTraitor (ply)
@@ -215,7 +215,7 @@ end
 NextBot2 passes a bot player the game's hooks about *itself*: `BOT:OnSpawn`, `BOT:OnInjured`,
 `BOT:OnKilled`, `BOT:OnHurt`, `BOT:OnDied`. This bot player remembers whoever hurts it:
 
-<!-- reference: quote examples/nextbot2_ttt_bot/lua/nextbots/nextbot_ttt_player/init.lua -->
+<!-- reference: quote examples/nextbot2_troublebot/lua/nextbots/player_troublebot/init.lua -->
 
 ```lua
 function BOT:OnInjured (me, dmg)
@@ -238,10 +238,10 @@ end
 happens to *another* player. The addon's autorun file adds the hook and tells every bot player of
 the class, reaching each one's input controller through `nextbot2.player`:
 
-<!-- reference: quote examples/nextbot2_ttt_bot/lua/autorun/server/ttt_bot.lua -->
+<!-- reference: quote examples/nextbot2_troublebot/lua/autorun/server/troublebot.lua -->
 
 ```lua
-local CLASS = "nextbot_ttt_player"
+local CLASS = "player_troublebot"
 
 -- Calls fn (inputController, bot) for every live bot player of the class.
 local function EachBot (fn)
@@ -251,12 +251,12 @@ local function EachBot (fn)
 end
 
 -- Every bot player hears of every kill: one that saw the killer remembers them.
-hook.Add ("PlayerDeath", "ttt_bot", function (victim, inflictor, attacker)
+hook.Add ("PlayerDeath", "troublebot", function (victim, inflictor, attacker)
 	EachBot (function (inputController, bot) inputController:OnPlayerKilled (bot, victim, attacker) end)
 end)
 
 -- TTT's own hook: a round begins, and nobody is a suspect.
-hook.Add ("TTTBeginRound", "ttt_bot", function ()
+hook.Add ("TTTBeginRound", "troublebot", function ()
 	EachBot (function (inputController, bot) inputController:OnRoundBegin (bot) end)
 end)
 ```
@@ -267,7 +267,7 @@ A bot player does not steer itself along a path. It asks the engine for a path a
 has the engine dispatch its virtual inputs (VInputs): the engine's own path follower presses
 its movement keys.
 
-<!-- reference: quote examples/nextbot2_ttt_bot/lua/nextbots/nextbot_ttt_player/init.lua -->
+<!-- reference: quote examples/nextbot2_troublebot/lua/nextbots/player_troublebot/init.lua -->
 
 ```lua
 function BOT:WalkTo (me, goal)
@@ -325,7 +325,7 @@ that body fits. A class whose body differs overrides `GetBodyMeasures`.
 While its VInputs are dispatched, the class must not write a user command of its own, so
 `StartCommand` steps aside:
 
-<!-- reference: quote examples/nextbot2_ttt_bot/lua/nextbots/nextbot_ttt_player/init.lua -->
+<!-- reference: quote examples/nextbot2_troublebot/lua/nextbots/player_troublebot/init.lua -->
 
 ```lua
 function BOT:StartCommand (me, cmd)
@@ -338,7 +338,7 @@ end
 `"moving"`, `"arrived"` or `"failed"`; how a walk ended comes from
 `nextbot2.engine.PathOutcome`:
 
-<!-- reference: quote examples/nextbot2_ttt_bot/lua/nextbots/nextbot_ttt_player/init.lua -->
+<!-- reference: quote examples/nextbot2_troublebot/lua/nextbots/player_troublebot/init.lua -->
 
 ```lua
 function BOT:Travel (me, goal)
@@ -368,7 +368,7 @@ To fight, the bot player stops the engine dispatching its VInputs and presses it
 gives itself one **user command**: where its eyes point, how it moves, which buttons are
 down ([VInputCmd](../nextbot2/vinputcmd.md)).
 
-<!-- reference: quote examples/nextbot2_ttt_bot/lua/nextbots/nextbot_ttt_player/init.lua -->
+<!-- reference: quote examples/nextbot2_troublebot/lua/nextbots/player_troublebot/init.lua -->
 
 ```lua
 function BOT:FightKeys (me, enemy)
@@ -403,7 +403,7 @@ Console commands are the other way to give input: a bot player runs them as a cl
 and `use <class>` switches weapon. `Gun` is the gun it carries, and `NearestGun` one it could
 fetch:
 
-<!-- reference: quote examples/nextbot2_ttt_bot/lua/nextbots/nextbot_ttt_player/init.lua -->
+<!-- reference: quote examples/nextbot2_troublebot/lua/nextbots/player_troublebot/init.lua -->
 
 ```lua
 -- Whether a weapon is a gun worth carrying: TTT's primary and secondary kinds.
@@ -448,7 +448,7 @@ the player, and the input controller is one call away:
 is someone to fight or a gun to fetch, it *suspends for* another action, which goes on top
 and resumes Wander when it is done. With neither, it walks to a random spot of the nav mesh:
 
-<!-- reference: quote examples/nextbot2_ttt_bot/lua/nextbots/nextbot_ttt_player/init.lua -->
+<!-- reference: quote examples/nextbot2_troublebot/lua/nextbots/player_troublebot/init.lua -->
 
 ```lua
 local areas
@@ -460,7 +460,7 @@ function BOT:WanderSpot (me)
 end
 ```
 
-<!-- reference: quote examples/nextbot2_ttt_bot/lua/nextbots/nextbot_ttt_player/init.lua -->
+<!-- reference: quote examples/nextbot2_troublebot/lua/nextbots/player_troublebot/init.lua -->
 
 ```lua
 local Wander = Action ("TroubleBotWander", "Action")
@@ -515,7 +515,7 @@ end
 
 **FetchGun** and **Fight** each run until they are `Done`, with a reason:
 
-<!-- reference: quote examples/nextbot2_ttt_bot/lua/nextbots/nextbot_ttt_player/init.lua -->
+<!-- reference: quote examples/nextbot2_troublebot/lua/nextbots/player_troublebot/init.lua -->
 
 ```lua
 function FetchGun:Update (me, interval)
@@ -558,9 +558,9 @@ end
 
 ## Trying it
 
-1. Copy `examples/nextbot2_ttt_bot/` into `garrysmod/addons/`.
+1. Copy `examples/nextbot2_troublebot/` into `garrysmod/addons/`.
 2. Start a server on the `terrortown` gamemode, with `gmsv_nextbot2` and a map that has a
    nav mesh.
-3. As a superadmin or from the server console: `ttt_bot_add Alice`.
+3. As a superadmin or from the server console: `troublebot_add Alice`.
 4. Watch its actions with `nb2_debug_select` and `nb2_debug BEHAVIOR`
    ([console commands](../nextbot2/console.md)).
