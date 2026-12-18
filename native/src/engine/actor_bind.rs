@@ -773,6 +773,10 @@ unsafe extern "C-unwind" fn body_aim_head(l: L) -> c_int {
 
 /// What PlayerBody::AimHeadTowards writes of the request under `nb_debug LOOK_AT`, once the
 /// head is let go of: of `subject` where it was an entity's, else of the point.
+///
+/// # Safety
+/// On Lua's one thread with the binding open; `actor` and `subject` are live entities, and
+/// nothing of the soldiers is borrowed.
 unsafe fn debug_aim(
     actor: Actor,
     subject: Option<usize>,

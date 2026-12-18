@@ -209,6 +209,10 @@ unsafe fn upkeep(this: usize) {
 /// What PlayerBody writes of its head under `nb_debug LOOK_AT` in a tick: each request its own
 /// sources made and what became of it, then the head drawn. Its head read first and let go of,
 /// so nothing of the soldiers is held while the engine is asked.
+///
+/// # Safety
+/// In its upkeep, on Lua's one thread with the binding open; `me` is the live bot player whose
+/// intention `this` is.
 unsafe fn debug_head(this: usize, me: Entity, debug: &dyn Debugger, eye: Point, was: Angles) {
     let Some((decisions, head, interval)) = with_soldier(this, |s| {
         s.head.as_mut().map(|head| {
