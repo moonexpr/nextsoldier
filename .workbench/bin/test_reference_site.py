@@ -123,7 +123,9 @@ FILES = {
     "lua/entities/fix_bot/body/sv_body.lua": "function ENT:Walk () end\n",
     "lua/entities/fix_point.lua": 'ENT.Type = "point"\nfunction ENT:Drop () end\n',
     "lua/entities/fix_anim.lua": 'ENT.Type = "anim"\nfunction ENT:Spin () end\n',
-    "lua/nextbots/fix_walker/init.lua": "function BOT:Go () end\n",
+    "lua/nextbots/fix_walker/init.lua": "function BOT:Go () end\nfunction BOT:Think () end\n",
+    "lua/fix/globals.lua": ("if SERVER then\n\t--- Makes a walker.\n\t---@param name string Its name.\n\t---@return nil\n"
+                            "\tfunction player.MakeWalker (name) end\nend\n"),
 }
 
 
@@ -285,6 +287,24 @@ class Filling(Fixture):
         named = self.fill(section + "### `kinds.Native`\n<!-- reference: entry kinds.Native -->\n")
         self.assertIn("### `kinds.Native`\nWhether the walkers are priced in the binary.\n", named)
         self.assertNotIn("Native", self.fill(section + "<!-- reference: rest kinds -->\n"))
+
+    def test_an_entry_fills_a_member_a_block_holds_which_the_check_lets_a_page_name_and_a_rest_leaves_it_out(self):
+        section = "<!-- reference: methods player lua/fix/globals.lua -->\n\n"
+        named = self.fill(section + "### `player.MakeWalker (name)`\n<!-- reference: entry player.MakeWalker -->\n")
+        self.assertIn("### `player.MakeWalker (name)`\nMakes a walker.\n", named)
+        self.assertNotIn("MakeWalker", self.fill(section + "<!-- reference: rest player -->\n"))
+
+    def test_a_lacks_marker_lists_the_other_classs_members_the_section_does_not_define(self):
+        page = ("<!-- reference: methods BOT lua/nextbots/fix_walker -->\n\n"
+                "What it lacks:\n\n<!-- reference: lacks ENT lua/entities/fix_bot -->\n")
+        text = self.fill(page)
+        self.assertIn("What it lacks:\n\n`ENT:Both`, `ENT:Draw`, `ENT:Walk`.\n", text)
+        self.assertNotIn("<!-- reference: lacks", text)
+        self.assertNotIn("<!-- reference: lacks", rs.mark_page("page.md", text, self.realms))
+
+    def test_a_lacks_marker_outside_a_methods_section_is_refused(self):
+        with self.assertRaisesRegex(rs.ReferenceFault, "page.md:2: "):
+            self.fill("<!-- reference: module fix.doors lua/fix/doors.lua -->\n<!-- reference: lacks ENT lua/entities/fix_bot -->\n")
 
     def test_a_member_entry_naming_no_member_is_refused(self):
         with self.assertRaisesRegex(rs.ReferenceFault, "page.md:2: .*fix.ported.Battery.Spend"):

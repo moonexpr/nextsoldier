@@ -103,6 +103,18 @@ class Rest(unittest.TestCase):
         self.assertEqual(first, rr.render_rest(contracts[::-1], frozenset({"fix.doors.Open"}), 3, "fix.doors"))
 
 
+class Lacking(unittest.TestCase):
+    """What a `lacks` marker becomes: the members another class has, by name, a method with its receiver."""
+
+    def test_the_members_are_one_sentence_a_method_named_with_its_receiver(self):
+        kind = Contract("ENT.Type", Kind.FIELD, "lua/entities/fix/shared.lua", 1, owner="ENT")
+        self.assertEqual(rr.render_lacking((HOP, kind)), "`ENT:Hop`, `ENT.Type`.\n")
+
+    def test_one_member_and_none(self):
+        self.assertEqual(rr.render_lacking((HOP,)), "`ENT:Hop`.\n")
+        self.assertEqual(rr.render_lacking(()), "")
+
+
 FOLLOW = Contract("loco.FollowPath", Kind.METHOD, "lua/entities/fix/sv_locomotion.lua", 9, description="Follows a path.",
                   owner="LocoMeta", receiver=True, arguments=("goal", "how?"),
                   parameters=(Parameter("goal", "Vector", "Where.", False),))

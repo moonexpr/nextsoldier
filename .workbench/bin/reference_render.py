@@ -8,6 +8,8 @@
 #                  what each is, only where one is described), the returns
 #   render_rest    what a `rest` marker becomes: every function the page placed no entry for, each
 #                  under a heading of its own, then one table headed `Name` of the values
+#   render_lacking what a `lacks` marker becomes: the members of another class the section's source
+#                  does not define, one sentence of names, a method named with its receiver
 #   render_meta    the `---@meta` files of the contracted sections, a file a root (`nextbot2.lua`,
 #                  `nextsoldier.lua`; `entities.lua` for ENT and BOT): each module's table and its
 #                  functions and values, each class or port in a `do` block of its own, annotated as
@@ -33,8 +35,8 @@ from typing import Dict, FrozenSet, Iterable, List, Optional, Sequence, Tuple
 
 from reference_source import Contract, Kind
 
-__all__ = ["MetaSection", "list_lua_types", "list_tags", "render_entry", "render_heading", "render_meta", "render_rest",
-           "render_type", "render_witness"]
+__all__ = ["MetaSection", "list_lua_types", "list_tags", "render_entry", "render_heading", "render_lacking",
+           "render_meta", "render_rest", "render_type", "render_witness"]
 
 CALLABLE = frozenset({Kind.FUNCTION, Kind.METHOD})
 
@@ -137,6 +139,16 @@ def render_rest(contracts: Iterable[Contract], placed: FrozenSet[str], level: in
     if values:
         blocks.append(_render_values(values, prefix))
     return "\n".join(blocks)
+
+
+def render_lacking(contracts: Iterable[Contract]) -> str:
+    """The members a `lacks` marker lists, in the order given, as one sentence of names: `ENT:Hop`
+    for a method taking its receiver, `ENT.Type` for anything else; nothing for none."""
+    names = []
+    for contract in contracts:
+        owner, _, member = contract.name.rpartition(".")
+        names.append("`%s%s%s`" % (owner, ":" if contract.receiver else ".", member))
+    return ", ".join(names) + ".\n" if names else ""
 
 
 # The meta: lua-language-server's `---@meta` files.

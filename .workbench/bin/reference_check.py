@@ -47,6 +47,11 @@
 # the names-only comparison, so a tree migrated part of the way passes at every commit. Markers
 # inside a fenced block are text. Everything the check reads is the source and the raw pages.
 #
+#   <!-- reference: lacks ENT lua/entities/base_nextbot2 -->
+#       in a methods section: the build lists the public members of ENT under that path that the
+#       section's own source does not define for its class (B1's NPC-only list, on the bot
+#       player's page); the check holds its source to exist and to define members of ENT
+#
 # D3, the examples (plan section 2.4, point 3), is held only under --examples until D-14 turns it on:
 # every fenced `lua` block of every page compiles under `luajit -b`, and every nextbot2.* and
 # nextsoldier.* name it uses (directly, or through a local bound to one) is an export some section
@@ -89,6 +94,7 @@ __all__ = [
 
 KINDS = {"module": 2, "methods": 2, "rust": 3, "rust-fn": 2, "handle": 2, "port": 2, "class": 2, "console": 1, "none": 0}
 FILLS = ("entry", "rest")
+LACKS = "lacks"
 QUOTE = "quote"
 FENCE = re.compile(r"^(\s*)```")
 LUA_FENCE = re.compile(r"^\s*```\s*lua(\s|$)", re.IGNORECASE)  # its first word is lua; attributes may follow
@@ -133,6 +139,16 @@ class Fill:
 
 
 @dataclass(frozen=True)
+class Lack:
+    """A `lacks` marker as written: the class whose members it lists (`ENT`), the source they are
+    read from, its line. It stands in a methods section, and lists what that section's source does
+    not define (plan section 1, B1: what a bot player does not answer of base_nextbot2)."""
+    prefix: str
+    path: str
+    line: int
+
+
+@dataclass(frozen=True)
 class Section:
     """A section of a page: its marker's kind, arguments and line, the entries written in it,
     and what makes it contracted or holds it to that: its fill markers, the first line of each
@@ -147,6 +163,7 @@ class Section:
     tables: Tuple[int, ...] = ()
     examples: int = 0
     receivers: Tuple[str, ...] = ()
+    lacks: Tuple[Lack, ...] = ()
 
     @property
     def contracted(self):
@@ -249,12 +266,12 @@ class _SectionReader:
 
     def __init__(self, page, kind, args, line):
         self.page, self.kind, self.args, self.line = page, kind, args, line
-        self.entries, self.fills, self.tables, self.receivers = [], [], [], []
+        self.entries, self.fills, self.tables, self.receivers, self.lacks = [], [], [], [], []
         self.examples = 0
 
     def close(self):
         return Section(self.page, self.kind, self.args, tuple(self.entries), self.line, tuple(self.fills),
-                       tuple(self.tables), self.examples, tuple(self.receivers))
+                       tuple(self.tables), self.examples, tuple(self.receivers), tuple(self.lacks))
 
 
 def read_page_sections(page, text):
@@ -290,6 +307,12 @@ def read_page_sections(page, text):
                 if current.kind == "none":
                     raise ReferenceFault("%s:%d: %s stands in no section" % (page, number, line.strip()))
                 current.fills.append(Fill(words[0], words[1].replace(":", "."), number))
+                continue
+            if words and words[0] == LACKS:
+                if len(words) != 3 or current.kind != "methods":
+                    raise ReferenceFault("%s:%d: a lacks marker names a class and its source, in a methods section: %s"
+                                         % (page, number, line.strip()))
+                current.lacks.append(Lack(words[1], words[2], number))
                 continue
             close_section()
             if not words or words[0] not in KINDS or len(words) - 1 != KINDS[words[0]]:
@@ -535,10 +558,35 @@ def _compare_names(section, exports, path, missing=True):
     return problems
 
 
+def list_lacking(layout, section, lack):
+    """The public members of `lack.prefix` in its source that the methods section's own source does
+    not define for its prefix, each once, by name: what one body answers and the other does not."""
+    prefix = section.args[0].split("=")[0]
+    own = {c.name.rpartition(".")[2] for file, text in _read_sources(layout, section.args[-1])
+           for c in read_lua_source(file, text).contracts if c.owner == prefix}
+    found = _keep_first_described(
+        (c.name, c) for file, text in _read_sources(layout, lack.path) for c in read_lua_source(file, text).contracts
+        if c.owner == lack.prefix and c.visibility is Visibility.PUBLIC)
+    return tuple(found[name] for name in sorted(found) if name.rpartition(".")[2] not in own)
+
+
+def _check_lacks(layout, section):
+    """Each lacks marker names a source that defines members of its class."""
+    problems = []
+    for lack in section.lacks:
+        at = "%s:%d" % (section.page, lack.line)
+        if not (layout.root / lack.path).exists():
+            problems.append(Problem(at, "no such source: %s" % lack.path))
+        elif not any(c.owner == lack.prefix for file, text in _read_sources(layout, lack.path)
+                     for c in read_lua_source(file, text).contracts):
+            problems.append(Problem(at, "%s defines no member of %s" % (lack.path, lack.prefix)))
+    return problems
+
+
 def _compare_section(layout, section, vocabulary):
     exports = _read_section_exports(layout, section)
     path = section.args[-1]
-    problems = []
+    problems = _check_lacks(layout, section)
     if section.kind == "module" and exports.module != section.args[0]:
         problems.append(Problem(section.page, "section says %s but %s is module %s" % (section.args[0], path, exports.module)))
     if not section.contracted:

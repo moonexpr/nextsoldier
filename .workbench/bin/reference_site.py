@@ -22,6 +22,9 @@
 #   <!-- reference: rest nextbot2.world.doors -->
 #       every export of the section with no entry marker, functions under headings a level
 #       below the heading that opens the section, then a table of the values
+#   <!-- reference: lacks ENT lua/entities/base_nextbot2 -->
+#       in a methods section: the members of ENT under that path which the section's source does
+#       not define for its class, one sentence of names (reference_check.py's list_lacking)
 import html as html_text
 import re
 import sys
@@ -296,12 +299,21 @@ class SourceTree:
         page name in an entry of its own (a binary's field that is no refusal), which no rest
         shows."""
         exports = {c.name: c for c in self.read_contracts(kind, args)}
-        if kind not in MEMBER_KINDS:
+        if kind not in MEMBER_KINDS + ("methods",):
             return exports
         section = rc.Section("", kind, tuple(args), ())
         read = rc._read_section_source(rc.Layout.for_repository(self.root), section)
         besides = {rc._qualify(section, name): contract for name, contract in read.allowed.items()}
         return {**{name: replace(contract, name=name) for name, contract in besides.items()}, **exports}
+
+    def read_lacking(self, kind, args, lack):
+        """What a `lacks` marker in a methods section lists: the members of the class it names (`lack`,
+        "ENT lua/entities/base_nextbot2") that the section's source does not define, as the check reads them."""
+        prefix, path = lack.split(" ", 1)
+        if not (self.root / path).exists():
+            raise ReferenceFault("no such source: %s" % path)
+        section = rc.Section("", kind, tuple(args), ())
+        return rc.list_lacking(rc.Layout.for_repository(self.root), section, rc.Lack(prefix, path, 0))
 
 
 def _label_section(kind, args):
@@ -335,7 +347,12 @@ def read_page_markers(page, lines):
         if not marker:
             continue
         words = marker.group(1).split()
-        if words and words[0] in FILL_MARKERS:
+        if words and words[0] == rc.LACKS:
+            if len(words) != 3 or not sections or sections[-1][0] != "methods":
+                raise ReferenceFault("%s:%d: a lacks marker names a class and its source, in a methods section: %s"
+                                     % (page, index + 1, line.strip()))
+            fills.append(_Fill(index, len(sections) - 1, words[0], " ".join(words[1:])))
+        elif words and words[0] in FILL_MARKERS:
             if len(words) != 2:
                 raise ReferenceFault("%s:%d: a fill marker names one export or section: %s" % (page, index + 1, line.strip()))
             if not sections or sections[-1][0] == "none":
@@ -348,7 +365,8 @@ def read_page_markers(page, lines):
 
 def fill_page(page, text, sources):
     """A page's Markdown with its `entry` and `rest` markers replaced by the contracts of their
-    section, read from `sources` (a SourceTree); a page with neither is returned as it is."""
+    section, and its `lacks` markers by the members they list, read from `sources` (a SourceTree);
+    a page with none is returned as it is."""
     lines = text.splitlines()
     sections, fills = read_page_markers(page, lines)
     if not fills:
@@ -373,7 +391,13 @@ def fill_page(page, text, sources):
     rendered = {}
     for fill in fills:
         kind, args, level = sections[fill.section]
-        if fill.kind == "entry":
+        if fill.kind == rc.LACKS:
+            try:
+                lacking = sources.read_lacking(kind, args, fill.name)
+            except ReferenceFault as fault:
+                raise ReferenceFault("%s:%d: %s" % (page, fill.index + 1, fault)) from fault
+            rendered[fill.index] = reference_render.render_lacking(lacking)
+        elif fill.kind == "entry":
             rendered[fill.index] = reference_render.render_entry(entries[fill.section][fill.name])
         else:
             rendered[fill.index] = reference_render.render_rest(
@@ -398,7 +422,7 @@ def list_contracted_sections(pages):
     for path in sorted(pages.rglob("*.md")):
         page = path.relative_to(pages).as_posix()
         sections, fills = read_page_markers(page, path.read_text(encoding="utf-8").splitlines())
-        for number in sorted({fill.section for fill in fills}):
+        for number in sorted({fill.section for fill in fills if fill.kind in FILL_MARKERS}):
             kind, args, _ = sections[number]
             if (kind, args) not in seen:
                 seen.add((kind, args))
