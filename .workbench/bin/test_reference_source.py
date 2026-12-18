@@ -400,16 +400,16 @@ class RustTest(unittest.TestCase):
         self.assertEqual(area.returns, (Return("fits", "", ""), Return("measured", "", "as the hull stands")))
 
     def test_a_first_line_whose_brackets_are_open_goes_on_at_the_next(self):
-        text = ("/// engine.DriveReport(ply) -> { following (whether a path is followed), updates (how often\n"
-                "/// its follower ran) }: what a driven bot did.\n"
-                "/// It answers nil for a bot not driven.\n"
+        text = ("/// engine.VInputsReport(ply) -> { following (whether a path is followed), updates (how often\n"
+                "/// its follower ran) }: what a dispatched bot did.\n"
+                "/// It answers nil for a bot not dispatched.\n"
                 "/// @param ply Player The bot player.\n"
                 "fn report(l: L) -> c_int {\n}\n")
         report = rs.read_rust_source("b.rs", text).find_function("report")
-        self.assertEqual(report.signature, "engine.DriveReport(ply)")
+        self.assertEqual(report.signature, "engine.VInputsReport(ply)")
         self.assertEqual(report.returns, (
             Return("{ following (whether a path is followed), updates (how often its follower ran) }", "", ""),))
-        self.assertEqual(report.description, "what a driven bot did. It answers nil for a bot not driven.")
+        self.assertEqual(report.description, "what a dispatched bot did. It answers nil for a bot not dispatched.")
         self.assertEqual(report.parameters, (Parameter("ply", "Player", "The bot player.", False),))
 
     def test_a_call_whose_arguments_are_open_goes_on_at_the_next(self):

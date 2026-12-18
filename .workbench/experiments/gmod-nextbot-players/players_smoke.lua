@@ -6,7 +6,7 @@
 -- IsPlayer, IsNextBot, GetClass, the FL_FAKECLIENT flag, its ids), every Entity or Player method
 -- with "Bot" in its name that only reads (Is, Get, Has) called with no argument, a few internal
 -- variables, the keys of its save table that the engine bot's lacks or has more, the binary's
--- nextbot2.engine readers (IsNextBotPlayer, IsNextBot2, Stack, GroupStack, DriveReport,
+-- nextbot2.engine readers (IsNextBotPlayer, IsNextBot2, Stack, GroupStack, VInputsReport,
 -- PathOutcome) and nextbot2.player.Of. Then it asks each FindPlayerKind (the method the answers
 -- showed) and player.GetNextBots, the flags again, kicks GMod's NextBot player (the state broken
 -- on purpose) and asks the kicked handle again. Every call is protected: an error is an answer.
@@ -109,7 +109,8 @@ local function RecordPlayer (kind, ply, botMethods, engineBotKeys)
 	if not Engine or Engine.refused then
 		Say (kind, "nextbot2.engine", "absent", tostring (Engine and Engine.refused))
 	else
-		for _, name in ipairs ({ "IsNextBotPlayer", "IsNextBot2", "Stack", "GroupStack", "DriveReport", "PathOutcome" }) do
+		local asked = { "IsNextBotPlayer", "IsNextBot2", "Stack", "GroupStack", "VInputsReport", "PathOutcome" }
+		for _, name in ipairs (asked) do
 			Say (kind, "engine." .. name, Engine [name] and Ask (Engine [name], ply) or "no such function")
 		end
 	end

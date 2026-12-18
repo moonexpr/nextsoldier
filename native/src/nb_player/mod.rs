@@ -1,5 +1,5 @@
-//! A bot player (NextBotPlayer<CGMOD_Player>): its INextBotPlayerInput (`input`), its keys driven
-//! as TF2's bots drive theirs (`drive`), its body and its legs (`posture`, `locomotion`, by its
+//! A bot player (NextBotPlayer<CGMOD_Player>): its INextBotPlayerInput (`input`), its virtual inputs
+//! (VInputs) made as TF2's bots make theirs (`vinputs`), its body and its legs (`posture`, `locomotion`, by its
 //! `measures`, a ladder's climb in `ladder`), the path the engine's follower walks it along
 //! (`follow`) and its components answering from Lua (`component`, `component_slots`,
 //! `override_bind`). Whether a player is one at all is read from its class (`kind`).
@@ -8,9 +8,9 @@ pub mod component_slots;
 #[cfg(engine_bound)]
 pub(crate) mod override_bind;
 pub mod component;
-pub mod drive;
+pub mod vinputs;
 #[cfg(engine_bound)]
-pub(crate) mod drive_bind;
+pub(crate) mod vinputs_bind;
 pub mod follow;
 #[cfg(engine_bound)]
 pub(crate) mod follow_bind;

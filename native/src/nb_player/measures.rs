@@ -2,8 +2,8 @@
 //! its hull (how high it steps and jumps, how far it falls, how wide and tall it stands), which
 //! the engine's `PathFollower` plans and feels by. The base components answer none of them (a
 //! step, a jump and a drop of 0, an NPC's hull and mask), so a path laid for a bot player was
-//! laid for another body. Its mode gives them once, read from the player (`engine.SetBodyMeasures`); until
-//! it does they are a GMod player's.
+//! laid for another body. They are given once a life, read from the player (`engine.SetBodyMeasures`,
+//! which `base_nextbot_player` calls for its class); until then they are a GMod player's.
 
 use std::fmt;
 

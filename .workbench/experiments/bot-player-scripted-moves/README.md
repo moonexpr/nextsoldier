@@ -29,10 +29,11 @@ Two probes beside it answer one question each. `run_srcds_smoke_linux.sh` takes 
   server.
 
 The smoke makes one `nextbot_walker` with `player.CreateNextBot2` and walks it through each case.
-For each case it gives the bot a new life (`Spawn`), puts it at the start, waits a second, makes
-its drive with `audit` (so `engine.DriveReport` counts every slot of its locomotion) and sends it
-with the walker's own `WalkTo`. It records the segments the engine laid, the bot's position every
-0.1 s, the first `engine.PathOutcome`, how `WalkStatus` ends (or 15 s), and the drive's report.
+For each case it gives the bot a new life (`Spawn`), puts it at the start, waits a second,
+dispatches its VInputs with `audit` (so `engine.VInputsReport` counts every slot of its locomotion)
+and sends it with the walker's own `WalkTo`. It records the segments the engine laid, the bot's
+position every 0.1 s, the first `engine.PathOutcome`, how `WalkStatus` ends (or 15 s), and the
+VInputs' report.
 
 - **Ladder:** gm_construct's only nav ladder (id 1, 79 units), from its bottom area to its top
   area and back. Its top is a vent (area 2269, `NAV_MESH_CROUCH`), so the way down starts from

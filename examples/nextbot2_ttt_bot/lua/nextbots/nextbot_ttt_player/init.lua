@@ -119,9 +119,7 @@ end
 -- Sets it walking to goal. true once the engine walks it; false where the search found no
 -- way; nil where this tick's searches have spent their budget, to ask again next tick.
 function BOT:WalkTo (me, goal)
-	local nb2, ttt, profile = Player.current.Engine, self.state.ttt, self.LocomotionDefaults
-	local measures = self:GetBodyMeasures (me)
-	nb2.SetBodyMeasures (me, measures)
+	local ttt, profile = self.state.ttt, self.LocomotionDefaults
 	local found = self:ComputePath (
 		me,
 		ttt.path,
@@ -129,13 +127,12 @@ function BOT:WalkTo (me, goal)
 		{
 			clearance = nextbot2.host.current:PathClearance (me),
 			jumpHeight = profile.MaxJumpHeight,
-			deathDropHeight = profile.DeathDropHeight,
-			fit = measures
+			deathDropHeight = profile.DeathDropHeight
 		}
 	)
 	if found == nil then return nil end
 	if not (found and ttt.path:IsValid ()) then return false end
-	nb2.Drive (
+	self:DispatchVInputs (
 		me,
 		{
 			now = CurTime (),
@@ -149,12 +146,12 @@ function BOT:WalkTo (me, goal)
 	return true
 end
 
--- Lets go of the engine's drive: its keys are its class's again.
+-- Stops the engine dispatching its VInputs: its keys are its class's again.
 function BOT:StopWalking (me)
 	local ttt = self.state.ttt
 	if not ttt.walking then return end
 	ttt.walking = false
-	Player.current.Engine.StopDriving (me)
+	Player.current.Engine.StopDispatchingVInputs (me)
 end
 
 -- Called every update it should keep going to goal: "moving", "arrived" or "failed".

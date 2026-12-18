@@ -29,14 +29,15 @@
 --                 kill, use, impulse), then Lua's console commands; the engine's nb_command
 --                 reaches it through its root
 --   moves         FollowPath(me, goal[, how]), ChasePath, PrecisePath keep one move, which its
---                 tick searches for, drives the engine's follower along and settles by telling
+--                 tick searches for, dispatches the engine's follower along and settles by telling
 --                 its behaviours OnMoveToSuccess(me, move) or OnMoveToFailure(me, move, reason)
---                 (nextbot2.locomotion.move); StopMoving, GetMove. Opt-in: a class may drive its
---                 own paths (engine.Drive) instead, and must not do both at once
---   user command  each tick no kept move drives it (StartCommand) it presses what SetUserCmd gave
+--                 (nextbot2.locomotion.move); StopMoving, GetMove. Opt-in: a class may search
+--                 (ComputePath) and dispatch (DispatchVInputs) its own paths instead, and must not do both at
+--                 once; either gives the engine its body's measures (GetBodyMeasures) once a life
+--   user command  each tick no kept move dispatches it (StartCommand) it presses what SetUserCmd gave
 --                 it (once; a nextbot2.player.usercmd's fields), else what its components mean to do
 --                 (ComposeUserCmd), with the keys its commands hold; OnUserCmd has the last word,
---                 but for the jump a drive's end on a ladder presses (engine.LettingGoOfLadder)
+--                 but for the jump a dispatch's end on a ladder presses (engine.LettingGoOfLadder)
 local Player = nextbot2.player
 local Usercmd = nextbot2.player.usercmd
 local Commands = nextbot2.player.commands
@@ -58,11 +59,21 @@ local function Where (goal)
 	return goal
 end
 
--- Its kept move's drive let go, its keys its class's again.
-local function StopDriving (self, me)
+-- Its kept move's VInputs no longer dispatched, its keys its class's again.
+local function StopDispatchingVInputs (self, me)
 	local moving = self.state.moving
 	self.state.moving = nil
-	if moving and moving.driven then Player.current.Engine.StopDriving (me) end
+	if moving and moving.dispatched then Player.current.Engine.StopDispatchingVInputs (me) end
+end
+
+-- Its body's measures this life (GetBodyMeasures), given the engine the first time a search or a dispatch
+-- asks for them: its hull is the gamemode's, set in PlayerSpawn after the hooks a life begins on.
+local function GiveBodyMeasures (self, me)
+	local life = self.state.life
+	if life.measures then return life.measures end
+	life.measures = self:GetBodyMeasures (me)
+	Player.current.Engine.SetBodyMeasures (me, life.measures)
+	return life.measures
 end
 
 -- The components it overrides, by the engine's names.
@@ -318,7 +329,7 @@ function BOT:Reset (me)
 	state.vision = {}
 	state.input = { held = 0 }
 	if self.Vision then Sees (self, me) end
-	if state.moving then StopDriving (self, me) end
+	if state.moving then StopDispatchingVInputs (self, me) end
 	local function Tell (event, move, reason) Player.current.Engine.Event (me, event, move, reason) end
 	state.mover = Move.Mover (Tell, self.Routes)
 	local profile = self.BatteryDefaults
@@ -495,8 +506,8 @@ end
 -- The user command
 
 --- Gives the bot the user command it presses the next tick it makes one, in place of what it would
---- compose. It lasts that one tick. While its kept move drives it, the keys are the drive's and no
---- command is made, so the one given waits until the drive ends. To hold a key longer, run `+name`
+--- compose. It lasts that one tick. While its kept move's VInputs are dispatched, the keys are the
+--- engine's and no command is made, so the one given waits until the dispatch ends. To hold a key longer, run `+name`
 --- through `RunCommand`. The fields are parsed now, and fields that are no user command are refused
 --- with an error.
 ---@param me Player The bot player.
@@ -572,16 +583,16 @@ end
 --- Each tick's command, on GMod's `StartCommand`. It takes the command `SetUserCmd` gave, once,
 --- else what `ComposeUserCmd` returns; adds the keys its console commands hold and any impulse
 --- asked; lets `OnUserCmd` replace it; writes it onto the engine's command; and selects the weapon
---- it names. While its kept move drives it, the keys are the drive's and nothing is written. Where a
---- drive ended with the bot held on a ladder, jump is pressed over what `OnUserCmd` returns until the
---- ladder lets it go (`engine.LettingGoOfLadder`): GMod's ladders hold a player for as long as its
---- ladder is set, and only the jump key clears it.
+--- it names. While its kept move's VInputs are dispatched, the keys are the engine's and nothing is
+--- written. Where a dispatch ended with the bot held on a ladder, jump is pressed over what
+--- `OnUserCmd` returns until the ladder lets it go (`engine.LettingGoOfLadder`): GMod's ladders hold
+--- a player for as long as its ladder is set, and only the jump key clears it.
 ---@param me Player The bot player.
 ---@param cmd CUserCmd The engine's command for this tick.
 ---@return nil
 function BOT:StartCommand (me, cmd)
 	local moving = self.state.moving
-	if moving and moving.driven then return end
+	if moving and moving.dispatched then return end
 	local input = self.state.input
 	local given = input.given
 	input.given = nil
@@ -598,8 +609,8 @@ end
 -------------------------------------------------------------------------------
 -- Its kept move: the bot player's half of nextbot2.locomotion.move's contract, as base_nextbot2's
 -- locomotion keeps one. A behaviour asks once; each tick (UpdateMove) its path is searched for,
--- under the tick's shared budget, the engine's follower driven along it, and the move settled
--- once the follower lets the path go. Opt-in: a class driving its own paths asks none of this.
+-- under the tick's shared budget, the engine's follower dispatched along it, and the move settled
+-- once the follower lets the path go. Opt-in: a class dispatching its own paths asks none of this.
 
 --- The route names its moves take, `{ default = true }`, each handed to `GetPathSpec` to price. A
 --- move naming another is refused.
@@ -613,14 +624,14 @@ local CHASE_REPLAN, CHASE_DRIFT = 0.5, 64
 ---@type number
 BOT.CHASE_REPLAN, BOT.CHASE_DRIFT = CHASE_REPLAN, CHASE_DRIFT
 
---- How its drive pans its eyes along its way (engine.Drive's `pan`, which the binary requires):
+--- How its VInputs pan its eyes along its way (engine.DispatchVInputs' `pan`, which the binary requires):
 --- the rate its eyes turn at, in hertz, their damping (1: critically) and the share of the way's
 --- own turn they pursue. Its moves aim at nothing.
 ---@type table
-BOT.DrivePan = { frequency = 2, damping = 1, pursuit = 1 }
+BOT.VInputsPan = { frequency = 2, damping = 1, pursuit = 1 }
 
 -- How the follower let a path go (engine.PathOutcome), and what each settles: arrived, failed (its
--- follower fails a path only where its body cannot go on along it) or stuck (the drive gave the
+-- follower fails a path only where its body cannot go on along it) or stuck (the dispatch gave the
 -- path up, its body stuck past the binary's limit), so a failure is stuck either way. No way there
 -- is the search's to say (FAIL_NO_PATH_EXISTS, UpdateMove).
 local OUTCOMES =
@@ -660,7 +671,7 @@ function BOT:GetPathSpec (me, route)
 end
 
 --- Keeps a move to a goal that stands, or nearly, as an entity's `FollowPath` does (the core
---- contract, nextbot2.contract): searched and driven by its tick (`UpdateMove`), its behaviours told
+--- contract, nextbot2.contract): searched and walked by its tick (`UpdateMove`), its behaviours told
 --- how it ended. Asked again for the same goal and route, the move under way. The engine's follower
 --- decides arrival by the path's goal tolerance: `how.tolerance` where given, else the follow mode's
 --- 20 units.
@@ -692,20 +703,19 @@ function BOT:PrecisePath (me, goal, how) return self.state.mover:Start (Move.PRE
 ---@return table|nil move The move under way, or nil.
 function BOT:GetMove (me) return self.state.mover:Current () end
 
---- Ends the move it keeps quietly, and lets its drive go.
+--- Ends the move it keeps quietly, and stops dispatching its VInputs.
 ---@param me Player The bot player.
 ---@return nil
 function BOT:StopMoving (me)
 	self.state.mover:Stop ()
-	StopDriving (self, me)
+	StopDispatchingVInputs (self, me)
 end
 
 --- Steps the kept move. NextBot2 calls it each tick, on GMod's `Think`, before `Think`. A move
---- replaced or stopped lets its drive go. One not yet laid gives the engine `GetBodyMeasures` once a
---- life, is searched for by `ComputePath` (asked again the next tick where the tick's budget is
---- spent) and drives the engine's follower. A laid one is settled from
---- `nextbot2.engine.PathOutcome` once the follower lets its path go, and a chase is laid again once
---- its target has moved on.
+--- replaced or stopped stops dispatching its VInputs. One not yet laid is searched for by
+--- `ComputePath` (asked again the next tick where the tick's budget is spent) and given the engine's
+--- follower (`DispatchVInputs`). A laid one is settled from `nextbot2.engine.PathOutcome` once the
+--- follower lets its path go, and a chase is laid again once its target has moved on.
 ---@param me Player The bot player.
 ---@return nil
 function BOT:UpdateMove (me)
@@ -713,7 +723,7 @@ function BOT:UpdateMove (me)
 	local mover, moving = state.mover, state.moving
 	local move = mover:Current ()
 	if moving and moving.move ~= move then
-		StopDriving (self, me)
+		StopDispatchingVInputs (self, me)
 		moving = nil
 	end
 	if not move then return end
@@ -723,43 +733,38 @@ function BOT:UpdateMove (me)
 		moving = { move = move, path = state.movePath }
 		state.moving = moving
 	end
-	if moving.driven then
+	if moving.dispatched then
 		local settled = OUTCOMES [bound.PathOutcome (me)]
 		if settled then
-			StopDriving (self, me)
+			StopDispatchingVInputs (self, me)
 			mover:Settle (settled [1], settled [2])
 			return
 		end
 		if move.kind ~= Move.CHASE or now - moving.laidAt < CHASE_REPLAN then return end
 		if Distance2D (Where (move.goal), moving.laidFor) < CHASE_DRIFT then return end
 	end
-	if not state.life.measures then
-		state.life.measures = self:GetBodyMeasures (me)
-		bound.SetBodyMeasures (me, state.life.measures)
-	end
 	-- one path kept a life: laid to its move's mode, and the move's own tolerance, each time
 	Path.Calibrate (moving.path, Path.Mode (move.kind), move.tolerance)
 	local goal = Where (move.goal)
 	local spec = self:GetPathSpec (me, move.route)
-	spec.fit = state.life.measures
 	local found = self:ComputePath (me, moving.path, Vector (goal.x, goal.y, goal.z), spec)
 	if found == nil then return end
 	if not (found and moving.path:IsValid ()) then
-		StopDriving (self, me)
+		StopDispatchingVInputs (self, me)
 		mover:Settle ("unreachable")
 		return
 	end
-	bound.Drive (
+	self:DispatchVInputs (
 		me,
 		{
 			now = now,
 			interval = engine.TickInterval (),
 			speed = state.loco.pace or self:GetDesiredSpeed (me),
-			pan = self.DrivePan,
+			pan = self.VInputsPan,
 			path = moving.path
 		}
 	)
-	moving.driven, moving.laidAt, moving.laidFor = true, now, { x = goal.x, y = goal.y, z = goal.z }
+	moving.dispatched, moving.laidAt, moving.laidFor = true, now, { x = goal.x, y = goal.y, z = goal.z }
 end
 
 --- Whether it is moving across the ground (a fall straight down is not).
@@ -788,8 +793,8 @@ function BOT:DistanceTo (me, target)
 end
 
 --- Turns it toward a point, or a body where it stands: its body faces it the next tick it composes
---- a command, where it aims at nothing (GetLookTarget). While its kept move drives it, no command is
---- composed, so the turn waits until the drive ends.
+--- a command, where it aims at nothing (GetLookTarget). While its kept move's VInputs are dispatched,
+--- no command is composed, so the turn waits until the dispatch ends.
 ---@param me Player The bot player.
 ---@param target Vector|Entity What it turns to.
 ---@return nil
@@ -988,8 +993,9 @@ end
 
 --- What the engine is told of the bot's legs and hull, read from the player and its profile: the
 --- step its movement takes, the jump and the drop its paths are planned by, its hulls standing and
---- crouched, and what stops a player. `UpdateMove` gives it to `nextbot2.engine.SetBodyMeasures`
---- once a life, since its hull is the gamemode's to set as it spawns.
+--- crouched, and what stops a player. The base gives it to `nextbot2.engine.SetBodyMeasures` once a
+--- life, before the life's first search (`ComputePath`) or dispatch (`DispatchVInputs`), since its hull is the
+--- gamemode's to set as it spawns. A class changes its body's measures only by overriding this.
 ---@param me Player The bot player.
 ---@return table measures `{ stepHeight, maxJumpHeight, deathDropHeight, hullWidth, standHeight,
 --- crouchHeight, solidMask, climbs, jumpsGaps }`.
@@ -1013,16 +1019,19 @@ end
 
 --- Computes a path to a goal by the engine's own search on the player itself, priced by a spec
 --- with no Lua a link and with the annotations binding it added, under the budget every bot's
---- searches share in a tick (`Path.ComputeBudgeted`). A search the debug layer watches
+--- searches share in a tick (`Path.ComputeBudgeted`). It gives the engine its body's measures
+--- (`GetBodyMeasures`) once a life and fills `spec.fit` with them, so the path is laid where its
+--- body fits. A search the debug layer watches
 --- (`DebugPathWatch`, on the input controller or on the player) is reported through the
 --- `OnPathComputed` hook.
 ---@param me Player The bot player.
 ---@param path PathFollower The path to compute.
 ---@param goal Vector The goal.
----@param spec table The path spec, without `cost` or `extra`.
+---@param spec table The path spec, without `cost` or `extra`; its `fit` is the base's to fill.
 ---@return boolean|nil found Whether it found the goal, or nil where the tick's budget is spent, to
 --- ask again the next tick.
 function BOT:ComputePath (me, path, goal, spec)
+	spec.fit = GiveBodyMeasures (self, me)
 	spec.annotations = self:GetPricedAnnotations (me)
 	local watch = self.DebugPathWatch or me.DebugPathWatch
 	local began = watch and SysTime ()
@@ -1053,6 +1062,18 @@ function BOT:ComputePath (me, path, goal, spec)
 		}
 	))
 	return found
+end
+
+--- Dispatches its virtual inputs (VInputs) by these commands (`nextbot2.engine.DispatchVInputs`):
+--- its keys made natively each tick, and with `commands.path` the engine's own `PathFollower` walking
+--- it along that path. It gives the engine its body's measures (`GetBodyMeasures`) once a life before
+--- the first dispatch.
+---@param me Player The bot player.
+---@param commands table Its VInput commands, as `nextbot2.engine.DispatchVInputs` takes them.
+---@return nil
+function BOT:DispatchVInputs (me, commands)
+	GiveBodyMeasures (self, me)
+	Player.current.Engine.DispatchVInputs (me, commands)
 end
 
 -------------------------------------------------------------------------------
@@ -1172,9 +1193,9 @@ function BOT:OnStuck (me) end
 ---@param argStr string The text after it, as given.
 ---@return boolean|nil handled True where the class handled it.
 function BOT:OnCommand (me, name, args, argStr) return nil end
---- A hook with the last word on each tick's command it makes, but for the jump a drive's end on a
---- ladder presses over it (`engine.LettingGoOfLadder`). While its kept move drives it, no command is
---- made and it is not asked.
+--- A hook with the last word on each tick's command it makes, but for the jump a dispatch's end on a
+--- ladder presses over it (`engine.LettingGoOfLadder`). While its kept move's VInputs are dispatched,
+--- no command is made and it is not asked.
 ---@param me Player The bot player.
 ---@param command table The user command it would press.
 ---@return table|nil command Another user command to press in its place (`usercmd.With`,

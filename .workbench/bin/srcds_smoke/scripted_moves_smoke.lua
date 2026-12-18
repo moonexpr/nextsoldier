@@ -2,10 +2,10 @@
 -- CreateBotPlayer) on a path segment that climbs a ladder, hops up a ledge, vaults an obstacle or
 -- crosses a laid sprint jump: experiments/bot-player-scripted-moves. Installed by that
 -- experiment's run.sh through run_srcds_smoke_linux.sh, NextBot2, foundation and NavGen+ linked
--- beside it. For each case the walker is put at its start, its drive made with audit (so
--- engine.DriveReport counts every slot of its locomotion), sent to its goal by WalkTo, and
+-- beside it. For each case the walker is put at its start, its VInputs dispatched with audit (so
+-- engine.VInputsReport counts every slot of its locomotion), sent to its goal by WalkTo, and
 -- recorded: the path's segments as the engine laid them, its position over time, the tick
--- engine.PathOutcome first answers, how its walk ends and the drive's report. The obstacles are
+-- engine.PathOutcome first answers, how its walk ends and the VInputs' report. The obstacles are
 -- props put on a level leg the mesh knows nothing of; one too tall to climb is the state broken on
 -- purpose. Each case is a new life of the bot, put at its start, but for one that walks on from
 -- where the case before left it (keep). The sprint jumps are NavGen+'s, laid on the mesh in memory
@@ -327,14 +327,14 @@ end
 local function StartWalk (case, now)
 	if case.setup then case.teardown = case.setup () end
 	Engine.SetBodyMeasures (ply, measures)
-	-- the drive made first, audited, so WalkTo's own Drive only gives it its path
-	Engine.Drive (
+	-- the dispatch set up first, audited, so WalkTo's own DispatchVInputs only gives it its path
+	Engine.DispatchVInputs (
 		ply,
 		{
 			now = now,
 			interval = engine.TickInterval (),
 			speed = inputController.LocomotionDefaults.RunSpeed,
-			pan = inputController.DrivePan,
+			pan = inputController.VInputsPan,
 			audit = true
 		}
 	)
@@ -423,7 +423,7 @@ local function ReportWalk (case, now, why)
 		if not s.ground then airTime = airTime + SAMPLE end
 		last = s.pos
 	end
-	local report = Engine.DriveReport (ply) or {}
+	local report = Engine.VInputsReport (ply) or {}
 	local counts = {}
 	for name, count in SortedPairs (report.counts or {}) do counts [#counts + 1] = name .. "=" .. count end
 	Say ("result", case.label, "ended", why, "status", tostring (inputController:WalkStatus (ply)),

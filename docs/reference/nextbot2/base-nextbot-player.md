@@ -337,15 +337,16 @@ A bot player's locomotion, body and vision components answer the engine from Lua
 
 The [core contract](contract.md)'s move intents, as a `base_nextbot2` entity's `me:FollowPath`
 ([nextbot2.locomotion.move](locomotion.md#nextbot2locomotionmove)), as methods of the input
-controller. A behaviour asks once; each tick the input controller searches for the path, drives
+controller. A behaviour asks once; each tick the input controller searches for the path, dispatches
 the engine's follower along it and tells the behaviours how the move ended:
 `OnMoveToSuccess (me, move)`, or `OnMoveToFailure (me, move, reason)` with `FAIL_NO_PATH_EXISTS`
-(no way there) or `FAIL_STUCK` (the follower let the path go short of it, or the drive gave it up
-after the bot was stuck on the way for 3 s). A move replaced, stopped or ended by a death is told
+(no way there) or `FAIL_STUCK` (the follower let the path go short of it, or the dispatched VInputs gave it
+up after the bot was stuck on the way for 3 s). A move replaced, stopped or ended by a death is told
 nothing.
 
-This is opt-in. A class that drives its own paths (`nextbot2.engine.Drive`, as `nextbot_walker`
-does) keeps doing so, but must not use both at once: they share one drive.
+This is opt-in. A class that searches for and dispatches its own paths (`BOT:ComputePath` and
+`BOT:DispatchVInputs`, as `nextbot_walker` does) keeps doing so, but must not use both at once:
+they share one dispatch.
 
 ```lua
 function Errand:OnStart (me)
@@ -375,7 +376,7 @@ How near the engine's follower stands it, measured on GMod's linux64 dedicated s
 (gm_construct, `run_srcds_smoke_linux.sh SERVER 150 precise_stand_smoke.lua`, 2026-12-17): a
 `nextbot_walker` sent from a spawn point to three level goals, in three runs. As the move settled
 it stood 1.5 to 2.7 units from a precise goal (tolerance 4), 12.8 to 17.3 from a followed one (20),
-and 42.3 to 44.9 from a precise goal with `how.tolerance` 48. Its drive let go, it coasts on: a
+and 42.3 to 44.9 from a precise goal with `how.tolerance` 48. Its VInputs no longer dispatched, it coasts on: a
 second later it stood 5.7 to 8.2 units from the precise goal. With the follow mode's calibration
 put in a precise move's place, it settled 12.8 to 17.3 units away.
 
@@ -431,9 +432,9 @@ put in a precise move's place, it settled 12.8 to 17.3 units away.
 
 <!-- reference: entry BOT.CHASE_DRIFT -->
 
-### `BOT.DrivePan`
+### `BOT.VInputsPan`
 
-<!-- reference: entry BOT.DrivePan -->
+<!-- reference: entry BOT.VInputsPan -->
 
 ## Enemies, sight and relations
 
@@ -519,9 +520,19 @@ budget.
 See [nextbot2.locomotion](locomotion.md#walking-a-bot-player-with-the-engines-follower)
 for how a bot player is walked along a path.
 
+The base gives the engine the body's measures (`BOT:GetBodyMeasures`) once a life, before the
+life's first search or dispatch, so a class never calls `nextbot2.engine.SetBodyMeasures` itself.
+The measures wait for that first search or dispatch because the gamemode sets the player's hull in
+`GM:PlayerSpawn`, after the hooks a life begins on. A class whose body differs overrides
+`GetBodyMeasures`, as `nextsoldier_bot` answers its soldier port's.
+
 ### `BOT:ComputePath (me, path, goal, spec)`
 
 <!-- reference: entry BOT.ComputePath -->
+
+### `BOT:DispatchVInputs (me, commands)`
+
+<!-- reference: entry BOT.DispatchVInputs -->
 
 ### `BOT:GetBodyMeasures (me)`
 

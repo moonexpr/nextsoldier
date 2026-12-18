@@ -72,21 +72,41 @@ function BOT:GetComponentClass (me, kind) end
 -------------------------------------------------------------------------------
 -- Enlisting: the entry it was enlisted with, while it is a soldier, kept in its state
 
---- Keeps the entry it was enlisted with: `{ soldier, intention }`, its port and its tree.
+--- Keeps the entry it was enlisted with: `{ soldier, intention }`, its port and its tree. The
+--- measures its base gave the engine this life are let go, so its next search or dispatch gives
+--- its port's.
 ---@param me Player The bot player.
 ---@param entry table The entry.
 ---@return nil
-function BOT:Enlisted (me, entry) self.state.enlisted = entry end
+function BOT:Enlisted (me, entry)
+	self.state.enlisted = entry
+	self.state.life.measures = nil
+end
 
---- Lets its entry go: it has no orders until enlisted again.
+--- Lets its entry go: it has no orders until enlisted again. The measures its base gave the engine
+--- this life are let go, so its next search or dispatch gives its base's.
 ---@param me Player The bot player.
 ---@return nil
-function BOT:Discharged (me) self.state.enlisted = nil end
+function BOT:Discharged (me)
+	self.state.enlisted = nil
+	self.state.life.measures = nil
+end
 
 --- The entry it was enlisted with.
 ---@param me Player The bot player.
 ---@return table? entry Nil while it is not enlisted.
 function BOT:Enlistment (me) return self.state.enlisted end
+
+--- Its body's measures, which its base gives the engine once a life before its first search or
+--- dispatch: enlisted, its soldier port's (its stair step, its crouch jump, the fall it survives,
+--- its hulls); else the base's.
+---@param me Player The bot player.
+---@return table measures As base_nextbot_player's `GetBodyMeasures` answers them.
+function BOT:GetBodyMeasures (me)
+	local entry = self:Enlistment (me)
+	if entry then return entry.soldier:GetBodyMeasures () end
+	return Player.Get (Player.ROOT_CLASS).GetBodyMeasures (self, me)
+end
 
 --- Makes its half of the soldier port over the player: the vision its class opted into, the
 --- host's marksmanship (`nextbot2.host`'s `Marksmanship`), its reaction its sight's.
@@ -110,6 +130,16 @@ end
 
 -------------------------------------------------------------------------------
 -- Its life
+
+--- Begins a life again: the base's, then, enlisted, its port measures its body anew the next time
+--- it is asked, since a life's hull is the gamemode's to set as it spawns.
+---@param me Player The bot player.
+---@return nil
+function BOT:Reset (me)
+	Player.Get (Player.ROOT_CLASS).Reset (self, me)
+	local entry = self.state.enlisted
+	if entry then entry.soldier:ForgetBodyMeasures () end
+end
 
 --- Hurt, after the game took the damage: enlisted, its vision notices whoever hurt it whichever way
 --- it faces, its port keeps when, and its orders hear of it.
@@ -143,7 +173,7 @@ function BOT:TellSight (me, events)
 	end
 end
 
---- Every tick: enlisted and alive, its command is left as its drive made it; else it presses
+--- Every tick: enlisted and alive, its command is left as its VInputs made it; else it presses
 --- nothing (the engine's own command for a bot holds IN_DUCK). `bot_mimic` leaves its keys to copy
 --- the host's.
 ---@param me Player The bot player.

@@ -141,9 +141,10 @@ function Part.Extend (Port)
 		return nil
 	end
 
-	-- What its locomotion and body answer the engine of its legs and hull (engine.SetBodyMeasures's measures,
-	-- and its route's fit): its hulls, a stair step, its crouch jump, the fall it survives. One
-	-- table a soldier.
+	-- What its locomotion and body answer the engine of its legs and hull (its input controller's
+	-- GetBodyMeasures, which its base gives the engine and its route's fit): its hulls, a stair step,
+	-- its crouch jump, the fall it survives. One table a life: its input controller's Reset lets it
+	-- go (ForgetBodyMeasures).
 	function Port:GetBodyMeasures ()
 		if self.bodyMeasures then return self.bodyMeasures end
 		local ply = self.ent
@@ -163,6 +164,11 @@ function Part.Extend (Port)
 		}
 		return self.bodyMeasures
 	end
+
+	--- Lets its body's measures go, so the next `GetBodyMeasures` measures it anew: its input
+	--- controller's `Reset`, since a life's hull is the gamemode's to set as it spawns.
+	---@return nil
+	function Port:ForgetBodyMeasures () self.bodyMeasures = nil end
 
 	-- What a retreat planned in Lua holds a step to (retreat_search's limits): its crouch jump up,
 	-- the fall it survives down.

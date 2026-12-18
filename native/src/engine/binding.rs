@@ -1427,7 +1427,7 @@ unsafe extern "C-unwind" fn entity_removed(l: L) -> c_int {
     if let Some(mut soldier) = soldier {
         b.player_swap().restore(intention);
         // the path it followed is let go of while Lua is here to do it
-        if let Some(driven) = soldier.drive.as_mut() {
+        if let Some(driven) = soldier.vinputs.as_mut() {
             driven.let_go_path();
         }
         // its actions end here, and may send it events as they do (an action letting its legs
@@ -2549,14 +2549,23 @@ const FUNCTIONS: &[(&CStr, CFunction)] = &[
         c"OverriddenComponents",
         crate::nb_player::override_bind::overridden_components,
     ),
-    (c"Drive", crate::nb_player::drive_bind::drive),
-    (c"StopDriving", crate::nb_player::drive_bind::undrive),
-    (c"SetBodyMeasures", crate::nb_player::drive_bind::body),
-    (c"DriveReport", crate::nb_player::drive_bind::report),
-    (c"PathOutcome", crate::nb_player::drive_bind::path_outcome),
+    (
+        c"DispatchVInputs",
+        crate::nb_player::vinputs_bind::dispatch_vinputs,
+    ),
+    (
+        c"StopDispatchingVInputs",
+        crate::nb_player::vinputs_bind::stop_dispatching_vinputs,
+    ),
+    (c"SetBodyMeasures", crate::nb_player::vinputs_bind::body),
+    (
+        c"VInputsReport",
+        crate::nb_player::vinputs_bind::vinputs_report,
+    ),
+    (c"PathOutcome", crate::nb_player::vinputs_bind::path_outcome),
     (
         c"LettingGoOfLadder",
-        crate::nb_player::drive_bind::letting_go_of_ladder,
+        crate::nb_player::vinputs_bind::letting_go_of_ladder,
     ),
     (c"SetButtonScale", set_button_scale),
     #[cfg(feature = "probe")]
@@ -3013,13 +3022,14 @@ pub unsafe extern "C-unwind" fn gmod13_open(l: L) -> c_int {
             for (name, function) in FUNCTIONS {
                 set_function(l, name, *function);
             }
-            // Why `engine.Drive` takes no `path` in its orders, where it takes none: GMod's
-            // `Path:Update`, or on linux64 a path's layout, was not found in the running server
-            // as the binary expects it, or its path cost reads a nav ladder's length elsewhere
-            // than a climb reads it. While it is set, no bot player is made.
+            // Why `engine.DispatchVInputs` takes no `path` in its commands, where it takes none:
+            // GMod's `Path:Update`, or on linux64 a path's layout, was not found in the running
+            // server as the binary expects it, or its path cost reads a nav ladder's length
+            // elsewhere than a climb reads it. It refuses only the path: commands with a `target`
+            // are still dispatched. While it is set, no bot player is made.
             if let Some(why) = crate::nb_player::follow_bind::refused() {
                 foundation::lua::push_str(l, &why);
-                (api.setfield)(l, -2, c"DrivePathRefused".as_ptr());
+                (api.setfield)(l, -2, c"DispatchVInputsPathRefused".as_ptr());
             }
             let bound = crate::nb_player::input::BOUND_BUTTONS
                 .iter()
@@ -3088,7 +3098,7 @@ unsafe fn unbind() {
     for intention in intentions {
         let soldier = b.soldiers.borrow_mut().remove(&intention);
         if let Some(mut soldier) = soldier {
-            if let Some(driven) = soldier.drive.as_mut() {
+            if let Some(driven) = soldier.vinputs.as_mut() {
                 driven.let_go_path();
             }
             release_soldier(soldier);
@@ -3254,10 +3264,12 @@ mod tests {
     }
 
     /// Every name a bound `gmod13_open` sets on `nextbot2.engine`, as the reference reader reads
-    /// them: `FUNCTIONS`, then each file it calls that sets a name on the table itself.
+    /// them: `FUNCTIONS`, then the fields it sets itself (`DispatchVInputsPathRefused`), then each
+    /// file it calls that sets a name on the table itself.
     fn read_engine_names() -> Result<Vec<String>, Box<dyn Error>> {
         let mut names = read_reference_functions(Some("FUNCTIONS"))?;
         for file in [
+            "native/src/engine/binding.rs",
             "native/src/engine/actor_bind.rs",
             "native/src/nb_player/override_bind.rs",
             "native/src/debug/timers_bind.rs",
@@ -3267,13 +3279,18 @@ mod tests {
         Ok(names)
     }
 
-    /// B15's renames (`.workbench/artifacts/api-plan/engine-names.md`): each old name, and the
-    /// name the engine table gives it now.
+    /// B15's renames (`.workbench/artifacts/api-plan/engine-names.md`) and the VInputs family's
+    /// after it: each old name, and the name the engine table gives it now.
     const RENAMED: &[(&str, &str)] = &[
         ("Adopt", "SetupNextBot2"),
         ("Adopted", "IsNextBot2"),
         ("AdoptFlight", "SetupFlight"),
-        ("Undrive", "StopDriving"),
+        ("Undrive", "StopDispatchingVInputs"),
+        ("Drive", "DispatchVInputs"),
+        ("StopDriving", "StopDispatchingVInputs"),
+        ("DriveReport", "VInputsReport"),
+        ("DrivePathRefused", "DispatchVInputsPathRefused"),
+        ("DispatchVInputsRefused", "DispatchVInputsPathRefused"),
         ("Panics", "DrainPanicPool"),
         ("PathTimers", "FreePathClocks"),
         ("Live", "GetActionCount"),
@@ -3307,9 +3324,9 @@ mod tests {
     }
 
     #[test]
-    fn test_engine_names_keep_drive_and_the_sdk_terms() -> Result<(), Box<dyn Error>> {
+    fn test_engine_names_keep_the_sdk_terms() -> Result<(), Box<dyn Error>> {
         let names = read_engine_names()?;
-        for kept in ["Drive", "Update", "TraceLine", "Stack", "Components"] {
+        for kept in ["Update", "TraceLine", "Stack", "Components"] {
             assert!(names.iter().any(|name| name == kept), "{kept} is kept");
         }
         Ok(())
