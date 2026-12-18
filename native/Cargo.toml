@@ -18,8 +18,9 @@ foundation = { path = "../../foundation/native", default-features = false }
 nextbot2_api = { path = "api" }
 
 [build-dependencies]
-# reads layout.toml in build.rs (layout/generate.rs); nothing of it is in the binary
-toml = { version = "0.9", default-features = false, features = ["parse", "serde"] }
+# reads layout.toml in build.rs (layout/generate.rs); nothing of it is in the binary. 0.8, not
+# 0.9: 0.9 without std calls core's f64::copysign and its parser is edition 2024, Rust 1.85
+toml = { version = "0.8", default-features = false, features = ["parse"] }
 
 [profile.release]
 panic = "unwind"
