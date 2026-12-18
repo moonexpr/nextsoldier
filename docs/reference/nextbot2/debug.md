@@ -143,8 +143,8 @@ The rules of the step-tracing commands (`nb2_select`, `nb2_track`, `nb2_watch`,
 
 <!-- reference: module nextbot2.debug.trace lua/nextbot2/debug/trace.lua -->
 
-A watch names a component by the start of its name in lower case, which names the first in
-`COMPONENTS`' order to begin with it, and a kind of step:
+A watch names a component and a kind of step. The start of a component's name, in lower case,
+names the first in `COMPONENTS`' order that begins with it:
 
 ```lua
 local Trace = nextbot2.debug.trace
