@@ -2905,11 +2905,16 @@ unsafe fn bind(l: L) -> Result<Binding, String> {
         )),
         Err(why) => Err(why.clone()),
     };
+    // each refusal says which of the three was not read as the follower needs it
     crate::nb_player::follow_bind::set_update(
         path_held
             .clone()
+            .map_err(|why| format!("a path's layout is not read: {why}"))
             .and_then(|path_type| ladder_held().map(|()| path_type))
-            .and_then(|path_type| path_follow::read(&image, path_type)),
+            .and_then(|path_type| {
+                path_follow::read(&image, path_type)
+                    .map_err(|why| format!("PathFollower::Update is not read: {why}"))
+            }),
     );
     crate::nb_locomotion::path_fit_bind::set_layout(path_held.map(|_| ()));
     crate::nb_locomotion::path_compute_bind::set_layout(base as usize, path_compute);

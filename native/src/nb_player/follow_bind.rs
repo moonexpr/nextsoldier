@@ -31,7 +31,8 @@ const PATHS: &CStr = c"nextbot2.engine.paths";
 /// The offset of `PathFollower::Update` in a path's vtable, or why it was not read.
 static UPDATE: OnceLock<Result<usize, String>> = OnceLock::new();
 
-/// The binding's word on the follower's slot (`path_follow::read` over the running server).
+/// The binding's word on the follower's slot (`path_follow::read` over the running server), or
+/// why no path is followed, which names what was not read.
 pub(crate) fn set_update(offset: Result<usize, String>) {
     let _ = UPDATE.set(offset);
 }
@@ -40,7 +41,7 @@ pub(crate) fn set_update(offset: Result<usize, String>) {
 pub(crate) fn refused() -> Option<String> {
     match UPDATE.get() {
         Some(Ok(_)) => None,
-        Some(Err(why)) => Some(format!("PathFollower::Update is not read: {why}")),
+        Some(Err(why)) => Some(why.clone()),
         None => Some("the engine is not bound".to_owned()),
     }
 }
