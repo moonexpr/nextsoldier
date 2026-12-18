@@ -85,7 +85,10 @@ pub fn walk(mesh: &mut dyn Walks, start: u32, bound: f64, goal: Option<u32>) -> 
     let mut reached = Vec::new();
     let mut around = Vec::new();
     best.insert(start, 0.0);
-    open.push(Open { cost: 0.0, id: start });
+    open.push(Open {
+        cost: 0.0,
+        id: start,
+    });
     while let Some(Open { cost, id }) = open.pop() {
         if settled.insert(id, ()).is_some() {
             continue;
@@ -106,7 +109,10 @@ pub fn walk(mesh: &mut dyn Walks, start: u32, bound: f64, goal: Option<u32>) -> 
             }
             if best.get(&to).is_none_or(|&known| price < known) {
                 best.insert(to, price);
-                open.push(Open { cost: price, id: to });
+                open.push(Open {
+                    cost: price,
+                    id: to,
+                });
             }
         }
     }
@@ -169,7 +175,10 @@ mod tests {
         assert_eq!(reached.cost_of(1), Some(0.0));
         assert_eq!(reached.cost_of(2), Some(10.0));
         assert_eq!(reached.cost_of(3), Some(20.0));
-        assert_eq!(reached.reached.iter().map(|r| r.0).collect::<Vec<_>>(), [1, 2, 3]);
+        assert_eq!(
+            reached.reached.iter().map(|r| r.0).collect::<Vec<_>>(),
+            [1, 2, 3]
+        );
     }
 
     #[test]
@@ -215,7 +224,10 @@ mod tests {
         let reached = walk(&mut mesh, 1, f64::INFINITY, Some(2));
         assert_eq!(reached.cost_of(2), Some(1.0));
         assert_eq!(reached.cost_of(4), None);
-        assert!(!mesh.asked.contains(&(2, 4)), "settled the goal, it looked no further");
+        assert!(
+            !mesh.asked.contains(&(2, 4)),
+            "settled the goal, it looked no further"
+        );
     }
 
     #[test]

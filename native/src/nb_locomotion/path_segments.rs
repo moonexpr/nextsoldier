@@ -392,7 +392,8 @@ mod tests {
         let (ladder, area) = (0x7F00_1234_5678_u64, 0x7F00_0000_9000_u64);
         for index in [1, 3] {
             let at = index * PATH_SEGMENT_SIZE;
-            memory[at + SEGMENT_LADDER..at + SEGMENT_LADDER + 8].copy_from_slice(&ladder.to_le_bytes());
+            memory[at + SEGMENT_LADDER..at + SEGMENT_LADDER + 8]
+                .copy_from_slice(&ladder.to_le_bytes());
             memory[at + SEGMENT_AREA..at + SEGMENT_AREA + 8].copy_from_slice(&area.to_le_bytes());
         }
         let memory: &[u8; BYTES] = memory.as_slice().try_into().map_err(|_| "a path's bytes")?;
