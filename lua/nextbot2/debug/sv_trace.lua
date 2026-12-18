@@ -4,16 +4,7 @@
 -- nextbot2.debug.trace's; this file keeps one session per superadmin and one for the server
 -- console (rcon's), marks the bots any session traces (DebugTraced) so no other bot pays for
 -- it, and writes reports.
---
---   nb2_select [INDEX | CLASS | all]          the bot under your crosshair, else those named
---   nb2_track start [COMPONENT...] | stop | clear
---   nb2_watch add COMPONENT KIND [PATTERN] | state PATH | list | clear [ID]
---   nb2_report [print | file] [SECONDS] [json]
---   nb2_probe X Y Z X Y Z [X Y Z...] | path    a follower walks the points, or each selected
---                                             bot's path, its findings as steps (npc_pathfollower)
---   nb2_routes record | stop | dump           the selected bots' path searches recorded
---                                             (nextbot2.debug.route_record) and written to
---                                             data/, for .workbench/bin/route_replay
+-- Each command is described above its key in COMMANDS.
 local Trace = nextbot2.debug.trace
 local Debug = nextbot2.debug.model
 local RouteRecord = nextbot2.debug.route_record

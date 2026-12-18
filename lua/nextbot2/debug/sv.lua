@@ -7,14 +7,7 @@
 -- the Behaviors (DebugWatch) of the bots someone draws, and sends each admin
 -- only what they asked for (wire.lua's Send). The view is cl.lua; the
 -- context menu (C, right-click a bot) is cl_menu.lua.
---
---   nb2_debug_select [index]          the bot named, else under the crosshair
---   nb2_debug [LAYER...|ALL|OFF|HELP] PATH COST BEHAVIOR LOOK_AT VISION NAV NOTES GAME1 ADDON1..3 MARKS
---                                (the custom slots draw what the library that claimed each draws;
---                                HELP lists each claimed slot with its label)
---   nb2_debug_filter [token...]  by class or index
---   nb2_behavior_print [index]   its action stack to your console
---   nb2_dump                     the selected bot's last search, as JSON
+-- Each command is described above its key in COMMANDS.
 local Debug = nextbot2.debug.model
 local Subjects = nextbot2.debug.subjects
 local Wire = nextbot2.debug.wire

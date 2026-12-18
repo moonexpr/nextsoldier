@@ -226,7 +226,8 @@ end
 
 --- Claims a slot for a holder, which draws it from then on: on a client the drawer is called
 --- each frame the viewer shows the slot, in the world pass; on the server it is called each
---- tick of the layer with the players who show it, to send them what to draw. The same holder
+--- tick of the layer with the players who show it, to send them what to draw, and with an empty
+--- list once none does. The same holder
 --- claiming again replaces its own claim, so a live reload is safe.
 ---@param slot string A custom slot (`SLOTS`); an unknown one is refused.
 ---@param holder string The library claiming it.

@@ -19,7 +19,7 @@ NextBot2 names no layer of a library above it. Four custom slots stand in their 
 like the others: `GAME1` is the gamemode's, and `ADDON1` to `ADDON3` are the addons'. A slot draws
 nothing until a library claims it with `Claim (slot, holder, label, draw)`, on each realm: on the
 server its drawer is called each tick of the layer with the players who show the slot, so it can
-send them what to draw, and on a client it is called each frame the slot is shown, in the world
+send them what to draw, and with an empty list once none does; on a client it is called each frame the slot is shown, in the world
 pass. A library asks `FirstVacant (kind, holder)` or `IsVacant (slot)` before it claims one. A slot
 held by another holder is refused, naming that holder; the same holder claiming again replaces
 its own claim, so a live reload of the library is safe, and a live reload of the layer keeps every
