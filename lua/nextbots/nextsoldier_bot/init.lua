@@ -14,7 +14,7 @@
 --
 -- What it does as a soldier is the mode's to run: it has no root of its own (GetRootAction), its
 -- tree inserted by whoever enlists it (Enlisted, with an entry { soldier, intention }); its
--- components are the engine's own (Actor). Its port walks on base_nextbot_player's kept move
+-- components are the engine's own (ComponentClass). Its port walks on base_nextbot_player's kept move
 -- (FollowPath), judges threats on the vision its class opts into (BOT.Vision, A-05's) and is armed
 -- by the player's own class (EquipKit). Nothing in the class looks or steers on its own: each look
 -- (WetSands' LookAround, run by its war's calendar), the mode calls the port's Steer (now), which lays
@@ -59,7 +59,7 @@ function BOT:GetRootAction (me) end
 ---@param me Player The bot player.
 ---@param kind string The component.
 ---@return nil
-function BOT:Actor (me, kind) end
+function BOT:ComponentClass (me, kind) end
 
 -------------------------------------------------------------------------------
 -- Enlisting: the entry it was enlisted with, while it is a soldier, kept in its state

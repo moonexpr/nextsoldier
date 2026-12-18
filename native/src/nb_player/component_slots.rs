@@ -5,7 +5,7 @@
 //! GMod's `NextBotPlayer<CGMOD_Player>` keeps the components `INextBot`'s constructor makes:
 //! plain `ILocomotion`, `IBody` and `IVision`, which answer nothing of their own (TF2's
 //! `NextBotPlayer<CTFPlayer>` gives `CTFBot` a `PlayerLocomotion` and a `PlayerBody` in their
-//! place). An actor is a Lua table: each method it defines takes its slot in a copy of the
+//! place). A Lua table overrides one: each method it defines takes its slot in a copy of the
 //! component's vtable; every other slot stays the component's own. A method answering nil (or,
 //! for one returning nothing, anything but true) leaves the call to the component's own.
 //!
@@ -13,14 +13,14 @@
 //! out: the 42 of `INextBotEventResponder` (Dota's block out), `INextBotComponent`'s `Reset`
 //! (42), `Update` (43), `Upkeep` (44) and `GetBot` (45), then each class's own in declaration
 //! order, a name's overloads together at its first and in reverse. `IBody`'s and `IVision`'s
-//! are held to `layout`'s, which were read from GMod's binary (`actor.rs`); `ILocomotion`'s to
+//! are held to `layout`'s, which were read from GMod's binary (`actor_layout`); `ILocomotion`'s to
 //! `layout::LOCOMOTION_METHODS`, read from it with GMod's one extra virtual at 100 (103 slots,
 //! the SDK's 102; root.rs's test). A kind not yet read would be refused ([`Kind::unverified`]).
 //! A slot's `index` is MSVC's everywhere; where it lies in the running binary's vtable is its
 //! [`Slot::place`], GCC's layout on linux64: one later, `ILocomotion` having no overloads.
 //! The binding refuses a kind whose slot count is not [`Kind::slots`] in the running binary.
 
-/// A component a Lua table can actor.
+/// A component a Lua table can override.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Kind {
     /// `ILocomotion`: how the bot moves.
@@ -166,7 +166,7 @@ pub enum Shape {
     VoidLadder,
 }
 
-/// A slot an actor may take: its kind, index, method name in Lua and shape.
+/// A slot an override may take: its kind, index, method name in Lua and shape.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Slot {
     /// The component it belongs to.
@@ -183,7 +183,7 @@ impl Slot {
     /// Its place in the component's vtable in the server's binary. `index` is MSVC's, which
     /// names the slot everywhere else. GCC's vtables have a second destructor, so every slot
     /// is one later, and keep a name's overloads as declared where MSVC reverses them:
-    /// `AimHeadTowards`' two, the only overloads an actor may take, change places.
+    /// `AimHeadTowards`' two, the only overloads an override may take, change places.
     pub const fn place(&self) -> usize {
         if !cfg!(engine = "linux64") {
             return self.index;
@@ -201,7 +201,7 @@ const AIM_HEAD_TOWARDS_ENTITY: usize = 49;
 /// `IBody::AimHeadTowards(const Vector &, ...)`'s slot as MSVC has it.
 const AIM_HEAD_TOWARDS: usize = 50;
 
-/// The slot every kind has for its destructor, which an actor always takes: the component's
+/// The slot every kind has for its destructor, which an override always takes: the component's
 /// entry goes with it.
 pub const DESTRUCTOR: usize = 0;
 /// `INextBotComponent::Update`'s slot, whose hook is told the component's interval.
@@ -219,21 +219,21 @@ pub(crate) const fn slot(kind: Kind, index: usize, name: &'static str, shape: Sh
     }
 }
 
-/// Every slot an actor may take: the table `component`'s traits are made from.
+/// Every slot an override may take: the table `component`'s traits are made from.
 pub use crate::nb_player::component::SLOTS;
 
-/// The slot of `kind` at `index` (MSVC's), if an actor may take it.
+/// The slot of `kind` at `index` (MSVC's), if an override may take it.
 pub fn find(kind: Kind, index: usize) -> Option<&'static Slot> {
     SLOTS.iter().find(|s| s.kind == kind && s.index == index)
 }
 
-/// The slot of `kind` at `place` of its vtable in the server's binary, if an actor may take it.
+/// The slot of `kind` at `place` of its vtable in the server's binary, if an override may take it.
 pub fn at(kind: Kind, place: usize) -> Option<&'static Slot> {
     SLOTS.iter().find(|s| s.kind == kind && s.place() == place)
 }
 
-/// The slots of `kind` an actor takes when it defines the methods `defines` answers for, in
-/// vtable order.
+/// The slots of `kind` an implementation takes when it defines the methods `defines` answers for,
+/// in vtable order.
 pub fn plan(kind: Kind, defines: impl Fn(&str) -> bool) -> Vec<&'static Slot> {
     SLOTS
         .iter()
@@ -241,13 +241,13 @@ pub fn plan(kind: Kind, defines: impl Fn(&str) -> bool) -> Vec<&'static Slot> {
         .collect()
 }
 
-/// A vtable for an actor: the component's own `base`, with `hooks` (slot, address) in their
+/// A vtable for an override: the component's own `base`, with `hooks` (slot, address) in their
 /// slots. `None` when the base has not as many slots as its kind, or a hook is out of it.
 pub fn compose(kind: Kind, base: &[usize], hooks: &[(usize, usize)]) -> Option<Box<[usize]>> {
     compose_over(base, kind.slots(), hooks)
 }
 
-/// A vtable of `slots` slots for an actor: `base`, which has that many, with `hooks` (slot,
+/// A vtable of `slots` slots for an override: `base`, which has that many, with `hooks` (slot,
 /// address) in their slots. `None` when `base` has not as many, or a hook is out of it.
 pub fn compose_over(
     base: &[usize],
@@ -278,7 +278,7 @@ mod tests {
             assert!(s.index < s.kind.slots(), "{} {}", s.kind.name(), s.name);
             assert!(
                 s.index >= 42,
-                "{}: an actor takes no event responder",
+                "{}: an override takes no event responder",
                 s.name
             );
             assert!(seen.insert((s.kind, s.index)), "{} twice", s.name);
@@ -336,7 +336,7 @@ mod tests {
         assert_eq!(Vision.accessor() - 1, crate::memory::layout::GET_INTENTION);
     }
 
-    /// The body's and vision's slots are where the binary has them (`layout`, read by actor.rs).
+    /// The body's and vision's slots are where the binary has them (`layout`, read by `actor_layout`).
     #[test]
     fn test_slots_body_and_vision_are_the_binarys() {
         use crate::memory::layout::*;
@@ -401,9 +401,10 @@ mod tests {
         }
     }
 
-    /// ILocomotion's own slots are where the binary has them: every one an actor may answer at
-    /// the slot `layout::LOCOMOTION_METHODS` names it (read from GMod's binary, held by root.rs's
-    /// test, GMod's extra virtual at 100 included); INextBotComponent's below are every kind's.
+    /// ILocomotion's own slots are where the binary has them: every one an implementation may
+    /// answer at the slot `layout::LOCOMOTION_METHODS` names it (read from GMod's binary, held by
+    /// root.rs's test, GMod's extra virtual at 100 included); INextBotComponent's below are every
+    /// kind's.
     #[test]
     fn test_slots_locomotion_is_the_binarys() {
         let mut held = 0;
@@ -430,7 +431,7 @@ mod tests {
     /// IBody's IsActualPosture is slot 68, between GetActualPosture and IsPostureMobile, and the
     /// base's answers true whatever it is asked: so GMod's bot player, whose IBody is the base's,
     /// reads as crouched to its PhysicsSimulate (which ORs IN_DUCK when it answers
-    /// IsActualPosture(CROUCH)) unless an actor answers it.
+    /// IsActualPosture(CROUCH)) unless an implementation answers it.
     #[test]
     fn test_slots_is_actual_posture_is_the_bases_true() {
         assert_eq!(find(Body, 68).map(|s| s.name), Some("IsActualPosture"));
@@ -498,7 +499,7 @@ mod tests {
     }
 
     /// The running build, when this machine has it: each class has as many slots as read from
-    /// the SDK, so the binding actors it.
+    /// the SDK, so the binding overrides it.
     #[test]
     fn test_kind_slots_hold_against_the_servers_binary() {
         let Some(bytes) = crate::memory::image::server_dll() else {
@@ -517,7 +518,7 @@ mod tests {
     }
 
     /// A CLuaNextBot's own classes, locomotion's (`CLuaLocomotion`, a `NextBotGroundLocomotion`)
-    /// among them: each read with as many slots as the running build has, so the binding actors
+    /// among them: each read with as many slots as the running build has, so the binding overrides
     /// a CLuaNextBot's component of each kind.
     #[test]
     fn test_kind_npc_classes_hold_against_the_servers_binary() -> Result<(), String> {

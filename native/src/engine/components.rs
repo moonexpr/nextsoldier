@@ -1,15 +1,15 @@
 //! A component another binary installs through `NextBot2Components001` (`nextbot2_api`'s
-//! `engine::components`), as the binding's actors take one: a `component::Actor` whose every
-//! slot asks the component, native to native, by the slot's index in `actors::SLOTS`. What
-//! `install` takes is checked here, once, before the binding touches a player: a kind that is
-//! none of `KINDS`, or a null table, is refused naming it. The binding (`components_bind`)
-//! does the rest as `engine.OverrideComponent` does for a Lua table.
+//! `engine::components`), as the binding's implementations take one: a `component::Implementation`
+//! whose every slot asks the component, native to native, by the slot's index in
+//! `component_slots::SLOTS`. What `install` takes is checked here, once, before the binding touches
+//! a player: a kind that is none of `KINDS`, or a null table, is refused naming it. The binding
+//! (`components_bind`) does the rest as `engine.OverrideComponent` does for a Lua table.
 //!
-//! The actor owns the component: dropping it (the binding letting its entry go) releases it,
-//! once.
+//! The implementation owns the component: dropping it (the binding letting its entry go) releases
+//! it, once.
 
-use crate::nb_player::actors::{self, Kind, Slot};
-use crate::nb_player::component::{self, Actor, Call, Reply, Want};
+use crate::nb_player::component::{self, Call, Implementation, Reply, Want};
+use crate::nb_player::component_slots::{self, Kind, Slot};
 use crate::utils::types::Vector;
 use nextbot2_api::engine::components::{
     Component, SlotCall, SlotReply, NO_COMPONENT, UNKNOWN_KIND,
@@ -26,37 +26,37 @@ pub struct Refusal {
     pub reason: String,
 }
 
-/// A component accepted: its kind, the actor answering from it, and who installed it (its
+/// A component accepted: its kind, the implementation answering from it, and who installed it (its
 /// destructor's address, which `release_components` names it by).
 pub struct Accepted {
     /// The kind it answers as.
     pub kind: Kind,
     /// Its answering half, owning the component.
-    pub actor: Actor,
+    pub implementation: Implementation,
     /// Its destructor's address.
     pub owner: usize,
 }
 
-/// A component as an actor of `kind`: it answers the slots it said it does as it was accepted,
-/// each by its index; it is asked of no other.
-pub struct NativeActor {
+/// A component as an implementation of `kind`: it answers the slots it said it does as it was
+/// accepted, each by its index; it is asked of no other.
+pub struct NativeComponent {
     kind: Kind,
     component: Component,
     /// The slots it answers, asked once of the component.
     answered: Vec<&'static Slot>,
 }
 
-impl NativeActor {
-    /// An actor of `kind` owning `component`, which is asked which slots it answers.
+impl NativeComponent {
+    /// An implementation of `kind` owning `component`, which is asked which slots it answers.
     ///
     /// # Safety
-    /// `component` is live, its binary loaded, and owned by the actor from now on.
-    unsafe fn new(kind: Kind, component: Component) -> NativeActor {
-        let answered = actors::plan(kind, |name| {
+    /// `component` is live, its binary loaded, and owned by the implementation from now on.
+    unsafe fn new(kind: Kind, component: Component) -> NativeComponent {
+        let answered = component_slots::plan(kind, |name| {
             // a slot's name has no nul in it
             CString::new(name).is_ok_and(|name| component.answers(&name))
         });
-        NativeActor {
+        NativeComponent {
             kind,
             component,
             answered,
@@ -73,29 +73,29 @@ impl NativeActor {
             .iter()
             .find(|slot| slot.kind == self.kind && slot.name == name)?;
         let call = slot_call(slot.index, call);
-        // SAFETY: the actor owns the component, not yet released; its binary is loaded while
-        // anything of it is installed (it releases its components as it closes). A reply's fixed
-        // vector outlives the component's binary, by `SlotReply`'s contract.
+        // SAFETY: the implementation owns the component, not yet released; its binary is loaded
+        // while anything of it is installed (it releases its components as it closes). A reply's
+        // fixed vector outlives the component's binary, by `SlotReply`'s contract.
         unsafe { reply_of(self.component.answer(&call)?, want) }
     }
 }
 
-impl Drop for NativeActor {
+impl Drop for NativeComponent {
     fn drop(&mut self) {
-        // SAFETY: the actor alone owns the component (`accept` took it), and drops once; its
-        // binary is loaded, having not yet released it itself.
+        // SAFETY: the implementation alone owns the component (`accept` took it), and drops once;
+        // its binary is loaded, having not yet released it itself.
         unsafe { self.component.release() };
     }
 }
 
 macro_rules! native_component {
     ($($trait:ident)*) => {$(
-        impl component::$trait for NativeActor {
+        impl component::$trait for NativeComponent {
             fn answers(&self, name: &str) -> bool {
-                NativeActor::answers(self, name)
+                NativeComponent::answers(self, name)
             }
             fn any(&self, name: &'static str, call: Call<'_>, want: Want) -> Option<Reply> {
-                NativeActor::any(self, name, call, want)
+                NativeComponent::any(self, name, call, want)
             }
         }
     )*};
@@ -124,7 +124,7 @@ pub fn slot_call(index: usize, call: Call<'_>) -> SlotCall {
         }
         Call::VectorVector(a, b) => c.vectors = [a.0, b.0],
         Call::VectorVectorEntity(a, b, e) => (c.vectors, c.entity) = ([a.0, b.0], entity(e)),
-        // the interface carries no ladder or area: told nothing of which, as a Lua actor is
+        // the interface carries no ladder or area: told nothing of which, as a Lua component is
         Call::Ladder(_, _) => {}
     }
     c
@@ -147,7 +147,7 @@ pub unsafe fn reply_of(reply: SlotReply, want: Want) -> Option<Reply> {
     })
 }
 
-/// What `install` was handed, as an actor; or why not, naming it. A component refused is
+/// What `install` was handed, as an implementation; or why not, naming it. A component refused is
 /// released now: NextBot2 owns it from the call.
 ///
 /// # Safety
@@ -182,15 +182,15 @@ pub unsafe fn accept(
         });
     };
     let owner = component.release as usize;
-    let native = Rc::new(NativeActor::new(parsed, component));
-    let actor = match parsed {
-        Kind::Locomotion => Actor::Locomotion(native),
-        Kind::Body => Actor::Body(native),
-        Kind::Vision => Actor::Vision(native),
+    let native = Rc::new(NativeComponent::new(parsed, component));
+    let implementation = match parsed {
+        Kind::Locomotion => Implementation::Locomotion(native),
+        Kind::Body => Implementation::Body(native),
+        Kind::Vision => Implementation::Vision(native),
     };
     Ok(Accepted {
         kind: parsed,
-        actor,
+        implementation,
         owner,
     })
 }
@@ -266,15 +266,17 @@ mod tests {
         let (component, seen) = probe(&["GetRunSpeed"], reply(300.0));
         let accepted = accepted(c"locomotion", &component);
         assert_eq!(accepted.kind, Kind::Locomotion);
-        assert_eq!(accepted.actor.kind(), Kind::Locomotion);
+        assert_eq!(accepted.implementation.kind(), Kind::Locomotion);
         assert_eq!(accepted.owner, component.release as usize);
-        let taken: Vec<_> = actors::plan(Kind::Locomotion, |name| accepted.actor.answers(name))
-            .iter()
-            .map(|s| s.name)
-            .collect();
+        let taken: Vec<_> = component_slots::plan(Kind::Locomotion, |name| {
+            accepted.implementation.answers(name)
+        })
+        .iter()
+        .map(|s| s.name)
+        .collect();
         assert_eq!(taken, ["GetRunSpeed"], "only the slot it answers is taken");
         assert_eq!(
-            accepted.actor.dispatch(82, Call::Nothing),
+            accepted.implementation.dispatch(82, Call::Nothing),
             Some(Reply::Float(300.0))
         );
         assert_eq!(seen.asked.borrow().len(), 1);
@@ -284,18 +286,22 @@ mod tests {
             "asked by its slot's index"
         );
         drop(accepted);
-        assert_eq!(seen.dropped.get(), 1, "released with its actor, once");
+        assert_eq!(
+            seen.dropped.get(),
+            1,
+            "released with its implementation, once"
+        );
     }
 
     #[test]
-    fn test_accept_each_kind_by_the_name_engine_actor_takes() {
+    fn test_accept_each_kind_by_the_name_override_component_takes() {
         for (name, kind) in [
             (c"locomotion", Kind::Locomotion),
             (c"body", Kind::Body),
             (c"vision", Kind::Vision),
         ] {
             let (component, seen) = probe(&[], SlotReply::EMPTY);
-            assert_eq!(accepted(name, &component).actor.kind(), kind);
+            assert_eq!(accepted(name, &component).implementation.kind(), kind);
             assert_eq!(seen.dropped.get(), 1);
         }
     }
@@ -343,7 +349,7 @@ mod tests {
         let (component, seen) = probe(&["GetRunSpeed"], reply(300.0));
         let accepted = accepted(c"locomotion", &component);
         assert_eq!(
-            accepted.actor.dispatch(83, Call::Nothing),
+            accepted.implementation.dispatch(83, Call::Nothing),
             None,
             "GetWalkSpeed, a slot it does not answer"
         );
@@ -356,7 +362,7 @@ mod tests {
         let body = accepted(c"body", &component);
         let at = Vector([1.0, 2.0, 3.0]);
         let call = Call::AimVector(at, 2, 0.5, Some(c"look"));
-        assert_eq!(body.actor.dispatch(50, call), Some(Reply::Handled));
+        assert_eq!(body.implementation.dispatch(50, call), Some(Reply::Handled));
         let asked = seen.asked.borrow()[0];
         assert_eq!(asked.index, 50);
         assert_eq!(asked.vectors[0], [1.0, 2.0, 3.0]);
@@ -374,7 +380,7 @@ mod tests {
         let vision = accepted(c"vision", &component);
         let entity = component::Entity::from_raw(0x1000);
         assert_eq!(
-            vision.actor.dispatch(70, Call::Entity(entity)),
+            vision.implementation.dispatch(70, Call::Entity(entity)),
             Some(Reply::Bool(true))
         );
         assert_eq!(seen.asked.borrow()[0].entity, 0x1000);

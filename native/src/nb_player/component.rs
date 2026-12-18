@@ -1,11 +1,10 @@
-//! The interface a bot player's components are written to: `Locomotion`, `Body` and
-//! `Vision`, each a trait with a method per slot of `ILocomotion`, `IBody` and `IVision` a
-//! actor may answer (`actors::SLOTS`, which this table is). As `Act` is to an Action, these
-//! are to a component: plain Rust over plain values, with no vtable, pointer, Lua stack or
-//! layout in them.
+//! The interface a bot player's components are written to: `Locomotion`, `Body` and `Vision`, each
+//! a trait with a method per slot of `ILocomotion`, `IBody` and `IVision` a implementation may
+//! answer (`component_slots::SLOTS`, which this table is). As `Act` is to an Action, these are to a
+//! component: plain Rust over plain values, with no vtable, pointer, Lua stack or layout in them.
 //!
-//! A method answering `None` leaves the call to the component's own slot, as an actor's
-//! method answering nil does. Only the methods `answers` names are installed (`actors_bind`),
+//! A method answering `None` leaves the call to the component's own slot, as an implementation's
+//! method answering nil does. Only the methods `answers` names are installed (`override_bind`),
 //! so a method overridden but not named is never called.
 //!
 //! Methods take `&self`: the engine may call a component again while it answers (a Lua
@@ -13,9 +12,9 @@
 //! it behind a `Cell` or `RefCell` of its own and says what it does when re-entered.
 //!
 //! An implementation either overrides the typed methods (a component in Rust) or answers
-//! every one through `any`, by the slot's name (`actors_bind`'s `LuaActor`: a Lua table).
+//! every one through `any`, by the slot's name (`override_bind`'s `LuaComponent`: a Lua table).
 
-use crate::nb_player::actors::{slot, Kind, Shape, Slot};
+use crate::nb_player::component_slots::{slot, Kind, Shape, Slot};
 use std::ffi::CStr;
 use std::rc::Rc;
 
@@ -148,7 +147,7 @@ macro_rules! components {
             }
         )*
 
-        /// Every slot an actor may take. Those returning a reference to what changes or a known
+        /// Every slot an override may take. Those returning a reference to what changes or a known
         /// entity (`GetVelocity`, `GetPrimaryKnownThreat`) are left out: nothing outside the
         /// engine has anything for them to point at. `GetGroundNormal` answers a fixed vector.
         pub const SLOTS: &[Slot] = &[
@@ -247,36 +246,36 @@ components! {
 
 /// A component's answering half, of whichever kind.
 #[derive(Clone)]
-pub enum Actor {
+pub enum Implementation {
     Locomotion(Rc<dyn Locomotion>),
     Body(Rc<dyn Body>),
     Vision(Rc<dyn Vision>),
 }
 
-impl Actor {
+impl Implementation {
     pub fn kind(&self) -> Kind {
         match self {
-            Actor::Locomotion(_) => Kind::Locomotion,
-            Actor::Body(_) => Kind::Body,
-            Actor::Vision(_) => Kind::Vision,
+            Implementation::Locomotion(_) => Kind::Locomotion,
+            Implementation::Body(_) => Kind::Body,
+            Implementation::Vision(_) => Kind::Vision,
         }
     }
 
     /// Whether it answers the slot named `name`.
     pub fn answers(&self, name: &str) -> bool {
         match self {
-            Actor::Locomotion(c) => c.answers(name),
-            Actor::Body(c) => c.answers(name),
-            Actor::Vision(c) => c.answers(name),
+            Implementation::Locomotion(c) => c.answers(name),
+            Implementation::Body(c) => c.answers(name),
+            Implementation::Vision(c) => c.answers(name),
         }
     }
 
     /// Its answer to the slot at `index` of its class's vtable; None: the component's own.
     pub fn dispatch(&self, index: usize, call: Call<'_>) -> Option<Reply> {
         match self {
-            Actor::Locomotion(c) => dispatch_locomotion(&**c, index, call),
-            Actor::Body(c) => dispatch_body(&**c, index, call),
-            Actor::Vision(c) => dispatch_vision(&**c, index, call),
+            Implementation::Locomotion(c) => dispatch_locomotion(&**c, index, call),
+            Implementation::Body(c) => dispatch_body(&**c, index, call),
+            Implementation::Vision(c) => dispatch_vision(&**c, index, call),
         }
     }
 }
@@ -284,7 +283,7 @@ impl Actor {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::nb_player::actors::{plan, UPDATE};
+    use crate::nb_player::component_slots::{plan, UPDATE};
     use std::cell::RefCell;
 
     /// A call of the slot's shape, as the binding makes one.
@@ -358,11 +357,11 @@ mod tests {
         }
     }
 
-    fn actor_of(kind: Kind, by_name: Rc<ByName>) -> Actor {
+    fn implementation_of(kind: Kind, by_name: Rc<ByName>) -> Implementation {
         match kind {
-            Kind::Locomotion => Actor::Locomotion(by_name),
-            Kind::Body => Actor::Body(by_name),
-            Kind::Vision => Actor::Vision(by_name),
+            Kind::Locomotion => Implementation::Locomotion(by_name),
+            Kind::Body => Implementation::Body(by_name),
+            Kind::Vision => Implementation::Vision(by_name),
         }
     }
 
@@ -387,7 +386,7 @@ mod tests {
         for slot in SLOTS {
             let by_name = Rc::new(ByName::default());
             let call = sample(slot);
-            let reply = actor_of(slot.kind, by_name.clone()).dispatch(slot.index, call);
+            let reply = implementation_of(slot.kind, by_name.clone()).dispatch(slot.index, call);
             let asked = by_name.asked.borrow();
             assert_eq!(asked.len(), 1, "{}", slot.name);
             assert_eq!(asked[0].0, slot.name);
@@ -411,7 +410,7 @@ mod tests {
     #[should_panic(expected = "is not called with")]
     fn test_dispatch_a_call_not_of_the_slots_shape_is_the_bindings_fault() {
         let by_name = Rc::new(ByName::default());
-        Actor::Locomotion(by_name).dispatch(63, Call::Float(1.0));
+        Implementation::Locomotion(by_name).dispatch(63, Call::Float(1.0));
     }
 
     /// A component in Rust: it answers its speed and stops, and nothing else.
@@ -437,30 +436,43 @@ mod tests {
         let steady = Rc::new(Steady {
             stopped: false.into(),
         });
-        let actor = Actor::Locomotion(steady.clone());
-        assert_eq!(actor.dispatch(87, Call::Nothing), Some(Reply::Float(200.0)));
-        assert_eq!(actor.dispatch(57, Call::Nothing), Some(Reply::Handled));
-        assert_eq!(actor.dispatch(87, Call::Nothing), Some(Reply::Float(0.0)));
+        let implementation = Implementation::Locomotion(steady.clone());
+        assert_eq!(
+            implementation.dispatch(87, Call::Nothing),
+            Some(Reply::Float(200.0))
+        );
+        assert_eq!(
+            implementation.dispatch(57, Call::Nothing),
+            Some(Reply::Handled)
+        );
+        assert_eq!(
+            implementation.dispatch(87, Call::Nothing),
+            Some(Reply::Float(0.0))
+        );
     }
 
     #[test]
     fn test_dispatch_what_a_component_does_not_override_is_the_components_own() {
-        let actor = Actor::Locomotion(Rc::new(Steady {
+        let implementation = Implementation::Locomotion(Rc::new(Steady {
             stopped: false.into(),
         }));
-        assert_eq!(actor.dispatch(82, Call::Nothing), None, "GetRunSpeed");
         assert_eq!(
-            actor.dispatch(46, Call::VectorFloat(Vector([0.0; 3]), 1.0)),
+            implementation.dispatch(82, Call::Nothing),
+            None,
+            "GetRunSpeed"
+        );
+        assert_eq!(
+            implementation.dispatch(46, Call::VectorFloat(Vector([0.0; 3]), 1.0)),
             None
         );
     }
 
     #[test]
     fn test_plan_installs_only_what_a_component_answers() {
-        let actor = Actor::Locomotion(Rc::new(Steady {
+        let implementation = Implementation::Locomotion(Rc::new(Steady {
             stopped: false.into(),
         }));
-        let names: Vec<_> = plan(actor.kind(), |name| actor.answers(name))
+        let names: Vec<_> = plan(implementation.kind(), |name| implementation.answers(name))
             .iter()
             .map(|s| s.name)
             .collect();

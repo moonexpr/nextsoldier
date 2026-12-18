@@ -1,9 +1,9 @@
-//! The binding: finds the classes in the running server.dll, clones
-//! Action<CLuaNextBot>'s vtable with hooks that call Lua, and links Actions under a
-//! bot's CLuaBehaviour, or puts one of ours in its place (`engine.SetupNextBot2`, `root`). No engine
-//! code or shared vtable is written: what changes is one link on a NextBot, one
-//! intention's vtable pointer on a NextSoldier, and an actor's component's vtable pointer on
-//! a bot player (`engine.OverrideComponent`, `actors_bind`).
+//! The binding: finds the classes in the running server.dll, clones Action<CLuaNextBot>'s vtable
+//! with hooks that call Lua, and links Actions under a bot's CLuaBehaviour, or puts one of ours in
+//! its place (`engine.SetupNextBot2`, `root`). No engine code or shared vtable is written: what
+//! changes is one link on a NextBot, one intention's vtable pointer on a NextSoldier, and an
+//! overridden component's vtable pointer on a bot player (`engine.OverrideComponent`,
+//! `override_bind`).
 //!
 //! The engine's frames do not expect a Lua error to pass through them, so each
 //! hook is a pcall: a hook that fails is reported and answers as if undefined. Nor a Rust
@@ -116,7 +116,7 @@ pub(crate) struct Binding {
     /// Where an Action's fields are: compiled, or as a gamedata file moves them (action_layout).
     pub(crate) action: ActionLayout,
     /// A bot player's components answering from Lua (`engine.OverrideComponent`).
-    pub(crate) actors: RefCell<crate::nb_player::actors_bind::Actors>,
+    pub(crate) overridden: RefCell<crate::nb_player::override_bind::Overridden>,
     /// A CLuaNextBot's vision and body in Rust (`engine.SetupVision`, `engine.SetupBody`),
     /// by its address, until it is removed.
     pub(crate) npc_parts: RefCell<HashMap<usize, crate::engine::nextbot_bind::Parts>>,
@@ -1392,7 +1392,7 @@ unsafe extern "C-unwind" fn entity_removed(l: L) -> c_int {
     if b.soldiers.borrow().is_empty()
         && b.npc_legs.borrow().is_empty()
         && b.adopted.borrow().is_empty()
-        && b.actors.borrow().is_empty()
+        && b.overridden.borrow().is_empty()
         && b.npc_parts.borrow().is_empty()
         && b.factions.borrow().is_empty()
     {
@@ -1401,7 +1401,7 @@ unsafe extern "C-unwind" fn entity_removed(l: L) -> c_int {
     let (entity, _) = entity_at(l, 1);
     crate::engine::nextbot_bind::entity_removed(b, entity);
     // its components are their own again before ~INextBot deletes them
-    crate::nb_player::actors_bind::entity_removed(b, entity);
+    crate::nb_player::override_bind::entity_removed(b, entity);
     // its root goes with it, by the engine's own destructors; a bot made later at the same
     // address is not taken for it
     b.adopted.borrow_mut().remove(&entity);
@@ -2352,8 +2352,14 @@ const FUNCTIONS: &[(&CStr, CFunction)] = &[
     (c"DrainPanicPool", panics),
     (c"SetDefaultHooks", defaults),
     (c"SetActionObserver", observe_with),
-    (c"OverrideComponent", crate::nb_player::actors_bind::actor),
-    (c"RestoreComponent", crate::nb_player::actors_bind::unactor),
+    (
+        c"OverrideComponent",
+        crate::nb_player::override_bind::override_component,
+    ),
+    (
+        c"RestoreComponent",
+        crate::nb_player::override_bind::restore_component,
+    ),
     (c"SetupVision", crate::engine::nextbot_bind::vision),
     (c"SetupBody", crate::engine::nextbot_bind::body),
     (c"SetupFlight", crate::engine::nextbot_bind::adopt_flight),
@@ -2372,7 +2378,7 @@ const FUNCTIONS: &[(&CStr, CFunction)] = &[
     (c"InPVS", crate::engine::nextbot_bind::in_pvs),
     (
         c"OverriddenComponents",
-        crate::nb_player::actors_bind::actors,
+        crate::nb_player::override_bind::overridden_components,
     ),
     (c"Drive", crate::nb_player::drive_bind::drive),
     (c"StopDriving", crate::nb_player::drive_bind::undrive),
@@ -2696,7 +2702,7 @@ unsafe fn bind(l: L) -> Result<Binding, String> {
     let reach = crate::nb_body::reach::read(&image)?;
     let components =
         crate::memory::actor_layout::read(&image).map(|c| base as usize + c.lua_vision);
-    let actors = crate::nb_player::actors_bind::read(&image, base);
+    let overridden = crate::nb_player::override_bind::read(&image, base);
     let player_input = crate::nb_player::input::read(&image).map(|rva| base as usize + rva);
     // a path's native cost reads the engine's areas directly where their layout is as read
     let area_layout = crate::memory::area_layout::read(&image);
@@ -2773,7 +2779,7 @@ unsafe fn bind(l: L) -> Result<Binding, String> {
         event: RefCell::new(None),
         releasing: Cell::new(None),
         action: fields,
-        actors: RefCell::new(actors),
+        overridden: RefCell::new(overridden),
         npc_parts: RefCell::new(HashMap::new()),
         factions: std::rc::Rc::new(RefCell::new(
             crate::nb_vision::relations::Factions::default(),
@@ -2812,12 +2818,12 @@ pub unsafe extern "C-unwind" fn gmod13_open(l: L) -> c_int {
             (api.getfield)(l, -1, c"traceback".as_ptr());
             (api.setfield)(l, REGISTRY, TRACEBACK.as_ptr());
             (api.settop)(l, -2);
-            crate::nb_player::actors_bind::open(l);
+            crate::nb_player::override_bind::open(l);
             crate::nb_player::follow_bind::open(l);
             crate::engine::components_bind::publish(l);
-            crate::nb_player::actors_bind::publish_refusal(
+            crate::nb_player::override_bind::publish_refusal(
                 l,
-                &crate::engine::binding().actors.borrow(),
+                &crate::engine::binding().overridden.borrow(),
             );
             for (name, function) in FUNCTIONS {
                 set_function(l, name, *function);
@@ -2869,7 +2875,7 @@ pub unsafe extern "C-unwind" fn gmod13_open(l: L) -> c_int {
 /// intention goes back as it was, every adopted bot gets a CLuaBehaviour back through its
 /// intention's own Reset, and every Action of ours goes, through the engine's own
 /// destructors, each one a tree's top, and every component another binary installed is
-/// released with its actor. Then the components' registration is taken out, and the path
+/// released with its implementation. Then the components' registration is taken out, and the path
 /// pricers other binaries registered are released, while those binaries are loaded.
 #[no_mangle]
 pub unsafe extern "C-unwind" fn gmod13_close(l: L) -> c_int {
@@ -2885,7 +2891,7 @@ pub unsafe extern "C-unwind" fn gmod13_close(l: L) -> c_int {
 unsafe fn unbind() {
     let b = binding();
     crate::engine::nextbot_bind::close(b);
-    crate::nb_player::actors_bind::close(b);
+    crate::nb_player::override_bind::close(b);
     crate::nb_locomotion::path_compute_bind::close();
     let intentions: Vec<usize> = b.soldiers.borrow().keys().copied().collect();
     for intention in intentions {
@@ -3062,7 +3068,7 @@ mod tests {
         let mut names = read_reference_functions(Some("FUNCTIONS"))?;
         for file in [
             "native/src/engine/actor_bind.rs",
-            "native/src/nb_player/actors_bind.rs",
+            "native/src/nb_player/override_bind.rs",
             "native/src/debug/timers_bind.rs",
         ] {
             names.extend(read_reference_names(file)?);

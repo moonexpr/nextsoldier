@@ -47,7 +47,7 @@ plain `nextsoldier_bot` walking on the kept move under a mode that makes these c
 | `BOT.Vision` | A soldier's vision, the one it opts into: 4000 units across 90 degrees, noticing an enemy within 256 whichever way it faces |
 | `BOT.soldierPort` | Its port class, `nextsoldier.behavior.PORT` whole, filled again in place on a reload |
 | `BOT:GetRootAction (me)` | None: whoever enlists it inserts each life's tree |
-| `BOT:Actor (me, kind)` | None: its components are the engine's own |
+| `BOT:ComponentClass (me, kind)` | None: its components are the engine's own |
 
 ## Enlisting and its life
 

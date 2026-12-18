@@ -23,9 +23,9 @@ use crate::engine::{
 use crate::memory::layout::PLAYER_INEXTBOT_OFFSET;
 use crate::nb_intention::main_nextbotplayer::Soldier;
 use crate::nb_locomotion::path_compute_bind::path_at;
-use crate::nb_player::actors::{find, Kind, IS_STUCK};
-use crate::nb_player::actors_bind::{adopt_player, player_component, unadopt};
-use crate::nb_player::component::{Actor, Vector};
+use crate::nb_player::component_slots::{find, Kind, IS_STUCK};
+use crate::nb_player::override_bind::{adopt_player, player_component, unadopt};
+use crate::nb_player::component::{Implementation, Vector};
 use crate::nb_player::drive::{
     ladder_keys, lifted, presses, Angles, Drive, LadderKeys, Pan, Sense, Weapon, V3,
 };
@@ -290,7 +290,7 @@ pub(crate) unsafe extern "C-unwind" fn drive(l: L) -> c_int {
         entity,
         Kind::Locomotion,
         component,
-        Actor::Locomotion(loco.clone()),
+        Implementation::Locomotion(loco.clone()),
         None,
     ) {
         raise_where(l, format!("its locomotion cannot be driven: {why}"))
@@ -302,7 +302,7 @@ pub(crate) unsafe extern "C-unwind" fn drive(l: L) -> c_int {
         entity,
         Kind::Body,
         body,
-        Actor::Body(posture.clone()),
+        Implementation::Body(posture.clone()),
         None,
     ) {
         unadopt(b, component);
@@ -576,9 +576,9 @@ unsafe fn is_stuck(entity: usize) -> bool {
         return false;
     };
     let component = player_component(entity, Kind::Locomotion);
-    // SAFETY: the component is the player's live ILocomotion, whose slot at the place the
-    // binding holds for IsStuck (`actors::Slot::place`) is `bool IsStuck() const`, its own or
-    // the actor's hook leaving it to its own.
+    // SAFETY: the component is the player's live ILocomotion, whose slot at the place the binding
+    // holds for IsStuck (`component_slots::Slot::place`) is `bool IsStuck() const`, its own or the
+    // implementation's hook leaving it to its own.
     let ask: unsafe extern "C" fn(usize) -> bool =
         std::mem::transmute(*(*(component as *const *const usize)).add(slot.place()));
     ask(component)

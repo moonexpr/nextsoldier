@@ -1,7 +1,7 @@
 //! `engine.SetupVision`, `engine.SetupBody` and `engine.SetupFlight`: a CLuaNextBot's
 //! `IVision`, `IBody` and `ILocomotion` answering from `CLuaNextBotVision`, `CLuaNextBotBody` and
 //! `CLuaNextBotFlight` (`nb_vision`, `nb_body`, `nb_locomotion`), taken in the engine's own
-//! components' place through a copy of their vtables (`actors_bind::adopt`).
+//! components' place through a copy of their vtables (`override_bind::adopt`).
 //!
 //! The components are plain Rust over `World`, `Anatomy` and `Style`. What each asks of the
 //! engine is answered here by a Lua table the class gives (`LuaWorld`, `LuaBody`): a line traced, a PVS tested and an entity's centre are asked of
@@ -9,7 +9,7 @@
 //! read from `server.dll` as its vtables are. What the engine already hands the binding (an
 //! entity's index, its eyes) is not asked of Lua.
 //!
-//! The Lua tables are kept in the registry (`actors_bind::keep`) for as long as the component
+//! The Lua tables are kept in the registry (`override_bind::keep`) for as long as the component
 //! lives, and let go with it. An entity the engine removes is forgotten by every vision at
 //! once (`entity_removed`), so none holds an address past its entity.
 
@@ -21,9 +21,9 @@ use crate::nb_body::nextbot_body::{
     Anatomy, Animation, CLuaNextBotBody, Climb, Frame, JumpPhase, Style, CROUCH_HEIGHT,
 };
 use crate::nb_locomotion::nextbot_flight::CLuaNextBotFlight;
-use crate::nb_player::actors::Kind;
-use crate::nb_player::actors_bind::{ask, keep, number, truthy, unkeep};
-use crate::nb_player::component::{Actor, Body, Entity, Vector, Vision};
+use crate::nb_player::component::{Body, Entity, Implementation, Vector, Vision};
+use crate::nb_player::component_slots::Kind;
+use crate::nb_player::override_bind::{ask, keep, number, truthy, unkeep};
 use crate::nb_vision::known::{Estimate, Event, Track};
 use crate::nb_vision::nextbot_vision::{
     phase_of, CLuaNextBotVision, FocusChange, HeardDraws, Settings,
@@ -400,7 +400,7 @@ pub(crate) unsafe extern "C-unwind" fn set_cull_by_pvs(l: L) -> c_int {
 
 /// engine.SetupVision(bot, host) -> vision: a CLuaNextBot's `IVision` is `CLuaNextBotVision`,
 /// and `vision` is its handle; a NextSoldier bot player (`player.CreateNextBot2`) is given
-/// the same sight, which its mode reads and drives, its `IVision` left to its actor. `host` is
+/// the same sight, which its mode reads and drives, its `IVision` left to its implementation. `host` is
 /// `{ cullByPVS = bool, track = { alpha, beta, gamma } }` (its class's: whether its looks may
 /// cull by the PVS, where `engine.SetCullByPVS` lets every bot's), and what it says of its sight
 /// in place of the base's (`sight_host::parse`: an unknown key or a value sight cannot have is
@@ -442,12 +442,12 @@ pub(crate) unsafe extern "C-unwind" fn vision(l: L) -> c_int {
     if let Some(own) = own {
         taken(
             l,
-            crate::nb_player::actors_bind::adopt(
+            crate::nb_player::override_bind::adopt(
                 b,
                 entity,
                 Kind::Vision,
                 own,
-                Actor::Vision(vision.clone()),
+                Implementation::Vision(vision.clone()),
             ),
         );
     }
@@ -541,7 +541,13 @@ pub(crate) unsafe extern "C-unwind" fn body(l: L) -> c_int {
     let body = Rc::new(CLuaNextBotBody::new(host.clone(), host, frame));
     taken(
         l,
-        crate::nb_player::actors_bind::adopt(b, entity, Kind::Body, own, Actor::Body(body.clone())),
+        crate::nb_player::override_bind::adopt(
+            b,
+            entity,
+            Kind::Body,
+            own,
+            Implementation::Body(body.clone()),
+        ),
     );
     b.npc_parts.borrow_mut().entry(entity).or_default().body = Some(body.clone());
     userdata::push(l, NextBotBody(body));
@@ -563,12 +569,12 @@ pub(crate) unsafe extern "C-unwind" fn adopt_flight(l: L) -> c_int {
     let handle = crate::engine::flight_bind::new_flight(l, 2, entity, flight.clone());
     taken(
         l,
-        crate::nb_player::actors_bind::adopt(
+        crate::nb_player::override_bind::adopt(
             b,
             entity,
             Kind::Locomotion,
             own,
-            Actor::Locomotion(flight),
+            Implementation::Locomotion(flight),
         ),
     );
     userdata::push(l, handle);

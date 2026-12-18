@@ -150,7 +150,7 @@ impl PlayerLocomotion {
         }
     }
 
-    /// The same, taking every slot an actor may take and counting each call ([`counts`]): what
+    /// The same, taking every slot an override may take and counting each call ([`counts`]): what
     /// shows which slots the engine asks, answered here or left to the plain `ILocomotion`.
     ///
     /// [`counts`]: PlayerLocomotion::counts
@@ -461,8 +461,8 @@ impl Locomotion for PlayerLocomotion {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::nb_player::actors::{plan, Kind};
-    use crate::nb_player::component::Actor;
+    use crate::nb_player::component_slots::{plan, Kind};
+    use crate::nb_player::component::Implementation;
     use crate::nb_player::ladder::Ladder;
     use crate::nb_player::measures::RawMeasures;
     use std::rc::Rc;
@@ -487,13 +487,13 @@ mod tests {
     const LEDGE: Vector = Vector([40.0, 0.0, 50.0]);
     const AHEAD: Vector = Vector([1.0, 0.0, 0.0]);
 
-    fn legs() -> (Rc<PlayerLocomotion>, Actor) {
+    fn legs() -> (Rc<PlayerLocomotion>, Implementation) {
         let loco = Rc::new(PlayerLocomotion::new(300.0, Measures::PLAYER));
-        (loco.clone(), Actor::Locomotion(loco))
+        (loco.clone(), Implementation::Locomotion(loco))
     }
 
-    fn jumping(actor: &Actor) -> Option<Reply> {
-        actor.dispatch(IS_CLIMBING_OR_JUMPING, Call::Nothing)
+    fn jumping(implementation: &Implementation) -> Option<Reply> {
+        implementation.dispatch(IS_CLIMBING_OR_JUMPING, Call::Nothing)
     }
 
     #[test]
@@ -522,12 +522,12 @@ mod tests {
         let loco = Rc::new(PlayerLocomotion::audited(300.0, Measures::PLAYER));
         let all = plan(Kind::Locomotion, |_| true).len();
         assert_eq!(plan(Kind::Locomotion, |name| loco.answers(name)).len(), all);
-        let actor = Actor::Locomotion(loco.clone());
+        let implementation = Implementation::Locomotion(loco.clone());
         for _ in 0..3 {
-            assert_eq!(actor.dispatch(IS_STUCK, Call::Nothing), None);
+            assert_eq!(implementation.dispatch(IS_STUCK, Call::Nothing), None);
         }
-        actor.dispatch(IS_ON_GROUND, Call::Nothing);
-        actor.dispatch(APPROACH, Call::VectorFloat(FEET, 1.0));
+        implementation.dispatch(IS_ON_GROUND, Call::Nothing);
+        implementation.dispatch(APPROACH, Call::VectorFloat(FEET, 1.0));
         assert_eq!(
             loco.counts(),
             vec![("Approach", 1), ("IsOnGround", 1), ("IsStuck", 3)]
@@ -540,22 +540,22 @@ mod tests {
 
     #[test]
     fn test_approach_keeps_the_goal_and_leaves_the_call_to_the_component() {
-        let (loco, actor) = legs();
+        let (loco, implementation) = legs();
         let goal = Vector([10.0, 20.0, 30.0]);
-        assert_eq!(actor.dispatch(APPROACH, Call::VectorFloat(goal, 1.0)), None);
+        assert_eq!(implementation.dispatch(APPROACH, Call::VectorFloat(goal, 1.0)), None);
         assert_eq!(loco.end_tick(FEET, EYE).goal, Some(goal));
     }
 
     #[test]
     fn test_end_tick_hands_over_what_was_asked_and_the_next_begins_from_nothing() {
-        let (loco, actor) = legs();
+        let (loco, implementation) = legs();
         let at = Vector([1.0, 2.0, 3.0]);
-        actor.dispatch(APPROACH, Call::VectorFloat(at, 1.0));
+        implementation.dispatch(APPROACH, Call::VectorFloat(at, 1.0));
         assert_eq!(
-            actor.dispatch(FACE_TOWARDS, Call::Vector(at)),
+            implementation.dispatch(FACE_TOWARDS, Call::Vector(at)),
             Some(Reply::Handled)
         );
-        assert_eq!(actor.dispatch(JUMP, Call::Nothing), Some(Reply::Handled));
+        assert_eq!(implementation.dispatch(JUMP, Call::Nothing), Some(Reply::Handled));
         let asked = Asked {
             goal: Some(at),
             face: Some(at),
@@ -570,8 +570,8 @@ mod tests {
 
     #[test]
     fn test_is_on_ground_answers_the_ticks_reading() {
-        let (loco, actor) = legs();
-        let asked = || actor.dispatch(IS_ON_GROUND, Call::Nothing);
+        let (loco, implementation) = legs();
+        let asked = || implementation.dispatch(IS_ON_GROUND, Call::Nothing);
         assert_eq!(asked(), Some(Reply::Bool(true)));
         loco.begin_tick(0.0, false, false);
         assert_eq!(asked(), Some(Reply::Bool(false)));
@@ -579,17 +579,17 @@ mod tests {
 
     #[test]
     fn test_ground_normal_is_straight_up() {
-        let (_, actor) = legs();
+        let (_, implementation) = legs();
         assert_eq!(
-            actor.dispatch(GET_GROUND_NORMAL, Call::Nothing),
+            implementation.dispatch(GET_GROUND_NORMAL, Call::Nothing),
             Some(Reply::Fixed(&UP))
         );
     }
 
     #[test]
     fn test_set_run_speed_a_walk_is_a_slower_run_and_never_below_none() {
-        let (loco, actor) = legs();
-        let speed = |slot| actor.dispatch(slot, Call::Nothing);
+        let (loco, implementation) = legs();
+        let speed = |slot| implementation.dispatch(slot, Call::Nothing);
         assert_eq!(speed(GET_RUN_SPEED), Some(Reply::Float(300.0)));
         assert_eq!(speed(GET_WALK_SPEED), Some(Reply::Float(150.0)));
         loco.set_run_speed(-5.0);
@@ -598,21 +598,21 @@ mod tests {
 
     #[test]
     fn test_jump_is_one_for_its_time_and_until_it_lands() {
-        let (loco, actor) = legs();
+        let (loco, implementation) = legs();
         loco.begin_tick(10.0, true, false);
-        assert_eq!(jumping(&actor), Some(Reply::Bool(false)));
-        actor.dispatch(JUMP, Call::Nothing);
-        assert_eq!(jumping(&actor), Some(Reply::Bool(true)));
+        assert_eq!(jumping(&implementation), Some(Reply::Bool(false)));
+        implementation.dispatch(JUMP, Call::Nothing);
+        assert_eq!(jumping(&implementation), Some(Reply::Bool(true)));
         loco.begin_tick(10.0 + JUMP_TIME - 0.1, true, false);
         assert_eq!(
-            jumping(&actor),
+            jumping(&implementation),
             Some(Reply::Bool(true)),
             "on the ground still, its time not up: it has not left yet"
         );
         loco.begin_tick(10.0 + JUMP_TIME + 0.1, false, false);
-        assert_eq!(jumping(&actor), Some(Reply::Bool(true)), "in the air");
+        assert_eq!(jumping(&implementation), Some(Reply::Bool(true)), "in the air");
         loco.begin_tick(10.0 + JUMP_TIME + 0.2, true, false);
-        assert_eq!(jumping(&actor), Some(Reply::Bool(false)), "landed");
+        assert_eq!(jumping(&implementation), Some(Reply::Bool(false)), "landed");
     }
 
     #[test]
@@ -630,10 +630,10 @@ mod tests {
         };
         let measures = Measures::new(raw).expect("measures of lengths");
         let loco = Rc::new(PlayerLocomotion::new(300.0, measures));
-        let actor = Actor::Locomotion(loco.clone());
+        let implementation = Implementation::Locomotion(loco.clone());
         let call = Call::VectorVectorEntity(LEDGE, AHEAD, None);
         assert_eq!(
-            actor.dispatch(CLIMB_UP_TO_LEDGE, call),
+            implementation.dispatch(CLIMB_UP_TO_LEDGE, call),
             Some(Reply::Bool(false))
         );
         assert!(!loco.end_tick(FEET, EYE).jump);
@@ -641,11 +641,11 @@ mod tests {
 
     #[test]
     fn test_climb_up_to_ledge_jumps_and_makes_for_the_landing_until_it_has_landed() {
-        let (loco, actor) = legs();
+        let (loco, implementation) = legs();
         loco.begin_tick(0.0, true, false);
         let call = Call::VectorVectorEntity(LEDGE, AHEAD, None);
         assert_eq!(
-            actor.dispatch(CLIMB_UP_TO_LEDGE, call),
+            implementation.dispatch(CLIMB_UP_TO_LEDGE, call),
             Some(Reply::Bool(true))
         );
         let asked = loco.end_tick(FEET, EYE);
@@ -671,9 +671,9 @@ mod tests {
 
     #[test]
     fn test_a_leap_that_never_left_the_ground_jumps_again_once_its_jump_is_over() {
-        let (loco, actor) = legs();
+        let (loco, implementation) = legs();
         loco.begin_tick(0.0, true, false);
-        actor.dispatch(JUMP_ACROSS_GAP, Call::VectorVector(LEDGE, AHEAD));
+        implementation.dispatch(JUMP_ACROSS_GAP, Call::VectorVector(LEDGE, AHEAD));
         let asked = loco.end_tick(FEET, EYE);
         assert!(asked.jump && asked.face_matters);
         assert_eq!(asked.face, Some(LEDGE), "it looks where it lands");
@@ -685,10 +685,10 @@ mod tests {
 
     #[test]
     fn test_face_towards_does_not_turn_it_from_a_jumps_landing() {
-        let (loco, actor) = legs();
+        let (loco, implementation) = legs();
         loco.begin_tick(0.0, true, false);
-        actor.dispatch(JUMP_ACROSS_GAP, Call::VectorVector(LEDGE, AHEAD));
-        actor.dispatch(FACE_TOWARDS, Call::Vector(Vector([0.0, 9.0, 0.0])));
+        implementation.dispatch(JUMP_ACROSS_GAP, Call::VectorVector(LEDGE, AHEAD));
+        implementation.dispatch(FACE_TOWARDS, Call::Vector(Vector([0.0, 9.0, 0.0])));
         assert_eq!(loco.end_tick(FEET, EYE).face, Some(LEDGE));
     }
 
@@ -704,28 +704,28 @@ mod tests {
 
     #[test]
     fn test_climb_ladder_uses_a_ladder_from_the_moment_it_is_asked() {
-        let (loco, actor) = legs();
-        let using = || actor.dispatch(IS_USING_LADDER, Call::Nothing);
+        let (loco, implementation) = legs();
+        let using = || implementation.dispatch(IS_USING_LADDER, Call::Nothing);
         assert_eq!(using(), Some(Reply::Bool(false)));
         assert_eq!(
-            actor.dispatch(CLIMB_LADDER, Call::Ladder(0x1000, 0x2000)),
+            implementation.dispatch(CLIMB_LADDER, Call::Ladder(0x1000, 0x2000)),
             Some(Reply::Handled)
         );
         assert_eq!(using(), Some(Reply::Bool(true)), "asked: the follower waits on it");
         assert_eq!(loco.take_ladder_asked(), Some((0x1000, Way::Up)));
         loco.start_climb(None);
         assert_eq!(using(), Some(Reply::Bool(false)), "a ladder that could not be read");
-        actor.dispatch(DESCEND_LADDER, Call::Ladder(0x1000, 0x2000));
+        implementation.dispatch(DESCEND_LADDER, Call::Ladder(0x1000, 0x2000));
         assert_eq!(loco.take_ladder_asked(), Some((0x1000, Way::Down)));
     }
 
     #[test]
     fn test_end_tick_on_a_climb_asks_what_the_climb_asks_and_nothing_else() {
-        let (loco, actor) = legs();
+        let (loco, implementation) = legs();
         loco.start_climb(Some(Climb::new(ladder(), Way::Up)));
         loco.begin_tick(0.0, false, true);
-        actor.dispatch(APPROACH, Call::VectorFloat(LEDGE, 1.0));
-        actor.dispatch(JUMP, Call::Nothing);
+        implementation.dispatch(APPROACH, Call::VectorFloat(LEDGE, 1.0));
+        implementation.dispatch(JUMP, Call::Nothing);
         loco.end_tick(Vector([0.0, -18.0, 0.0]), Vector([0.0, -18.0, 64.0]));
         loco.begin_tick(0.1, false, true);
         let asked = loco.end_tick(Vector([0.0, -18.0, 30.0]), Vector([0.0, -18.0, 94.0]));

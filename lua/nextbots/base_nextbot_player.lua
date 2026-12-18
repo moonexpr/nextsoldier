@@ -19,8 +19,8 @@
 --                 (Reset, from PlayerSpawn), hurt (OnInjured) and killed (OnKilled, OnDeath) by
 --                 the game's own hooks, which hand it the damage; told after the game has done
 --                 each (OnHurt from PlayerHurt, OnDied from PlayerDeath)
---   components    its locomotion, body and vision answer the engine from its actors
---                 (Actor(me, kind), nextbot2.player.actors), each its input controller's, which keep what
+--   components    its locomotion, body and vision answer the engine from Lua tables
+--                 (ComponentClass(me, kind), nextbot2.player.COMPONENTS), each its input controller's, which keep what
 --                 it means to do on the input controller's state.{loco, body, vision}
 -- and what a player has besides:
 --   commands      RunCommand(me, text) runs console commands as it, as a client's typed ones: its
@@ -39,7 +39,6 @@
 local Player = nextbot2.player
 local Usercmd = nextbot2.player.usercmd
 local Commands = nextbot2.player.commands
-local Actors = nextbot2.player.actors
 local Action = nextbot2.behavior.action
 local Battery = nextbot2.behavior.battery
 local Registry = action_registry
@@ -65,7 +64,7 @@ local function StopDriving (self, me)
 	if moving and moving.driven then Player.current.Engine.StopDriving (me) end
 end
 
--- The components it actors, by the engine's names.
+-- The components it overrides, by the engine's names.
 local KINDS = { "locomotion", "body", "vision" }
 
 -- The profile's defaults, by component, a player's own: a class sets only the values it
@@ -178,7 +177,7 @@ function BOT:SetupProfile (me)
 	end
 end
 
--- Its profile first, which the class has its say over (OnProfile); then its state, its actors and
+-- Its profile first, which the class has its say over (OnProfile); then its state, its components and
 -- last its root in the engine's Behavior, which hands its actions the player. A class with more
 -- calls this through, then builds its own. The engine is bound: no bot player is made where it is
 -- not (nextbot2.player.Refused).
@@ -186,9 +185,9 @@ function BOT:Initialize (me)
 	local engine = Player.current.Engine
 	self:SetupProfile (me)
 	self:OnProfile (me)
-	self.state = { actors = {} }
+	self.state = { components = {} }
 	self:Reset (me)
-	self:ActorComponents (me, engine)
+	self:SetupComponents (me, engine)
 	local root = self:GetRootAction (me)
 	if root then engine.Insert (me, root, me) end
 	local responder = self:GetResponder (me)
@@ -196,32 +195,32 @@ function BOT:Initialize (me)
 	self.state.debug = Action.DebugNpc (me, engine.Stack, engine.GroupStack)
 end
 
--- Its components answer the engine from its actors, each the input controller's own (its
--- inputController field, reading through to the class's actor: state.actors.of[kind], ActorOf);
--- one the binary does not actor is driven from Lua alone through it, and state.actors.refused[kind]
--- says why.
-function BOT:ActorComponents (me, engine)
-	local actors = self.state.actors
+-- Its components answer the engine from Lua, each the input controller's own table (its
+-- inputController field, reading through to the class's: state.components.of[kind], GetComponent);
+-- one the binary does not override is driven from Lua alone through it, and
+-- state.components.refused[kind] says why.
+function BOT:SetupComponents (me, engine)
+	local components = self.state.components
 	local refused = engine.OverrideComponentRefused or {}
-	actors.refused, actors.of = {}, {}
+	components.refused, components.of = {}, {}
 	for _, kind in ipairs (KINDS) do
-		local actor = self:Actor (me, kind)
-		local own = actor and setmetatable ({ inputController = self }, { __index = actor })
-		actors.of [kind] = own
-		local why = not engine.OverrideComponent and "nextbot2.engine has no Actor" or refused [kind]
+		local class = self:ComponentClass (me, kind)
+		local own = class and setmetatable ({ inputController = self }, { __index = class })
+		components.of [kind] = own
+		local why = not engine.OverrideComponent and "nextbot2.engine has no OverrideComponent" or refused [kind]
 		if why then
-			actors.refused [kind] = why
+			components.refused [kind] = why
 		elseif own then
-			actors [kind] = engine.OverrideComponent (me, kind, own)
+			components [kind] = engine.OverrideComponent (me, kind, own)
 		end
 	end
 end
 
--- The actor its component of kind answers from (nil: the component's own): the base's.
-function BOT:Actor (me, kind) return Actors.DEFAULTS [kind] end
+-- The table its component of kind answers from (nil: the engine's own component): the base's.
+function BOT:ComponentClass (me, kind) return Player.COMPONENTS [kind] end
 
--- Its own actor of kind, the input controller's (ActorComponents), bound or not; nil when its class has none.
-function BOT:ActorOf (me, kind) return self.state.actors.of [kind] end
+-- Its own component of kind, the input controller's (SetupComponents), bound or not; nil when its class has none.
+function BOT:GetComponent (me, kind) return self.state.components.of [kind] end
 
 -- Its behaviour (BOT.Behavior), one per bot: a class whose root takes more than its name
 -- returns its own, and one whose mode inserts each life's tree itself (engine.End, then
@@ -446,7 +445,7 @@ function BOT:ComposeUserCmd (me)
 		buttons = Usercmd.Press (buttons, "jump")
 		loco.jump = nil
 	end
-	if body.posture == Actors.Body.CROUCH then buttons = Usercmd.Press (buttons, "duck") end
+	if body.posture == Player.Body.CROUCH then buttons = Usercmd.Press (buttons, "duck") end
 	fields.buttons = buttons
 	return Usercmd.New (fields)
 end

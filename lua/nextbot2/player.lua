@@ -7,9 +7,9 @@
 -- player is handed to it as me, as the engine's stack hands an action its bot: every method of an
 -- input controller is (inputController, me, ...), and nothing of the input controller is put in
 -- the player, whose own methods (GMod's Player and Entity) stay its own. Its components
--- (ILocomotion, IBody, IVision) answer the engine from Lua actors (actors, nextbot2.engine.OverrideComponent),
--- each its input controller's, so what the engine asks of them (a path follower's Approach, an
--- action's AimHeadTowards) becomes the keys it presses.
+-- (ILocomotion, IBody, IVision) answer the engine from Lua tables (its part components: Locomotion,
+-- Body, Vision; nextbot2.engine.OverrideComponent), each its input controller's, so what the engine
+-- asks of them (a path follower's Approach, an action's AimHeadTowards) becomes the keys it presses.
 --
 -- A class is a table registered by name (Register), its Base another's name; the root of them all
 -- is base_nextbot_player. Its file is in a nextbots/ folder (LoadFolders): an addon's

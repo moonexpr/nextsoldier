@@ -11,7 +11,7 @@ The NextBot base, published as the global `nextbot2`, with its registry of actio
 | [nextbot2.behavior.action](action.md) | Writing actions: hooks, results, events, queries | Full |
 | [action_registry](action-registry.md) | Registering actions by name; required responders | Full |
 | [nav_notes](nav-notes.md) | Annotations dropped on the nav mesh at run time | Stub |
-| [nextbot2.player](player.md) | Bot players: classes, loading, making bots | Full |
+| [nextbot2.player](player.md) | Bot players: classes, loading, making bots, their components | Full |
 | [base_nextbot_player](base-nextbot-player.md) | The class a bot player's class derives from | Full |
 | [nextbot2.player.usercmd and commands](usercmd.md) | A bot player's keys and console commands | Full |
 | [nextbot2.host](host.md) | What every bot needs of its gamemode | Full |
@@ -28,7 +28,6 @@ The NextBot base, published as the global `nextbot2`, with its registry of actio
 | [nextbot2.vision](vision.md) | The vision component; hearing gunfire | Stub |
 | [nextbot2.behavior](behavior.md) | Event and query names, the battery, intention rules | Full |
 | [nextbot2.components](components.md) | A bot's four components; cutting and replacing them | Stub |
-| [nextbot2.player.actors](player-actors.md) | What a bot player's components answer the engine | Stub |
 | [nextbot2.engine](engine.md) | The binary module's functions | Stub |
 | [nextbot2.debug](debug.md) | The debug layer's rules | Stub |
 

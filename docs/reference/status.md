@@ -53,7 +53,6 @@ quotes its files; the check fails when a quoted listing no longer matches its fi
 | [Extensions to navmesh and Path](nextbot2/extensions.md) | NextBot2 |
 | [nextbot2.vision](nextbot2/vision.md) | NextBot2 |
 | [nextbot2.components](nextbot2/components.md) | NextBot2 |
-| [nextbot2.player.actors](nextbot2/player-actors.md) | NextBot2 |
 | [nextbot_walker](nextbot2/nextbot-walker.md) | NextBot2 |
 | [nextbot2.engine](nextbot2/engine.md) | NextBot2 |
 | [nextbot_cscanner](nextbot2/nextbot-cscanner.md) | NextBot2 |
