@@ -9,13 +9,13 @@
 -- It is the test subject of NextBot2's aerial locomotion and routes. Dying, HL2's scanner
 -- dive-bombs and breaks into gibs; this one bursts.
 --- `"base_nextbot2"`, the NextBot base it is built on.
-ENT.Base      = "base_nextbot2"
+ENT.Base = "base_nextbot2"
 --- `"nextbot"`: a NextBot.
-ENT.Type      = "nextbot"
+ENT.Type = "nextbot"
 --- Its name in the spawn menu.
 ENT.PrintName = "City Scanner"
 --- Its spawn menu category.
-ENT.Category  = "NextSoldier"
+ENT.Category = "NextSoldier"
 --- True: it is in the spawn menu.
 ENT.Spawnable = true
 --- True: only admins may spawn it.
