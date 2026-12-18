@@ -225,19 +225,26 @@ unsafe fn path_ordered(l: L) -> Option<usize> {
 
 /// The soldier the bot player at 1 is, by its intention; a Lua error for any other.
 pub(crate) unsafe fn soldier_at(l: L) -> (usize, usize) {
+    let (entity, intention, ()) = soldier_reading(l, |_| ());
+    (entity, intention)
+}
+
+/// The soldier the bot player at 1 is, by its intention, and what `read` reads of its state;
+/// a Lua error for any other. `read` must not call into Lua or the engine.
+unsafe fn soldier_reading<R>(l: L, read: impl FnOnce(&mut Soldier) -> R) -> (usize, usize, R) {
     let b = binding();
     let (entity, entindex) = entity_at(l, 1);
     if entity == 0 || *(entity as *const usize) != b.player_vtable {
         raise_where(l, format!("entity {entindex} is not a NextBot player"));
     }
     let intention = intention_of(entity + PLAYER_INEXTBOT_OFFSET);
-    if with_soldier(intention, |_| ()).is_none() {
-        raise_where(
+    match with_soldier(intention, read) {
+        Some(read) => (entity, intention, read),
+        None => raise_where(
             l,
             format!("player {entindex} was not made with player.CreateNextBot2"),
-        );
+        ),
     }
-    (entity, intention)
 }
 
 /// engine.Drive(ply, orders)
@@ -481,8 +488,7 @@ pub(crate) unsafe extern "C-unwind" fn path_outcome(l: L) -> c_int {
 /// @return boolean jumps True while it jumps off.
 pub(crate) unsafe extern "C-unwind" fn letting_go_of_ladder(l: L) -> c_int {
     l.settop(1);
-    let (entity, intention) = soldier_at(l);
-    let letting_go = with_soldier(intention, |s| s.letting_go).unwrap_or(false);
+    let (entity, _, letting_go) = soldier_reading(l, |s| s.letting_go);
     let jumps = letting_go && Hold::of(move_type(entity)).let_go() == LetGo::Jump;
     l.pushboolean(jumps as c_int);
     1
