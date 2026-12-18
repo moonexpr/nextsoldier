@@ -268,6 +268,15 @@ class Filling(Fixture):
         self.assertIn("### `ENT:Walk ()`", rs.mark_page("page.md", text, self.realms))
         self.assertEqual(text.count("ENT:Think"), 1)
 
+    def test_a_methods_sections_rest_names_its_values_in_full_as_its_entries_are_named(self):
+        (self.root / "lua/nextbots/fix_runner").mkdir(parents=True)
+        (self.root / "lua/nextbots/fix_runner/init.lua").write_text(
+            '--- What a run under way answers.\n---@type string\nBOT.MOVING = "moving"\nfunction BOT:Go () end\n',
+            encoding="utf-8")
+        text = self.fill("<!-- reference: methods BOT lua/nextbots/fix_runner -->\n\n<!-- reference: rest BOT -->\n")
+        self.assertIn('| `BOT.MOVING` | `"moving"` | What a run under way answers. |', text)
+        self.assertIn('| `BOT.MOVING`{ .sig realm="server"', rs.mark_page("page.md", text, rs.Realms.read(self.root)))
+
     def test_the_member_sections_fill_and_draw_as_the_check_reads_them(self):
         page = ("## fix.ported\n\n"
                 "<!-- reference: rust-fn kinds native/src/kinds.rs -->\n\n<!-- reference: rest kinds -->\n\n"

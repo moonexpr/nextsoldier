@@ -323,6 +323,12 @@ def _label_section(kind, args):
     return "console" if kind == "console" else args[0]
 
 
+def _value_prefix(kind, args):
+    """What a rest's table of values leaves off its names: the section's name, but for a methods
+    section, whose entries are named in full (`BOT.MOVING`), so its values are too."""
+    return "" if kind == "methods" else _label_section(kind, args)
+
+
 @dataclass(frozen=True)
 class _Fill:
     """A fill marker as read: its line, the section it stands in, and what it names."""
@@ -402,7 +408,7 @@ def fill_page(page, text, sources):
         else:
             rendered[fill.index] = reference_render.render_rest(
                 contracts[fill.section].values(), frozenset(placed.get(fill.section, ())), level,
-                _label_section(kind, args))
+                _value_prefix(kind, args))
     out = []
     for index, line in enumerate(lines):
         if index not in rendered:
