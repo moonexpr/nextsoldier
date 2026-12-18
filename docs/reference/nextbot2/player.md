@@ -236,12 +236,12 @@ called `(component, ply, ...)` with what the engine passed. Answering `nil` leav
 to the engine's own component.
 
 A class with tables of its own returns them from
-[`BOT:ComponentClass (me, kind)`](base-nextbot-player.md#components), extending these:
+[`BOT:GetComponentClass (me, kind)`](base-nextbot-player.md#components), extending these:
 
 ```lua
 local Body = setmetatable ({}, { __index = nextbot2.player.Body })
 
-function BOT:ComponentClass (me, kind)
+function BOT:GetComponentClass (me, kind)
 	if kind == "body" then return Body end
 	return nextbot2.player.COMPONENTS [kind]
 end

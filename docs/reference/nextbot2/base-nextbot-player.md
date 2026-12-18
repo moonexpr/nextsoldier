@@ -321,9 +321,9 @@ end
 A bot player's locomotion, body and vision components answer the engine from Lua tables
 ([the components of nextbot2.player](player.md#components)).
 
-### `BOT:ComponentClass (me, kind)`
+### `BOT:GetComponentClass (me, kind)`
 
-<!-- reference: entry BOT.ComponentClass -->
+<!-- reference: entry BOT.GetComponentClass -->
 
 ### `BOT:GetComponent (me, kind)`
 

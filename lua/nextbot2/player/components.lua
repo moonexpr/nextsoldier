@@ -13,7 +13,7 @@
 -- what it answers from is the input controller's profile. A component's method is called
 -- (component, ply, ...) with what the engine passed. One answering nil leaves the call to the
 -- engine's own component; one returning nothing to the engine (Approach) has done all of it when it
--- answers true. A class with tables of its own returns them from its ComponentClass(me, kind),
+-- answers true. A class with tables of its own returns them from its GetComponentClass(me, kind),
 -- extending these (setmetatable(own, { __index = nextbot2.player.Body })).
 local Player = nextbot2.player
 
@@ -247,7 +247,7 @@ function Vision:SetFieldOfView (ply, fov) self.inputController.state.vision.fov 
 function Vision:IsIgnored (ply, entity) return self.inputController:IsIgnoring (ply, entity) end
 
 --- The default table of each kind, by the engine's name for it: `locomotion`, `body` and `vision`.
---- A class's `ComponentClass` returns one of these unless it has its own.
+--- A class's `GetComponentClass` returns one of these unless it has its own.
 ---@type table
 Player.COMPONENTS =
 {

@@ -86,7 +86,7 @@ end
 local function StartWalk (ply, inputController)
 	local engine = nextbot2.engine
 	local own = inputController:GetComponent (ply, "locomotion")
-	local class = inputController:ComponentClass (ply, "locomotion")
+	local class = inputController:GetComponentClass (ply, "locomotion")
 	Say ("component", "class is Locomotion", tostring (class == nextbot2.player.Locomotion),
 		"reads through", tostring (own ~= nil and getmetatable (own).__index == class),
 		"its input controller", tostring (own ~= nil and own.inputController == inputController))

@@ -20,8 +20,9 @@
 --                 the game's own hooks, which hand it the damage; told after the game has done
 --                 each (OnHurt from PlayerHurt, OnDied from PlayerDeath)
 --   components    its locomotion, body and vision answer the engine from Lua tables
---                 (ComponentClass(me, kind), nextbot2.player.COMPONENTS), each its input controller's, which keep what
---                 it means to do on the input controller's state.{loco, body, vision}
+--                 (GetComponentClass(me, kind), nextbot2.player.COMPONENTS), each its input
+--                 controller's, which keep what it means to do on the input controller's
+--                 state.{loco, body, vision}
 -- and what a player has besides:
 --   commands      RunCommand(me, text) runs console commands as it, as a client's typed ones: its
 --                 class's OnCommand first, then +/- keys held, a player's own (say, say_team,
@@ -222,7 +223,7 @@ function BOT:Initialize (me)
 end
 
 --- Gives the engine a table of its own for each kind of component, reading through to the class's
---- (`ComponentClass`), its `inputController` field the input controller
+--- (`GetComponentClass`), its `inputController` field the input controller
 --- (`engine.OverrideComponent`). Where the binary cannot override a kind,
 --- `self.state.components.refused [kind]` says why, and the component is reached from Lua alone.
 --- `Initialize` calls it.
@@ -234,7 +235,7 @@ function BOT:SetupComponents (me, engine)
 	local refused = engine.OverrideComponentRefused or {}
 	components.refused, components.of = {}, {}
 	for _, kind in ipairs (KINDS) do
-		local class = self:ComponentClass (me, kind)
+		local class = self:GetComponentClass (me, kind)
 		local own = class and setmetatable ({ inputController = self }, { __index = class })
 		components.of [kind] = own
 		local why = not engine.OverrideComponent and "nextbot2.engine has no OverrideComponent" or refused [kind]
@@ -251,7 +252,7 @@ end
 ---@param me Player The bot player.
 ---@param kind string `"locomotion"`, `"body"` or `"vision"`.
 ---@return table|nil class The table, or nil to leave the engine's own component.
-function BOT:ComponentClass (me, kind) return Player.COMPONENTS [kind] end
+function BOT:GetComponentClass (me, kind) return Player.COMPONENTS [kind] end
 
 --- This bot's own component of a kind, a table reading through to its class's, whether the engine
 --- took it or not (`SetupComponents`).

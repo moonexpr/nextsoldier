@@ -75,9 +75,9 @@ class:TellSight (bot, soldier.vision:Events ())
 
 <!-- reference: entry BOT.GetRootAction -->
 
-### `BOT:ComponentClass (me, kind)`
+### `BOT:GetComponentClass (me, kind)`
 
-<!-- reference: entry BOT.ComponentClass -->
+<!-- reference: entry BOT.GetComponentClass -->
 
 ## Enlisting and its life
 
