@@ -617,7 +617,8 @@ end
 ---@return PathFollower? path The path, or nil before its first.
 function ENT:GetPath() return self.state.loco:Path() end
 --- Plans a path to a goal as `FollowPath` would, without following it: kept while young or failing,
---- else searched again. A path that found no way holds its goal a while, invalid until then.
+--- set to the follow mode's lookahead and tolerance where another mode made it for the same goal, else
+--- searched again. A path that found no way holds its goal a while, invalid until then.
 ---@param goal Vector The goal.
 ---@param tolerance? number How near counts, in place of the follow mode's.
 ---@return PathFollower path The path it has now.
