@@ -165,7 +165,7 @@ end
 -- (actor.vision, actor.body), held to what GMod's own NextBot methods say of the same bot; then
 -- ours in their place (engine.SetupVision, engine.SetupBody), which GMod's methods and the
 -- engine's handles must now answer from, through the slots our hooks took. (GMod's GetSolidMask
--- is the entity's, not its body's, and GetHullMaxs returns a reference no actor answers.)
+-- is the entity's, not its body's, and GetHullMaxs returns a reference no hook of ours answers.)
 local function components_check(engine, bot, other)
 	local checks, failed = 0, 0
 	local function hold(what, got, want)

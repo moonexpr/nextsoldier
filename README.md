@@ -189,7 +189,7 @@ constructors
 | `GroupPush`, `GroupSpacing`, `Separation` | The boids separation push |
 | `Stack(bot)`, `GetActionCount()`, `ShouldHurry(bot)` | Debugging: the engine's own stack, the count of live actions across every bot, the engine's query walk |
 | `SetActionObserver(fn)` / `SetActionObserver(nil)` | Debugging: `fn(me, event, name, reason, other)` is told each Lua action's `"start"`, `"end"`, `"suspend"` and `"resume"` as the engine applies it, with the reason its result gave (why it was started; why it ended or was suspended; for a resume, why what covered it is done) and the other action of it. Nothing is called into Lua while none is set. NextSoldier's `nb2_track` sets it (`debug/sv_trace.lua`) |
-| `OverrideComponent(ply, kind, table)` / `RestoreComponent(ply, kind)` / `OverriddenComponents(ply)` | A bot player's `"locomotion"`, `"body"` or `"vision"` answers the engine from `table`: each method it defines (`actors.rs`'s `SLOTS`) takes its slot in a copy of the component's vtable and is called `(table, ply, ...)`; answering nil leaves the call to the component. `OverrideComponentRefused[kind]` says why a kind has no actor on this binary |
+| `OverrideComponent(ply, kind, table)` / `RestoreComponent(ply, kind)` / `OverriddenComponents(ply)` | A bot player's `"locomotion"`, `"body"` or `"vision"` answers the engine from `table`: each method it defines (`component_slots.rs`'s `SLOTS`) takes its slot in a copy of the component's vtable and is called `(table, ply, ...)`; answering nil leaves the call to the component. `OverrideComponentRefused[kind]` says why a kind cannot be overridden on this binary |
 | `TacticalMonitor{}`, `ScenarioMonitor{}`, `NextLegs{}` | Configs for the native action kinds |
 
 The function table is at
