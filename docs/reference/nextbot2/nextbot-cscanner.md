@@ -97,9 +97,9 @@ cannot set up its flight has its spawn refused, saying why.
 
 <!-- reference: entry ENT.Vision -->
 
-Whom it hates is HL2's relationships, set on its vision by class: it hates players, player allies
-(a GMod citizen), rebels, antlions, conscripts and vortigaunts, likes the Combine, and is neutral
-to the rest.
+Its relations are HL2's, set on its vision by class. It hates players, player allies (a GMod
+citizen), rebels, antlions, conscripts, vortigaunts and hacked rollermines, likes the Combine, and
+is neutral to the rest. While `ai_ignoreplayers` is on, it is neutral to every player.
 
 ## Setup and hooks
 

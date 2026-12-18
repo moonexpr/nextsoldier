@@ -11,8 +11,9 @@
 --                   feature's or a mapper's), by the links the tiny centred hull flies; straight at
 --                   its goal where it can fly there, or where the map has none
 --   whom            HL2's relationships (hl2_gamerules.cpp), set on its vision by class: it hates
---                   players, player allies (a GMod citizen), rebels, antlions, conscripts and
---                   vortigaunts, likes the Combine and is neutral to the rest; it looks for the
+--                   players, player allies (a GMod citizen), rebels, antlions, conscripts,
+--                   vortigaunts and hacked rollermines, likes the Combine and is neutral to the
+--                   rest, and to every player while ai_ignoreplayers is on; it looks for the
 --                   nearest player or passive citizen in its own sight within INSPECT_RANGE that it
 --                   does not like (CNPC_CScanner::BestInspectTarget, IsValidInspectTarget) and
 --                   keeps them until its actions let them go (SetInspectTargetToEnt)
