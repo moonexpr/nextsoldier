@@ -181,7 +181,9 @@ carry (`sprintJump` refusing it) not tried; ladder down never reached the follow
 The first run was `results/20261218-041341.txt`, built from the addon at `9d0a86c` with the fixes
 below on top of it. The run below is `results/20261218-044721.txt`, built from `3a867ae` with the
 ladder let go of bug 1 on top of it, uncommitted when the modules were built. Its smoke also keeps
-each tick's change of move type (`movetypes`). Every case got there or ended as it should:
+each tick's change of move type (`movetypes`). The ladder rows are from `results/20261218-091056.txt`,
+built from `894f6f3` with the dismount at the top looking level on top of it (below). Its other
+cases were the same as in `-044721`. Every case got there or ended as it should:
 
 | Case | Got there | Time | Ended |
 |---|---|---|---|
@@ -190,23 +192,25 @@ each tick's change of move type (`movetypes`). Every case got there or ended as 
 | broken_container | no, 306 short | 6.13 s | `stuck` (3 s stuck), `WalkStatus` `stuck` |
 | pool_start, area 91 to 419 | yes, the path's first point 0 from the bot | 2.22 s | `arrived` |
 | sprint1, sprint2, sprint3 | yes | 1.74, 1.95, 5.13 s | `arrived` |
-| ladder_up, 2229 to 2269 | yes, 5.1 across, dz 0, 0.2 s on the ladder | 3.37 s | `arrived` |
-| ladder_down, 2269 to 2229 | yes, 15.3 across, dz 0, 0.3 s on the ladder, climbed down | 1.53 s | `arrived` |
+| ladder_up, 2229 to 2269 | yes, 17.1 across, dz 0, 0.2 s on the ladder, 7 changes of move type | 1.47 s | `arrived` |
+| ladder_down, 2269 to 2229 | yes, 17.3 across, dz 0, 0.2 s on the ladder, climbed down | 1.41 s | `arrived` |
 | ladder_let_go | cut as the ladder held it | 0.91 s | let go on the ladder, then off it by the next case |
 | walk_after_ladder, from where it was let go | yes, 16.4 across, dz 0, started in `MOVETYPE_WALK` at z -96 | 0.82 s | `arrived` |
 
-**The climb up hangs at the top for 1.9 s.** Its track has `MOVETYPE_NONE` from 1.3 to 3.1 s,
-the bot held at z -5 under the vent's ceiling. This is in every run since the B4 changes, and in
-none before. Each tick's move type shows why: from 1.17 s it changes 97 times, walking, then
-`MOVETYPE_NONE`, then `MOVETYPE_LADDER`, then walking again, a cycle every few ticks. The dismount
-jumps off the ladder, and HL2's ladders mount it again at once: a player pressing forward and facing
-the ladder within reach is moved back onto it (`CheckLadderAutoMountCone`, a forced move of
-`MOVETYPE_NONE`). The cycle ends when the dismount's `DISMOUNT_TIME` (2 s) runs out and the climb
-stops pressing forward; the follower then walks the bot into the vent. Before the change that
-measures the feet by the hull (`3a867ae`), the climb took a crouched bot's feet to be 36 units
-lower than they were, so it climbed on until it was well over the top, and its jump carried it
-into the vent. It now jumps as soon as its feet pass the top, still under the ceiling's lip.
-**Not fixed:** the dismount should stop pressing forward once its jump has let it go.
+**The climb up hung at the top for 1.9 s, and no longer does.** In `-044721` its track has
+`MOVETYPE_NONE` from 1.3 to 3.1 s, the bot held at z -5 under the vent's ceiling. Each tick's move
+type showed why: from 1.17 s it changed 97 times, walking, then `MOVETYPE_NONE`, then
+`MOVETYPE_LADDER`, then walking again, a cycle every few ticks. Off the ladder, the dismount looked
+up 45 degrees toward where it was sent, as the SDK's `DismountLadderTop` does, and pressed forward.
+HL2's ladders move a player pressing forward within reach of one back onto it when it looks along
+the ladder (`CheckLadderAutoMountCone`, a forced move of `MOVETYPE_NONE`). Back on the ladder, the
+dismount jumped at once, its head still pitched up (-45 in the track), so each jump went into the
+ceiling. The cycle ended only when the dismount's `DISMOUNT_TIME` (2 s) ran out.
+**Fixed:** the dismount at the top looks level, held or not (`nb_player::ladder`). In `-091056` the
+climb is put back on the ladder once (1.18 s), jumps off level at 1.21 s, and is in the vent by
+1.4 s, where the climb ends at its dismount and the follower walks on. The case changes move type 7
+times, where it changed 100, and arrives in 1.47 s, where it took 3.37 s. `walk_after_ladder` still
+starts in `MOVETYPE_WALK` at z -96 and arrives in 0.82 s.
 
 The way down, as its track has it: at 0.2 s the bot walks over the top looking down (pitch 58);
 at 0.4 s the ladder holds it (`MOVETYPE_LADDER`, z -7, pitch 63); at 0.6 s it is still held, 33

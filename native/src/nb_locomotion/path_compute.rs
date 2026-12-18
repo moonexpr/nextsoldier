@@ -164,12 +164,15 @@ mod tests {
         };
         let image = Image::parse(&bytes, None).unwrap();
         let layout = read(&image).unwrap();
+        assert_eq!(
+            layout.ladder_length,
+            crate::nb_player::ladder::LADDER_LENGTH
+        );
         assert_eq!(layout.get_userdata, 0x13B0E0);
         assert_eq!(layout.path_type, 0xDC1C60);
         assert_eq!(layout.get_vector, 0x1C6E40);
         assert_eq!(layout.compute, 0x1AE0C0);
         assert_eq!((layout.computing, layout.doomed), (0x5664, 0x5668));
         assert_eq!(layout.after, 0xD8);
-        assert_eq!(layout.ladder_length, crate::nb_player::ladder::LADDER_LENGTH);
     }
 }

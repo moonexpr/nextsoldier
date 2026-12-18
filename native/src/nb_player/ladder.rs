@@ -7,18 +7,24 @@
 //!
 //! Up: it walks to the ladder's foot, facing it, until the game holds it on the ladder; it looks up
 //! the ladder and pushes into it until its feet pass the top; it walks onto the top toward where it
-//! dismounts, jumping off forward while the game still holds it on the ladder there (a ceiling over
-//! the top, as a vent's, stops the climb before the ladder lets it go). Down: it walks over the
-//! top, looking down over it, until the game holds it on the ladder (GMod's movement takes a player
-//! onto a ladder only along where it looks, so one walking level off the top falls past it); it
-//! looks down and away and pushes that way until its feet are a step over the bottom; it jumps off.
+//! dismounts, looking level, jumping off forward while the game still holds it on the ladder there
+//! (a ceiling over the top, as a vent's, stops the climb before the ladder lets it go). Down: it
+//! walks over the top, looking down over it, until the game holds it on the ladder (GMod's movement
+//! takes a player onto a ladder only along where it looks, so one walking level off the top falls
+//! past it); it looks down and away and pushes that way until its feet are a step over the bottom;
+//! it jumps off.
 //! Where its feet stand already at the end it is sent to, it dismounts at once; a climb whose
 //! ladder lets go of it on the way is over. A dismount lasts [`DISMOUNT_TIME`] at most.
 //!
 //! Not the SDK's: its descent's last step is a jump, where the SDK sets the player's move type to
 //! a walk outright, and its dismount at the top ends within [`DISMOUNT_TOLERANCE`] of where it was
 //! sent, the SDK's asking the area its feet last stood in as well; its approach to the top looks
-//! down over it, where the SDK's faces its goal level.
+//! down over it, where the SDK's faces its goal level. Its dismount at the top presses jump with
+//! forward while the game holds it on the ladder, where the SDK's only walks toward its goal, and
+//! looks level, where the SDK's looks up toward it: HL2's ladders let go of a player only on its
+//! jump key, and take back one pressing forward within reach while it looks along the ladder
+//! (`CheckLadderAutoMountCone`), so a bot looking up was put back on at each jump until its
+//! [`DISMOUNT_TIME`] ran out.
 
 use crate::memory::layout::{MOVETYPE_LADDER, MOVETYPE_NONE};
 use crate::nb_locomotion::path_segments::LadderLeg;
@@ -398,13 +404,14 @@ impl Climb {
                     return None;
                 }
                 // still held on the ladder over its top (a ceiling stops the climb): pushed into
-                // the face it would only climb, so it jumps off forward, looking level
-                let held = body.on_ladder;
+                // the face it would only climb, so it jumps off forward. It looks level, held or
+                // not: HL2's ladders put a player pressing forward within reach back on one it
+                // looks along (CheckLadderAutoMountCone), as one looking up does
                 Some(Step {
                     goal: Some(ahead(feet, toward, 0.0)),
-                    face: Some(ahead(body.eye, toward, if held { 0.0 } else { 1.0 })),
+                    face: Some(ahead(body.eye, toward, 0.0)),
                     pitched: true,
-                    jump: held,
+                    jump: body.on_ladder,
                     crouch: ladder.crouch_top,
                 })
             }
@@ -676,7 +683,7 @@ mod tests {
             .is_some_and(|goal| near(goal, [-2920.0, -970.0, -14.0])));
         assert!(step
             .face
-            .is_some_and(|face| near(face, [-2920.0, -970.0, 150.0])));
+            .is_some_and(|face| near(face, [-2920.0, -970.0, 50.0])));
         assert_eq!(
             climb.step(0.3, &body([-2920.0, -1045.0, -16.0], false)),
             None,
