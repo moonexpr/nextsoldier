@@ -21,13 +21,13 @@ them with [`nextbot2.player.Iterator ()`](player.md#nextbot2playeriterator).
 
 **Source:** `lua/nextbot2/npc.lua`
 
-The live bots, walked as GMod's `player.Iterator` and `ents.Iterator` walk theirs:
+The live NPCs, walked as GMod's `player.Iterator` and `ents.Iterator` walk theirs:
 `for i, value in nextbot2.npc.Iterator () do`. Each iterator returns `ipairs` over an array
 that is kept until its set changes, so a loop builds no table. Because `nextbot2.npc` is a weak
 set, which can lose an entry without notice, the kept arrays are also dropped on the hooks
 `OnEntityCreated` and `EntityRemoved`, and the second takes a removed entity out of the set,
 so an iterator never hands out a removed entity. Every iterator is the server's alone. Do
-not change an array an iterator returns, and do not add or remove bots inside a loop over one.
+not change an array an iterator returns, and do not add or remove NPCs inside a loop over one.
 
 ### `nextbot2.npc.Iterator ()`
 
@@ -54,7 +54,7 @@ table's metatable, so they are not keys among the NPCs.
 
 ## `nextbot2.npc.ACTIVE_TARGET`
 
-`32`: how many bots active at once NextBot2 is built and measured for. It is a reference
+`32`: how many agents active at once NextBot2 is built and measured for. It is a reference
 figure for budgets, read through the table's metatable so that it is not a key among the
 NPCs. Nothing is refused past it.
 
