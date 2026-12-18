@@ -7,14 +7,9 @@ contracts are in [`nextbot2.player`](../nextbot2/player.md),
 [`nextbot2.engine`](../nextbot2/engine.md#bot-players). Read
 [A first bot player](../getting-started/first-bot-player.md) first.
 
-**A word first.** "VInputs" is in the source, not only in the question that led to this page.
-`lua/nextbots/base_nextbot_player.lua` has `BOT:DispatchVInputs` and `BOT.VInputsPan`,
-`native/src/nb_player/vinputs.rs` and `vinputs_bind.rs` hold the native half, and
-`nextbot2.engine.DispatchVInputs` is the entry between them. A VInput is a *virtual input*: a
-key or a move a bot player presses through its own input rather than from a client's keyboard.
-So this page covers two things under that word: the Lua layer that makes a user command
-(`lua/nextbot2/player*`, `lua/nextbots/base_nextbot_player.lua`), and the native layer that
-makes the keys itself (`native/src/nb_player/`).
+A VInput is a virtual input: a key or a move a bot player presses through its own input rather than from a client's keyboard. A client sends the engine a user command each tick, and a bot player has no client, so something has to make that command for it. Two layers do, and this page covers both: the Lua layer, which composes a user command from what the bot player's components were asked, and the native layer, which makes the keys itself once a path is dispatched.
+
+The word is in the source. `BOT:DispatchVInputs` and `BOT.VInputsPan` are in `lua/nextbots/base_nextbot_player.lua`, `native/src/nb_player/vinputs.rs` and `vinputs_bind.rs` hold the native half, and `nextbot2.engine.DispatchVInputs` is the entry between them. The Lua layer is `lua/nextbot2/player*` and `lua/nextbots/base_nextbot_player.lua`; the native layer is `native/src/nb_player/`.
 
 Sources read for this page: those files, the engine-side `native/src/nb_intention/main_nextbotplayer.rs`
 and `native/src/nb_player/override_bind.rs`.
