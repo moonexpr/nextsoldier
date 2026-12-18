@@ -1,7 +1,7 @@
 include("shared.lua")
 local Smooth = include("body/cl_smooth.lua")
 
--- Off, a bot is drawn where the engine interpolates it (in steps: body/cl_smooth.lua).
+-- Off, an NPC is drawn where the engine interpolates it (in steps: body/cl_smooth.lua).
 local SMOOTH = CreateClientConVar("nextbot2_smooth", "1", true, false,
 	"Draw NextBot2 bots moving every frame, a little behind, rather than in the engine's steps")
 

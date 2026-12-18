@@ -69,7 +69,7 @@ function BOT:OnInjured (me, dmg)
 	end
 end
 
--- Someone was killed (the addon's PlayerDeath hook tells every bot): a killer it saw is
+-- Someone was killed (the addon's PlayerDeath hook tells every bot player): a killer it saw is
 -- remembered. It asks nothing of why: at this level whoever kills is a suspect.
 function BOT:OnPlayerKilled (me, victim, attacker)
 	if not (IsValid (attacker) and attacker:IsPlayer ()) or attacker == me or attacker == victim then return end

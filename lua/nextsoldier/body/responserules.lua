@@ -49,11 +49,11 @@ CONCEPT_ENEMY_KILLED = "TLK_NS_ENEMY_KILLED"
 CONCEPT_ALLY_DOWN = "TLK_NS_ALLY_DOWN"
 CONCEPT_CONTACT_LOST = "TLK_NS_CONTACT_LOST"
 CONCEPT_IDLE = "TLK_NS_IDLE"
---- Spoken by a bot hurt, and by a bot killed, heard by all near.
+--- Spoken by an actor hurt, and by an actor killed, heard by all near.
 -- base_nextbot2's speech; HL2's NPCs' PainSound and DeathSound: scripts/responserules/hl2_npcs.txt
 CONCEPT_PAIN = "TLK_NS_PAIN"
 CONCEPT_DEATH = "TLK_NS_DEATH"
---- Spoken by a bot warning someone off, heard by all near.
+--- Spoken by an actor warning someone off, heard by all near.
 -- HL2's metrocop's AnnounceHarrassment
 CONCEPT_WARN = "TLK_NS_WARN"
 --- How near, in units, a teammate must fall for a soldier to call the loss.

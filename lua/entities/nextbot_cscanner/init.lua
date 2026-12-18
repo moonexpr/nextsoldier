@@ -89,7 +89,7 @@ ENT.NextBotOverrideComponents =
 }
 
 -------------------------------------------------------------------------------
--- The bot
+-- The NPC
 
 --- Sets its spawn health from the server's `sk_scanner_health`, as HL2 reads it, where that is above
 --- 0.

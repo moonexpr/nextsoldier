@@ -2,7 +2,7 @@
 
 **Realm:** server · **Source:** `lua/nextbot2/vision.lua`
 
-What a bot perceives, named after NextBot's `IVision`: its vision, the bodies it looks at, and
+What an actor perceives, named after NextBot's `IVision`: its vision, the bodies it looks at, and
 gunfire heard.
 
 The contract of each export (its description, parameters and returns) is written in the source
@@ -11,8 +11,8 @@ filled in, the page shows only the overview and the examples.
 
 ## nextbot2.vision
 
-A bot's vision component, made by the binary module, and the world it looks at. The vision
-looks, remembers, ranks and reports, and never calls into Lua: a bot's class sets it up and
+An actor's vision component, made by the binary module, and the world it looks at. The vision
+looks, remembers, ranks and reports, and never calls into Lua: an actor's class sets it up and
 reads what changed from its events. [`base_nextbot2`](base-nextbot2.md#vision-and-enemies)
 wraps it in the entity's own methods, which is where most code should reach it. The methods of
 the handle `Vision` returns are the binary's, and no page lists them yet.
@@ -22,12 +22,12 @@ and every NPC, NextBot or body its mode marks `Combatant` whose `FL_NOTARGET` fl
 Each body is judged once, the tick after it is created, and a flag set or cleared later does not
 change it. Nothing needs to register them.
 
-A bot also hears gunfire, as TF2's bots do: one that hears a shot within earshot turns to look,
+An actor also hears gunfire, as TF2's bot players do: one that hears a shot within earshot turns to look,
 and its vision does the rest.
 
 <!-- reference: module nextbot2.vision lua/nextbot2/vision.lua -->
 
-A gamemode that tells its bots of a shot asks each listener where it looks:
+A gamemode that tells its actors of a shot asks each listener where it looks:
 
 ```lua
 local Vision = nextbot2.vision

@@ -1,4 +1,4 @@
--- base_nextsoldier, server side: the soldier on base_nextbot2, which builds the bot's
+-- base_nextsoldier, server side: the soldier on base_nextbot2, which builds the NPC's
 -- components (locomotion, body, senses, its root in the engine's Behavior) and owns its life;
 -- this adds a soldier's own to the state, each component's state and update its own file's:
 --   intention  sv_intention    whom it fights and how, its relations, AI on or off
@@ -17,9 +17,9 @@ local BaseClass = baseclass.Get ("base_nextbot2")
 -------------------------------------------------------------------------------
 -- The soldier: setup
 
---- Sets the bot up as `base_nextbot2` does, its profile, components and root, then the soldier: its
+--- Sets the NPC up as `base_nextbot2` does, its profile, components and root, then the soldier: its
 --- weapons' and aim's state on its body, its intention and ranges, a weapon from its profile, and the
---- class's own `CustomInitialize`. A bot its base refused is left as it is, and removed the next tick.
+--- class's own `CustomInitialize`. An NPC its base refused is left as it is, and removed the next tick.
 ---@return nil
 function ENT:Initialize ()
 	BaseClass.Initialize (self)

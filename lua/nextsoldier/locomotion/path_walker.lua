@@ -25,7 +25,7 @@ local NAV_MESH_JUMP = 0x00000002
 -- TEAM_UNASSIGNED: an area in no spawn room.
 local NO_ROOM = 0
 
--- CZombiePathCost's spread: each bot favours different areas, the same ones for ROUTE_PERIOD
+-- CZombiePathCost's spread: each actor favours different areas, the same ones for ROUTE_PERIOD
 -- seconds.
 local ROUTE_PERIOD = 10
 local PREFERENCE_SPREAD = 50

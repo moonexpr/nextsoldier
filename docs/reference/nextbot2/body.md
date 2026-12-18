@@ -3,7 +3,7 @@
 **Realm:** server, except `gaze` and `noise`, which are shared ·
 **Source:** `lua/nextbot2/body/`
 
-What a bot's body does apart from walking: where its head looks and what holds its
+What an actor's body does apart from walking: where its head looks and what holds its
 attention, the noises it makes and who hears them, a bot player's aim, spoken sentences,
 and the timing of a melee swing. Each module is a set of pure rules; `base_nextbot2` and
 the bot player classes call them with the game's values.
@@ -101,7 +101,7 @@ print (Noise.Hears (75, 1, 600, false, 1)) -- true: it carries 1406 units, and 7
 
 ## nextbot2.body.player_body
 
-A bot in a player's body, driven as TF2's bots drive theirs: each tick, where it is sent,
+A bot player, in a player's body, driven the way TF2 drives its own: each tick, where it is sent,
 where it looks and what it shoots become a player's keys. Its aim pans onto a moving enemy
 as a hand does, a spring and damper tuned by the host's
 [`Marksmanship ()`](host.md#nextbot2hostnextbot).
@@ -166,7 +166,7 @@ its interval has passed.
 
 <!-- reference: module nextbot2.body.melee_interval lua/nextbot2/body/melee_interval.lua -->
 
-A bot swings when its interval is ready and lands the blow as the windup ends:
+An actor swings when its interval is ready and lands the blow as the windup ends:
 
 ```lua
 local MeleeInterval = nextbot2.body.melee_interval
@@ -190,7 +190,7 @@ if interval:Impact (CurTime ()) and interval:Lands (60, 0.5, true) then print ("
 
 ## nextbot2.body.watching
 
-A bot's attention requests as coroutines. Each is a *run*, kept by a key, that asks the
+An actor's attention requests as coroutines. Each is a *run*, kept by a key, that asks the
 vision to look somewhere and yields how many seconds until it wants to again.
 
 <!-- reference: module nextbot2.body.watching lua/nextbot2/body/watching.lua -->
@@ -224,7 +224,7 @@ runs:Resume (CurTime ())
 
 ## nextbot2.body.area_exposure
 
-The nav areas a bot is exposed to and has not looked at yet, as Left 4 Dead 2's survivors
+The nav areas an actor is exposed to and has not looked at yet, as Left 4 Dead 2's survivors
 keep them. Entering an area adds what is visible from it; looking clears an area once it is
 near, or in view with the head steady long enough. An area is `{ id, center, size }`.
 

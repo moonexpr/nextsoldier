@@ -1,4 +1,4 @@
-# A first bot on base_nextbot2
+# A first NPC on base_nextbot2
 
 This page builds a small NPC that wanders: it picks a point nearby, walks there, and picks
 another. It shows the three things every NextBot2 entity has: a **profile**, an **action**,
@@ -77,7 +77,7 @@ function Wander:OnMoveToSuccess (me, move)
 end
 Wander.OnMoveToFailure = Wander.OnMoveToSuccess
 
--- The first action the bot runs, under its root.
+-- The first action the NPC runs, under its root.
 function ENT:GetInitialAction () return Wander:New () end
 ```
 
@@ -87,19 +87,19 @@ The map needs a nav mesh.
 ## What happened
 
 **The action.** [`Action (name, "Action")`](../nextbot2/action.md#action-name-derived) registers a class of action under `name` and returns
-it. The engine calls its hooks with the action as `self` and the bot as `me`. `OnStart` and
+it. The engine calls its hooks with the action as `self` and the NPC as `me`. `OnStart` and
 `Update` must return a result: `self:Continue ()` to keep running, or one of the others
 (`ChangeTo`, `SuspendFor`, `Done`) to hand over. Action names are global to the server, so
 prefix them with your entity's name. [nextbot2.behavior.action](../nextbot2/action.md)
 covers every hook and result.
 
 **The root.** You did not write the top of the behaviour. `base_nextbot2` puts a root action
-named `"NextBot2"` there, which sets the bot's pace each update and contains whatever
+named `"NextBot2"` there, which sets the NPC's pace each update and contains whatever
 `ENT:GetInitialAction ()` returns. To do more at the root, register an action deriving from
 `"NextBot2"` and name it in `ENT.Behavior`
 ([base_nextbot2](../nextbot2/base-nextbot2.md#behaviour)).
 
-**Movement.** There is no `MoveToPos`. Ask one of the three intents once, and the bot's
+**Movement.** There is no `MoveToPos`. Ask one of the three intents once, and the NPC's
 locomotion keeps the move, walking it every tick:
 
 | Intent | For |
@@ -145,7 +145,7 @@ function Wander:OnInjured (me)
 end
 ```
 
-The bot's own `ENT:OnInjured (dmg)` (a `NEXTBOT` hook) still fires as well, with the damage
+The NPC's own `ENT:OnInjured (dmg)` (a `NEXTBOT` hook) still fires as well, with the damage
 info, before the damage is taken.
 
 ## Changing how fast it goes
@@ -159,9 +159,9 @@ function ENT:GetDesiredSpeed ()
 end
 ```
 
-A speed above `WalkSpeed` is a sprint, which draws on the bot's
+A speed above `WalkSpeed` is a sprint, which draws on the NPC's
 [battery](../nextbot2/behavior.md#nextbot2behaviorbattery) (when the battery is enabled);
-an exhausted bot is held to its walk.
+an exhausted NPC is held to its walk.
 
 ## Next
 

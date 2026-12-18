@@ -1,4 +1,4 @@
--- Speech: what a bot says by the response rules (lua/autorun/server/responserules.lua,
+-- Speech: what an NPC says by the response rules (lua/autorun/server/responserules.lua,
 -- the ResponseRules service), and the line played: a sound (speak), one of a sentence
 -- group's sentences (sentence: nextbot2.body.sentences, from the game's
 -- scripts/sentences.txt), or text (print, a placeholder). Its state is self.state.speech:
@@ -11,7 +11,7 @@ function Speech.New()
 	return { speaker = ResponseRules:Speaker() }
 end
 
--- the game's sentence groups, read once, when a bot first says one
+-- the game's sentence groups, read once, when an NPC first says one
 local groups
 
 local function Groups()
@@ -21,7 +21,7 @@ local function Groups()
 	return groups
 end
 
--- What each kind of line does, said by bot at its sound level.
+-- What each kind of line does, said by NPC at its sound level.
 local PLAY = {
 	speak = function(bot, value, level)
 		bot:EmitSound(value, level, 100, 1, CHAN_VOICE)

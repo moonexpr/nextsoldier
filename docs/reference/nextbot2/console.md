@@ -43,7 +43,7 @@ nb2_walker_goto 120 -340 64
 ## The debug overlays
 
 These five are for superadmins alone, and the server console is refused. Each superadmin has
-their own subscription: what they draw is sent to them alone. Select a bot first, then turn on
+their own subscription: what they draw is sent to them alone. Select an actor first, then turn on
 the layers to draw:
 
 ```
@@ -51,7 +51,7 @@ nb2_debug_select
 nb2_debug PATH VISION BEH
 ```
 
-`COST`, `NAV`, `NOTES` and `MARKS` draw the selected bot alone. A custom slot (`GAME1`,
+`COST`, `NAV`, `NOTES` and `MARKS` draw the selected actor alone. A custom slot (`GAME1`,
 `ADDON1` to `ADDON3`) draws what the library that claimed it draws, and nothing while it is
 vacant ([nextbot2.debug](debug.md#the-custom-slots)). The engine keeps a command's help from
 its first registration, so `help nb2_debug` names no claim; `nb2_debug HELP` lists them as they
@@ -79,7 +79,7 @@ are now.
 
 ## Step tracing
 
-The steps a selected bot takes are recorded while tracked, and a watch raises an alert when a
+The steps a selected actor takes are recorded while tracked, and a watch raises an alert when a
 step matches it. Their rules are [nextbot2.debug.trace](debug.md#nextbot2debugtrace).
 
 ```
@@ -133,6 +133,6 @@ The bench is [`npc_pathfollower`](npc-pathfollower.md).
 
 ## The engine's own
 
-The engine's `nb_command <text>` reaches a bot's actions as the `OnCommandString` event,
+The engine's `nb_command <text>` reaches an actor's actions as the `OnCommandString` event,
 and a bot player's class as
 [`BOT:RunCommand`](base-nextbot-player.md#console-commands).

@@ -2,8 +2,8 @@
 
 **Realm:** shared · **Source:** `lua/nextbot2/host.lua`
 
-What a bot on NextBot2 needs of the gamemode hosting it. The gamemode installs one table of
-methods, a *host*, as it loads and before any bot is made. NextBot2 reads it whenever it
+What an actor on NextBot2 needs of the gamemode hosting it. The gamemode installs one table of
+methods, a *host*, as it loads and before any actor is made. NextBot2 reads it whenever it
 needs an answer only the mode can give.
 
 A gamemode that also hosts soldiers installs through
@@ -44,8 +44,8 @@ function Host:SolidMask () return MASK_PLAYERSOLID end
 nextbot2.host.Install (Host)
 ```
 
-Installing again replaces the host. Bots read the host as they need it, so answers that are
-read once as a bot spawns (its solid mask) keep the value they had then.
+Installing again replaces the host. Actors read the host as they need it, so answers that are
+read once as an actor spawns (its solid mask) keep the value they had then.
 
 ## The installed host: `nextbot2.host.current`
 

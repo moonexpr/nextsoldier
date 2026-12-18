@@ -1,4 +1,4 @@
-# Creating a player bot: a simple TTT bot
+# Creating a bot player: a simple TTT bot
 
 This guide builds `nextbot_ttt_player`: a bot **player** that plays Trouble in Terrorist
 Town at a simple level. It is a complete addon in the repository, at
@@ -11,7 +11,7 @@ keys it presses, walking by the engine's path follower, and actions.
 !!! note "Bot players need the binary module"
     A bot player needs NextBot2's binary module (`gmsv_nextbot2`) on the server: its paths
     are searched for and followed by the engine, and its actions are run by it. Without the
-    module no bot is made, and this addon's console command says why.
+    module no bot player is made, and this addon's console command says why.
 
 ## What it does
 
@@ -77,10 +77,10 @@ Three things to notice:
   them all is `base_nextbot_player` (`Player.ROOT_CLASS`).
 - **The profile** (`BOT.LocomotionDefaults`) lists only what this class changes. The rest
   read through to [`base_nextbot_player`](../nextbot2/base-nextbot-player.md#the-profile)'s.
-- **Every method is `(self, me, ...)`**: `self` is the bot's *input controller*, an
+- **Every method is `(self, me, ...)`**: `self` is the bot player's *input controller*, an
   instance of this class; `me` is the player. Nothing is stored on the player.
 
-`Initialize` runs once for each bot. It calls the base's through, then makes the state this
+`Initialize` runs once for each bot player. It calls the base's through, then makes the state this
 class keeps beside the base's:
 
 <!-- reference: quote examples/nextbot2_ttt_bot/lua/nextbots/nextbot_ttt_player/init.lua -->
@@ -107,7 +107,7 @@ function BOT:GetInitialAction (me)
 end
 ```
 
-`GetInitialAction` names the first action the bot runs. Actions are below.
+`GetInitialAction` names the first action the bot player runs. Actions are below.
 
 ## Step 2: making one
 
@@ -131,13 +131,13 @@ concommand.Add ("ttt_bot_add", function (ply, _, args)
 end, nil, "Adds a TTT example bot: ttt_bot_add [name]")
 ```
 
-The bot is a regular player from then on. TTT gives it a role, spawns it and scores it as it
+The bot player is a regular player from then on. TTT gives it a role, spawns it and scores it as it
 does anyone.
 
 ## Step 3: seeing, and choosing an enemy
 
-`vision.lua` is the bot's eyes. It sees with GMod's own tests: an entity is seen when it is
-within 60 degrees of where the bot looks and `Player:Visible` finds a clear line to it.
+`vision.lua` is the bot player's eyes. It sees with GMod's own tests: an entity is seen when it is
+within 60 degrees of where the bot player looks and `Player:Visible` finds a clear line to it.
 
 <!-- reference: quote examples/nextbot2_ttt_bot/lua/nextbots/nextbot_ttt_player/vision.lua -->
 
@@ -163,13 +163,13 @@ function BOT:Suspect (me, ply) self.state.ttt.suspects [ply] = true end
 ```
 
 !!! note "Not NextBot2's vision component"
-    NextBot2 has a native vision for bots ([nextbot2.vision](../nextbot2/vision.md#nextbot2vision))
+    NextBot2 has a native vision for bot players ([nextbot2.vision](../nextbot2/vision.md#nextbot2vision))
     that remembers and ranks what it sees. A class is given one when it sets
     [`BOT.Vision`](../nextbot2/base-nextbot-player.md#enemies-sight-and-relations), and keeps it on
     its input controller. This class sets none, so it pays nothing for a vision: a plain test is
-    enough for a bot this simple.
+    enough for a bot player this simple.
 
-`GetEnemy` is the choice. A suspect comes first, whatever the bot's role. Only a traitor looks
+`GetEnemy` is the choice. A suspect comes first, whatever the bot player's role. Only a traitor looks
 further, for someone nobody else would see die:
 
 <!-- reference: quote examples/nextbot2_ttt_bot/lua/nextbots/nextbot_ttt_player/vision.lua -->
@@ -179,7 +179,7 @@ local function IsTraitor (ply)
 	return ply.GetRole ~= nil and ply:GetRole () == ROLE_TRAITOR
 end
 
--- Whether anyone but the bot would see what happens to ply.
+-- Whether anyone but the bot player would see what happens to ply.
 function BOT:HasWitness (me, ply)
 	for _, other in player.Iterator () do
 		if other ~= me and other ~= ply and self:IsInRound (me, other)
@@ -215,8 +215,8 @@ end
 
 ## Step 4: hearing about the game
 
-NextBot2 passes a bot the game's hooks about *itself*: `BOT:OnSpawn`, `BOT:OnInjured`,
-`BOT:OnKilled`, `BOT:OnHurt`, `BOT:OnDied`. This bot remembers whoever hurts it:
+NextBot2 passes a bot player the game's hooks about *itself*: `BOT:OnSpawn`, `BOT:OnInjured`,
+`BOT:OnKilled`, `BOT:OnHurt`, `BOT:OnDied`. This bot player remembers whoever hurts it:
 
 <!-- reference: quote examples/nextbot2_ttt_bot/lua/nextbots/nextbot_ttt_player/init.lua -->
 
@@ -229,7 +229,7 @@ function BOT:OnInjured (me, dmg)
 	end
 end
 
--- Someone was killed (the addon's PlayerDeath hook tells every bot): a killer it saw is
+-- Someone was killed (the addon's PlayerDeath hook tells every bot player): a killer it saw is
 -- remembered. It asks nothing of why: at this level whoever kills is a suspect.
 function BOT:OnPlayerKilled (me, victim, attacker)
 	if not (IsValid (attacker) and attacker:IsPlayer ()) or attacker == me or attacker == victim then return end
@@ -238,7 +238,7 @@ end
 ```
 
 `OnPlayerKilled` is not NextBot2's: it is this class's own method, for something that
-happens to *another* player. The addon's autorun file adds the hook and tells every bot of
+happens to *another* player. The addon's autorun file adds the hook and tells every bot player of
 the class, reaching each one's input controller through `nextbot2.player`:
 
 <!-- reference: quote examples/nextbot2_ttt_bot/lua/autorun/server/ttt_bot.lua -->
@@ -246,14 +246,14 @@ the class, reaching each one's input controller through `nextbot2.player`:
 ```lua
 local CLASS = "nextbot_ttt_player"
 
--- Calls fn (inputController, bot) for every live bot of the class.
+-- Calls fn (inputController, bot) for every live bot player of the class.
 local function EachBot (fn)
 	for _, bot in nextbot2.player.Iterator () do
 		if nextbot2.player.Of (bot) == CLASS then fn (nextbot2.player.InputController (bot), bot) end
 	end
 end
 
--- Every bot hears of every kill: one that saw the killer remembers them.
+-- Every bot player hears of every kill: one that saw the killer remembers them.
 hook.Add ("PlayerDeath", "ttt_bot", function (victim, inflictor, attacker)
 	EachBot (function (inputController, bot) inputController:OnPlayerKilled (bot, victim, attacker) end)
 end)
@@ -313,10 +313,10 @@ end
 Step by step:
 
 1. [`BOT:ComputePath`](../nextbot2/base-nextbot-player.md#paths) searches for the path with
-   the engine's search. It shares one per-tick budget with every other bot, so it can
+   the engine's search. It shares one per-tick budget with every other bot player, so it can
    answer `nil`: "not this tick, ask again".
-2. [`BOT:DispatchVInputs`](../nextbot2/base-nextbot-player.md#paths) hands the bot to the
-   engine with the path in its commands. From here until `StopDispatchingVInputs`, the bot's
+2. [`BOT:DispatchVInputs`](../nextbot2/base-nextbot-player.md#paths) hands the bot player to the
+   engine with the path in its commands. From here until `StopDispatchingVInputs`, the bot player's
    keys are the engine's.
 
 The class never tells the engine its body's measures (its hull, how high it steps and jumps,
@@ -367,7 +367,7 @@ end
 
 ## Step 6: fighting, with its own keys
 
-To fight, the bot stops the engine dispatching its VInputs and presses its own keys. Each tick it
+To fight, the bot player stops the engine dispatching its VInputs and presses its own keys. Each tick it
 gives itself one **user command**: where its eyes point, how it moves, which buttons are
 down ([nextbot2.player.usercmd](../nextbot2/usercmd.md)).
 
@@ -402,7 +402,7 @@ end
 trigger is pulled every other tick because a gun that is not automatic fires on the pull,
 not while held.
 
-Console commands are the other way to give input. A bot runs them as a client would, and
+Console commands are the other way to give input. A bot player runs them as a client would, and
 `use <class>` switches weapon. `Gun` is the one it carries, and `NearestGun` one it could fetch:
 
 <!-- reference: quote examples/nextbot2_ttt_bot/lua/nextbots/nextbot_ttt_player/init.lua -->
@@ -442,7 +442,7 @@ end
 
 ## Step 7: the actions
 
-The bot's behaviour is three [actions](../nextbot2/action.md). In an action's hooks `me` is
+The bot player's behaviour is three [actions](../nextbot2/action.md). In an action's hooks `me` is
 the player, and the input controller is one call away:
 `Player.InputController (me)`.
 
@@ -511,8 +511,8 @@ end
 
 - `OnSuspend` and `OnResume` are called as another action covers this one and uncovers it.
   Wander lets go of its walk when covered, since a fight needs the keys.
-- `Wander:OnInjured` is an **event** hook. The engine tells a bot's running actions when
-  the bot is hurt; an event's hook returns a *Try* result. Here it only brings the next
+- `Wander:OnInjured` is an **event** hook. The engine tells a bot player's running actions when
+  the bot player is hurt; an event's hook returns a *Try* result. Here it only brings the next
   look forward. The damage itself (who did it) arrived separately, at `BOT:OnInjured`.
 
 **FetchGun** and **Fight** each run until they are `Done`, with a reason:

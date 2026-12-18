@@ -44,7 +44,7 @@ local SETTLES =
 -- locomotion stuck (base_nextbot2's "obstacle", GMod's IsStuck).
 local REASONS = { unreachable = FAIL_NO_PATH_EXISTS, obstacle = FAIL_STUCK, failed = FAIL_NO_PATH_EXISTS }
 
---- A bot's moves, one kept at a time and none under way at first. Its body's locomotion starts a move
+--- An actor's moves, one kept at a time and none under way at first. Its body's locomotion starts a move
 --- as a behaviour asks, settles it as each step answers, and tells the behaviours through `tell`.
 ---@class nextbot2.locomotion.move.MoverClass
 local MoverClass = {}
@@ -60,7 +60,7 @@ end
 
 local ONLY_DEFAULT = { [DEFAULT_ROUTE] = true }
 
---- Makes a bot's mover, with no move under way.
+--- Makes an actor's mover, with no move under way.
 ---@param tell function `tell (event, move, reason)`: how its behaviours hear a move settle, `event`
 --- being `SUCCESS` or `FAILURE` and `reason` one of the `FAIL_*` on a failure.
 ---@param routes? table The names of the routes its body takes, each mapped to true; the default

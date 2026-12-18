@@ -6,9 +6,9 @@
 --   locomotion  where a hull fits the mesh, a straight walk, a retreat's search, the native path
 --               cost, HL2's physics flyer and its routes over air nodes (base_nextbot2 keeps its
 --               own walker's rules, and its jumps' acts, in its components)
---   vision      what a bot perceives: its vision, the bodies it looks at, gunfire heard
+--   vision      what an actor perceives: its vision, the bodies it looks at, gunfire heard
 --   behavior    what behaviours hear and are asked; actions, battery, intention
---   components  a bot's components and their stand-ins
+--   components  an actor's components and their stand-ins
 --   npc         the live NPCs on base_nextbot2
 --   player      the CLuaNextBotPlayer, and the bot players it drives
 --   debug       the nb2_* debug layer
@@ -24,7 +24,7 @@ if SERVER and util.IsBinaryModuleInstalled ("nextbot2") then
 	require ("nextbot2")
 	local engine = nextbot2.engine
 	--- The binary's own maker of a bot player of no class, whose behaviour its maker inserts, kept on
-	--- the engine: `player.CreateNextBot2` is taken below for a bot of a class.
+	--- the engine: `player.CreateNextBot2` is taken below for an actor of a class.
 	---@type function
 	-- Kept once, so this file run again does not take the one below for the binary's.
 	if not engine.refused and not engine.CreateBotPlayer then engine.CreateBotPlayer = player.CreateNextBot2 end
@@ -32,7 +32,7 @@ end
 
 -- The actions a NextBot's engine runs, registered by name as player classes are
 -- (base_nextbot2's ENT.Behavior): a global, before the action contract
--- registers its root. The server's alone: no client runs a bot's actions.
+-- registers its root. The server's alone: no client runs an actor's actions.
 if not CLIENT then require ("action_registry") end
 
 -- The nav annotations a map's info_annotator holds (nav_notes.Annotator ()): a global too, and
@@ -48,8 +48,8 @@ if not CLIENT then require ("nav_notes") end
 ---@type table
 nextbot2.npc = nextbot2.npc or setmetatable ({}, { __mode = "k", __index = { ACTIVE_TARGET = 32 } })
 
--- A file clients run too: only what a client's own files read (it draws bots, hears their steps,
--- shows the nb2_* view), since clients simulate no bot's input controller and what is sent them can be read
+-- A file clients run too: only what a client's own files read (it draws actors, hears their steps,
+-- shows the nb2_* view), since clients simulate no actor's input controller and what is sent them can be read
 -- and tampered with there (tests/nextbot2_client_files_test.lua holds the list).
 local function Load (path)
 	if SERVER then AddCSLuaFile (path) end
@@ -71,7 +71,7 @@ end
 if SERVER then AddCSLuaFile ("nextbot2/sh_init.lua") end
 
 Load ("nextbot2/host.lua")
--- the core contract both bodies answer, the server's alone: no client runs a bot
+-- the core contract both bodies answer, the server's alone: no client runs an actor
 LoadServer ("nextbot2/contract.lua")
 
 LoadServer ("nextbot2/world.lua")
@@ -110,7 +110,7 @@ LoadServer ("nextbot2/extensions/path.lua")
 -- A physics flyer's locomotion, the binary's flight on its physics box, on pursuit's modes
 LoadServer ("nextbot2/locomotion/flight.lua")
 
--- What a bot perceives: its vision, and gunfire heard
+-- What an actor perceives: its vision, and gunfire heard
 LoadServer ("nextbot2/vision.lua")
 
 Load ("nextbot2/behavior.lua")
@@ -118,7 +118,7 @@ LoadServer ("nextbot2/behavior/intention.lua")
 LoadServer ("nextbot2/behavior/battery.lua")
 LoadServer ("nextbot2/behavior/action.lua")
 
--- The debug layer (nb2_*, and a context menu on every bot): its rules and wire on both realms,
+-- The debug layer (nb2_*, and a context menu on every actor): its rules and wire on both realms,
 -- its controller on the server, its view and menu on clients
 Load ("nextbot2/debug/model.lua")
 Load ("nextbot2/debug/wire.lua")
@@ -132,9 +132,9 @@ LoadServer ("nextbot2/debug/sv_trace.lua")
 LoadClient ("nextbot2/debug/cl.lua")
 LoadClient ("nextbot2/debug/cl_menu.lua")
 
--- A base_nextbot2 bot's components: their interfaces, which implementation of each a class
+-- A base_nextbot2 actor's components: their interfaces, which implementation of each a class
 -- builds (ENT.NextBotFeatures, ENT.NextBotOverrideComponents), and the stand-ins for those cut; on the server alone: no
--- client builds a bot
+-- client builds an actor
 LoadServer ("nextbot2/components.lua")
 LoadServer ("nextbot2/components/standins.lua")
 
@@ -145,10 +145,10 @@ LoadServer ("nextbot2/player/usercmd.lua")
 LoadServer ("nextbot2/player/commands.lua")
 LoadServer ("nextbot2/player/components.lua")
 -- nextbot2.npc's Add, Remove and Iterator, and nextbot2.Iterator over the NPCs and the bot players,
--- after GMod's player.Iterator; the server's alone, where the bots are
+-- after GMod's player.Iterator; the server's alone, where the actors are
 LoadServer ("nextbot2/npc.lua")
 
--- What its bots reach the game through, on the server: the engine's bot players. Where the binary
+-- What its actors reach the game through, on the server: the engine's bot players. Where the binary
 -- is not bound none is made (nextbot2.player.Refused says why)
 if SERVER then
 	nextbot2.player.Install (
@@ -163,7 +163,7 @@ if SERVER then
 	)
 
 	--- Makes a bot player, as GMod's own `player.CreateNextBot` makes one of GMod's: the short way to
-	--- call `nextbot2.player.Create`, the bot's name first and its class optional. It answers as
+	--- call `nextbot2.player.Create`, the actor's name first and its class optional. It answers as
 	--- `Create` does, and is refused with an error where `Create` is.
 	---@param botName string The player's name in the game.
 	---@param class? string A registered class, `"nextbot_walker"` where none is given.

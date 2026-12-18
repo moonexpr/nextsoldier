@@ -2,7 +2,7 @@
 
 **Realm:** server · **Source:** `lua/nextbots/base_nextbot_player.lua`
 
-The class every bot player's class derives from. A bot's **input controller** is an
+The class every bot player's class derives from. A bot player's **input controller** is an
 instance of it (or of a class deriving from it). It gives a player what
 [`base_nextbot2`](base-nextbot2.md) gives an entity (a profile, a root action, a battery,
 life hooks) plus what only a player has: console commands and a user command each tick.
@@ -24,7 +24,7 @@ function BOT:OnSpawn (me)
 end
 ```
 
-Reach a bot's input controller from anywhere with
+Reach a bot player's input controller from anywhere with
 [`nextbot2.player.InputController (ply)`](player.md#nextbot2playerinputcontroller-ply).
 
 The contract of each method and field (its description, parameters and returns) is written in the
@@ -36,7 +36,7 @@ page shows only the overview and the examples.
 ## The profile
 
 A class's tunable values, in tables named `...Defaults`. A class sets only the values it
-changes, in a table of the same name; the rest read through to its base class's. Each bot
+changes, in a table of the same name; the rest read through to its base class's. Each bot player
 gets its own copy of every table (`self.LocomotionDefaults`), which only it changes.
 
 ### `BOT.NextBotDefaults`
@@ -79,7 +79,7 @@ end
 
 ## Behaviour
 
-The root action `"NextBotPlayer"` does three things: each update it sets the bot's pace
+The root action `"NextBotPlayer"` does three things: each update it sets the bot player's pace
 (`GetDesiredSpeed`, held to its walk while its battery is exhausted, a sprint drawing
 `SprintCost` a second); it answers the `ShouldRetreat` query with yes while exhausted; and
 it contains whatever `GetInitialAction` returns. It also passes the engine's `nb_command` text
@@ -221,7 +221,7 @@ What `self.state` holds, by the table each part of it keeps:
 Its battery is its fatigue and the budget of its costly work, a
 [battery](behavior.md#nextbot2behaviorbattery) made anew each life from `BatteryDefaults`. Its root
 reads it each update: a pace faster than its walk is a sprint, which draws `SprintCost` from it by
-the second, and while it is exhausted the root holds the bot to its walk and answers
+the second, and while it is exhausted the root holds the bot player to its walk and answers
 `ShouldRetreat` yes.
 
 !!! note "Off by default"
@@ -280,7 +280,7 @@ end
 ## The user command
 
 Each tick the game asks every player for a user command (GMod's `StartCommand` hook). For a
-bot this class builds it, from its components' state unless it is given one. A class rarely
+bot player this class builds it, from its components' state unless it is given one. A class rarely
 overrides `StartCommand` itself.
 
 ### `BOT:StartCommand (me, cmd)`
@@ -341,7 +341,7 @@ controller. A behaviour asks once; each tick the input controller searches for t
 the engine's follower along it and tells the behaviours how the move ended:
 `OnMoveToSuccess (me, move)`, or `OnMoveToFailure (me, move, reason)` with `FAIL_NO_PATH_EXISTS`
 (no way there) or `FAIL_STUCK` (the follower let the path go short of it, or the dispatched VInputs gave it
-up after the bot was stuck on the way for 3 s). A move replaced, stopped or ended by a death is told
+up after the bot player was stuck on the way for 3 s). A move replaced, stopped or ended by a death is told
 nothing.
 
 This is opt-in. A class that searches for and dispatches its own paths (`BOT:ComputePath` and
@@ -438,11 +438,11 @@ put in a precise move's place, it settled 12.8 to 17.3 units away.
 
 ## Enemies, sight and relations
 
-The [core contract](contract.md)'s, as a `base_nextbot2` entity's with the player as `me`. A bot
+The [core contract](contract.md)'s, as a `base_nextbot2` entity's with the player as `me`. A bot player
 player's vision is its class's choice. A class that sets `BOT.Vision` is given one at spawn through
 [nextbot2.vision](vision.md)'s `Vision`, by the same defaults as an entity's (hostile by its
 own relations, liking whoever shares a faction) with the class's keys over them. It is kept as the
-input controller's `vision`, made once a bot and reset each life after; the class looks with it
+input controller's `vision`, made once a bot player and reset each life after; the class looks with it
 (`vision:Look ()`) and reads its events (`vision:Events ()`) as it chooses. A class that sets no
 sight, `nextbot_walker` among them, has no vision and pays nothing for one, so it has no enemy and
 sees nothing. Its relations are its own, kept on the input controller across its lives, and its
@@ -487,7 +487,7 @@ vision joins and leaves the same factions.
 ## Spatial queries
 
 `base_nextbot2`'s ([Spatial queries](base-nextbot2.md#spatial-queries)) with the player as `me`,
-priced by `GetPathSpec` for the route and the annotations binding the bot. The same limits hold
+priced by `GetPathSpec` for the route and the annotations binding the bot player. The same limits hold
 ([in full](world.md#limits)): no ladders, and each query a walk of its own outside the path
 budget.
 
@@ -595,12 +595,12 @@ A bot player answers the [core contract](contract.md) as a
 hooks, the battery and the debug methods under the same names. The members of `base_nextbot2`
 listed here are the ones `base_nextbot_player` does not define. Most are an NPC's alone, and a
 behaviour meant for both bodies calls none of them. A bot player is still a GMod player, so
-where GMod's `Entity` or `Player` has a method of the same name, such as `IsOnGround`, a bot
+where GMod's `Entity` or `Player` has a method of the same name, such as `IsOnGround`, a bot player
 player answers it with GMod's own.
 
 The list is read from the source as the site is built, so it holds whatever either class
 defines today. It leaves out the fields that register an entity class with GMod (`Type`, `Base`,
-`PrintName` and the like), since a bot class registers with `nextbot2.player` and derives by its
+`PrintName` and the like), since a bot player class registers with `nextbot2.player` and derives by its
 own `Base`. It also leaves out what only clients define, since a behaviour runs on the server.
 
 <!-- reference: lacks ENT lua/entities/base_nextbot2 -->

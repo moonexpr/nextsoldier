@@ -1,10 +1,10 @@
--- Where a client draws a bot. The engine moves a NextBot only on its NextBot update
+-- Where a client draws an NPC. The engine moves a NextBot only on its NextBot update
 -- (nb_update_frequency: 0.1 s, so every 7th tick, 0.105 s), and a client interpolates
 -- an entity over cl_interp (0.1 s by default): each step outlasts the window, and the
--- bot halts and jumps on every one. Drawn from the positions the server sent, a little
+-- NPC halts and jumps on every one. Drawn from the positions the server sent, a little
 -- longer behind than a step, it moves every frame. Its hitboxes stay the server's.
 --
--- New() -> a bot's samples
+-- New() -> an NPC's samples
 -- Observe(smooth, now, x, y, z, yaw): what the server says of it now; a sample when
 --   it changed. After a rest, it sets off over a step, not over the rest; moved
 --   farther than SNAP (a teleport), the samples before are forgotten.

@@ -2,7 +2,7 @@
 
 **Realm:** server · **Source:** `lua/nextsoldier/body/`, `lua/includes/modules/responserules*.lua`
 
-What a soldier's body does beyond a plain bot's: the gestures it plays, the guns it fires,
+What a soldier's body does beyond a plain NPC's: the gestures it plays, the guns it fires,
 and what it says. Speech uses *response rules*, the system TF2's characters speak by: a
 speaker asked to speak a concept gathers its criteria, every rule is scored by the criteria
 it matches, and the best rule's response says one of its lines. The rules are data, in
@@ -40,7 +40,7 @@ if act and Gestures.Still (act) then print ("a taunt, played standing", Gestures
 
 ## nextsoldier.body.weapons
 
-A soldier's own guns, fired by the bot's body. A gun's state is its magazine: it fires at
+A soldier's own guns, fired by the actor's body. A gun's state is its magazine: it fires at
 its interval, empties, and reloads for its reload time.
 
 <!-- reference: module nextsoldier.body.weapons lua/nextsoldier/body/weapons.lua -->
@@ -119,7 +119,7 @@ if said then print (said.rule, said.response.kind, said.response.value) end
 
 <!-- reference: rest responserules.System -->
 
-A bot on `base_nextbot2` speaks through [`ENT:SpeakConcept`](../nextbot2/base-nextbot2.md#speech).
+An NPC on `base_nextbot2` speaks through [`ENT:SpeakConcept`](../nextbot2/base-nextbot2.md#speech).
 
 ## responserules_script
 

@@ -3,12 +3,12 @@
 -- draws what the controller (sv.lua) sends for nb2_debug's layers.
 -- Lines and areas in the world after the translucent renderables: PATH (each
 -- leg in its move's colour, the goal a sphere, green if reached), COST (the
--- selected bot's explored areas by cost), NAV (the areas near it), NOTES (the
+-- selected actor's explored areas by cost), NAV (the areas near it), NOTES (the
 -- annotations near it, each a sphere of its radius in its kind's colour, dim where it binds
--- another bot, and the areas they brief it outlined by why: the model's Annotations), MARKS
+-- another actor, and the areas they brief it outlined by why: the model's Annotations), MARKS
 -- (where something stepped in on it), each custom slot a library claimed (GAME1, ADDON1 to
 -- ADDON3: its own drawer, nextbot2.debug.model's Claim) and the selection's ring. Then in
--- HUDPaint one box per bot above its head with every layer's lines for it
+-- HUDPaint one box per actor above its head with every layer's lines for it
 -- (BEHAVIOR: its action stack and recent changes), laid out so none covers
 -- another, and the labels. Needs no developer mode.
 local Debug = nextbot2.debug.model
@@ -17,7 +17,7 @@ local NO_SELECTION = Debug.NO_SELECTION
 local CORNERS = 4
 
 local STALE = 2 -- seconds a periodic snapshot stays drawn without a newer one
-local BOX_MARGIN = 8 -- a box's anchor above the bot's bounding box
+local BOX_MARGIN = 8 -- a box's anchor above the actor's bounding box
 local BOX_PADDING, BOX_LINE_GAP, BOX_GAP = 6, 1, 4
 local BOX_BACKGROUND = Color(24, 24, 28)
 local NPC_COLOR = Color(255, 190, 40)
@@ -58,16 +58,16 @@ local view = {
 	layers = {},
 	selected = NO_SELECTION,
 	paths = {}, -- entity index -> the last path the server reported
-	cost = nil, -- the selected bot's explored areas
+	cost = nil, -- the selected actor's explored areas
 	behavior = {}, -- entity index -> lines
 	behaviorReceived = -math.huge,
 	nav = {},
 	navReceived = -math.huge,
-	notes = { notes = {}, areas = {} }, -- the selected bot's, as the model decided
+	notes = { notes = {}, areas = {} }, -- the selected actor's, as the model decided
 	notesReceived = -math.huge,
-	vision = {}, -- each bot's sight, as last sent
+	vision = {}, -- each actor's sight, as last sent
 	visionReceived = -math.huge,
-	lookAt = {}, -- each bot's attention, as last sent
+	lookAt = {}, -- each actor's attention, as last sent
 	lookAtReceived = -math.huge,
 	marks = {},
 }
@@ -96,7 +96,7 @@ Listen("state", function(fields)
 	-- the server resends what the new view needs
 	view.paths, view.cost, view.behavior, view.nav, view.vision, view.lookAt = {}, nil, {}, {}, {}, {}
 	view.notes = { notes = {}, areas = {} }
-	-- the context menu (cl_menu.lua) checks the layers on and the bot selected
+	-- the context menu (cl_menu.lua) checks the layers on and the actor selected
 	hook.Run("NextBot2DebugState", layers, fields.selected)
 end)
 
@@ -315,7 +315,7 @@ local function DrawLookAt(item)
 	render.DrawWireframeSphere(item.point, FOCUS_RADIUS, 6, 6, color, false)
 end
 
--- nb_select's green circle at the selected bot's feet.
+-- nb_select's green circle at the selected actor's feet.
 local function DrawSelection(ent)
 	local center, last = ent:GetPos() + SELECT_RING_LIFT, nil
 	for i = 0, SELECT_RING_SEGMENTS do
@@ -350,13 +350,13 @@ hook.Add("PostDrawTranslucentRenderables", "nextbot2.debug", function(_, skybox)
 end)
 
 -------------------------------------------------------------------------------
--- The HUD pass: one box per bot with every layer's lines for it
+-- The HUD pass: one box per actor with every layer's lines for it
 
 local function Append(list, lines)
 	for _, line in ipairs(lines) do list[#list + 1] = line end
 end
 
--- Every bot with something to show, as { ent, heading, color, details }.
+-- Every actor with something to show, as { ent, heading, color, details }.
 local function Boxes()
 	local byIndex, order = {}, {}
 	local function BoxOf(ent)
@@ -433,7 +433,7 @@ local function Layout(boxes)
 end
 
 -- The heading in bold and the box's colour, then the details in white, on an
--- opaque background; a box moved off its bot keeps a line to its head.
+-- opaque background; a box moved off its actor keeps a line to its head.
 local function DrawBox(box, rect)
 	local color, anchor = box.color, box.anchor
 	if rect.moved then

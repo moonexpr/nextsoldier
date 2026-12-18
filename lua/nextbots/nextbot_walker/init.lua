@@ -4,7 +4,7 @@
 -- by the engine's own PathFollower (engine.DispatchVInputs' commands.path), its keys made natively. Nothing
 -- of the walk runs in Lua: no route planned, no steering, no command composed; WalkStatus asks
 -- the engine how its path stands (engine.PathOutcome) when it is asked. A mode sends it with
--- WalkTo and asks how its walk stands with WalkStatus, on the bot's input controller
+-- WalkTo and asks how its walk stands with WalkStatus, on the bot player's input controller
 -- (nextbot2.player.InputController(me)).
 --
 -- Its file is a folder of init.lua alone in NextBot2's nextbots/: the server's, no client has it.
@@ -138,7 +138,7 @@ end
 
 --- Each tick's command: a pending goal is asked for again first (`FollowTo`). While it holds a walk,
 --- none is composed: the engine makes its keys from the VInputs dispatched. Otherwise, a goal still
---- pending included, the base's, so a bot waiting for a search's budget stands as its class makes it.
+--- pending included, the base's, so a bot player waiting for a search's budget stands as its class makes it.
 --- A walk is held from `WalkTo` until it is let go of (`StopFollowing`: a walk with no path there, a
 --- death or a new life), so one the engine's follower has ended, reached or stuck, still keeps the
 --- base's command from being composed.
@@ -160,7 +160,7 @@ end
 function BOT:WalkTo (me, goal) return self:FollowTo (me, goal) end
 
 --- How its walk stands. A followed walk's status is the engine's word on its path, wherever the
---- bot stands (`FollowStatus`); a goal still pending a search is `MOVING`.
+--- bot player stands (`FollowStatus`); a goal still pending a search is `MOVING`.
 ---@param me Player The bot player.
 ---@return string|nil status `MOVING`, `REACHED`, `STUCK` or `UNREACHABLE`, or nil where it was sent
 --- nowhere or its walk was ended by a death or a new life.

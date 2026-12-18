@@ -3,7 +3,7 @@
 **Realm:** server · **Source:** `lua/nextbots/nextbot_walker/init.lua`
 
 A ready-made bot player class, deriving from
-[`base_nextbot_player`](base-nextbot-player.md): a bot that walks where it is sent. Any
+[`base_nextbot_player`](base-nextbot-player.md): a bot player that walks where it is sent. Any
 gamemode can put one in the game, from the console or from Lua.
 
 ```lua

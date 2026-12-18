@@ -3,7 +3,7 @@
 **Realm:** `nextbot2.behavior` is shared; its parts are server only ·
 **Source:** `lua/nextbot2/behavior.lua`, `lua/nextbot2/behavior/`
 
-The vocabulary of a bot's behaviour (the names of the events its actions hear and of the
+The vocabulary of an actor's behaviour (the names of the events its actions hear and of the
 queries they are asked) and two helpers, a battery and a soldier's intention rules. Writing
 actions is covered by [nextbot2.behavior.action](action.md).
 
@@ -15,10 +15,10 @@ filled in, the page shows only the overview and the examples.
 
 <!-- reference: module nextbot2.behavior lua/nextbot2/behavior.lua -->
 
-A bot's gamemode tells its actions what happened through the engine, by one of the names in
+An actor's gamemode tells its actions what happened through the engine, by one of the names in
 `EVENTS`, and the engine asks them the queries of `QUERIES`.
 
-A tool that lists the queries a bot can be asked reads them from here:
+A tool that lists the queries an actor can be asked reads them from here:
 
 ```lua
 local Behavior = nextbot2.behavior
@@ -48,7 +48,7 @@ print (responder:Answers ("ShouldHurry")) -- true
 
 ## nextbot2.behavior.battery
 
-A battery is what a bot has left to spend: its fatigue, and the budget of its costly work
+A battery is what an actor has left to spend: its fatigue, and the budget of its costly work
 (sprinting, looking often, repathing, climbing). It recharges with time up to its capacity.
 Spent down to `empty` it is *exhausted*, and it stays so until it has recharged to
 `recovered`.
@@ -85,7 +85,7 @@ its time); it is then the time the battery was last brought up to.
 
 ## nextbot2.behavior.intention
 
-What a bot with an enemy does about it, as plain decisions.
+What an actor with an enemy does about it, as plain decisions.
 [`base_nextsoldier`](../nextsoldier/base-nextsoldier.md) uses it.
 
 <!-- reference: module nextbot2.behavior.intention lua/nextbot2/behavior/intention.lua -->

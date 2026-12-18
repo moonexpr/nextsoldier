@@ -1,7 +1,7 @@
 -- base_nextbot2: a NextBot base for GMod on NextSoldier's technology, in place of GMod's
--- base_nextbot. Organised as TF2's NextBot in source-sdk-2013: the bot (its life) and its
+-- base_nextbot. Organised as TF2's NextBot in source-sdk-2013: the NPC (its life) and its
 -- locomotion, body, vision and intention, each a component under self.state. No coroutine
--- runs (TF2 runs none per bot): no RunBehaviour, no MoveToPos.
+-- runs (TF2 runs none per NPC): no RunBehaviour, no MoveToPos.
 --
 -- What it has that base_nextbot does not:
 --   its root      the engine's own Behavior holds an Action of ours at its root, in place of
@@ -21,7 +21,7 @@
 --   body          its hull and posture, its animation by hold type and jump phase, its eyes
 --                 (sv_body)
 --
--- It needs NextSoldier's binary (nextbot2.engine): a bot spawned without it says so and is
+-- It needs NextSoldier's binary (nextbot2.engine): an NPC spawned without it says so and is
 -- removed. It reads its host (nextbot2.host) for how a body steps and jumps, the clearance
 -- a path is priced by, and what it collides with.
 --
@@ -37,14 +37,14 @@ ENT.Type = "nextbot"
 ENT.PrintName = "NextBot2 Base Entity"
 --- False: the base is not in the spawn menu. A class on it may be.
 ENT.Spawnable = false
---- True: it marks an entity as a bot on this base, so `if ent.IsNextBot2 then` tells one apart.
+--- True: it marks an entity as an NPC on this base, so `if ent.IsNextBot2 then` tells one apart.
 ENT.IsNextBot2 = true
 
 -- The profile's defaults, by component. A class sets only the values it changes, in a table
 -- of the same name (ENT.LocomotionDefaults = { WalkSpeed = 75 }); the rest are its base
--- class's. Each bot reads its own copy under the same name (self.LocomotionDefaults:
+-- class's. Each NPC reads its own copy under the same name (self.LocomotionDefaults:
 -- SetupProfile), which only it changes.
---- Its profile's values for the bot as a whole: `SpawnHealth`, its health as it spawns, 100, and
+--- Its profile's values for the NPC as a whole: `SpawnHealth`, its health as it spawns, 100, and
 --- `RagdollOnDeath`, true, whether its body becomes a ragdoll when it dies, where it is removed
 --- otherwise.
 ---@type table
@@ -114,8 +114,8 @@ ENT.CrouchHeight = 36
 
 include("sh_helpers.lua")
 
---- Gives the bot its own copy of each profile table, under the same name: a table of its own, which
---- a class's `OnProfile` changes for this bot alone, reading through to its class's, and each
+--- Gives the NPC its own copy of each profile table, under the same name: a table of its own, which
+--- a class's `OnProfile` changes for this NPC alone, reading through to its class's, and each
 --- class's to its base class's. `Initialize` calls it.
 ---@return nil
 -- The walk ends at a class that is its own base, as GMod's base_entity is (scripted_ents.IsBasedOn
@@ -193,7 +193,7 @@ local NetworkedMeta = {
 }
 
 --- Builds its networked properties, `self.state.net`, which read and write the same on the server
---- and its clients. On the server it sets each one to its default, so a bot begun again (`Reset`)
+--- and its clients. On the server it sets each one to its default, so an NPC begun again (`Reset`)
 --- tells its clients it looks at nothing.
 ---@return nil
 function ENT:SetupNWProps()

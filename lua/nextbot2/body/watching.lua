@@ -1,4 +1,4 @@
--- A bot's attention requests as coroutines (base_nextbot2's sv_vision): each a
+-- An actor's attention requests as coroutines (base_nextbot2's sv_vision): each a
 -- run, kept by its key, that does its part (asks its vision to look somewhere)
 -- and yields how many seconds until it wants to again; returning ends it. Only
 -- the runs that are due are resumed, so a request that follows someone for
@@ -11,7 +11,7 @@ local error, pairs, setmetatable, tostring = error, pairs, setmetatable, tostrin
 local traceback = debug.traceback
 module ("nextbot2.body.watching")
 
---- A bot's attention requests as runs, each a coroutine kept by a key.
+--- An actor's attention requests as runs, each a coroutine kept by a key.
 ---@class nextbot2.body.watching.Runs
 local Runs = {}
 Runs.__index = Runs

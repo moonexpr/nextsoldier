@@ -1,6 +1,6 @@
 -- Which way its legs run: an HL2 model's run and walk blend by move_yaw, the
 -- heading it moves along less the way it faces (CAI_BaseNPC's
--- m_poseMove_Yaw), so a bot that faces its enemy while it moves runs sideways
+-- m_poseMove_Yaw), so an NPC that faces its enemy while it moves runs sideways
 -- or backwards, not forwards along a slide. GMod's BodyMoveXY sets only a
 -- player model's move_x and move_y.
 --

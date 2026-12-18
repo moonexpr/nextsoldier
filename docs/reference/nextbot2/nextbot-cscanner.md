@@ -2,9 +2,9 @@
 
 **Realm:** shared entity; its methods are server only · **Source:** `lua/entities/nextbot_cscanner/`
 
-Half-Life 2's city scanner on [`base_nextbot2`](base-nextbot2.md): a flying bot that
+Half-Life 2's city scanner on [`base_nextbot2`](base-nextbot2.md): a flying NPC that
 patrols, follows and photographs people, and blinds enemies with its flash. It is the worked
-example of two things: a bot that **flies**
+example of two things: an NPC that **flies**
 ([`nextbot2.locomotion.flight`](locomotion.md#nextbot2locomotionflight), given through
 `ENT.NextBotOverrideComponents.locomotion`), and a **family of actions** with required responders
 ([`action_registry.Responders`](action-registry.md#action_registryresponders-name-events-owner)).

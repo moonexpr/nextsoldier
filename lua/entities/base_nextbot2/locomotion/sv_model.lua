@@ -171,10 +171,10 @@ end
 Arrived = Move.Arrived
 
 -- The next must_pass annotation a route goes through (nav-annotations-plan.md), or nil for none:
--- of must (those binding the bot) not in visited, the one whose two legs, here to it and it to
+-- of must (those binding the NPC) not in visited, the one whose two legs, here to it and it to
 -- goal, cost least by cost(from, to) (the distance by default), the earlier of two alike. One the
--- bot stands within the radius of (here) is put in visited, and passed by from then on.
--- GMod's Path searches only from the bot, so the second leg is not searched: both are priced by
+-- NPC stands within the radius of (here) is put in visited, and passed by from then on.
+-- GMod's Path searches only from the NPC, so the second leg is not searched: both are priced by
 -- cost, which a search from any point may price better.
 function NextWaypoint (must, visited, here, goal, cost)
 	cost = cost or Geometry.Distance
@@ -437,7 +437,7 @@ function PricedInLua (spec)
 	local sprintJump, sprintTold, extra = spec.sprintJump, spec.sprintTold, spec.extra
 	-- the obstacles' tops it goes round, not over: the way round's length past the link's
 	local beside = spec.passBeside
-	-- what the annotations binding the bot say (info_annotator's For): the base rule's alone
+	-- what the annotations binding the NPC say (info_annotator's For): the base rule's alone
 	local annotations = spec.annotations
 	if annotations and cost then
 		error ("path_cost: spec.annotations is the base rule's: a spec.cost prices its own", 2)
@@ -464,7 +464,7 @@ function PricedInLua (spec)
 	if parted and type (spec.parts) ~= "table" then error ("path_cost: spec.parts is a table", 2) end
 	-- the links this search may still price (spec.links): past them each is refused
 	local links = spec.links or huge
-	-- whether the bot makes the laid jump: told before (sprintTold, kept across its searches),
+	-- whether the NPC makes the laid jump: told before (sprintTold, kept across its searches),
 	-- else asked and kept
 	local function Makes (fromId, toId)
 		if not sprintJump then return false end

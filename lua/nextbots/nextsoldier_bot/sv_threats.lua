@@ -1,4 +1,4 @@
--- How much of a threat an enemy is to a bot soldier and to its teammates (nextsoldier.behavior.danger,
+-- How much of a threat an enemy is to a soldier bot player and to its teammates (nextsoldier.behavior.danger,
 -- L4D2's two tiers), judged on what its vision knows and the server knows of the two bodies: how far
 -- apart they are, whether the enemy is roused (moving at a run, or looking at any of the squad),
 -- whether it looks at the one judged (within FACING_COS of its view), whether that one has a clear

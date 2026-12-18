@@ -1,4 +1,4 @@
--- Vision, on the server, after NextBot's IVision: everything a bot perceives, gunfire heard
+-- Vision, on the server, after NextBot's IVision: everything an actor perceives, gunfire heard
 -- included. A NextBot's CLuaNextBotVision (engine.SetupVision, in Rust:
 -- native/src/nb_vision/nextbot_vision.rs), and the world it looks at. The vision looks, remembers,
 -- ranks and tells, and never calls into Lua. The bodies it may look at are read by Rust every tick,
@@ -7,7 +7,7 @@
 -- the server, which base_nextbot2's nextbot2_vision_pvs tells it (engine.SetCullByPVS).
 --
 -- A vision is made for a CLuaNextBot (base_nextbot2's) or a NextSoldier bot player
--- (engine.CreateBotPlayer: the AI war's) alike. A bot's vision is its IVision; a bot player's
+-- (engine.CreateBotPlayer: the AI war's) alike. An actor's vision is its IVision; a bot player's
 -- leaves its IVision to its component (nextbot2.player.Vision) and is read and driven by its mode.
 local FL_NOTARGET = FL_NOTARGET
 local ents, ipairs, pairs, IsValid, error = ents, ipairs, pairs, IsValid, error
@@ -91,7 +91,7 @@ function Factions (ent)
 end
 
 -- The factions it is in, for the one book every vision's relations read (engine.SetFactions). A
--- bot on base_nextbot2 writes its own, its vision's Join and Leave.
+-- actor on base_nextbot2 writes its own, its vision's Join and Leave.
 local function FactionsOf (ent)
 	if NPCs [ent] then return nil end
 	return Factions (ent)
@@ -150,7 +150,7 @@ for _, ent in ents.Iterator () do Admit (ent) end
 
 -- engine.SetupVision parses sight's keys once, and refuses a key it does not know or a value out
 -- of range, naming it.
---- Makes a bot's vision, the binary's `CLuaNextBotVision`. The vision never calls into Lua: the bot's
+--- Makes an actor's vision, the binary's `CLuaNextBotVision`. The vision never calls into Lua: the actor's
 --- class sets it (its relations, `Pin`, `SetUrgency`) and hears what changed from its events. It is
 --- an error where the binary has no vision, and where it refuses `sight`.
 ---@param bot Entity A `base_nextbot2` entity, or a bot player `nextbot2.engine.CreateBotPlayer` made.

@@ -4,7 +4,7 @@
 **Source:** `lua/entities/base_nextsoldier/`
 
 The soldier, on [`base_nextbot2`](../nextbot2/base-nextbot2.md). The base it derives from is
-the bot (its life, locomotion, body, vision and root action); this adds what a soldier is:
+the NPC (its life, locomotion, body, vision and root action); this adds what a soldier is:
 its **factions**, whom it fights and how (its **intention**), what **weapons** it holds, and
 where it **aims**.
 
@@ -39,7 +39,7 @@ page shows only the overview and the example.
 
 ## Class fields and profile
 
-A class sets only the profile values it changes, in a table of the same name. Each bot reads its own
+A class sets only the profile values it changes, in a table of the same name. Each soldier reads its own
 copy under that name, which only it changes.
 
 ### `ENT.Base`

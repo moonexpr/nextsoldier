@@ -2,14 +2,14 @@
 -- hooks its class wants to hear of that NextBot2 does not pass on itself.
 local CLASS = "nextbot_ttt_player"
 
--- Calls fn (inputController, bot) for every live bot of the class.
+-- Calls fn (inputController, bot) for every live bot player of the class.
 local function EachBot (fn)
 	for _, bot in nextbot2.player.Iterator () do
 		if nextbot2.player.Of (bot) == CLASS then fn (nextbot2.player.InputController (bot), bot) end
 	end
 end
 
--- Every bot hears of every kill: one that saw the killer remembers them.
+-- Every bot player hears of every kill: one that saw the killer remembers them.
 hook.Add ("PlayerDeath", "ttt_bot", function (victim, inflictor, attacker)
 	EachBot (function (inputController, bot) inputController:OnPlayerKilled (bot, victim, attacker) end)
 end)

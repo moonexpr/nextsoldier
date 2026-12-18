@@ -29,25 +29,25 @@ module ("nextbot2.debug.model")
 -------------------------------------------------------------------------------
 -- Layers (nb_debug)
 
---- The layer showing the selected bot's computed path by move type, its cost and the time its search
+--- The layer showing the selected actor's computed path by move type, its cost and the time its search
 --- took.
 PATH = "PATH"
---- The layer showing every area the selected bot's search considered, coloured by its cost so far.
+--- The layer showing every area the selected actor's search considered, coloured by its cost so far.
 COST = "COST"
---- The layer showing the selected bot's action stack and its recent changes.
+--- The layer showing the selected actor's action stack and its recent changes.
 BEHAVIOR = "BEHAVIOR"
---- The layer showing the focus of the selected bot's attention: what its head turns to, and whether
+--- The layer showing the focus of the selected actor's attention: what its head turns to, and whether
 --- it snaps there.
 LOOK_AT = "LOOK_AT"
---- The layer showing the selected bot's field of view, what near it is in sight, its enemy and where
+--- The layer showing the selected actor's field of view, what near it is in sight, its enemy and where
 --- it believes the enemy is.
 VISION = "VISION"
---- The layer showing the nav areas near the selected bot.
+--- The layer showing the nav areas near the selected actor.
 NAV = "NAV"
---- The layer marking each time the system stepped in on the selected bot's movement, where it
+--- The layer marking each time the system stepped in on the selected actor's movement, where it
 --- happened (`MARK_KINDS`).
 MARKS = "MARKS"
---- The layer showing the live nav annotations near the selected bot, and what they brief it.
+--- The layer showing the live nav annotations near the selected actor, and what they brief it.
 NOTES = "NOTES"
 --- The gamemode's custom slot: a layer that draws nothing until the gamemode claims it with `Claim`.
 GAME1 = "GAME1"
@@ -356,11 +356,11 @@ function CommandHelp ()
 end
 
 -------------------------------------------------------------------------------
--- The filter (nb_debug_filter). A bot, as the filter and the subscriptions
+-- The filter (nb_debug_filter). An actor, as the filter and the subscriptions
 -- see an NPC: { key (the controller's handle), index (entity index), class,
 -- variant (its model's module name) }.
 
---- Makes an empty filter, which passes every bot.
+--- Makes an empty filter, which passes every actor.
 ---@return table filter `{ indexes, names }`, both empty lists.
 function NewFilter ()
 	return
@@ -409,10 +409,10 @@ local function NameMatches (name, bot)
 	return IsPrefix (name, bot.class) or IsPrefix (name, bot.variant) or IsPrefix (name, ShortName (bot.variant))
 end
 
---- Whether a bot passes a filter: its entity index is listed, or a name listed is a prefix of its
---- class, its variant or the last part of its variant. An empty filter passes every bot.
+--- Whether an actor passes a filter: its entity index is listed, or a name listed is a prefix of its
+--- class, its variant or the last part of its variant. An empty filter passes every actor.
 ---@param filter table A filter, as `NewFilter` and `ParseFilter` make one.
----@param bot table The bot as the layer sees it: `{ key, index, class, variant }`.
+---@param bot table The actor as the layer sees it: `{ key, index, class, variant }`.
 ---@return boolean passes
 -- NextBotManager::IsDebugFilterMatch.
 function FilterMatches (filter, bot)
@@ -441,8 +441,8 @@ end
 -------------------------------------------------------------------------------
 -- Selection (nb_select)
 
---- The entity index a command's first token names, as the context menu's commands name their bot.
---- `0` is `NO_SELECTION`, no bot.
+--- The entity index a command's first token names, as the context menu's commands name their actor.
+--- `0` is `NO_SELECTION`, no actor.
 ---@param tokens table The command's arguments, a list of strings.
 ---@return number? index Nil without a token, or for a token that is no index.
 ---@return string? token The token, where it is no index.
@@ -454,8 +454,8 @@ function ParseIndex (tokens)
 	return index
 end
 
---- The bot with an entity index.
----@param bots table The bots as the layer sees them, each `{ key, index, class, variant }`.
+--- The actor with an entity index.
+---@param bots table The actors as the layer sees them, each `{ key, index, class, variant }`.
 ---@param index number An entity index.
 ---@return table? bot Nil where none has it.
 function BotAt (bots, index)
@@ -465,7 +465,7 @@ function BotAt (bots, index)
 	return nil
 end
 
---- How near the crosshair a bot is picked: the cosine of the angle between the aim and the bot,
+--- How near the crosshair an actor is picked: the cosine of the angle between the aim and the actor,
 --- as the engine's `nb_select` picks one.
 -- CC_SelectBot's Selector.
 SELECT_MIN_DOT = 0.98
@@ -494,21 +494,21 @@ end
 -------------------------------------------------------------------------------
 -- Subscriptions: one per superadmin
 
---- A superadmin's subscription to the layer: the layers they show, their filter and the bot they
+--- A superadmin's subscription to the layer: the layers they show, their filter and the actor they
 --- selected. The server keeps one for each superadmin, and draws for each what it wants.
 ---@class nextbot2.debug.model.Subscription
 ---@type nextbot2.debug.model.Subscription
 Subscription = {}
 Subscription.__index = Subscription
 
---- Makes a subscription with no layer on, an empty filter and no bot selected.
+--- Makes a subscription with no layer on, an empty filter and no actor selected.
 ---@return nextbot2.debug.model.Subscription subscription
 function NewSubscription ()
 	return setmetatable (
 		{
 			layers = {},
 			filter = NewFilter (),
-			selected = nil -- a bot's key
+			selected = nil -- an actor's key
 		}, Subscription)
 end
 
@@ -529,15 +529,15 @@ function Subscription:SetFilter (tokens)
 	self.filter = ParseFilter (self.filter, tokens)
 end
 
---- Selects a bot, or clears the selection.
----@param key any? The bot's key, its controller's handle, or nil to clear it.
+--- Selects an actor, or clears the selection.
+---@param key any? The actor's key, its controller's handle, or nil to clear it.
 ---@return nil
 function Subscription:Select (key)
 	self.selected = key
 end
 
---- Forgets a bot that was removed: the selection is cleared where it was that bot.
----@param key any The bot's key.
+--- Forgets an actor that was removed: the selection is cleared where it was that actor.
+---@param key any The actor's key.
 ---@return nil
 function Subscription:Forget (key)
 	if self.selected == key then self.selected = nil end
@@ -550,15 +550,15 @@ function Subscription:Shows (layer)
 	return self.layers [layer] == true
 end
 
---- Whether it wants anything drawn: a bot selected, or a layer on.
+--- Whether it wants anything drawn: an actor selected, or a layer on.
 ---@return boolean active
 function Subscription:IsActive ()
 	return self.selected ~= nil or #LayerNames (self.layers) > 0
 end
 
---- Whether it draws a bot: with a selection, the selected bot alone, whatever the filter; without
---- one, every bot the filter passes.
----@param bot table The bot as the layer sees it: `{ key, index, class, variant }`.
+--- Whether it draws an actor: with a selection, the selected actor alone, whatever the filter; without
+--- one, every actor the filter passes.
+---@param bot table The actor as the layer sees it: `{ key, index, class, variant }`.
 ---@return boolean draws
 function Subscription:Draws (bot)
 	if self.selected ~= nil then return bot.key == self.selected end
@@ -579,23 +579,23 @@ local SELECTED_ONLY =
 -- it happens (the hook WSNpcMark) with what happened (detail), where it was
 -- (from) and, when moved, where it was put (to).
 
---- A mark's kind: the bot was put back where it can walk, stranded or off the mesh.
+--- A mark's kind: the actor was put back where it can walk, stranded or off the mesh.
 MARK_RECOVERED = "recovered"
---- A mark's kind: the bot was carried over what stopped it, toward its waypoint.
+--- A mark's kind: the actor was carried over what stopped it, toward its waypoint.
 MARK_HOP = "hop"
---- A mark's kind: the bot was stuck, and stepped aside onto a new route.
+--- A mark's kind: the actor was stuck, and stepped aside onto a new route.
 MARK_SIDESTEP = "sidestep"
---- A mark's kind: the bot was stuck, and its path was planned again from where it stands.
+--- A mark's kind: the actor was stuck, and its path was planned again from where it stands.
 MARK_REPATH = "repath"
---- A mark's kind: the bot was let through something only NPCs collide with.
+--- A mark's kind: the actor was let through something only NPCs collide with.
 MARK_PASS = "pass"
---- A mark's kind: the bot was sent round a solid entity, a cart or a prop.
+--- A mark's kind: the actor was sent round a solid entity, a cart or a prop.
 MARK_DETOUR = "detour"
---- A mark's kind: the bot was stuck past every remedy, and its trip ended.
+--- A mark's kind: the actor was stuck past every remedy, and its trip ended.
 MARK_GAVE_UP = "gave_up"
---- A mark's kind: the bot was held up by a door for too long.
+--- A mark's kind: the actor was held up by a door for too long.
 MARK_DOOR = "door"
---- A mark's kind: the bot was pulled out of a cart that drove over it.
+--- A mark's kind: the actor was pulled out of a cart that drove over it.
 MARK_CART = "cart"
 --- The kinds of mark, in the order above. Another kind is refused.
 ---@type table
@@ -626,7 +626,7 @@ function MarkLabel (kind)
 	return MARK_LABELS [MARK_KIND:Check (kind)]
 end
 
---- A mark's line, its bot's index, its kind's label and its detail: `"#195 RECOVERED: stranded"`.
+--- A mark's line, its actor's index, its kind's label and its detail: `"#195 RECOVERED: stranded"`.
 ---@param mark table `{ index, kind, detail }`, `detail` a string, empty for none.
 ---@return string line
 function MarkLine (mark)
@@ -643,9 +643,9 @@ function MarkAlpha (age)
 	return 1 - age / MARK_SECONDS
 end
 
---- Whether it wants a layer drawn for a bot. A layer that draws the selected bot alone (`COST`,
---- `NAV`, `NOTES` and `MARKS`) is wanted only for the bot selected.
----@param bot table The bot as the layer sees it: `{ key, index, class, variant }`.
+--- Whether it wants a layer drawn for an actor. A layer that draws the selected actor alone (`COST`,
+--- `NAV`, `NOTES` and `MARKS`) is wanted only for the actor selected.
+---@param bot table The actor as the layer sees it: `{ key, index, class, variant }`.
 ---@param layer string A layer, one of `LAYERS`.
 ---@return boolean wants
 function Subscription:Wants (bot, layer)
@@ -654,10 +654,10 @@ function Subscription:Wants (bot, layer)
 	return self:Draws (bot)
 end
 
---- What to record of a bot's path searches. Its costs, the areas explored for `COST` and
+--- What to record of an actor's path searches. Its costs, the areas explored for `COST` and
 --- `nb2_dump`, are recorded while some subscription has it selected.
 ---@param subscriptions table The superadmins' subscriptions, a list.
----@param bot table The bot as the layer sees it: `{ key, index, class, variant }`.
+---@param bot table The actor as the layer sees it: `{ key, index, class, variant }`.
 ---@return table? watch `{ costs }`, or nil where no subscription draws its `PATH` or has it
 --- selected.
 function PathWatch (subscriptions, bot)
@@ -673,9 +673,9 @@ function PathWatch (subscriptions, bot)
 	return { costs = costs }
 end
 
---- Whether some subscription wants the bot's `LOOK_AT` layer drawn.
+--- Whether some subscription wants the actor's `LOOK_AT` layer drawn.
 ---@param subscriptions table The superadmins' subscriptions, a list.
----@param bot table The bot as the layer sees it.
+---@param bot table The actor as the layer sees it.
 ---@return boolean watched
 function WatchesLookAt (subscriptions, bot)
 	for _, sub in ipairs (subscriptions) do
@@ -684,9 +684,9 @@ function WatchesLookAt (subscriptions, bot)
 	return false
 end
 
---- Whether some subscription wants the bot's `VISION` layer drawn.
+--- Whether some subscription wants the actor's `VISION` layer drawn.
 ---@param subscriptions table The superadmins' subscriptions, a list.
----@param bot table The bot as the layer sees it.
+---@param bot table The actor as the layer sees it.
 ---@return boolean watched
 function WatchesVision (subscriptions, bot)
 	for _, sub in ipairs (subscriptions) do
@@ -695,9 +695,9 @@ function WatchesVision (subscriptions, bot)
 	return false
 end
 
---- Whether some subscription wants the bot's `BEHAVIOR` layer drawn, so its changes are logged.
+--- Whether some subscription wants the actor's `BEHAVIOR` layer drawn, so its changes are logged.
 ---@param subscriptions table The superadmins' subscriptions, a list.
----@param bot table The bot as the layer sees it.
+---@param bot table The actor as the layer sees it.
 ---@return boolean watched
 function WatchesBehavior (subscriptions, bot)
 	for _, sub in ipairs (subscriptions) do
@@ -707,24 +707,24 @@ function WatchesBehavior (subscriptions, bot)
 end
 
 -------------------------------------------------------------------------------
--- VISION: what a bot's sight is drawn by. Its field of view and what it notices
+-- VISION: what an actor's sight is drawn by. Its field of view and what it notices
 -- wherever it stands are the native vision's defaults (native/src/nextbot/
 -- vision.rs: FIELD_OF_VIEW, NOTICE_NEAR), unless its class sets its own (Vision); its range
 -- (SIGHT_RANGE, 15000) is too far to draw, so the cone is CONE_LENGTH long and
 -- the bodies drawn are those within SIGHTINGS_RADIUS of it.
 
---- The native vision's field of view, in degrees, the whole cone: what a bot's cone is drawn with
+--- The native vision's field of view, in degrees, the whole cone: what an actor's cone is drawn with
 --- where its class sets none.
 FIELD_OF_VIEW = 150
---- The native vision's notice range, in units, within which a bot notices a body wherever it
+--- The native vision's notice range, in units, within which an actor notices a body wherever it
 --- faces: what is drawn where its class sets none.
 NOTICE_NEAR = 200
---- How long the field-of-view cone is drawn, in units. A bot's sight range is too far to draw.
+--- How long the field-of-view cone is drawn, in units. An actor's sight range is too far to draw.
 CONE_LENGTH = 400
---- How far from a bot the bodies in its sight are drawn, in units.
+--- How far from an actor the bodies in its sight are drawn, in units.
 SIGHTINGS_RADIUS = 1500
 
---- A bot's field of view and notice range, which its cone is drawn with: those its class sets,
+--- An actor's field of view and notice range, which its cone is drawn with: those its class sets,
 --- where it sets them, else the native vision's `FIELD_OF_VIEW` and `NOTICE_NEAR`.
 ---@param overrides table? What its subject's `GetVisionParameters ()` answers: its class's
 --- `fieldOfView` and `noticeNear` among the keys its vision is made with; nil for none.
@@ -739,7 +739,7 @@ function GetVisionCone (overrides)
 end
 
 --- The ends of a field of view's two edges, level with the eyes.
----@param eyes table Where the bot sees from, a `{ x, y, z }` point.
+---@param eyes table Where the actor sees from, a `{ x, y, z }` point.
 ---@param yaw number The way it faces, in degrees.
 ---@param fov number Its field of view, in degrees, the whole cone.
 ---@param length number How long each edge is drawn.
@@ -757,7 +757,7 @@ end
 -- COST: the cost recorder wraps a search's cost function while the NPC is
 -- selected. A negative cost is impassable (Path.IMPASSABLE, IPathCost).
 
---- What records a path search's costs while its bot is selected: each call of the search's cost
+--- What records a path search's costs while its actor is selected: each call of the search's cost
 --- function, kept as each area's cheapest cost so far. A negative cost is impassable.
 ---@class nextbot2.debug.model.CostRecorder
 ---@type nextbot2.debug.model.CostRecorder
@@ -835,7 +835,7 @@ end
 -- (features/nbdebug/sh.lua), and the most a list of each width holds.
 --- Bits of an entity index on the wire.
 INDEX_BITS = 16
---- The index sent where no bot is selected.
+--- The index sent where no actor is selected.
 NO_SELECTION = 0
 --- Bits of a count of layers.
 LAYER_COUNT_BITS = 4
@@ -849,7 +849,7 @@ AREA_COUNT_BITS = 16
 TOTAL_BITS = 32
 --- Bits of a nav area's id.
 AREA_ID_BITS = 32
---- Bits of a count of bots.
+--- Bits of a count of actors.
 NPC_COUNT_BITS = 8
 --- Bits of a count of text lines.
 LINE_COUNT_BITS = 6
@@ -860,7 +860,7 @@ CORNER_COUNT_BITS = 3
 --- The most path points sent, the most `POINT_COUNT_BITS` counts.
 ---@type number
 MAX_POINTS = 2 ^ POINT_COUNT_BITS - 1
---- The most bots sent, the most `NPC_COUNT_BITS` counts.
+--- The most actors sent, the most `NPC_COUNT_BITS` counts.
 ---@type number
 MAX_NPCS = 2 ^ NPC_COUNT_BITS - 1
 --- The most lines sent, the most `LINE_COUNT_BITS` counts.
@@ -1190,7 +1190,7 @@ local INDENT = "  "
 --- The `BEHAVIOR` layer's lines: the behaviour's name, its stack indented by depth, then the log's
 --- entries, each with how long ago it was.
 ---@param name string The behaviour's name.
----@param frames table Its stack, as a bot's `DebugStack` gives it: each `{ name, depth, suspended }`.
+---@param frames table Its stack, as an actor's `DebugStack` gives it: each `{ name, depth, suspended }`.
 ---@param entries table The log's entries, as `BehaviorLog:Entries` gives them.
 ---@param now number The time, in seconds.
 ---@return table lines A new list of strings.
@@ -1219,7 +1219,7 @@ end
 -- DefendPoint<SquadRaid>. A superseded passthrough is shown in TDBN, as is
 -- the terminal, whatever it is.
 
---- What either notation shows for a bot whose stack is empty.
+--- What either notation shows for an actor whose stack is empty.
 EMPTY_STACK = "(empty)"
 
 -- The active line's levels, outermost first: each a list of frames, top
@@ -1267,7 +1267,7 @@ end
 --- A stack in OBN, Outermost Behavior Notation, Source's own order: every level of its active line,
 --- outermost first, in full names, as `NextSoldier ( StrategyMonitor ( ... ) )`. A level whose top
 --- action suspended others reads from its bottom up, as `DefendPoint<SquadRaid>`.
----@param frames table The stack, as a bot's `DebugStack` gives it.
+---@param frames table The stack, as an actor's `DebugStack` gives it.
 ---@return string notation `EMPTY_STACK` for an empty stack.
 function Obn (frames)
 	local levels = ActiveLevels (frames)
@@ -1280,7 +1280,7 @@ end
 --- A stack in TDBN, Terminal-Directed Behavior Notation: the terminal action first, then back out,
 --- leaving out the levels that only pass through to the next, in short names. A passthrough root
 --- prefixes the first level shown, as `DefendPoint ( CPDefender ( WarSoldier::SquadLeader ) )`.
----@param frames table The stack, as a bot's `DebugStack` gives it.
+---@param frames table The stack, as an actor's `DebugStack` gives it.
 ---@return string notation `EMPTY_STACK` for an empty stack.
 function Tdbn (frames)
 	local levels = ActiveLevels (frames)
@@ -1303,9 +1303,9 @@ UNWATCHED = "Recent: not recorded; turn the BEHAVIOR layer on to keep them"
 
 --- `nb2_behavior_print`'s lines: the title, the stack in TDBN and in OBN, then the `BEHAVIOR`
 --- layer's lines, and `UNWATCHED` where nobody watches the behaviour.
----@param title string The first line, which names the bot.
+---@param title string The first line, which names the actor.
 ---@param name string The behaviour's name.
----@param frames table Its stack, as a bot's `DebugStack` gives it.
+---@param frames table Its stack, as an actor's `DebugStack` gives it.
 ---@param entries table? The log's entries, nil while nobody watches the behaviour.
 ---@param now number The time, in seconds.
 ---@return table lines A new list of strings.
@@ -1324,7 +1324,7 @@ end
 -------------------------------------------------------------------------------
 -- NAV: the areas near the selected NPC
 
---- How far from the selected bot the `NAV` layer shows nav areas, in units.
+--- How far from the selected actor the `NAV` layer shows nav areas, in units.
 NAV_RADIUS = 600
 --- The most nav areas the `NAV` layer shows, the nearest.
 MAX_NAV_AREAS = 48
@@ -1353,17 +1353,17 @@ end
 
 -------------------------------------------------------------------------------
 -- NOTES: the live nav annotations (nav_notes, held by the map's info_annotator) near the
--- selected bot, their radius, kind and whom they bind, and the areas they brief it: closed,
+-- selected actor, their radius, kind and whom they bind, and the areas they brief it: closed,
 -- priced by a factor, or judged into parts. Decided here; cl.lua only draws it.
 
---- How far round the selected bot the NOTES layer looks, for notes and briefed areas alike.
+--- How far round the selected actor the NOTES layer looks, for notes and briefed areas alike.
 NOTES_RADIUS = 1000
 --- The most notes the NOTES layer yields, the nearest.
 MAX_NOTES = 32
 --- The most briefed areas the NOTES layer yields, the nearest.
 MAX_BRIEFED_AREAS = 64
 
---- Why a briefed area is drawn: it is closed to the bot.
+--- Why a briefed area is drawn: it is closed to the actor.
 BRIEF_CLOSED = "closed"
 --- Why a briefed area is drawn: its cost is multiplied by a factor.
 BRIEF_FACTOR = "factor"
@@ -1406,7 +1406,7 @@ local function Count (set)
 	return count
 end
 
--- Whom a note's parsed filter binds, as words: nil binds every bot.
+-- Whom a note's parsed filter binds, as words: nil binds every actor.
 local function Bound (filter)
 	if filter == nil then return "every bot" end
 	local parts = {}
@@ -1477,15 +1477,15 @@ local function Briefed (told, origin, radius, centerOf)
 	return kept
 end
 
---- What the NOTES layer draws of a bot: the notes within `radius` of it, nearest first, each
---- with whether it binds the bot, and the areas within `radius` its brief closes, prices by a
+--- What the NOTES layer draws of an actor: the notes within `radius` of it, nearest first, each
+--- with whether it binds the actor, and the areas within `radius` its brief closes, prices by a
 --- factor or judges into parts. Nothing where the map has no annotator. A note is yielded as
 --- `{ kind, pos, radius, factor, name, reason, binds, bound, life }` and an area, once however
 --- many briefs it is under, as `{ id, brief, briefs, factor, center }`: `briefs` every one in
 --- the order closed, factor, parts, and `brief` the first of them, which colours it.
 ---@param annotator table? The map's annotator (`FindAt`, `BriefBot`), or nil where it has none.
----@param bot any The bot, as the annotator's `Filter` and `BriefBot` take it.
----@param origin table Where the bot stands, a `{ x, y, z }` point or a `Vector`.
+---@param bot any The actor, as the annotator's `Filter` and `BriefBot` take it.
+---@param origin table Where the actor stands, a `{ x, y, z }` point or a `Vector`.
 ---@param radius number How far round it to look.
 ---@param centerOf function `centerOf (id)`: a nav area's centre, or nil where the mesh has none.
 ---@param now number The time, in seconds, a note's life is measured to.
@@ -1512,7 +1512,7 @@ local function Factor (factor)
 end
 
 --- A note's label: its kind, factor, radius and name, whom it binds, whether it binds the
---- selected bot, and its life left.
+--- selected actor, and its life left.
 ---@param note table A note as `Annotations` yields it.
 ---@return string label
 function NoteLabel (note)
@@ -1545,7 +1545,7 @@ DUMP_DIR = "nb2"
 
 --- The file a dump is written to: `nb2/<map>_<index>_<stamp>.json`, under the data folder.
 ---@param map string The map's name.
----@param entIndex number The bot's entity index.
+---@param entIndex number The actor's entity index.
 ---@param stamp number When it is written, as `os.time ()` gives it.
 ---@return string path
 function DumpPath (map, entIndex, stamp)
@@ -1570,11 +1570,11 @@ local function PlainFields (t)
 	return plain
 end
 
---- What `nb2_dump` writes of the selected bot's last path search, a table to encode as JSON: the map,
---- the bot, the request (start, goal, strategy, source, limits), the result (whether found, its
+--- What `nb2_dump` writes of the selected actor's last path search, a table to encode as JSON: the map,
+--- the actor, the request (start, goal, strategy, source, limits), the result (whether found, its
 --- cost, its points with their moves by name, its areas), the search (its time, the areas expanded
 --- and those explored, where its costs were recorded) and when it was computed.
----@param npc table The bot: `{ map, index, class, variant }`.
+---@param npc table The actor: `{ map, index, class, variant }`.
 ---@param report table Its last path report, as `NewPathReport` makes it.
 ---@return table document A new table of plain values.
 function DumpDocument (npc, report)

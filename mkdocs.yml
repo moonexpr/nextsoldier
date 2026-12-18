@@ -67,7 +67,7 @@ nav:
       - What NextBot2 and NextSoldier are: getting-started/overview.md
       - How they load: getting-started/loading.md
       - The host a gamemode installs: getting-started/host.md
-      - A first bot on base_nextbot2: getting-started/first-nextbot.md
+      - A first NPC on base_nextbot2: getting-started/first-nextbot.md
       - A first bot player: getting-started/first-bot-player.md
       - Developer tools: getting-started/developer-tools.md
   - Theory & Architecture:
@@ -76,7 +76,7 @@ nav:
       - Spatial operations on the nav mesh: architecture/spatial-mesh-operations.md
   - Complete Examples:
       - guides/index.md
-      - "Creating a player bot: a simple TTT bot": guides/ttt-bot.md
+      - "Creating a bot player: a simple TTT bot": guides/ttt-bot.md
       - "Creating an NPC: a haunted doll": guides/haunted-doll.md
       - "Shaping routes: the cost calculator and nav annotations": guides/route-costs.md
   - NextBot2 libraries:

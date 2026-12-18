@@ -1,4 +1,4 @@
--- The legs' port (nextsoldier.behavior.gib_behaviors) over a bot soldier, so NextLegs, the tree
+-- The legs' port (nextsoldier.behavior.gib_behaviors) over a soldier bot player, so NextLegs, the tree
 -- beside its main one, moves it as L4D2's SurvivorLegs move a survivor, at the pace its situation
 -- says (LegsPace). Returns its Extend (Port), which gives a port class the legs' port. Its legs head
 -- it somewhere (LegsHeadFor) over its orders' move target and under a bench's pin (Driving, Gait),

@@ -1,4 +1,4 @@
--- base_nextbot2, server side: the composition root. It builds the bot's components into
+-- base_nextbot2, server side: the composition root. It builds the NPC's components into
 -- self.state, puts its root in the engine's Behavior and owns its life; each component's
 -- state and update are its own file's:
 --   net     shared.lua      what the clients are told
@@ -14,9 +14,9 @@
 --                                      (MeleeInterval)
 --   root    behavior/sv_main           its behaviour, at its Behavior's top (ENT.Behavior)
 --   life    here            alive, lingering, its death sequence
--- The bot is their mediator: each component is an object behind its interface
+-- The NPC is their mediator: each component is an object behind its interface
 -- (nextbot2.components.INTERFACES), reached only by this file and its own folder's, and asks
--- the bot for anything of another (tests/lua/architecture_test.lua holds every file to it). So
+-- the NPC for anything of another (tests/lua/architecture_test.lua holds every file to it). So
 -- any implementation can stand in: the native one, a stand-in for one turned off
 -- (ENT.NextBotFeatures), or a class's own (ENT.NextBotOverrideComponents).
 AddCSLuaFile ("cl_init.lua")
@@ -37,7 +37,7 @@ local Action = nextbot2.behavior.action
 local Battery = nextbot2.behavior.battery
 local Components = nextbot2.components
 local Standins = nextbot2.components.standins
--- The mode hosting the bot gives what NextSoldier does not read for itself.
+-- The mode hosting the NPC gives what NextSoldier does not read for itself.
 local Host = nextbot2.host
 -- The live NPCs on the base, which others' noises reach.
 local NPCs = nextbot2.npc
@@ -57,7 +57,7 @@ end
 -- What it runs, by name in action_registry: its behaviour, the action at its Behavior's root
 -- (sv_main's NextBot2, or a class's deriving from it). Legs, the tree beside it (L4D2's
 -- survivors' legs: its intention runs them after its behaviour and tells them the engine's
--- events after it), are no part of the base: a bot that wants them equips them itself, once it
+-- events after it), are no part of the base: an NPC that wants them equips them itself, once it
 -- has spawned, with nextbot2.engine.InsertGroup (bot, action, me).
 --- The name, in `action_registry`, of the action at the root of its behaviour: `"NextBot2"`, or a
 --- class's own deriving from it.
@@ -107,7 +107,7 @@ local NATIVE =
 }
 
 --- True: its looks skip tracing toward what its PVS leaves out. The convar `nextbot2_vision_pvs`
---- turns it off for every bot.
+--- turns it off for every NPC.
 ENT.CullByPVS = true
 
 -- A full battery of its profile's (BatteryDefaults).
@@ -123,18 +123,18 @@ local function NewBattery (bot)
 	)
 end
 
--- Says why a bot cannot be one and has it removed next tick: what it needs is missing.
+-- Says why an NPC cannot be one and has it removed next tick: what it needs is missing.
 local function Refuse (bot, why)
 	ErrorNoHalt (bot:GetClass () .. ": " .. why .. "; removed\n")
 	SafeRemoveEntityDelayed (bot, 0)
 end
 
 -------------------------------------------------------------------------------
--- The bot: setup, life
+-- The NPC: setup, life
 
---- Builds the bot: its profile first, which the class has its say over (`OnProfile`), then its
+--- Builds the NPC: its profile first, which the class has its say over (`OnProfile`), then its
 --- health and each component from its part of the profile, and last its root in the engine's
---- behaviour. A bot that cannot be built (no binary, a component refused) prints why and is removed
+--- behaviour. An NPC that cannot be built (no binary, a component refused) prints why and is removed
 --- next tick, its `self.state` unset or incomplete. A class with more calls it through first, then
 --- builds its own.
 ---@return nil
@@ -207,7 +207,7 @@ function ENT:Initialize ()
 	-- turned off, GMod's CLuaBehaviour stays its root
 	if not parts:Kept (Components.BEHAVIOR) then return end
 	-- its behaviour, in CLuaBehaviour's place: CLuaNextBot::Spawn resets the intention before
-	-- it calls this, so the root holds for the bot's life
+	-- it calls this, so the root holds for the NPC's life
 	local adopted, why = pcall (engine.SetupNextBot2, self, self:GetRootAction (), self)
 	if not adopted then
 		Refuse (self, "its behaviour was refused: " .. tostring (why))
@@ -216,12 +216,12 @@ function ENT:Initialize ()
 	state.debug = Action.DebugNpc (self, engine.Stack, engine.GroupStack)
 end
 
---- Makes a new instance of its root action, `action_registry.New (self.Behavior)`, one per bot. A
+--- Makes a new instance of its root action, `action_registry.New (self.Behavior)`, one per NPC. A
 --- class whose root takes more than a name to make returns its own.
 ---@return table root The root action.
 function ENT:GetRootAction () return action_registry.New (self.Behavior) end
 
---- A hook for the bot's first action, which the engine starts under its root. None by default.
+--- A hook for the NPC's first action, which the engine starts under its root. None by default.
 ---@return table? action An action's instance, or nil for none.
 function ENT:GetInitialAction () end
 
@@ -366,7 +366,7 @@ function ENT:DeathSequence (sequence)
 end
 
 --- Ends what its root and any legs it equipped hold, now, while it is whole, and takes it from the
---- live bots others' noises reach. A class that overrides it calls it through.
+--- live NPCs others' noises reach. A class that overrides it calls it through.
 ---@return nil
 -- The engine's own end comes from its destructor, when an OnEnd could no longer use it.
 function ENT:OnRemove ()
@@ -382,18 +382,18 @@ end
 -- INextBot::Update does: Think its locomotion and senses, BodyUpdate its body, and its
 -- intention its behaviour (the root, sv_main) and then any legs it equipped.
 
--- Only CLuaBehaviour calls these: on a bot whose behaviour was refused and is about to go, and
+-- Only CLuaBehaviour calls these: on an NPC whose behaviour was refused and is about to go, and
 -- each update on one whose class turned its behaviour off (ENT.NextBotFeatures), which drives it here: nothing.
---- Empty. GMod's behaviour calls it, only on a bot whose behaviour was refused or whose class turned
+--- Empty. GMod's behaviour calls it, only on an NPC whose behaviour was refused or whose class turned
 --- its behaviour component off.
 ---@return nil
 function ENT:BehaveStart () end
---- Empty. As `BehaveStart`: a class that turned its behaviour component off drives the bot from here.
+--- Empty. As `BehaveStart`: a class that turned its behaviour component off drives the NPC from here.
 ---@param interval number The time since the last update, in seconds.
 ---@return nil
 function ENT:BehaveUpdate (interval) end
 
---- A hook for how fast the bot wants to go now. The base's is `WalkSpeed`; a class weighs its own
+--- A hook for how fast the NPC wants to go now. The base's is `WalkSpeed`; a class weighs its own
 --- state.
 ---@return number speed In units a second.
 function ENT:GetDesiredSpeed () return self.LocomotionDefaults.WalkSpeed end
@@ -461,7 +461,7 @@ function ENT:DebugWatch (log)
 end
 
 --- Reports one thing it did to a debug session tracing it (`nb2_track`, `nb2_watch`), by the hook
---- `NextBot2DebugStep`. It does nothing unless the bot is traced, so a caller that words its detail
+--- `NextBot2DebugStep`. It does nothing unless the NPC is traced, so a caller that words its detail
 --- asks `self.DebugTraced` first.
 ---@param component string `"behavior"`, `"vision"`, `"locomotion"` or `"body"`.
 ---@param kind string The kind of step.
@@ -496,9 +496,9 @@ function ENT:IsAdopted () return nextbot2.engine.IsNextBot2 (self) end
 -- ones with work of their own are their component's: ShouldClimb
 -- (sv_jumps), OnSoundHeard (sv_vision), GetPathGenerator and GetLinkCost (sv_locomotion).
 
---- A hook, called once in `Initialize` after the bot has its own copy of the profile
+--- A hook, called once in `Initialize` after the NPC has its own copy of the profile
 --- (`self.BodyDefaults` and the rest) and before anything is built from it. A class changes this one
---- bot's values here: a model drawn at random, a pace varied. Empty by default.
+--- NPC's values here: a model drawn at random, a pace varied. Empty by default.
 ---@return nil
 function ENT:OnProfile () end
 --- A hook: it settled on an enemy, having had none. Empty by default.

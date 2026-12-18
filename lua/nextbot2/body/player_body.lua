@@ -1,5 +1,5 @@
--- A soldier in a player's body (the AI war's bot soldiers), driven as TF2's
--- bots drive theirs (PlayerBody, PlayerLocomotion): each tick, where it is
+-- A soldier in a player's body (the AI war's actor soldiers), driven as TF2's
+-- actors drive theirs (PlayerBody, PlayerLocomotion): each tick, where it is
 -- sent, where it looks and what it shoots become the command a player's
 -- keys would make. Its moves and its aim are apart, as a player's are: it
 -- walks one way (the command's move angles) and looks another (its eyes),
@@ -43,7 +43,7 @@ FIRE_CONE, MELEE_CONE = 2, 30
 --- How long it waits before it uses a door again that still stands in the way, in seconds.
 USE_INTERVAL = 2
 
---- A bot's body in a player's body: what it keeps between ticks to make each tick's command.
+--- An actor's body in a player's body: what it keeps between ticks to make each tick's command.
 ---@class nextbot2.body.player_body.Body
 local Body = {}
 Body.__index = Body
@@ -266,7 +266,7 @@ function Body:Command (now, dt, sense)
 	local use = moving and usingDoor and (self.usedAt == nil or now - self.usedAt >= USE_INTERVAL) or false
 	if use then self.usedAt = now end
 
-	-- A priority look wins over combat aim while the bot uses a door.
+	-- A priority look wins over combat aim while the actor uses a door.
 	local toPitch, toYaw = eye.pitch, eye.yaw
 	local aiming = false
 	if sense.lookPriority and sense.look then

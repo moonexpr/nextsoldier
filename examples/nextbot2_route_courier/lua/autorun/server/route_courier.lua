@@ -119,7 +119,7 @@ local function DropOnLanding (grenade)
 				reason = "frag grenade"
 			}
 		)
-		-- the couriers' paths are planned again for it; other bots see it on their next plan
+		-- the couriers' paths are planned again for it; other NPCs see it on their next plan
 		for _, courier in ipairs (Couriers ()) do courier:Repath () end
 	end)
 end

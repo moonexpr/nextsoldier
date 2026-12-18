@@ -586,7 +586,7 @@ unsafe fn observe(this: *mut LuaAction, event: &str, reason: Reason, other: *mut
 
 /// engine.SetActionObserver(fn)
 ///
-/// Has a function told each action's start, end, suspension and resumption on every bot, until it is
+/// Has a function told each action's start, end, suspension and resumption on every actor, until it is
 /// set again.
 ///
 /// @param fn function The observer, called `fn (me, event, name, reason, other)`, or nil to stop.
@@ -1455,15 +1455,15 @@ unsafe fn delete_action(action: *mut Action) {
 
 /// engine.Insert(bot, action[, me])
 ///
-/// Runs an action on a bot from its next update. The engine starts it and runs its hooks, each given
+/// Runs an action on an actor from its next update. The engine starts it and runs its hooks, each given
 /// `me` first. On a NextBot the action goes under its root, a CLuaBehaviour or the root
 /// `engine.SetupNextBot2` put there, and is inserted from its BehaveStart or later. On a bot player
-/// made by `player.CreateNextBot2` it is the root. A bot that already runs an action is refused,
+/// made by `player.CreateNextBot2` it is the root. An actor that already runs an action is refused,
 /// unless `engine.End` ended it.
 ///
 /// @param bot Entity A NextBot or a bot player made by `player.CreateNextBot2`.
 /// @param action table The action, a table of hooks, or a native kind's config.
-/// @param me any What its hooks are given first; the bot where none is given.
+/// @param me any What its hooks are given first; the actor where none is given.
 /// @return nil
 pub(crate) unsafe extern "C-unwind" fn insert(l: L) -> c_int {
     let api = api();
@@ -1531,20 +1531,20 @@ unsafe fn bot_behavior_at(l: L, index: c_int) -> (usize, *mut u8) {
 /// engine.SetupNextBot2(bot, action[, me])
 ///
 /// Puts an action at the root of a NextBot's behaviour, in CLuaBehaviour's place, and runs it from
-/// the bot's next update. The engine starts it, updates it and gives it what it contains (its
-/// InitialContainedAction). The bot's `NEXTBOT` hooks (OnInjured, OnKilled, OnContact and the rest)
+/// the NPC's next update. The engine starts it, updates it and gives it what it contains (its
+/// InitialContainedAction). The NPC's `NEXTBOT` hooks (OnInjured, OnKilled, OnContact and the rest)
 /// still fire, since CLuaBehaviour's own handlers are kept on the root; its OnStart and Update are
-/// the action's, which call BehaveStart and BehaveUpdate where the bot needs them.
+/// the action's, which call BehaveStart and BehaveUpdate where the NPC needs them.
 ///
 /// `engine.Insert` puts an action under it, and `engine.End` ends what it holds, as under a
-/// CLuaBehaviour. It is called from the bot's Initialize: CLuaNextBot::Spawn resets the intention
-/// before it calls Initialize, so the root holds for the bot's life. It is never called from inside
-/// the bot's BehaveStart, BehaveUpdate or `NEXTBOT` hooks, which run on the root it deletes. A later
-/// Reset of the bot's intention puts a CLuaBehaviour back, which `engine.IsNextBot2` reports.
+/// CLuaBehaviour. It is called from the NPC's Initialize: CLuaNextBot::Spawn resets the intention
+/// before it calls Initialize, so the root holds for the NPC's life. It is never called from inside
+/// the NPC's BehaveStart, BehaveUpdate or `NEXTBOT` hooks, which run on the root it deletes. A later
+/// Reset of the NPC's intention puts a CLuaBehaviour back, which `engine.IsNextBot2` reports.
 ///
 /// @param bot NextBot A CLuaNextBot whose root is still its CLuaBehaviour, with nothing inserted under it; any other is refused with a Lua error.
 /// @param action table The root action, a table of hooks; a native kind's config is refused.
-/// @param me any What its hooks are given first; the bot where none is given.
+/// @param me any What its hooks are given first; the NPC where none is given.
 /// @return nil
 unsafe extern "C-unwind" fn adopt(l: L) -> c_int {
     let api = api();
@@ -1591,7 +1591,7 @@ unsafe extern "C-unwind" fn adopt(l: L) -> c_int {
 /// engine.IsNextBot2(bot)
 ///
 /// Says whether a NextBot's root is still the one `engine.SetupNextBot2` put there. It is false once
-/// a Reset of the bot's intention has put a CLuaBehaviour back.
+/// a Reset of the NPC's intention has put a CLuaBehaviour back.
 ///
 /// @param bot NextBot A CLuaNextBot; any other entity is refused with a Lua error.
 /// @return boolean ours True while its root is the one `engine.SetupNextBot2` put there.
@@ -1645,7 +1645,7 @@ unsafe fn push_frames(l: L, action: *mut Action, depth: f64, frames: c_int, coun
 
 /// engine.Stack(bot)
 ///
-/// Lists the actions the engine holds for a bot, read from the engine's own objects, outermost
+/// Lists the actions the engine holds for an actor, read from the engine's own objects, outermost
 /// first. Each frame is `{ name, depth, started, suspended, action }`, where `action` is the action's
 /// own Lua table, or nil for an action of the engine's own.
 ///
@@ -1664,7 +1664,7 @@ pub(crate) unsafe extern "C-unwind" fn stack(l: L) -> c_int {
 
 /// engine.ShouldHurry(bot)
 ///
-/// Asks a bot's Behavior the query ShouldHurry as the engine asks it, from the innermost action
+/// Asks an actor's Behavior the query ShouldHurry as the engine asks it, from the innermost action
 /// out.
 ///
 /// @param bot Entity A NextBot or a bot player made by `player.CreateNextBot2`.
@@ -1734,7 +1734,7 @@ unsafe extern "C-unwind" fn panics(l: L) -> c_int {
 
 /// engine.GetActionCount()
 ///
-/// Counts the Lua actions the engine holds, across every bot.
+/// Counts the Lua actions the engine holds, across every actor.
 ///
 /// @return number count How many actions of ours the engine holds.
 unsafe extern "C-unwind" fn live(l: L) -> c_int {
@@ -1744,7 +1744,7 @@ unsafe extern "C-unwind" fn live(l: L) -> c_int {
 
 /// engine.Command(bot, text)
 ///
-/// Sends a bot a command string through the engine's own OnCommandString, as the console's
+/// Sends an actor a command string through the engine's own OnCommandString, as the console's
 /// `nb_command` does, down its actions.
 ///
 /// @param bot Entity A NextBot or a bot player made by `player.CreateNextBot2`.
@@ -1777,7 +1777,7 @@ unsafe fn send_command(l: L, bot: c_int, command: *const c_char) {
 
 /// engine.ProbeResponder(bot, event)
 ///
-/// Sends a bot an event through its own INextBot responder slot, as NextBotManager's fan-out would,
+/// Sends an actor an event through its own INextBot responder slot, as NextBotManager's fan-out would,
 /// since GMod's server never calls the manager's for these. The event has no source, weapon or keys,
 /// and the sound's position is the origin. Its components, intention, Behavior and every action hear
 /// it. It is for checking live that each event reaches its Action slot, and is present only in a
@@ -1826,8 +1826,8 @@ unsafe fn name_at(l: L, index: c_int) -> CString {
 
 /// engine.Event(bot, name, ...)
 ///
-/// Sends a bot an event as the engine sends its own: each running action with a hook named `name`
-/// is called with these arguments, and the Try result it gives is applied at the bot's next update.
+/// Sends an actor an event as the engine sends its own: each running action with a hook named `name`
+/// is called with these arguments, and the Try result it gives is applied at the actor's next update.
 /// An event sent to a bot player as it is removed reaches no one, since its trees are going.
 ///
 /// @param bot Entity A NextBot or a bot player made by `player.CreateNextBot2`.
@@ -1914,9 +1914,9 @@ unsafe fn end_actions(l: L, action: *mut Action) {
 
 /// engine.End(bot)
 ///
-/// Runs the `OnEnd` of a bot's actions now, while the bot is whole. The engine would run them from
-/// the bot's destructor, where an OnEnd could no longer use it. A root that `engine.SetupNextBot2`
-/// put there is not ended, only what it holds, so it goes on calling the bot's BehaveUpdate and holds
+/// Runs the `OnEnd` of an actor's actions now, while the actor is whole. The engine would run them from
+/// the actor's destructor, where an OnEnd could no longer use it. A root that `engine.SetupNextBot2`
+/// put there is not ended, only what it holds, so it goes on calling the actor's BehaveUpdate and holds
 /// what is inserted next.
 ///
 /// @param bot Entity A NextBot or a bot player made by `player.CreateNextBot2`.
@@ -2053,7 +2053,7 @@ pub(crate) unsafe extern "C-unwind" fn set_button_scale(l: L) -> c_int {
 
 /// engine.Query(bot, name, ...)
 ///
-/// Asks a bot's actions a query, from the innermost action out, and gives the first answer. An
+/// Asks an actor's actions a query, from the innermost action out, and gives the first answer. An
 /// action answering nil, or no opinion, gives none.
 ///
 /// @param bot Entity A NextBot or a bot player made by `player.CreateNextBot2`.
@@ -2087,7 +2087,7 @@ pub(crate) unsafe extern "C-unwind" fn pace(l: L) -> c_int {
 
 /// engine.Update(bot, interval)
 ///
-/// Runs a bot player's main tree now, as the engine's own update would. It is for a bot whose tree
+/// Runs a bot player's main tree now, as the engine's own update would. It is for a bot player whose tree
 /// `engine.SetManualUpdate` took off the engine's turn.
 ///
 /// @param bot Player A bot player made by `player.CreateNextBot2`; any other is refused with a Lua error.
@@ -2107,14 +2107,14 @@ pub(crate) unsafe extern "C-unwind" fn update_now(l: L) -> c_int {
 
 /// engine.InsertGroup(bot, action[, me])
 ///
-/// Gives a bot its legs, a second tree beside its main one, from its next update, as L4D2's
-/// survivors have theirs. The engine starts it and runs it on the bot's turn after its main tree,
+/// Gives an actor its legs, a second tree beside its main one, from its next update, as L4D2's
+/// survivors have theirs. The engine starts it and runs it on the actor's turn after its main tree,
 /// and its actions hear the engine's events after the main tree's. A CLuaNextBot's intention is
-/// taken over by `main_nextbot` for it. A bot that already has its legs is refused.
+/// taken over by `main_nextbot` for it. An actor that already has its legs is refused.
 ///
 /// @param bot Entity A NextBot or a bot player made by `player.CreateNextBot2`.
 /// @param action table The legs' root action, a table of hooks, or a native kind's config.
-/// @param me any What its hooks are given first; the bot where none is given.
+/// @param me any What its hooks are given first; the actor where none is given.
 /// @return nil
 pub(crate) unsafe extern "C-unwind" fn insert_group(l: L) -> c_int {
     let api = api();
@@ -2159,8 +2159,8 @@ pub(crate) unsafe extern "C-unwind" fn insert_group(l: L) -> c_int {
 
 /// engine.EndGroup(bot)
 ///
-/// Ends a bot's legs while the bot is whole and lets them go, so that `engine.InsertGroup` may give
-/// it others, as a soldier's next life does. A CLuaNextBot's intention is GMod's own again. A bot
+/// Ends an actor's legs while the actor is whole and lets them go, so that `engine.InsertGroup` may give
+/// it others, as a soldier's next life does. A CLuaNextBot's intention is GMod's own again. An actor
 /// without legs is left as it is. It is never called from inside the legs' own hooks, which run on
 /// the tree it deletes.
 ///
@@ -2190,7 +2190,7 @@ pub(crate) unsafe extern "C-unwind" fn end_group(l: L) -> c_int {
 /// engine.GroupPush(bot)
 ///
 /// Says which way a bot player's group pushes it apart from its teammates, as a vector across the
-/// ground from 0 to 1 long. A bot without legs is pushed nowhere.
+/// ground from 0 to 1 long. A bot player without legs is pushed nowhere.
 ///
 /// @param bot Entity A bot player made by `player.CreateNextBot2`; for any other the push is 0, 0.
 /// @return number x The push along x.
@@ -2212,7 +2212,7 @@ pub(crate) unsafe extern "C-unwind" fn group_push(l: L) -> c_int {
 
 /// engine.GroupSpacing()
 ///
-/// Gives the distance within which a teammate pushes a bot away.
+/// Gives the distance within which a teammate pushes a bot player away.
 ///
 /// @return number spacing The distance, in units.
 unsafe extern "C-unwind" fn group_spacing(l: L) -> c_int {
@@ -2262,11 +2262,11 @@ unsafe extern "C-unwind" fn separation(l: L) -> c_int {
 
 /// engine.GroupStack(bot)
 ///
-/// Lists the actions of a bot's legs, as `engine.Stack` lists those of its main tree. A bot without
-/// legs has none, so the debug layer may ask it of any bot it shows.
+/// Lists the actions of an actor's legs, as `engine.Stack` lists those of its main tree. An actor without
+/// legs has none, so the debug layer may ask it of any actor it shows.
 ///
 /// @param bot Entity A NextBot or a bot player.
-/// @return table frames The frames, outermost first; an empty list for a bot without legs.
+/// @return table frames The frames, outermost first; an empty list for an actor without legs.
 pub(crate) unsafe extern "C-unwind" fn group_stack(l: L) -> c_int {
     let api = api();
     (api.settop)(l, 1);
@@ -2300,10 +2300,10 @@ pub(crate) unsafe extern "C-unwind" fn group_stack(l: L) -> c_int {
 /// engine.IsNextBotPlayer(ply)
 ///
 /// Says whether the entity is a NextBot player: one GMod's `player.CreateNextBot` made or one
-/// `player.CreateNextBot2` made, and no engine bot (the `bot` command), human, other entity or
+/// `player.CreateNextBot2` made, and no engine bot player (the `bot` command), human, other entity or
 /// `NULL`. It is read from the entity's class, the same check
 /// `player.CreateNextBot2` makes of the player it is given. Nothing in GMod's Lua tells such a
-/// player from an engine bot (`.workbench/experiments/gmod-nextbot-players`). A value that is
+/// player from an engine bot player (`.workbench/experiments/gmod-nextbot-players`). A value that is
 /// no entity is refused.
 ///
 /// @param ply Entity The entity to ask about.
@@ -2476,7 +2476,7 @@ unsafe extern "C-unwind" fn look_clock(l: L) -> c_int {
 /// Gives the lines the debug layer's `LOOK_AT` draws for a bot player's head.
 ///
 /// @param bot Player A bot player whose head `engine.SetupLook` configured.
-/// @param name string The bot's name, as the lines show it.
+/// @param name string The bot player's name, as the lines show it.
 /// @param now number The game's time, which the lines are written in.
 /// @return table lines The lines, in order.
 unsafe extern "C-unwind" fn look_lines(l: L) -> c_int {

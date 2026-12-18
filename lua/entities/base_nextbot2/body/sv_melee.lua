@@ -1,4 +1,4 @@
--- Melee: what a bot measures of a victim for a swing's blow (nextsoldier.body.
+-- Melee: what an NPC measures of a victim for a swing's blow (nextsoldier.body.
 -- melee_interval's MeleeInterval decides by them), as INextBot and TF2's
 -- Horseless Headless Horsemann measure it (CHeadlessHatmanAttack::AttackTarget).
 

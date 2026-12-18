@@ -34,10 +34,10 @@ end
 --- The spawnflags of `func_door` that decide who opens it: "Use Opens", "NPCs Can't" and "Touch Opens".
 SF_USE_OPENS, SF_NO_NPCS, SF_TOUCH_OPENS = 256, 512, 1024
 
---- Whether a bot opens the door by touching or using it: its spawnflags open it to touch or to use,
+--- Whether an actor opens the door by touching or using it: its spawnflags open it to touch or to use,
 --- and do not bar NPCs.
 ---@param spawnflags number The door's spawnflags.
----@return boolean opens True where a bot opens it.
+---@return boolean opens True where an actor opens it.
 function TouchOpens (spawnflags)
 	return band (spawnflags, SF_USE_OPENS + SF_TOUCH_OPENS) ~= 0 and band (spawnflags, SF_NO_NPCS) == 0
 end
@@ -50,7 +50,7 @@ function IsClosed (toggleState)
 	return toggleState == TS_AT_BOTTOM or toggleState == TS_GOING_DOWN
 end
 
---- Whether routes still go round a door that held a bot up while it was shut. They do until the door
+--- Whether routes still go round a door that held an actor up while it was shut. They do until the door
 --- is seen open; a door with no toggle state stays as it was found.
 ---@param toggleState? number The door's toggle state, or nil for a door with none (a prop door).
 ---@return boolean shut True where routes still go round it.

@@ -1,19 +1,19 @@
 # Shaping routes: the cost calculator and nav annotations
 
-A bot's route across the nav mesh is the cheapest one its search finds. There are two ways
+An actor's route across the nav mesh is the cheapest one its search finds. There are two ways
 to change which route that is:
 
-- **The cost calculator** belongs to the bot's class. It prices every link of every path the
-  class plans, for every bot of the class, for good. You change it with the hook
+- **The cost calculator** belongs to the actor's class. It prices every link of every path the
+  class plans, for every actor of the class, for good. You change it with the hook
   `ENT:GetLinkCost`.
 - **Nav annotations** belong to the map. They are notes dropped on areas of the mesh at run
-  time, for a while, binding the bots a filter names. You drop them through the global
+  time, for a while, binding the actors a filter names. You drop them through the global
   library [`nav_notes`](../nextbot2/nav-notes.md).
 
-The rule of thumb: if the reason is *what the bot is*, it goes in the calculator. If the
+The rule of thumb: if the reason is *what the actor is*, it goes in the calculator. If the
 reason is *what is happening on the map*, it is an annotation.
 
-This guide builds `npc_route_courier`, a bot that walks where it is sent, and the commands
+This guide builds `npc_route_courier`, an NPC that walks where it is sent, and the commands
 and hooks that steer it. It is a complete addon in the repository, at
 `examples/nextbot2_route_courier/`, which you can copy into `garrysmod/addons/`. Every listing
 on this page is quoted from those files. It needs the NextBot2 binary module
@@ -23,7 +23,7 @@ on this page is quoted from those files. It needs the NextBot2 binary module
 
 | | Cost calculator (`GetLinkCost`) | Annotation (`nav_notes`) |
 |---|---|---|
-| Who it binds | Every bot of the class | The bots its filter names: classes, entities, players, teams; every bot when it names none |
+| Who it binds | Every actor of the class | The actors its filter names: classes, entities, players, teams; every actor when it names none |
 | How long | For good | Its `life` in seconds, or until removed |
 | Where | Wherever the hook decides, link by link | The nav areas within a radius of a point, found once as it is dropped, or the area ids given |
 | What it can say | Any cost added to a link, or refuse it | Close the areas, multiply or divide their cost, or make routes pass through them |
@@ -49,7 +49,7 @@ The commands, for superadmins:
 | `courier_clear` | Removes the annotations `courier_note` dropped |
 | `courier_notes` | Prints what binds each courier now, and the annotations binding it where it stands |
 
-And every bot keeps out of the ground round a frag grenade once it lands, until it goes off.
+And every actor keeps out of the ground round a frag grenade once it lands, until it goes off.
 
 ## The standard calculator
 
@@ -62,9 +62,9 @@ cost so far + (the link's length + its detour round a low top + GetLinkCost) × 
 The link's length is the distance between the two areas' centres, or the ladder's length when
 it climbs one. A step is refused outright when:
 
-- it rises higher than the bot can jump, or drops further than its death drop,
+- it rises higher than the actor can jump, or drops further than its death drop,
 - its hull does not fit (`nextbot2.locomotion.clearance`),
-- it is a laid sprint jump the bot cannot make,
+- it is a laid sprint jump the actor cannot make,
 - an annotation closes the area, or
 - `GetLinkCost` returns a number below 0.
 
@@ -79,7 +79,7 @@ so it goes in the class. The tunable is on the shared table:
 <!-- reference: quote examples/nextbot2_route_courier/lua/entities/npc_route_courier/shared.lua -->
 
 ```lua
--- What a step into an area a bot has to crouch through adds to its cost, in units: a courier
+-- What a step into an area an NPC has to crouch through adds to its cost, in units: a courier
 -- goes round by anything shorter.
 ENT.CROUCH_COST = 200
 ```
@@ -108,7 +108,7 @@ What it costs you:
   paths cannot be priced in the binary. Today `base_nextbot2` prices in Lua by default anyway
   (`ENT.NativePathCost = false`), so the extra is the call itself.
 - **It sees one link at a time.** It cannot say "keep out of this room for a minute" except by
-  checking each area, in every search, for every bot of the class.
+  checking each area, in every search, for every actor of the class.
 - **It is scaled by annotations.** What it adds is inside the factor, so an `avoid_pass` of 8
   makes the courier's 200 into 1600 in those areas.
 
@@ -135,14 +135,14 @@ How they combine:
 - A closed area stays closed, whatever factors are on it.
 - `factor` must be above 1, and only `avoid_pass` and `prefer_pass` take one.
 
-How big a factor to choose: roughly, an `avoid_pass` makes the bot take a detour when the
+How big a factor to choose: roughly, an `avoid_pass` makes the actor take a detour when the
 detour is shorter than `factor` times the stretch it avoids. A factor of 8 on a 100-unit
 corridor sends it round by anything under 800 units. Use `no_pass` when no detour is too long.
 
 ### Dropping one
 
 `courier_note` drops one where the player aims. Its filter names the courier's class, so no
-other bot is bound by it:
+other actor is bound by it:
 
 <!-- reference: quote examples/nextbot2_route_courier/lua/autorun/server/route_courier.lua -->
 
@@ -179,10 +179,10 @@ given outright, in place of a radius search). It returns the annotation. A spec 
 rule is refused with an error that names what is wrong, which is why the example calls it
 through `pcall` and tells the player.
 
-### When a bot notices
+### When an actor notices
 
 An annotation binds from the moment it is dropped, but **a path already planned is not
-planned again for it**. A bot sees it on its next plan: when its path is old enough to plan
+planned again for it**. An actor sees it on its next plan: when its path is old enough to plan
 again, when its goal has moved far enough, or when you call `ENT:Repath ()`. That is why
 `courier_note` ends by sending every courier on afresh, and why sending one on an errand does
 the same:
@@ -226,7 +226,7 @@ local function DropOnLanding (grenade)
 				reason = "frag grenade"
 			}
 		)
-		-- the couriers' paths are planned again for it; other bots see it on their next plan
+		-- the couriers' paths are planned again for it; other NPCs see it on their next plan
 		for _, courier in ipairs (Couriers ()) do courier:Repath () end
 	end)
 end
@@ -236,7 +236,7 @@ hook.Add ("OnEntityCreated", "route_courier.grenades", function (ent)
 end)
 ```
 
-This note has no filter, so it binds every bot, and no `life`: it is removed when the grenade
+This note has no filter, so it binds every actor, and no `life`: it is removed when the grenade
 goes off.
 
 ### Removing one
@@ -269,11 +269,11 @@ end)
 An annotation with a `life` removes itself when the life is out; the annotator fires its
 `OnExpired` output then.
 
-### Seeing what binds a bot
+### Seeing what binds an actor
 
-`BriefBot (bot)` answers what binds one bot, as one table: `closed` (area id → true),
+`BriefBot (bot)` answers what binds one actor, as one table: `closed` (area id → true),
 `factors` (area id → its combined factor) and `must` (the `must_pass` annotations, a list).
-Bots alike (the same class and team, both players or neither) share one such table until an
+Actors alike (the same class and team, both players or neither) share one such table until an
 annotation changes, so asking is cheap.
 
 <!-- reference: quote examples/nextbot2_route_courier/lua/autorun/server/route_courier.lua -->
@@ -296,10 +296,10 @@ concommand.Add ("courier_notes", function (ply)
 end)
 ```
 
-Its inner loop asks what is *at a place* rather than what binds a bot everywhere:
+Its inner loop asks what is *at a place* rather than what binds an actor everywhere:
 `nav_notes.FindAt (origin, radius)` finds every annotation within `radius` (32 by default) of
 `origin`, nearest first, to iterate (`for note in found do`) and filter: `found:Filter (bot)`
-keeps those binding a bot (or an audience table), `found:Where (keep)` those a function keeps.
+keeps those binding an actor (or an audience table), `found:Where (keep)` those a function keeps.
 It answers from where each annotation was dropped and its radius, not from its nav areas.
 
 ### `must_pass`
@@ -307,7 +307,7 @@ It answers from where each annotation was dropped and its radius, not from its n
 A `must_pass` is a waypoint, not a price. When a `base_nextbot2` follows a path
 (`FollowPath`, `ChasePath`, `PrecisePath`), it walks to the nearest unvisited `must_pass`
 that binds it, judged by the length of the two legs (here to it, then it to the goal), and
-counts it visited once it stands within its radius. Reaching one is not arriving: the bot
+counts it visited once it stands within its radius. Reaching one is not arriving: the actor
 goes on to its goal. `ENT:PlanPath` plans without walking them.
 
 A bot player does not read `must_pass` at all: its annotations are only the closed areas and
@@ -351,10 +351,10 @@ each step.
 
 ## Choosing
 
-- The bot is heavy, cannot swim, hates ladders: **`GetLinkCost`**, on a `base_nextbot2`.
+- The actor is heavy, cannot swim, hates ladders: **`GetLinkCost`**, on a `base_nextbot2`.
 - A grenade, a fire, a sentry's field of fire, a door that is shut for now: **`no_pass`** or
   **`avoid_pass`**, with a `life` or removed with what caused it.
 - One team should use a route the other should not: an annotation with a `teams` filter.
 - A bot player of any kind: **annotations**, or a registered pricer. It has no
   `GetLinkCost`.
-- Every bot should go through a point first: **`must_pass`**, on `base_nextbot2` bots only.
+- Every NPC should go through a point first: **`must_pass`**, on `base_nextbot2` NPCs only.

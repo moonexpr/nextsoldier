@@ -3,7 +3,7 @@
 -- CHeadlessHatmanAttack): a swing starts (its gesture and sound), its blow
 -- comes at the end of its windup (UpdateAxeSwing's m_axeSwingTimer), and the
 -- next may start once its interval has passed (m_attackTimer). At the blow it
--- lands (AttackTarget) on a victim in reach, measured from the bot's feet to
+-- lands (AttackTarget) on a victim in reach, measured from the actor's feet to
 -- the nearest point of the victim's bounds (INextBot::IsRangeLessThan), in
 -- front of it within an angle that loosens as the victim gets closer, and in
 -- clear sight.
@@ -17,7 +17,7 @@ module ("nextbot2.body.melee_interval")
 INVALID = "InvalidMeleeInterval"
 
 -- AttackTarget's hit angle at the edge of reach (a dot product)
---- The least facing a blow at the edge of reach needs, a dot product of the bot's forward and the way
+--- The least facing a blow at the edge of reach needs, a dot product of the actor's forward and the way
 --- to the victim.
 MAX_HIT_ANGLE = 0.27
 --- Within this share of its range, anything in front is hit.
@@ -80,7 +80,7 @@ function Interval:Impact (now)
 end
 
 --- Whether a victim is within its reach.
----@param range number How far the victim is, from the bot's feet to the nearest point of its bounds.
+---@param range number How far the victim is, from the actor's feet to the nearest point of its bounds.
 ---@return boolean inReach True where it is nearer than the reach.
 function Interval:InReach (range)
 	return range < self.range
@@ -89,7 +89,7 @@ end
 --- The least facing a blow at a range needs: 0, anything in front, up to `CLOSE_SHARE` of its reach,
 --- rising to `MAX_HIT_ANGLE` at its edge.
 ---@param range number How far the victim is.
----@return number facing The least dot product of the bot's forward and the way to the victim.
+---@return number facing The least dot product of the actor's forward and the way to the victim.
 function Interval:HitAngle (range)
 	local close = CLOSE_SHARE * self.range
 	if range < close then return 0 end
@@ -99,8 +99,8 @@ end
 --- Whether a blow lands: the victim is within reach, in front within its hit angle, and in clear
 --- sight.
 ---@param range number How far the victim is.
----@param facing number The dot product of the bot's forward and the way to the victim.
----@param clear boolean Whether the bot sees the victim clearly.
+---@param facing number The dot product of the actor's forward and the way to the victim.
+---@param clear boolean Whether the actor sees the victim clearly.
 ---@return boolean lands True where it lands.
 function Interval:Lands (range, facing, clear)
 	return self:InReach (range) and facing > self:HitAngle (range) and clear

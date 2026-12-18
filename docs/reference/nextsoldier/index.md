@@ -1,7 +1,7 @@
 # NextSoldier
 
 The soldier AI on NextBot2, published as the global `nextsoldier`. Use it when you want a
-bot that holds weapons, belongs to factions, speaks, and works in a squad; for a plain bot,
+actor that holds weapons, belongs to factions, speaks, and works in a squad; for a plain actor,
 [NextBot2](../nextbot2/index.md) alone is enough.
 
 | Page | What it covers |

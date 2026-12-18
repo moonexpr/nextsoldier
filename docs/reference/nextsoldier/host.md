@@ -2,10 +2,10 @@
 
 **Realm:** shared · **Source:** `lua/nextsoldier/host.lua`
 
-What a soldier needs of the gamemode hosting it, on top of what every NextBot2 bot needs
+What a soldier needs of the gamemode hosting it, on top of what every NextBot2 actor needs
 ([`nextbot2.host`](../nextbot2/host.md)). A gamemode installs **one** host for both,
 through this module. It also holds the default host, which answers with Garry's Mod's own
-rules so that bots work on any gamemode.
+rules so that actors work on any gamemode.
 
 See [The host a gamemode installs](../getting-started/host.md) for a walkthrough.
 
@@ -20,7 +20,7 @@ filled in, the page shows only the overview and the examples.
 <!-- reference: entry nextsoldier.host.Install -->
 
 A host that answers the six `NEXTBOT` methods and none of `SOLDIER` is accepted: plain
-NextBot2 bots run on it, and `Soldier ()` raises an error if a soldier asks for the rest. A
+NextBot2 actors run on it, and `Soldier ()` raises an error if a soldier asks for the rest. A
 soldier's host written before `NearestHealth` and `NearestAmmo` is refused; derive it from
 `DEFAULT` to take the default's answers.
 

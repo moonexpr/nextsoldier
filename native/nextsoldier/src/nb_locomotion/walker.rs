@@ -28,14 +28,14 @@ pub struct Limits {
 pub enum Jump {
     /// distance + penalty * distance: the zombie's and the Hatman's.
     Added(f64),
-    /// distance * penalty: TF2's bots'.
+    /// distance * penalty: `CTFBot`'s.
     Scaled(f64),
 }
 
 /// The weight on a step's distance.
 pub enum Preference {
     Even,
-    /// CZombiePathCost's spread: each bot favours different areas, the same
+    /// CZombiePathCost's spread: each actor favours different areas, the same
     /// ones for ROUTE_PERIOD seconds.
     Scatter {
         ent_index: f64,

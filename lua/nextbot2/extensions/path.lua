@@ -23,14 +23,14 @@ for name, value in pairs (Pursuit) do
 	if path [name] == nil then path [name] = value end
 end
 
--- The path searches every bot's ticks share (pursuit's budget), an NPC's and a bot player's
+-- The path searches every actor's ticks share (pursuit's budget), an NPC's and a bot player's
 -- alike: nextbot2_path_budget_ms a tick.
 local PATH_BUDGET = CreateConVar ("nextbot2_path_budget_ms", tostring (Pursuit.PATH_BUDGET * 1000), FCVAR_ARCHIVE,
 	"What NextBot2 bots' path searches may spend together in one tick, in ms; the rest wait a tick (0: no limit)",
 	0, 1000)
 local sharedBudget = Pursuit.NewBudget ()
 
---- The one budget every bot's path searches share in a tick, an NPC's and a bot player's alike, set
+--- The one budget every actor's path searches share in a tick, an NPC's and a bot player's alike, set
 --- to what the convar `nextbot2_path_budget_ms` says now.
 ---@return nextbot2.extensions.pursuit.Budget budget The shared budget.
 function path.SharedBudget ()
@@ -43,7 +43,7 @@ end
 --- budget. No Lua search stands in for the binary's: where `engine.ComputePath` is missing, it is an
 --- error.
 ---@param follower PathFollower The follower whose path is computed.
----@param bot Entity The bot it is computed for, a NextBot or a bot player.
+---@param bot Entity The actor it is computed for, a NextBot or a bot player.
 ---@param goal Vector Where the path goes.
 ---@param spec table The path's cost spec, as `engine.ComputePath` takes it.
 ---@return boolean|nil found Whether it found the goal, or nil where the tick's searches have spent the

@@ -1,6 +1,6 @@
 -- NextSoldier's debug operations' rules (nextbot2.debug.trace): select, track, watch and
--- report, over steps. A step is one thing a bot did, as base_nextbot2's ENT:DebugStep reports
--- it: { t, component, kind, detail } (detail a string, or nil), told with the bot
+-- report, over steps. A step is one thing an actor did, as base_nextbot2's ENT:DebugStep reports
+-- it: { t, component, kind, detail } (detail a string, or nil), told with the actor
 -- ({ index, class }). The console commands are sv_trace.lua's; this file is pure.
 local error, floor, format, ipairs, pairs, setmetatable, tonumber, tostring, type =
 error, math.floor, string.format, ipairs, pairs, setmetatable, tonumber, tostring, type
@@ -12,9 +12,9 @@ module ("nextbot2.debug.trace")
 --- The components a step can be of, in order: `"behavior"`, `"vision"`, `"locomotion"`, `"body"`.
 ---@type table
 COMPONENTS = { "behavior", "vision", "locomotion", "body" }
---- How many of one bot's steps are kept while it is tracked, past which the oldest are dropped.
+--- How many of one actor's steps are kept while it is tracked, past which the oldest are dropped.
 STEP_CAP = 5000
---- How many of its bot's last steps an alert keeps, tracked or not.
+--- How many of its actor's last steps an alert keeps, tracked or not.
 RECENT = 20
 --- A watch's word for any kind, or any detail.
 ANY = "*"
@@ -22,7 +22,7 @@ ANY = "*"
 -------------------------------------------------------------------------------
 -- Selections
 
---- A selection read from `nb2_select`'s arguments: nothing for the bot the caller aims at (which the
+--- A selection read from `nb2_select`'s arguments: nothing for the actor the caller aims at (which the
 --- caller resolves to an index), an entity index, a class, or `"all"`.
 ---@param tokens table The command's arguments, a list of strings.
 ---@return table? selection `{ kind, index, class }`, `kind` one of `"aimed"`, `"index"`, `"class"`
@@ -40,10 +40,10 @@ function ParseSelection (tokens)
 	return { kind = "class", class = token }
 end
 
---- Whether a selection includes a bot. No selection includes none, nor does an aimed one not yet
+--- Whether a selection includes an actor. No selection includes none, nor does an aimed one not yet
 --- resolved.
 ---@param selection table? A selection.
----@param bot table The bot: `{ index, class }`.
+---@param bot table The actor: `{ index, class }`.
 ---@return boolean selected
 function Selects (selection, bot)
 	if selection == nil then return false end
@@ -73,7 +73,7 @@ end
 PROBE_USAGE = "nb2_probe X Y Z X Y Z [X Y Z...] | path"
 
 --- What a probe walks, read from `nb2_probe`'s arguments: two points or more, each three numbers,
---- or `path`, each selected bot's path.
+--- or `path`, each selected actor's path.
 ---@param tokens table The command's arguments, a list of strings.
 ---@return table? probe `{ kind = "points", points }` or `{ kind = "path" }`; nil where refused.
 ---@return string? why Why it was refused, ending with `PROBE_USAGE`.
@@ -165,7 +165,7 @@ function Matches (watch, step)
 	return find (step.detail or "", watch.glob) ~= nil
 end
 
---- A path into a bot's `self.state`, read from `nb2_watch state`'s argument: names joined by dots,
+--- A path into an actor's `self.state`, read from `nb2_watch state`'s argument: names joined by dots,
 --- as `"loco.motion.climb"`.
 ---@param text string The path.
 ---@return table? path `{ text, keys }`, nil where a part is no Lua name.
@@ -202,7 +202,7 @@ local function Same (a, b) return a.name == b.name and a.depth == b.depth end
 --- The behaviour steps between two action stacks: each action suspended or resumed, each that ended
 --- (`"done"`), and each that started (`"enter"`, from the action it replaced at its depth). It stands in
 --- for a binary without `engine.SetActionObserver`, and gives no reasons.
----@param before table? The stack before, as a bot's `DebugStack` gives it; nil for none.
+---@param before table? The stack before, as an actor's `DebugStack` gives it; nil for none.
 ---@param after table The stack after.
 ---@return table steps A new list, each `{ kind, detail }`.
 function StackSteps (before, after)
@@ -268,15 +268,15 @@ end
 -- Sessions
 
 --- One superadmin's, or the console's, tracing: its selection, what it tracks, its watches and what they
---- recorded. Steps are kept for the selected bots alone: every step of a tracked component, and the
---- last `RECENT` of each bot whatever is tracked, which an alert carries.
+--- recorded. Steps are kept for the selected actors alone: every step of a tracked component, and the
+--- last `RECENT` of each actor whatever is tracked, which an alert carries.
 ---@class nextbot2.debug.trace.Session
 ---@type nextbot2.debug.trace.Session
 Session = {}
 Session.__index = Session
 
 --- Makes a session with nothing selected, tracked or watched.
----@param cap number? The steps one bot's buffer keeps, `STEP_CAP` where nil.
+---@param cap number? The steps one actor's buffer keeps, `STEP_CAP` where nil.
 ---@return nextbot2.debug.trace.Session session
 function NewSession (cap)
 	return setmetatable (
@@ -286,12 +286,12 @@ function NewSession (cap)
 			-- the components it records, while tracking
 			tracking = nil,
 			started = nil,
-			-- bot index -> its steps (a ring), and its last RECENT whatever is tracked
+			-- actor index -> its steps (a ring), and its last RECENT whatever is tracked
 			buffers = {},
 			recent = {},
 			watches = {},
 			nextWatch = 1,
-			-- watch id -> bot index -> { value } last seen (state watches)
+			-- watch id -> actor index -> { value } last seen (state watches)
 			seen = {},
 			alerts = {},
 			-- each step's order of recording, which breaks ties in time
@@ -303,13 +303,13 @@ end
 ---@param selection table? A selection, as `ParseSelection` makes one; nil for none.
 ---@return nil
 function Session:Select (selection) self.selection = selection end
---- Whether its selection includes a bot.
----@param bot table The bot: `{ index, class }`.
+--- Whether its selection includes an actor.
+---@param bot table The actor: `{ index, class }`.
 ---@return boolean selected
 function Session:Selects (bot) return Selects (self.selection, bot) end
 
---- Whether a bot's steps are wanted: it is selected, and the session tracks or watches.
----@param bot table The bot: `{ index, class }`.
+--- Whether an actor's steps are wanted: it is selected, and the session tracks or watches.
+---@param bot table The actor: `{ index, class }`.
 ---@return boolean traces
 function Session:Traces (bot)
 	return self:Selects (bot) and (self.tracking ~= nil or #self.watches > 0)
@@ -349,8 +349,8 @@ end
 ---@return number id The watch's id, counted from 1.
 function Session:AddWatch (watch) return Add (self, watch) end
 
---- Adds a watch on a value in a bot's state, which alerts each time the value changes.
----@param path table A path into a bot's state, as `ParseStatePath` makes it.
+--- Adds a watch on a value in an actor's state, which alerts each time the value changes.
+---@param path table A path into an actor's state, as `ParseStatePath` makes it.
 ---@return number id The watch's id.
 function Session:AddStateWatch (path)
 	return Add (self, { state = path, text = "state " .. path.text })
@@ -399,9 +399,9 @@ local function Alert (self, watch, bot, t, text)
 	return alert
 end
 
---- Records a step a bot took, where the bot is selected: kept where its component is tracked, and
+--- Records a step an actor took, where the actor is selected: kept where its component is tracked, and
 --- checked against the watches.
----@param bot table The bot: `{ index, class }`.
+---@param bot table The actor: `{ index, class }`.
 ---@param step table The step: `{ t, component, kind, detail }`.
 ---@return table alerts The alerts it raised, a new list, each `{ id, bot, t, text, recent }`.
 function Session:Record (bot, step)
@@ -428,10 +428,10 @@ function Session:Record (bot, step)
 	return alerts
 end
 
---- Reads its state watches against a bot's state, where the bot is selected: an alert for each value
+--- Reads its state watches against an actor's state, where the actor is selected: an alert for each value
 --- changed since the last look, none at the first.
----@param bot table The bot: `{ index, class }`.
----@param state table The bot's `self.state`.
+---@param bot table The actor: `{ index, class }`.
+---@param state table The actor's `self.state`.
 ---@param now number The time, in seconds.
 ---@return table alerts The alerts it raised, a new list.
 function Session:CheckState (bot, state, now)
@@ -457,7 +457,7 @@ local function Earlier (a, b)
 	return (a.sequence or 0) < (b.sequence or 0)
 end
 
---- Its steps across bots, by time.
+--- Its steps across actors, by time.
 ---@param seconds number? Only the steps since that long before now; every step where nil.
 ---@param now number The time, in seconds.
 ---@return table steps A new list.
@@ -506,7 +506,7 @@ local function Bots (steps, names)
 end
 
 --- A session's play-by-play, as `nb2_report` prints it: a heading with the map, the time and the
---- bots, `REPORT_KEY`, then each step by time since tracking began with its bot and component, its
+--- actors, `REPORT_KEY`, then each step by time since tracking began with its actor and component, its
 --- alerts in their place. A step repeated at once is folded into one line, counted.
 ---@param session nextbot2.debug.trace.Session The session.
 ---@param options table `{ map, now, seconds, names }`: `seconds` only the last so many, `names`

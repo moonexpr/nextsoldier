@@ -2,9 +2,9 @@
 
 **Realm:** server · **Source:** `lua/nextbot2/world.lua`, `lua/nextbot2/world/`
 
-The map as a walking bot meets it, which GMod's nav mesh does not describe: which clip brushes
-a bot stands on, which doors close the mesh, where a path crosses from one nav area into the
-next, and how far a bot walks to a goal.
+The map as a walking actor meets it, which GMod's nav mesh does not describe: which clip brushes
+an actor stands on, which doors close the mesh, where a path crosses from one nav area into the
+next, and how far an actor walks to a goal.
 
 These modules are pure rules over plain data (tables of `{ x, y, z }`, toggle states, lists
 of outputs). The code that reads the live map and applies them belongs to the entities and the
@@ -18,7 +18,7 @@ filled in, the page shows only the overview and the examples.
 
 <!-- reference: module nextbot2.world lua/nextbot2/world.lua -->
 
-A gamemode asks once a map which clips its bots stand on, from the classes of the entities the
+A gamemode asks once a map which clips its actors stand on, from the classes of the entities the
 map holds:
 
 ```lua
@@ -37,7 +37,7 @@ Annotations dropped on the mesh at run time are the global library
 ## nextbot2.world.doors
 
 Which doors close the nav mesh. A door shut and locked blocks every route through the nav
-areas it overlaps, and so does a shut door that nothing a bot does can open. A door that is a
+areas it overlaps, and so does a shut door that nothing an actor does can open. A door that is a
 floor (flat and wide, as a drawbridge is) works the other way round: open, it blocks its span.
 
 <!-- reference: module nextbot2.world.doors lua/nextbot2/world/doors.lua -->
@@ -85,10 +85,10 @@ print (x, y) -- 40 100
 
 ## nextbot2.world.travel
 
-The spatial questions a behaviour asks without moving its bot or laying a path: how far it walks
+The spatial questions a behaviour asks without moving its actor or laying a path: how far it walks
 to a goal, whether it can, which areas lie within a walk, and the area it reaches nearest a goal
 it cannot. The binary walks the mesh (`nextbot2.engine.Travel`, NextBot's
-`NavAreaTravelDistance`), each move priced by the bot's own spec exactly as its path's search
+`NavAreaTravelDistance`), each move priced by the actor's own spec exactly as its path's search
 prices it, so a query and the path agree, except across ladders (see the limits below). A
 behaviour normally asks through the bodies' methods
 ([base_nextbot2](base-nextbot2.md#spatial-queries),
@@ -127,7 +127,7 @@ says why there is no walk.
 
 <!-- reference: class nextbot2.world.travel.Queries lua/nextbot2/world/travel.lua -->
 
-A goal is a point or an entity, where it stands. Each walk starts at the area under the bot.
+A goal is a point or an entity, where it stands. Each walk starts at the area under the actor.
 
 <!-- reference: rest nextbot2.world.travel.Queries -->
 
@@ -142,7 +142,7 @@ A goal is a point or an entity, where it stands. Each walk starts at the area un
   areas within its range (or `spec.bound`), and the distance to its goal does not change it;
   `Areas` with a wide range on a large mesh is the dearest. Queries do not share the tick's path
   budget (`Path.ComputeBudgeted`, `nextbot2_path_budget_ms`): a behaviour asking every tick, or
-  many bots asking in one, spends what it spends. Ask on a timer, or when what the answer rests
+  many actors asking in one, spends what it spends. Ask on a timer, or when what the answer rests
   on has changed, and keep `range` as short as the question allows.
 - **Links priced in Lua cannot be walked.** `spec.cost` and `spec.extra` call Lua for each link,
   which the walk does not do: a spec that needs them is refused, as is a body that prices its
@@ -151,7 +151,7 @@ A goal is a point or an entity, where it stands. Each walk starts at the area un
 ## nextbot2.world.navmesh_port
 
 GMod's nav mesh behind the small interface a planner in Lua reads: that of
-[`retreat_search`](locomotion.md#nextbot2locomotionretreat_search)'s `MESH`. To walk a bot
+[`retreat_search`](locomotion.md#nextbot2locomotionretreat_search)'s `MESH`. To walk an actor
 somewhere, use the engine's path search instead.
 
 <!-- reference: module nextbot2.world.navmesh_port lua/nextbot2/world/navmesh_port.lua -->
