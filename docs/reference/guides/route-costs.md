@@ -90,14 +90,16 @@ and the hook is on the server's:
 
 ```lua
 -- A courier never goes into water, and would rather not crouch.
-function ENT:GetLinkCost (from, to, ladder)
+function ENT:GetLinkCost (from, to, ladder, route)
 	if to:IsUnderwater () then return -1 end
 	if to:HasAttributes (NAV_MESH_CROUCH) then return self.CROUCH_COST end
 end
 ```
 
 Return a cost to add to the link, `nil` for none, or a number below 0 to refuse it. `ladder`
-is the nav ladder when the link climbs one.
+is the nav ladder when the link climbs one. `route` names the route of the move being planned
+(`"default"` where the move names none), so a class with several routes in `ENT.Routes` can
+price each its own way. The courier has one route and ignores it.
 
 What it costs you:
 
