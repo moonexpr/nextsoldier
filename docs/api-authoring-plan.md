@@ -22,7 +22,7 @@ leaves port and object methods unread; `8c69e71` gave the hook its realms. None 
 | B2 | A bot player's vision is opt-in by the class. The getters always exist and answer nil or false without one. |
 | B3 | Attention feeds look: `nb_body::look` stays the one arbiter of the head, and `nb_attention` hands it priorities. This unblocks A6. |
 | B4 | Scripted moves on a bot player: a live probe first, as an experiment. The build is sized from its result and is not committed here. |
-| B5 | A NextSoldier bot player class is built now in this addon, from the generic parts of Wetsands' `ws_bot_soldier`. It follows B1 and B2. |
+| B5 | A NextSoldier bot player class is built now in this addon, from the generic parts of Wetsands' `player_beachbot`. It follows B1 and B2. |
 | B6 | Tactical monitor: health and ammo only, through a host port. Sentries, teleporters and buffs stay blocked on jaycemod #7. |
 | B7 | `ShouldAttack` and `ShouldPickUp` are wired into the engine's query vtable, each slot held to the binary. `ThreatToKeep` stays Lua's. |
 | B8 | A Rust locomotion, body or vision is installed through a new versioned interface. `NextBot2Interface001` is untouched. |
@@ -235,7 +235,7 @@ pilot is the calibration: what the PROMPTER changes on it is folded into the pro
 | Annotations drawn live | `nextbot2.debug`'s layers, `nav_notes`, GMod's `debugoverlay` | extended |
 | Health and ammo for the monitor | `nextsoldier.host`'s `PORT` | extended |
 | Registering a Rust component | the pattern of `NextBot2PathPricers001` in `nextbot2_api` | a new interface on that pattern (B8) |
-| A soldier on a player | `ws_bot_soldier` (386 lines), `nextbot2.player`'s class loader, `lua/nextbots/` | lifted |
+| A soldier on a player | `player_beachbot` (386 lines), `nextbot2.player`'s class loader, `lua/nextbots/` | lifted |
 | A document held to code | `reference_check.py`, `reference_site.py`, the pattern of `dt devtools/index` | extended |
 | Type checking | LuaLS itself | used; no checker of our own is written |
 
@@ -359,7 +359,7 @@ C1 remain owed.
 | A-10 | B6: health and ammo in `TacticalMonitor` through two methods on the soldier's host port | programmer | the monitor's tests; the port's test | `LUA` and `RUST` pass | | M |
 | A-11 | B9: the mutating methods of `CLuaVision` are listed; the page says read-only | researcher | none | the list is in D-12's brief | | S |
 | A-12 | B4: the live probe, `.workbench/experiments/bot-player-scripted-moves/` | gmod:test-engineer | the experiment's README with its question | its README states what the engine's follower does on a ladder, a hop, a vault and a sprint jump, with the data | P-02 | M |
-| A-13 | B5: `player_nextsoldier` in `lua/nextbots/`, lifted from `ws_bot_soldier`; Wetsands' class derives from it. Of its dependencies, `WS.Feature`, `features.aiwar.*` and `npc.nextbot` stay Wetsands' | programmer, then gmod:test-engineer | `tests/nextsoldier_bot_player_test.lua`; `addons_nextsoldier_test.lua` still holds the layering | `LUA` passes; `check_lua.sh ws features` passes in jaycemod; a live 8v8 check is owed | A-02 to A-05 | L |
+| A-13 | B5: `player_nextsoldier` in `lua/nextbots/`, lifted from `player_beachbot`; Wetsands' class derives from it. Of its dependencies, `WS.Feature`, `features.aiwar.*` and `npc.nextbot` stay Wetsands' | programmer, then gmod:test-engineer | `tests/nextsoldier_bot_player_test.lua`; `addons_nextsoldier_test.lua` still holds the layering | `LUA` passes; `check_lua.sh ws features` passes in jaycemod; a live 8v8 check is owed | A-02 to A-05 | L |
 
 ### Phase 4: Part B, the documentation batches
 
@@ -445,7 +445,7 @@ Count: 5 precondition (2 done), 10 tooling, 3 pilot, 14 build, 12 documentation 
 | C2, `OnSound` and `OnWeaponFired` from the engine | a decision to fan them out ourselves or leave hearing to the host |
 | C3, events without Valve's arguments | each layout held by a check on both engines |
 | C4, unbound platforms | a binding for 32-bit; more than one linux64 build read |
-| C5, live checks owed | a live server; A-01, A-08 and A-13 add to this list and say so on their pages. A-01 (PR #14's parts): a NextBot2 bot end to end under parts, and a ladder or drop pair under parts (`base-nextbot2.md`, `nav-notes.md`). A-08: `ShouldAttack` and `ShouldPickUp` seen to fire on win64, as `query_smoke.lua` saw them on linux64 (`engine.md`). A-13: an 8v8 match of WetSands' `ws_bot_soldier` on `player_nextsoldier`, and a plain `player_nextsoldier` walking on the kept move under a mode that steers it, looks and tells it its sight each look (`player-nextsoldier.md`) |
+| C5, live checks owed | a live server; A-01, A-08 and A-13 add to this list and say so on their pages. A-01 (PR #14's parts): a NextBot2 bot end to end under parts, and a ladder or drop pair under parts (`base-nextbot2.md`, `nav-notes.md`). A-08: `ShouldAttack` and `ShouldPickUp` seen to fire on win64, as `query_smoke.lua` saw them on linux64 (`engine.md`). A-13: an 8v8 match of WetSands' `player_beachbot` on `player_nextsoldier`, and a plain `player_nextsoldier` walking on the kept move under a mode that steers it, looks and tells it its sight each look (`player-nextsoldier.md`) |
 | C6, performance items | none is specified as API |
 | B4's build | A-12's result |
 | B6's sentries, teleporters and buffs | jaycemod #7 |
