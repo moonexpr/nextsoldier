@@ -61,14 +61,17 @@ function Locomotion:Stop (ply) self.inputController.state.loco.goal = nil return
 ---@param ply Player The bot.
 ---@return boolean running True while it runs.
 function Locomotion:IsRunning (ply) return self.inputController.state.loco.running end
---- Sets the speed the bot moves at.
+--- Sets the speed the bot's keys steer it at, in place of its pace, so a bot set a run runs even
+--- while its battery is exhausted. A kept move, which the engine drives along its path, moves at its
+--- pace and never reads this speed.
 ---@param ply Player The bot.
 ---@param speed number The speed, in units a second.
 ---@return boolean done Always true, which tells the engine the call is answered.
 function Locomotion:SetDesiredSpeed (ply, speed) self.inputController.state.loco.speed = speed return true end
 --- The speed the bot wants to move at: the one it was set, else its input controller's
---- `GetDesiredSpeed`. With none set, it moves at its pace, which its root holds to its walk while its
---- battery is exhausted, so an exhausted bot may move slower than this answers.
+--- `GetDesiredSpeed`. It may move at another. Driven along a kept move, it moves at its pace, and with
+--- no speed set its keys steer it at its pace too; its root holds that pace to its walk while its
+--- battery is exhausted.
 ---@param ply Player The bot.
 ---@return number speed The speed, in units a second.
 function Locomotion:GetDesiredSpeed (ply)
