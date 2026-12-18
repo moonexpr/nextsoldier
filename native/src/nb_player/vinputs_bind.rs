@@ -739,6 +739,10 @@ fn v3(p: [f32; 3]) -> V3 {
 /// turn: its way ahead, an arrow to the point its eyes go to (red once facing it, green for its
 /// enemy's, thinner while its eyes stay where they were). Its mouse takes no requests and keeps
 /// no steady time, so it writes no request's line, no circle and no SIGHTED IN.
+///
+/// # Safety
+/// In its upkeep, on Lua's one thread with the binding open; `entity` is the live bot player,
+/// and nothing of the soldiers is borrowed.
 unsafe fn debug_head(
     entity: usize,
     interval: f64,
