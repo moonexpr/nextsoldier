@@ -119,9 +119,7 @@ end
 -- Sets it walking to goal. true once the engine walks it; false where the search found no
 -- way; nil where this tick's searches have spent their budget, to ask again next tick.
 function BOT:WalkTo (me, goal)
-	local nb2, ttt, profile = Player.current.Engine, self.state.ttt, self.LocomotionDefaults
-	local measures = self:GetBodyMeasures (me)
-	nb2.SetBodyMeasures (me, measures)
+	local ttt, profile = self.state.ttt, self.LocomotionDefaults
 	local found = self:ComputePath (
 		me,
 		ttt.path,
@@ -129,13 +127,12 @@ function BOT:WalkTo (me, goal)
 		{
 			clearance = nextbot2.host.current:PathClearance (me),
 			jumpHeight = profile.MaxJumpHeight,
-			deathDropHeight = profile.DeathDropHeight,
-			fit = measures
+			deathDropHeight = profile.DeathDropHeight
 		}
 	)
 	if found == nil then return nil end
 	if not (found and ttt.path:IsValid ()) then return false end
-	nb2.Drive (
+	self:Drive (
 		me,
 		{
 			now = CurTime (),
