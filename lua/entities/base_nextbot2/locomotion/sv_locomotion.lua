@@ -695,7 +695,7 @@ function ENT:GetClimb() return self.state.loco:Climb() end
 --- Whether it is in a climb.
 ---@return boolean climbing
 function ENT:IsClimbing() return self.state.loco:Climb() ~= nil end
---- Whether a climb may begin: not where its locomotion component is a stand-in.
+--- Whether a climb may begin: not where its locomotion climbs nothing (a stand-in's, a flyer's).
 ---@return boolean can
 function ENT:CanClimb() return self.state.loco:CanClimb() end
 
