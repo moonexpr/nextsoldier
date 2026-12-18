@@ -25,7 +25,11 @@
 #   <!-- reference: lacks ENT lua/entities/base_nextbot2 -->
 #       in a methods section: the members of ENT under that path which the section's source does
 #       not define for its class, one sentence of names (reference_check.py's list_lacking)
+#   <!-- reference: pages -->   <!-- reference: guides -->
+#       a table of every other page, with its sections and examples, or of the pages that quote an
+#       example folder, with the folders: what reference_check.py --report lists (measure_pages)
 import html as html_text
+import posixpath
 import re
 import sys
 from dataclasses import dataclass, replace
@@ -187,7 +191,7 @@ def mark_page(page, text, realms):
             out.append(line)
             continue
         marker = rc.MARKER.match(line)
-        if marker and not marker.group(1).startswith(rc.QUOTE):
+        if marker and (marker.group(1).split() or [""])[0] not in rc.STANDALONE:
             words = marker.group(1).split()
             kind, args = words[0], tuple(words[1:])
             known = {} if kind == "none" else realms.of_section(kind, args)
@@ -364,7 +368,7 @@ def read_page_markers(page, lines):
             if not sections or sections[-1][0] == "none":
                 raise ReferenceFault("%s:%d: %s stands in no section" % (page, index + 1, line.strip()))
             fills.append(_Fill(index, len(sections) - 1, words[0], words[1].replace(":", ".")))
-        elif words and words[0] != rc.QUOTE:
+        elif words and words[0] not in rc.STANDALONE:
             sections.append((words[0], tuple(words[1:]), min(level + 1, 6)))
     return sections, fills
 
@@ -417,6 +421,51 @@ def fill_page(page, text, sources):
             out.extend(rendered[index].rstrip("\n").split("\n") + [""])
     return "\n".join(out) + ("\n" if text.endswith("\n") else "")
 
+
+
+# The page lists: what reference_check.py --report measures of each page.
+
+def _link_page(origin, page):
+    return "[%s](%s)" % (page.title.replace("|", "\\|"), posixpath.relpath(page.link, posixpath.dirname(origin) or "."))
+
+
+def _group_page(page):
+    return page.link.partition("/")[0] if "/" in page.link else ""
+
+
+def render_page_list(origin, pages):
+    """The table a `pages` marker becomes: every page but the one it stands on, by path."""
+    rows = ["| Page | Folder | Sections | Examples |", "|---|---|---|---|"]
+    rows += ["| %s | %s | %d | %d |" % (_link_page(origin, page), _group_page(page), page.sections, page.examples)
+             for page in pages if page.link != origin]
+    return "\n".join(rows) + "\n"
+
+
+def render_guide_list(origin, pages):
+    """The table a `guides` marker becomes: each page that quotes an example folder, and the folders."""
+    rows = ["| Page | Example |", "|---|---|"]
+    rows += ["| %s | %s |" % (_link_page(origin, page), ", ".join("`%s`" % folder for folder in page.folders))
+             for page in pages if page.folders and page.link != origin]
+    return "\n".join(rows) + "\n"
+
+
+LIST_RENDERERS = {"pages": render_page_list, "guides": render_guide_list}
+
+
+def fill_lists(page, text, pages):
+    """A page's Markdown with its `pages` and `guides` markers replaced by their tables, made from
+    `pages` (reference_check.measure_pages); a marker inside a code block is text."""
+    out, fenced = [], False
+    for line in text.splitlines():
+        if rc.FENCE.match(line):
+            fenced = not fenced
+        marker = not fenced and rc.MARKER.match(line)
+        words = marker.group(1).split() if marker else []
+        if words and words[0] in LIST_RENDERERS:
+            out.extend(LIST_RENDERERS[words[0]](page, pages).rstrip("\n").split("\n"))
+        else:
+            out.append(line)
+    return "\n".join(out) + ("\n" if text.endswith("\n") else "")
 
 
 # The meta: what lua-language-server reads of the contracted sections.
@@ -563,19 +612,22 @@ def draw_page(html):
 
 _realms: Tuple[Realms, ...] = ()
 _sources: Tuple[SourceTree, ...] = ()
+_pages: Tuple[rc.PageMeasure, ...] = ()
 
 
 def on_config(config):
-    global _realms, _sources
+    global _realms, _sources, _pages
     root = Path(config["config_file_path"]).resolve().parent
     _realms, _sources = (Realms.read(root),), (SourceTree(root),)
+    _pages = rc.measure_pages(rc.Layout.for_repository(root))
     return config
 
 
 def on_page_markdown(markdown, page, config, files):
     from mkdocs.exceptions import PluginError
     try:
-        return mark_page(page.file.src_uri, fill_page(page.file.src_uri, markdown, _sources[0]), _realms[0])
+        filled = fill_page(page.file.src_uri, fill_lists(page.file.src_uri, markdown, _pages), _sources[0])
+        return mark_page(page.file.src_uri, filled, _realms[0])
     except ReferenceFault as fault:
         raise PluginError(str(fault)) from fault
 

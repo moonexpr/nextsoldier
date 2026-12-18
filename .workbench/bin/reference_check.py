@@ -27,6 +27,9 @@
 #       written there, in one run. It opens and closes no section
 #   <!-- reference: none -->
 #       ends a section: what follows is checked against nothing
+#   <!-- reference: pages -->   <!-- reference: guides -->
+#       the build lists the pages there, or the guides and the example folders they quote, from
+#       what --report counts (measure_pages). Neither opens or closes a section
 #
 # An entry is the first code span of a heading, or of a row's first cell in a table whose first
 # column is headed Name (a table of parameters or of a port's methods is headed otherwise, and
@@ -43,8 +46,7 @@
 # carries its contract in the source (a description, a @param for each parameter in the code's
 # order, a @return; a value's description and type; types from the closed vocabulary), a module
 # section owes an example (a `lua` block or a quote), and a hand-written table of entries is
-# refused: the build fills the contract in. A section without a fill marker is legacy and keeps
-# the names-only comparison, so a tree migrated part of the way passes at every commit. Markers
+# refused: the build fills the contract in. A section without a fill marker is a fault. Markers
 # inside a fenced block are text. Everything the check reads is the source and the raw pages.
 #
 #   <!-- reference: lacks ENT lua/entities/base_nextbot2 -->
@@ -64,7 +66,7 @@
 #
 #   reference_check.py                         check, list every problem, exit 1 on any
 #   reference_check.py --examples              the same, and D3 over every `lua` block, with its counts
-#   reference_check.py --report                each section's state, and the counts of plan section 2.4
+#   reference_check.py --report                each page and section, and the counts of plan section 2.4
 #   reference_check.py --skeleton FILE         print a module section to start a page from
 #   reference_check.py --skeleton-methods PREFIX PATH   the same for an entity or class
 # The source is read by reference_source.py alone: its readers and the names they give are handed on
@@ -86,9 +88,9 @@ from reference_source import (
 )
 
 __all__ = [
-    "Block", "Definition", "Entry", "ExampleIndex", "ExampleVerdict", "Exports", "Fill", "Layout", "Measures", "Problem",
+    "Block", "Definition", "Entry", "ExampleIndex", "ExampleVerdict", "Exports", "Fill", "Layout", "Measures", "PageMeasure", "Problem",
     "Quote", "ReferenceFault", "Section", "SectionSource", "check_examples", "check_reference", "judge_contract",
-    "measure_reference", "parse_entry_name", "read_console_exports", "read_example_index", "read_method_exports",
+    "measure_pages", "measure_reference", "parse_entry_name", "read_console_exports", "read_example_index", "read_method_exports",
     "read_module_exports", "read_page_blocks", "read_page_quotes", "read_page_sections", "read_rust_exports",
     "read_vocabulary", "render_examples", "render_method_skeleton", "render_module_skeleton", "render_report",
 ]
@@ -97,6 +99,8 @@ KINDS = {"module": 2, "methods": 2, "rust": 3, "rust-fn": 2, "handle": 2, "port"
 FILLS = ("entry", "rest")
 LACKS = "lacks"
 QUOTE = "quote"
+LISTS = ("pages", "guides")
+STANDALONE = (QUOTE,) + LISTS  # markers that open and close no section
 FENCE = re.compile(r"^(\s*)```")
 LUA_FENCE = re.compile(r"^\s*```\s*lua(\s|$)", re.IGNORECASE)  # its first word is lua; attributes may follow
 
@@ -301,6 +305,10 @@ def read_page_sections(page, text):
             words = marker.group(1).split()
             if words and words[0] == QUOTE:
                 current.examples += 1
+                continue
+            if words and words[0] in LISTS:
+                if len(words) != 1:
+                    raise ReferenceFault("%s:%d: a %s marker names nothing: %s" % (page, number, words[0], line.strip()))
                 continue
             if words and words[0] in FILLS:
                 if len(words) != 2:
@@ -546,17 +554,13 @@ def _unqualify(section, name):
     return name[len(prefix):] if name.startswith(prefix) else None
 
 
-def _compare_names(section, exports, path, missing=True):
+def _find_stale_entries(section, exports, path):
+    """The entries written on the page (a heading's code span) that name nothing the source has."""
     label = section.args[0] if section.kind != "console" else "console"
     where = "%s: %s" % (section.page, label)
     documented = {_source_name(section, entry.name) for entry in section.entries}
-    problems = []
-    if missing:
-        for name in sorted(exports.required - documented):
-            problems.append(Problem(where, "`%s` is exported by %s but has no entry" % (name, path)))
-    for name in sorted(documented - exports.required - exports.allowed):
-        problems.append(Problem(where, "`%s` is documented but not in %s" % (name, path)))
-    return problems
+    return [Problem(where, "`%s` is documented but not in %s" % (name, path))
+            for name in sorted(documented - exports.required - exports.allowed)]
 
 
 # The fields of GMod's scripted entity structure (the wiki's Structures/ENT): what registers an
@@ -602,15 +606,17 @@ def _check_lacks(layout, section):
 
 
 def _compare_section(layout, section, vocabulary):
+    if not section.contracted:
+        return [Problem("%s:%d" % (section.page, section.line),
+                        "%s: a section without an entry or rest marker; the build fills a section from its markers"
+                        % section.label)]
     exports = _read_section_exports(layout, section)
     path = section.args[-1]
     problems = _check_lacks(layout, section)
     if section.kind == "module" and exports.module != section.args[0]:
         problems.append(Problem(section.page, "section says %s but %s is module %s" % (section.args[0], path, exports.module)))
-    if not section.contracted:
-        return problems + _compare_names(section, exports, path)
     read = _read_section_source(layout, section)
-    return problems + _compare_names(section, exports, path, missing=False) + _check_fills(section, read) + \
+    return problems + _find_stale_entries(section, exports, path) + _check_fills(section, read) + \
         _check_contracts(section, read, vocabulary)
 
 
@@ -773,7 +779,7 @@ def _read_pages(layout):
 def check_reference(layout):
     """Every problem between the pages and the source, none when they agree."""
     sections, quotes = _read_pages(layout)
-    vocabulary = read_vocabulary(layout) if any(section.contracted for section in sections) else frozenset()
+    vocabulary = read_vocabulary(layout)
     problems = []
     for quote in quotes:
         problems.extend(_compare_quote(layout, quote))
@@ -1091,9 +1097,23 @@ def render_examples(verdict):
 # The report.
 
 @dataclass(frozen=True)
+class PageMeasure:
+    """A page as the report and the status page list it: its path from the repository's root, its
+    path from the pages' folder, its title, its sections, its examples (`lua` blocks and quotes) and
+    the example folders it quotes from (`examples/<name>/`)."""
+    path: str
+    link: str
+    title: str
+    sections: int
+    examples: int
+    folders: Tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class Measures:
-    """Plan section 2.4, point 6: each section's state, and the counts the migration is followed by."""
-    states: Tuple[Tuple[str, str, str, bool], ...]
+    """Plan section 2.4, point 6: each page and section, and the counts the reference is followed by."""
+    pages: Tuple[PageMeasure, ...]
+    states: Tuple[Tuple[str, str, str], ...]
     functions: int
     annotated: int
     typed_any: int
@@ -1105,8 +1125,31 @@ def _is_rust(contract):
     return contract.file.endswith(".rs")
 
 
+PAGE_TITLE = re.compile(r"^# (.+?)\s*$", re.MULTILINE)
+
+
+def _quoted_folder(path):
+    """The example folder a quoted file is in (`examples/<name>/`), or its own folder outside one."""
+    parts = path.split("/")
+    return "/".join(parts[:2]) + "/" if len(parts) > 2 else "/".join(parts[:-1]) + "/"
+
+
+def measure_pages(layout):
+    """Every page by its path: its title, its sections, its examples and the folders it quotes."""
+    pages = []
+    for file in sorted(layout.pages.rglob("*.md")):
+        path, text = _relative(layout, file), file.read_text(encoding="utf-8")
+        title = PAGE_TITLE.search(text)
+        quotes = read_page_quotes(path, text)
+        pages.append(PageMeasure(path, file.relative_to(layout.pages).as_posix(),
+                                 title.group(1) if title else file.stem, len(read_page_sections(path, text)),
+                                 len(read_page_blocks(path, text)) + len(quotes),
+                                 tuple(sorted({_quoted_folder(quote.path) for quote in quotes}))))
+    return tuple(pages)
+
+
 def measure_reference(layout):
-    """The report's counts over every section, legacy or contracted. A function is annotated
+    """The report's counts over every page and section. A function is annotated
     where it lacks nothing D4 asks; a Rust return whose type names no known type is prose its
     first line had read as one."""
     sections, _ = _read_pages(layout)
@@ -1114,7 +1157,7 @@ def measure_reference(layout):
     states, seen, functions, unresolved = [], {}, {}, 0
     prose: Dict[Tuple[str, int, str], Tuple[Contract, str, str]] = {}
     for section in sections:
-        states.append((section.page, section.kind, section.label, section.contracted))
+        states.append((section.page, section.kind, section.label))
         unresolved += sum(1 for receiver in section.receivers if receiver not in RESOLVED_RECEIVERS)
         if (section.kind, section.args) in seen:
             continue
@@ -1131,16 +1174,18 @@ def measure_reference(layout):
                         break
     annotated = sum(1 for contract in functions.values() if judge_contract(contract, vocabulary) == ([], []))
     typed_any = sum(1 for contract in functions.values() for p in contract.parameters if p.type == "any")
-    return Measures(tuple(states), len(functions), annotated, typed_any, unresolved,
+    return Measures(measure_pages(layout), tuple(states), len(functions), annotated, typed_any, unresolved,
                     tuple(prose[key] for key in sorted(prose)))
 
 
 def render_report(measures):
-    lines = ["%s: %s %s: %s" % (page, kind, label, "contracted" if contracted else "legacy")
-             for page, kind, label, contracted in measures.states]
-    contracted = sum(1 for state in measures.states if state[3])
+    lines = ["%s: %s; %d section(s), %d example(s)%s" % (
+        page.path, page.title, page.sections, page.examples,
+        "; quotes " + ", ".join(page.folders) if page.folders else "") for page in measures.pages]
+    lines += ["%s: %s %s" % state for state in measures.states]
     lines += [
-        "sections: %d contracted, %d legacy" % (contracted, len(measures.states) - contracted),
+        "pages: %d" % len(measures.pages),
+        "sections: %d" % len(measures.states),
         "functions annotated: %d of %d" % (measures.annotated, measures.functions),
         "parameters typed any: %d" % measures.typed_any,
         "method calls in examples whose receiver is not resolved: %d" % measures.unresolved,
