@@ -42,6 +42,7 @@
 - Do not add a crate to solve a problem that can be solved with std in under 20 lines
 
 ## Testing
+- **Test creation is paused (the PROMPTER, 2026-12-18: "we are also avoiding test creation at the moment because we are revision test policy").** Do not write new tests, and do not add test files, until the PROMPTER says the policy is settled. Existing tests keep running and must keep passing. The conventions below describe how tests are written once creation resumes.
 - Unit tests: `#[cfg(test)]` module at the bottom of each file
 - Integration tests: `tests/` directory
 - Test naming: `test_<function_name>_<scenario>` pattern
@@ -68,3 +69,6 @@
 - When a change makes such a sentence false, rewrite the sentence. Do not report the change as breaking a rule, do not put "this departs from the documented rule" in a question, a plan, a PR or a summary, and do not ask permission on that ground.
 - Before calling anything a rule, quote the line where the PROMPTER set it. If there is none, call it a description.
 - A design's real costs are still worth naming, on their merits: "a patched shared vtable reaches every caller and must be restored at unload" is a cost; "the docs say we never do that" is not an argument.
+
+## Git Workflow
+- **Merge straight into `indev`; open no pull request (the PROMPTER, 2026-12-18: "merge directly with indev no pr needed").** When work is done and its checks pass, merge it into `indev` and push `indev`. Do not create a PR and do not target `main`. Do not force-push `indev`; if the push is rejected, fetch, merge `origin/indev` into the work, and push again.
