@@ -7,22 +7,32 @@
 --
 -- Its parts: behavior/sv_behavior (its actions: PathIdle, PathTravel, PathTask),
 -- behavior/sv_task (a task's rules), vision/cl_vision (what a client draws).
+--- `"base_nextbot2"`, the NextBot base it is built on.
 ENT.Base = "base_nextbot2"
+--- `"nextbot"`: a NextBot.
 ENT.Type = "nextbot"
+--- Its name in the spawn menu.
 ENT.PrintName = "Path Follower"
+--- Its spawn menu category.
 ENT.Category = "NextSoldier"
+--- False: it is spawned by the `ns_pathfollower` tool and the console, never from the spawn menu.
 ENT.Spawnable = false
 
+--- Its profile's NextBot measures: it leaves no ragdoll.
+---@type table
 ENT.NextBotDefaults =
 {
 	RagdollOnDeath = false
 }
+--- Its profile's body: a Combine soldier's model, which a tool's follower replaces with the tool's.
+---@type table
 ENT.BodyDefaults =
 {
 	Model = "models/player/combine_soldier.mdl"
 }
 
--- The yes-or-no queries the stool's boxes answer for it.
+--- The yes-or-no queries the tool's checkboxes answer for it, `nextbot2.behavior.YES_NO_QUERIES`.
+---@type table
 ENT.Queries = nextbot2.behavior.YES_NO_QUERIES
 
 -- base_nextbot2's table as it registered (its fields are not yet this one's while it loads).
@@ -45,6 +55,10 @@ end
 
 local fields
 
+--- The fields its clients are told: the base's, and its own. Its own are whether it shows the
+--- bench's overlay, what it does (`"Idle"` or `"Travel"`), where it travels to, the way it heads
+--- now, and what it answers each query.
+---@return table fields Each field's name to the field, one table kept for every follower.
 function ENT:NetworkedFields ()
 	if not fields then
 		fields = {}
@@ -54,7 +68,8 @@ function ENT:NetworkedFields ()
 	return fields
 end
 
--- The net message a server sends its path's points in, for its overlay.
+--- The net message the server sends its path's points in, for its overlay.
 ENT.PathMessage = "nextsoldier.pathfollower.path"
--- The most points sent (the count's bits: 11).
+--- The most points of its path the server sends.
+-- The count's bits: 11.
 ENT.MaxPathPoints = 2047

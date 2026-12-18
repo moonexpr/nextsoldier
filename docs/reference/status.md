@@ -7,7 +7,7 @@ full; the rest are stubs.
 - **Full**: each entry has a description, its parameters and returns, and an example.
 - **Stub**: each entry has its signature and a one-line description taken from the source.
 
-## Full pages (20)
+## Full pages (22)
 
 | Page | |
 |---|---|
@@ -28,6 +28,8 @@ full; the rest are stubs.
 | [nextbot2.player.usercmd and commands](nextbot2/usercmd.md) | NextBot2 |
 | [nextbot2.behavior.action](nextbot2/action.md) | NextBot2 |
 | [action_registry](nextbot2/action-registry.md) | NextBot2 |
+| [nextbot_cscanner](nextbot2/nextbot-cscanner.md) | NextBot2 |
+| [npc_pathfollower](nextbot2/npc-pathfollower.md) | NextBot2 |
 | [base_nextbot2](nextbot2/base-nextbot2.md) | NextBot2 |
 | [nextsoldier.host](nextsoldier/host.md) | NextSoldier |
 | [nextsoldier.engine](nextsoldier/engine.md) | NextSoldier |
@@ -47,7 +49,7 @@ quotes its files; the check fails when a quoted listing no longer matches its fi
 | [Creating an NPC: a haunted doll](guides/haunted-doll.md) | `examples/nextbot2_haunted_doll/` | Its listings against its files |
 | [Shaping routes: the cost calculator and nav annotations](guides/route-costs.md) | `examples/nextbot2_route_courier/` | Its listings against its files |
 
-## Stub pages (17)
+## Stub pages (15)
 
 | Page | |
 |---|---|
@@ -56,10 +58,8 @@ quotes its files; the check fails when a quoted listing no longer matches its fi
 | [nextbot2.vision](nextbot2/vision.md) | NextBot2 |
 | [nextbot_walker](nextbot2/nextbot-walker.md) | NextBot2 |
 | [nextbot2.engine](nextbot2/engine.md) | NextBot2 |
-| [nextbot_cscanner](nextbot2/nextbot-cscanner.md) | NextBot2 |
 | [info_annotator](nextbot2/info-annotator.md) | NextBot2 |
 | [func_nav_prerequisite](nextbot2/func-nav-prerequisite.md) | NextBot2 |
-| [npc_pathfollower](nextbot2/npc-pathfollower.md) | NextBot2 |
 | [Console commands and convars](nextbot2/console.md) | NextBot2 |
 | [nextbot2.debug](nextbot2/debug.md) | NextBot2 |
 | [base_nextsoldier](nextsoldier/base-nextsoldier.md) | NextSoldier |

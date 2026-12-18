@@ -36,6 +36,10 @@ local function DrawHeading (origin, heading)
 	render.DrawLine (tip,    tip - heading * HEAD - side, HEADING_COLOR, true)
 end
 
+--- Draws a tool's follower's overlay over the world: its path as the server last sent it, the way it
+--- heads as an arrow at its feet, and its goal while it travels. A follower showing no overlay draws
+--- nothing. It is the client's.
+---@return nil
 function ENT:DrawOverlay ()
 	local nw = self.state.net
 	if not nw.overlay then return end

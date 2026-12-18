@@ -20,76 +20,195 @@ The actions are a family, `Scanner`, whose responders are three questions: `Shou
 `ShouldEvacuate` and `ShouldAttack`. Each action answers all three itself. The monitor asks
 them of what is running and suspends for the first answered yes.
 
-!!! warning "Stub"
-    This page lists every exported name with its signature and a one-line description from
-    the source. Parameters, returns and examples are not written yet.
+```lua
+-- a scanner over the player's head, patrolling until it sees someone to inspect
+local scanner = ents.Create ("nextbot_cscanner")
+scanner:SetPos (Entity (1):GetPos () + Vector (0, 0, 128))
+scanner:Spawn ()
+```
+
+The contract of each method and field (its description, parameters and returns) is written in the
+source beside the code, and the site fills it in below. On GitHub, where nothing is filled in, the
+page shows only the overview and the example.
 
 <!-- reference: methods ENT lua/entities/nextbot_cscanner -->
 
 ## Class fields
 
-| Name | What |
-|---|---|
-| `ENT.Base` | `"base_nextbot2"` |
-| `ENT.Type` | `"nextbot"` |
-| `ENT.PrintName` | Its name in the spawn menu |
-| `ENT.Category` | Its spawn menu category |
-| `ENT.Spawnable` | Whether it is in the spawn menu |
-| `ENT.AdminOnly` | Whether only admins may spawn it |
-| `ENT.NextBotDefaults` | Its profile: health and death |
-| `ENT.LocomotionDefaults` | Its profile: speeds |
-| `ENT.BodyDefaults` | Its profile: model and hull |
-| `ENT.HULL_MINS` | `Vector (-8, -8, -4)`: its hull's lower corner |
-| `ENT.HULL_MAXS` | `Vector (8, 8, 4)`: its hull's upper corner |
-| `ENT.CrouchHeight` | A crouch height inside its small hull: a flyer never crouches, but the body component still needs one |
-| `ENT.NextBotOverrideComponents` | Gives its own locomotion: the physics flyer |
-| `ENT.Vision` | Its vision, HL2's scanner's: its look distance and field of view; whom it sees it fights at once |
+### `ENT.Base`
+
+<!-- reference: entry ENT.Base -->
+
+### `ENT.Type`
+
+<!-- reference: entry ENT.Type -->
+
+### `ENT.PrintName`
+
+<!-- reference: entry ENT.PrintName -->
+
+### `ENT.Category`
+
+<!-- reference: entry ENT.Category -->
+
+### `ENT.Spawnable`
+
+<!-- reference: entry ENT.Spawnable -->
+
+### `ENT.AdminOnly`
+
+<!-- reference: entry ENT.AdminOnly -->
+
+### `ENT.NextBotDefaults`
+
+<!-- reference: entry ENT.NextBotDefaults -->
+
+### `ENT.LocomotionDefaults`
+
+<!-- reference: entry ENT.LocomotionDefaults -->
+
+### `ENT.BodyDefaults`
+
+<!-- reference: entry ENT.BodyDefaults -->
+
+### `ENT.HULL_MINS`
+
+<!-- reference: entry ENT.HULL_MINS -->
+
+### `ENT.HULL_MAXS`
+
+<!-- reference: entry ENT.HULL_MAXS -->
+
+### `ENT.CrouchHeight`
+
+<!-- reference: entry ENT.CrouchHeight -->
+
+### `ENT.NextBotOverrideComponents`
+
+<!-- reference: entry ENT.NextBotOverrideComponents -->
+
+The flyer is the scanner's whole locomotion: a physics box pushed toward the velocity it wants, at
+least 72 units over the ground beneath its goal. Its routes are the map's air nodes, read once a
+map from `maps/graphs/<map>.ain`, by the links its tiny hull flies. Where the map has none, or
+where it can fly straight at its goal, it does. A binary that cannot set up its flight has its
+spawn refused, saying why.
+
+### `ENT.Vision`
+
+<!-- reference: entry ENT.Vision -->
+
+Whom it hates is HL2's relationships, set on its vision by class: it hates players, player allies
+(a GMod citizen), rebels, antlions, conscripts and vortigaunts, likes the Combine, and is neutral
+to the rest.
 
 ## Setup and hooks
 
-| Name | What |
-|---|---|
-| `ENT:OnProfile ()` | Sets this scanner's profile before it is built |
-| `ENT:Initialize ()` | The base's, then the scanner's own state |
-| `ENT:GetInitialAction ()` | Its first action: its monitor over a patrol |
-| `ENT:ShouldWorry (now)` | Has it look as often as its vision can, calm or not |
-| `ENT:Think ()` | Sets HL2's class relationships on its vision at intervals, then thinks as its base does |
-| `ENT:OnInjured (dmg)` | The base's, and remembers when and where from it was hurt |
-| `ENT:OnDeath ()` | It bursts |
+### `ENT:GetInitialAction ()`
+
+<!-- reference: entry ENT.GetInitialAction -->
+
+### `ENT:Think ()`
+
+<!-- reference: entry ENT.Think -->
 
 ## What its actions ask of it
 
-The port its actions drive it by. Positions are plain `{ x, y, z }` tables.
+Its actions (`behavior.lua`) drive it by a port, which `Initialize` holds it to. These are the
+port's methods, apart from `Health`, which is the entity's own. Positions are `Vector`s, and the
+actions read them as `{ x, y, z }`.
 
-| Name | What |
-|---|---|
-| `ENT:Now ()` | The time |
-| `ENT:Random ()` | A draw from 0 to 1 |
-| `ENT:MaxHealth ()` | Its full health |
-| `ENT:Position ()` | Where it is |
-| `ENT:Speed ()` | How fast its physics box flies |
-| `ENT:YawTo (p)` | Degrees its facing is off the way to `p`, across the ground |
-| `ENT:HurtSince (t)` | Whether it was hurt since time `t` |
-| `ENT:HurtFrom ()` | Where its last hurt came from, or `nil` |
-| `ENT:Enemy ()` | Whom it fights, or `nil` |
-| `ENT:EnemyPosition ()` | Where its enemy is, or `nil` |
-| `ENT:EnemyInSuit ()` | Whether its enemy is a player wearing the HEV suit, whom it attacks from nearer |
-| `ENT:Target ()` | Whom it inspects, kept from when its actions looked until they let them go |
-| `ENT:TargetPosition ()` | Where the one it inspects is, or `nil` |
-| `ENT:Inspect ()` | Looks for someone to inspect and keeps them; `nil` when there is no one |
-| `ENT:Release ()` | Lets go of whom it inspects |
-| `ENT:FindTarget ()` | The nearest it sees in range that it does not like |
-| `ENT:CanSeeEntity (who)` | Whether nothing opaque lies between it and `who` |
-| `ENT:Ask (query)` | Its behaviour's answer to a query, from the innermost action out (`nextbot2.engine.Query`) |
-| `ENT:PatrolSpot ()` | A spot to fly to, or `nil` |
-| `ENT:FlyTo (p)` | Orders its locomotion to fly to `p` |
-| `ENT:Hover ()` | Orders its locomotion to hold where it is |
-| `ENT:Blind (who)` | Whites out a player facing it with nothing between, by how squarely they face it |
-| `ENT:Photograph (who)` | Takes a photograph: its flash and sound |
-| `ENT:PreFlash ()` | Its attack's red warning |
-| `ENT:Flash (who)` | Its attack's flash |
+### `ENT:Now ()`
 
-## Notes
+<!-- reference: entry ENT.Now -->
 
-- `ENT:CanSeeEntity (who)` here takes over the base's method of the same name with a different
-  meaning (a line-of-sight trace, not the vision's memory).
+### `ENT:Random ()`
+
+<!-- reference: entry ENT.Random -->
+
+### `ENT:MaxHealth ()`
+
+<!-- reference: entry ENT.MaxHealth -->
+
+### `ENT:Position ()`
+
+<!-- reference: entry ENT.Position -->
+
+### `ENT:Speed ()`
+
+<!-- reference: entry ENT.Speed -->
+
+### `ENT:YawTo (p)`
+
+<!-- reference: entry ENT.YawTo -->
+
+### `ENT:Target ()`
+
+<!-- reference: entry ENT.Target -->
+
+### `ENT:TargetPosition ()`
+
+<!-- reference: entry ENT.TargetPosition -->
+
+### `ENT:Inspect ()`
+
+<!-- reference: entry ENT.Inspect -->
+
+### `ENT:Release ()`
+
+<!-- reference: entry ENT.Release -->
+
+### `ENT:CanSeeEntity (who)`
+
+<!-- reference: entry ENT.CanSeeEntity -->
+
+Its actions ask it before a photograph, as HL2's scanner traces before one.
+
+### `ENT:Enemy ()`
+
+<!-- reference: entry ENT.Enemy -->
+
+### `ENT:EnemyPosition ()`
+
+<!-- reference: entry ENT.EnemyPosition -->
+
+### `ENT:EnemyInSuit ()`
+
+<!-- reference: entry ENT.EnemyInSuit -->
+
+### `ENT:HurtSince (t)`
+
+<!-- reference: entry ENT.HurtSince -->
+
+### `ENT:HurtFrom ()`
+
+<!-- reference: entry ENT.HurtFrom -->
+
+### `ENT:PatrolSpot ()`
+
+<!-- reference: entry ENT.PatrolSpot -->
+
+### `ENT:FlyTo (p)`
+
+<!-- reference: entry ENT.FlyTo -->
+
+### `ENT:Hover ()`
+
+<!-- reference: entry ENT.Hover -->
+
+### `ENT:Photograph (who)`
+
+<!-- reference: entry ENT.Photograph -->
+
+### `ENT:PreFlash ()`
+
+<!-- reference: entry ENT.PreFlash -->
+
+### `ENT:Flash (who)`
+
+<!-- reference: entry ENT.Flash -->
+
+### `ENT:Ask (query)`
+
+<!-- reference: entry ENT.Ask -->
+
+<!-- reference: rest ENT -->
