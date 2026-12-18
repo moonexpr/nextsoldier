@@ -74,7 +74,8 @@ Notes on those calls:
   on win64 and linux64 servers. On linux64, following a path has been checked live on one map
   only, `ctf_2fort`.
 - `engine.DrivePathRefused` is set when the binary could not read GMod's own `Path:Update` in
-  the running server; it says why, and `engine.Drive` then takes no `path`. No bot player is
+  the running server, or when that server's path cost reads a nav ladder's length at another
+  offset than a bot's climb reads it. It says why, and `engine.Drive` then takes no `path`. No bot player is
   made on such a server ([`nextbot2.player.Refused`](player.md#nextbot2playerrefused)), so a
   bot's class need not check it.
 - `engine.ComputePath` returns a second value where `fit` was given: how many points were
