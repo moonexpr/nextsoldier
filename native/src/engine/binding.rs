@@ -1287,28 +1287,22 @@ pub(crate) unsafe fn ducked(entity: usize) -> bool {
     *((entity + ENTITY_FLAGS) as *const u8) & FL_DUCKING != 0
 }
 
+/// The entity's move type (`MoveType_t`): m_MoveType, a byte.
+///
+/// # Safety
+/// `entity` is a live entity, on the game's thread.
+pub(crate) unsafe fn move_type(entity: usize) -> u8 {
+    // SAFETY: m_MoveType is the byte at ENTITY_MOVE_TYPE (reach.rs's tests hold it to both
+    // binaries' send tables), within the live entity
+    *((entity + ENTITY_MOVE_TYPE) as *const u8)
+}
+
 /// Whether the game holds the entity on a ladder: m_MoveType is MOVETYPE_LADDER.
 ///
 /// # Safety
 /// `entity` is a live entity, on the game's thread.
 pub(crate) unsafe fn on_ladder(entity: usize) -> bool {
-    // SAFETY: m_MoveType is the byte at ENTITY_MOVE_TYPE (reach.rs's tests hold it to both
-    // binaries' send tables), within the live entity
-    *((entity + ENTITY_MOVE_TYPE) as *const u8) == MOVETYPE_LADDER
-}
-
-/// Takes the entity off the ladder the game holds it on, walking, as the SDK's
-/// `PlayerLocomotion::DismountLadderBottom` does with `SetMoveType( MOVETYPE_WALK )`: its move
-/// type alone is written, a byte. Nothing for an entity on none.
-///
-/// # Safety
-/// `entity` is a live entity, on the game's thread.
-pub(crate) unsafe fn let_go_of_ladder(entity: usize) {
-    if on_ladder(entity) {
-        // SAFETY: m_MoveType is the byte at ENTITY_MOVE_TYPE (reach.rs's tests hold it to both
-        // binaries' send tables); the game reads it at its next move
-        *((entity + ENTITY_MOVE_TYPE) as *mut u8) = MOVETYPE_WALK;
-    }
+    move_type(entity) == MOVETYPE_LADDER
 }
 
 /// The entity's velocity in the world, as GetVelocity reads it: m_vecAbsVelocity, brought up to
@@ -2385,6 +2379,10 @@ const FUNCTIONS: &[(&CStr, CFunction)] = &[
     (c"SetBodyMeasures", crate::nb_player::drive_bind::body),
     (c"DriveReport", crate::nb_player::drive_bind::report),
     (c"PathOutcome", crate::nb_player::drive_bind::path_outcome),
+    (
+        c"LettingGoOfLadder",
+        crate::nb_player::drive_bind::letting_go_of_ladder,
+    ),
     (c"SetButtonScale", set_button_scale),
     #[cfg(feature = "probe")]
     (c"ProbeResponder", probe_responder),

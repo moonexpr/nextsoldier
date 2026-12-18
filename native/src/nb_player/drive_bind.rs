@@ -17,8 +17,8 @@
 //! `look`. No Lua follows the path, and none runs in the tick.
 
 use crate::engine::{
-    abs_velocity, binding, entity_at, eye_angles, eye_position, intention_of, let_go_of_ladder,
-    ducked, on_ground, on_ladder, with_soldier,
+    abs_velocity, binding, ducked, entity_at, eye_angles, eye_position, intention_of, move_type,
+    on_ground, on_ladder, with_soldier,
 };
 use crate::memory::layout::PLAYER_INEXTBOT_OFFSET;
 use crate::nb_intention::main_nextbotplayer::Soldier;
@@ -33,7 +33,8 @@ use crate::nb_player::follow::{judge_outcome, Leash, Outcome, StuckJudge};
 use crate::nb_player::follow_bind::{self, Run, Slot};
 use crate::nb_player::input::{button_named, OFFSET, SET_BUTTON_SCALE};
 use crate::nb_player::ladder::{
-    due, feet_under, jumps_off, Climb, Ladder, Way, LADDER_BOTTOM, LADDER_LENGTH, LADDER_TOP,
+    due, feet_under, jumps_off, Climb, Hold, Ladder, LetGo, Way, LADDER_BOTTOM, LADDER_LENGTH,
+    LADDER_TOP,
 };
 use crate::nb_player::locomotion::PlayerLocomotion;
 use crate::nb_locomotion::path_segments::{self, LadderLeg};
@@ -310,6 +311,8 @@ pub(crate) unsafe extern "C-unwind" fn drive(l: L) -> c_int {
     let mut leash = Leash::new();
     leash.hold(path, &mut Slot::of(l, entindex).holding(3));
     with_soldier(intention, |s| {
+        // a drive jumps off a ladder it uses none of itself (`jumps_off`)
+        s.letting_go = false;
         s.drive = Some(Driven {
             drive: Drive::new(),
             orders,
@@ -365,17 +368,24 @@ pub(crate) unsafe extern "C-unwind" fn body(l: L) -> c_int {
 }
 
 /// engine.StopDriving(ply) -> whether it was driven: its keys its own again, its locomotion plain,
-/// and taken off a ladder the game held it on.
+/// and, where the game holds it on a ladder or moves it onto one, it jumps off in the ticks after
+/// (`let_go`).
 pub(crate) unsafe extern "C-unwind" fn undrive(l: L) -> c_int {
     let (entity, intention) = soldier_at(l);
-    let driven = with_soldier(intention, |s: &mut Soldier| s.drive.take()).flatten();
+    // a bot let go of on a ladder would stay on it for good: no key of its own lets go, and the
+    // game puts a ladder's move type back each tick while its ladder is set (`Hold`)
+    let by_ladder = Hold::of(move_type(entity)) != Hold::Free;
+    let driven = with_soldier(intention, |s: &mut Soldier| {
+        let driven = s.drive.take();
+        s.letting_go = driven.is_some() && by_ladder;
+        driven
+    })
+    .flatten();
     let was = driven.is_some();
     if let Some(mut driven) = driven {
         driven.let_go_path();
     }
     if was {
-        // a bot let go of on a ladder would stay on it for good: no key of its own lets go
-        let_go_of_ladder(entity);
         unadopt(binding(), player_component(entity, Kind::Locomotion));
         unadopt(binding(), player_component(entity, Kind::Body));
     }
@@ -434,6 +444,19 @@ pub(crate) unsafe extern "C-unwind" fn path_outcome(l: L) -> c_int {
         Some(Outcome::Stuck) => push_str(l, "stuck"),
         None => l.pushnil(),
     }
+    1
+}
+
+/// engine.LettingGoOfLadder(ply) -> whether it jumps off a ladder this tick: its drive ended with
+/// the game holding it on the ladder or moving it onto one, and the ladder holds it now. Its
+/// class's command presses jump while this is so (`base_nextbot_player`'s `StartCommand`), since
+/// a command written in Lua takes the place of the keys pressed natively (`let_go`).
+pub(crate) unsafe extern "C-unwind" fn letting_go_of_ladder(l: L) -> c_int {
+    l.settop(1);
+    let (entity, intention) = soldier_at(l);
+    let letting_go = with_soldier(intention, |s| s.letting_go).unwrap_or(false);
+    let jumps = letting_go && Hold::of(move_type(entity)).let_go() == LetGo::Jump;
+    l.pushboolean(jumps as c_int);
     1
 }
 
@@ -559,6 +582,61 @@ unsafe fn is_stuck(entity: usize) -> bool {
     let ask: unsafe extern "C" fn(usize) -> bool =
         std::mem::transmute(*(*(component as *const *const usize)).add(slot.place()));
     ask(component)
+}
+
+/// The bot player's input (`INextBotPlayerInput`, NextBotPlayer's), where the binding knows its
+/// vtable and the player at `entity` has it.
+///
+/// # Safety
+/// `entity` is a live bot player, on the game's thread.
+unsafe fn player_input(entity: usize) -> Option<*mut u8> {
+    let vtable = binding().player_input.as_ref().ok().copied()?;
+    let input = (entity + OFFSET) as *mut u8;
+    // SAFETY: a NextBotPlayer's input is at OFFSET within the live player, its vtable first
+    (*(input as *const usize) == vtable).then_some(input)
+}
+
+/// Presses the button named `name` on the input `input` for this tick's command, or releases it.
+///
+/// # Safety
+/// `input` is a live bot player's input (`player_input`), on the game's thread.
+unsafe fn press(input: *mut u8, name: &str, wanted: bool) {
+    let Some(button) = button_named(name) else {
+        return;
+    };
+    // SAFETY: the input's vtable holds the button's press and release at the places
+    // `button_named` gives, `void Press*Button(float duration)` and `void Release*Button()`
+    let slot = |n: usize| *(*(input as *const *const usize)).add(n);
+    if wanted {
+        let press: unsafe extern "C" fn(*mut u8, f32) = std::mem::transmute(slot(button.press));
+        press(input, -1.0);
+    } else {
+        let release: unsafe extern "C" fn(*mut u8) = std::mem::transmute(slot(button.release));
+        release(input);
+    }
+}
+
+/// A soldier its drive let go of by a ladder, each tick until it is off: it presses jump while
+/// the game holds it on the ladder, the ladder's move letting go of a player whose jump key is
+/// down, and waits out a move onto the ladder or off it (`Hold::let_go`). Its other keys are its
+/// own. A command its class writes in Lua takes the place of the keys pressed here, so the class
+/// presses jump itself while `engine.LettingGoOfLadder` says so.
+///
+/// # Safety
+/// `entity` is the live bot player of the soldier at `intention`, not driven, on the game's
+/// thread.
+pub(crate) unsafe fn let_go(intention: usize, entity: usize) {
+    match Hold::of(move_type(entity)).let_go() {
+        LetGo::Jump => {
+            if let Some(input) = player_input(entity) {
+                press(input, "Jump", true);
+            }
+        }
+        LetGo::Wait => {}
+        LetGo::Done => {
+            with_soldier(intention, |s| s.letting_go = false);
+        }
+    }
 }
 
 fn v3(p: [f32; 3]) -> V3 {
@@ -699,40 +777,26 @@ pub(crate) unsafe fn upkeep(intention: usize, entity: usize) {
             std::mem::transmute(b.set_eye_angles);
         set(entity, &turned);
     }
-    if let Ok(vtable) = b.player_input {
-        let input = (entity + OFFSET) as *mut u8;
-        if *(input as *const usize) == vtable {
-            let slot = |n: usize| *(*(input as *const *const usize)).add(n);
-            let scale: unsafe extern "C" fn(*mut u8, f32, f32) =
-                std::mem::transmute(slot(SET_BUTTON_SCALE));
-            scale(input, keys.forward as f32, keys.right as f32);
-            // held on a ladder, its move is the direction keys, as the game's ladder move reads
-            // them; anywhere else they are let go of and the scale moves it
-            let ladder = if held { ladder_keys(&keys) } else { LadderKeys::default() };
-            for (name, wanted) in [
-                ("Forward", ladder.forward),
-                ("Backward", ladder.back),
-                ("Left", ladder.left),
-                ("Right", ladder.right),
-                ("Crouch", keys.crouch),
-                ("Jump", keys.jump),
-                ("Use", keys.use_ahead),
-                ("Fire", keys.fire),
-                ("Reload", keys.reload),
-            ] {
-                let Some(button) = button_named(name) else {
-                    continue;
-                };
-                if wanted {
-                    let press: unsafe extern "C" fn(*mut u8, f32) =
-                        std::mem::transmute(slot(button.press));
-                    press(input, -1.0);
-                } else {
-                    let release: unsafe extern "C" fn(*mut u8) =
-                        std::mem::transmute(slot(button.release));
-                    release(input);
-                }
-            }
+    if let Some(input) = player_input(entity) {
+        let slot = |n: usize| *(*(input as *const *const usize)).add(n);
+        let scale: unsafe extern "C" fn(*mut u8, f32, f32) =
+            std::mem::transmute(slot(SET_BUTTON_SCALE));
+        scale(input, keys.forward as f32, keys.right as f32);
+        // held on a ladder, its move is the direction keys, as the game's ladder move reads
+        // them; anywhere else they are let go of and the scale moves it
+        let ladder = if held { ladder_keys(&keys) } else { LadderKeys::default() };
+        for (name, wanted) in [
+            ("Forward", ladder.forward),
+            ("Backward", ladder.back),
+            ("Left", ladder.left),
+            ("Right", ladder.right),
+            ("Crouch", keys.crouch),
+            ("Jump", keys.jump),
+            ("Use", keys.use_ahead),
+            ("Fire", keys.fire),
+            ("Reload", keys.reload),
+        ] {
+            press(input, name, wanted);
         }
     }
     with_soldier(intention, |s| {

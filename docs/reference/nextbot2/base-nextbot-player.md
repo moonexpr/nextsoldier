@@ -238,6 +238,11 @@ commands hold and any impulse asked; lets `OnUserCmd` replace it; writes it onto
 selects the weapon it names. While its kept move drives it (see [Moves](#moves)), the keys
 are the engine's and it writes nothing. You rarely override this.
 
+When a drive ended with the bot held on a ladder, jump is pressed over what `OnUserCmd`
+returns until the ladder lets it go ([`engine.LettingGoOfLadder`](engine.md#bot-players)).
+GMod's ladders hold a player for as long as its ladder is set, and only the jump key clears
+it, so a bot left there by its drive would otherwise stay there.
+
 ### `BOT:SetUserCmd (me, fields)`
 
 Gives the bot the user command it presses at its next tick, in place of what it would

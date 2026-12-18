@@ -21,8 +21,9 @@ a complete example, [Creating a player bot: a simple TTT bot](../guides/ttt-bot.
     [`Refused`](#nextbot2playerrefused) gives the reason beforehand.
 
 A bot player's walk is the engine's: its path is searched for by NextBot2's native search and
-followed by the engine's own `PathFollower`, which climbs ledges, vaults what the bot can jump,
-makes laid sprint jumps and climbs ladders up and down. A path the bot is stuck on for 3 s is
+followed by the engine's own `PathFollower`, which climbs ledges, vaults what the bot can jump
+and makes laid sprint jumps. The follower never asks the bot to climb a ladder, so the drive
+climbs the ladders on its path itself, up and down. A path the bot is stuck on for 3 s is
 given up, and [`engine.PathOutcome`](engine.md#bot-players) says how each path ended.
 
 ## `player.CreateNextBot2 (botName, class)`

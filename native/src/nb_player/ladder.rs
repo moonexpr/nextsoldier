@@ -20,6 +20,7 @@
 //! sent, the SDK's asking the area its feet last stood in as well; its approach to the top looks
 //! down over it, where the SDK's faces its goal level.
 
+use crate::memory::layout::{MOVETYPE_LADDER, MOVETYPE_NONE};
 use crate::nb_locomotion::path_segments::LadderLeg;
 use crate::nb_player::component::Vector;
 
@@ -143,6 +144,54 @@ impl Ladder {
 /// move lets go of a player whose jump key is down.
 pub fn jumps_off(held: bool, using: bool, let_go: bool) -> bool {
     let_go || (held && !using)
+}
+
+/// How the game holds a player by a ladder, read from its move type. GMod's ladders are HL2's
+/// useable ones (`CHL2GameMovement`): a player is moved onto a ladder or off it by a forced move
+/// (`MOVETYPE_NONE`), and held on one (`MOVETYPE_LADDER`) for as long as its ladder is set, its
+/// move type put back each tick. So writing a walk over it frees nobody: only the ladder's own
+/// move lets go, on its jump key (`CHL2GameMovement::LadderMove`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hold {
+    /// Held on a ladder (`MOVETYPE_LADDER`).
+    Held,
+    /// Moved onto a ladder or off it by the game (`MOVETYPE_NONE`).
+    Forced,
+    /// Neither.
+    Free,
+}
+
+/// What a bot player let go of by its drive does for a ladder each tick after: see [`Hold::let_go`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LetGo {
+    /// It presses jump, which the ladder's move lets go of it on.
+    Jump,
+    /// It waits for the game's forced move to end: on the ladder, or off it.
+    Wait,
+    /// It is off: its keys are its own.
+    Done,
+}
+
+impl Hold {
+    /// The hold of a player whose move type is `move_type` (`MoveType_t`).
+    pub fn of(move_type: u8) -> Hold {
+        match move_type {
+            MOVETYPE_LADDER => Hold::Held,
+            MOVETYPE_NONE => Hold::Forced,
+            _ => Hold::Free,
+        }
+    }
+
+    /// What a bot player whose drive ended by a ladder does this tick: it jumps off while the
+    /// ladder holds it, as a drive does (`jumps_off`), waits out a forced move, and is done once
+    /// free.
+    pub fn let_go(self) -> LetGo {
+        match self {
+            Hold::Held => LetGo::Jump,
+            Hold::Forced => LetGo::Wait,
+            Hold::Free => LetGo::Done,
+        }
+    }
 }
 
 /// The ladder leg of `legs` a bot player with its feet at `feet` sets out on by itself: the first
@@ -373,6 +422,7 @@ impl Climb {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::memory::layout::MOVETYPE_WALK;
 
     /// gm_construct's ladder: its face to the south (-y), 79 tall.
     const TOP: Vector = Vector([-2920.0, -1058.0, -16.0]);
@@ -413,6 +463,20 @@ mod tests {
             area: 0x2000,
             next: None,
         }
+    }
+
+    #[test]
+    fn test_hold_of_reads_the_ladder_the_forced_move_and_the_rest_from_the_move_type() {
+        assert_eq!(Hold::of(MOVETYPE_LADDER), Hold::Held);
+        assert_eq!(Hold::of(MOVETYPE_NONE), Hold::Forced);
+        assert_eq!(Hold::of(MOVETYPE_WALK), Hold::Free);
+    }
+
+    #[test]
+    fn test_let_go_jumps_while_held_waits_out_a_forced_move_and_is_done_once_free() {
+        assert_eq!(Hold::Held.let_go(), LetGo::Jump);
+        assert_eq!(Hold::Forced.let_go(), LetGo::Wait);
+        assert_eq!(Hold::Free.let_go(), LetGo::Done);
     }
 
     #[test]

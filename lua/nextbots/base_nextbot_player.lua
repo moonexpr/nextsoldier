@@ -34,7 +34,8 @@
 --                 own paths (engine.Drive) instead, and must not do both at once
 --   user command  each tick (StartCommand) it presses what SetUserCmd gave it (once; a
 --                 nextbot2.player.usercmd's fields), else what its components mean to do
---                 (ComposeUserCmd), with the keys its commands hold; OnUserCmd has the last word
+--                 (ComposeUserCmd), with the keys its commands hold; OnUserCmd has the last word,
+--                 but for the jump a drive's end on a ladder presses (engine.LettingGoOfLadder)
 local Player = nextbot2.player
 local Usercmd = nextbot2.player.usercmd
 local Commands = nextbot2.player.commands
@@ -453,7 +454,9 @@ end
 -- Each tick's command (StartCommand): what it was given, else what it means, with the keys its
 -- commands hold and an impulse asked; then its class's last word (OnUserCmd), written onto the
 -- engine's CUserCmd, and the weapon it names selected. While its kept move drives it, its keys
--- are the drive's: nothing is written.
+-- are the drive's: nothing is written. Where a drive ended with the game holding it on a ladder,
+-- jump is pressed over its class's word until the ladder lets it go (engine.LettingGoOfLadder):
+-- GMod's ladders hold a player while its ladder is set, and only the jump key clears it.
 function BOT:StartCommand (me, cmd)
 	local moving = self.state.moving
 	if moving and moving.driven then return end
@@ -463,6 +466,9 @@ function BOT:StartCommand (me, cmd)
 	local command = Usercmd.With (given or self:ComposeUserCmd (me), input.held, input.impulse)
 	input.impulse = nil
 	command = self:OnUserCmd (me, command) or command
+	if Player.current.Engine.LettingGoOfLadder (me) then
+		command = Usercmd.With (command, Usercmd.BUTTONS.jump)
+	end
 	Usercmd.Apply (command, cmd, Player.current.Angle)
 	if command.weapon then me:SelectWeapon (command.weapon) end
 end

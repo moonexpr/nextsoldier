@@ -376,6 +376,20 @@ function Keys ()
 	return (#held > 0 and table.concat (held) or "-") .. (ply:Crouching () and " c" or "")
 end
 
+-- The speed the game's movement last held the bot to, MaxSpeed's min of its max and client max
+-- speeds: what HL2's ladders move a player onto a ladder and off it at (StartForcedMove).
+local moveSpeed = {}
+hook.Add ("SetupMove", "ns_scripted_moves", function (who, mv)
+	if who ~= ply then return end
+	moveSpeed.max, moveSpeed.client = mv:GetMaxSpeed (), mv:GetMaxClientSpeed ()
+end)
+
+local function MoveSpeed ()
+	if not moveSpeed.max then return "-" end
+	local client = moveSpeed.client
+	return string.format ("%.0f", client > 0 and math.min (client, moveSpeed.max) or moveSpeed.max)
+end
+
 local function KeepSample (case, now)
 	if now - case.lastSample < SAMPLE then return end
 	case.lastSample = now
@@ -389,7 +403,8 @@ local function KeepSample (case, now)
 		speed = ply:GetVelocity ():Length2D (),
 		goal = FollowedGoal (),
 		keys = Keys (),
-		pitch = ply:EyeAngles ().p
+		pitch = ply:EyeAngles ().p,
+		maxSpeed = MoveSpeed ()
 	}
 end
 
@@ -415,17 +430,31 @@ local function ReportWalk (case, now, why)
 		"inAir", string.format ("%.1fs", airTime), "updates", tostring (report.updates),
 		"following", tostring (report.following))
 	Say ("counts", case.label, table.concat (counts, " "))
+	local changes = case.changes or {}
+	Say ("movetypes", case.label, #changes, table.concat (changes, " ", 1, math.min (#changes, 60)))
 	for i, s in ipairs (samples) do
-		if i % 2 == 1 or i == #samples then
+		-- every sample of a forced move onto a ladder or off it (MOVETYPE_NONE), to see it move
+		if i % 2 == 1 or i == #samples or s.movetype == MOVETYPE_NONE then
 			Say ("track", case.label, string.format ("%.1f", s.t), FormatVector (s.pos), s.ground and "ground" or "air",
 				"movetype", s.movetype, "speed", string.format ("%.0f", s.speed), "goal", s.goal, "keys", s.keys,
-				"pitch", string.format ("%.0f", s.pitch))
+				"pitch", string.format ("%.0f", s.pitch), "maxSpeed", s.maxSpeed)
 		end
 	end
 end
 
+-- Each change of its move type, every tick, as "time:movetype": the ladder's forced moves
+-- (MOVETYPE_NONE) last a tick or two, between the samples.
+local function KeepMoveType (case, now)
+	local movetype = ply:GetMoveType ()
+	if movetype == case.movetype then return end
+	case.movetype = movetype
+	case.changes = case.changes or {}
+	case.changes [#case.changes + 1] = string.format ("%.2f:%d", now - case.began, movetype)
+end
+
 local function StepWalk (case, now)
 	KeepSample (case, now)
+	KeepMoveType (case, now)
 	local outcome = Engine.PathOutcome (ply)
 	if outcome and not case.outcome then case.outcome, case.outcomeAt = outcome, now - case.began end
 	local status = inputController:WalkStatus (ply)
