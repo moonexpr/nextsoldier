@@ -376,8 +376,8 @@ function ENT:CanRecallEntity(ent, now) return self.vision:Recognized(ent, now) e
 --- know.
 ---@return table? velocity How fast it goes, `{ x, y, z }`.
 function ENT:PredictEntityMotion(ent, at) return self.vision:Estimate(ent, at) end
---- How stressed it is now: an enemy fought in sight, being hurt lately and a hostile heard lately
---- each add to it.
+--- How stressed it is now: the most of what an enemy fought in sight, being hurt lately and a
+--- hostile heard lately each give, never their sum.
 ---@param now number The time, in seconds.
 ---@return number stress From 0 to 1.
 function ENT:GetStress(now) return self.vision:Stress(now) end
@@ -481,8 +481,9 @@ local Tell
 -- Its class told of what its vision found since its last look (the engine updates it too).
 local function Drain(bot) Tell(bot, bot.vision:Events()) end
 
---- Takes a look now, if one is due, and tells the class what it found. The base calls it each think;
---- a class rarely does.
+--- Takes a look now, if one is due, and tells the class what it found. The engine's vision looks
+--- each update and the base's think tells the class what it found, so a class calls this only to look
+--- at its own time, as base_nextsoldier's intention does each update.
 ---@return boolean true
 function ENT:PerformLook()
 	self.vision:Look()

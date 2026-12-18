@@ -655,7 +655,7 @@ end
 
 ### Vision internals
 
-Called by the base each think. A class rarely calls them.
+The engine's vision looks each update and the base's think tells the class what it found. A class looks with these only at its own time, as base_nextsoldier's intention does each update.
 
 ### `ENT:PerformLook ()`
 
