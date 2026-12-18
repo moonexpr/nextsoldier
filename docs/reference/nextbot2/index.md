@@ -41,4 +41,4 @@ The NextBot base, published as the global `nextbot2`, with its registry of actio
 | [info_annotator](info-annotator.md) | The controller of the map's nav annotations | Stub |
 | [func_nav_prerequisite](func-nav-prerequisite.md) | TF2's brush that sends bots through a place first | Stub |
 | [npc_pathfollower](npc-pathfollower.md) | A bench for testing paths | Stub |
-| [Console commands and convars](console.md) | Every command and convar | Stub |
+| [Console commands and convars](console.md) | Every command and convar | Full |

@@ -3,61 +3,128 @@
 Every console command and convar the addon's Lua makes. Unless noted, commands are for
 superadmins and the server console.
 
-!!! warning "Stub"
-    This page lists every command and convar with a one-line description from the source.
-    Each command's arguments are shown as the source's own usage line gives them; worked
-    examples are not written yet.
+The contract of each command and convar (its help, and a convar's default and range) is
+written in the source beside the code, and the site fills it in under each section. On GitHub,
+where nothing is filled in, the page shows only the overview and the examples.
 
 <!-- reference: console lua -->
 
 ## Convars
 
-| Name | Default | Realm | What |
-|---|---|---|---|
-| `nextbot2_path_budget_ms` | `nextbot2.extensions.pursuit.PATH_BUDGET` × 1000 | server, archived | What NextBot2 bots' path searches may spend together in one tick, in milliseconds; the rest wait a tick. 0 is no limit |
-| `nextbot2_clearance_ms` | `2` | server, archived | What measuring bots' hulls against the nav mesh may take of one tick, in milliseconds ([nextbot2.locomotion.clearance](locomotion.md#nextbot2locomotionclearance)) |
-| `nextbot2_path_links` | `SEARCH_LINKS` of pursuit | server, archived | The most links one NextBot2 path search prices before it gives up. 0 is no limit |
-| `nextbot2_vision_pvs` | `1` | server, archived | Whether bots skip tracing toward what their PVS leaves out. 0 traces for all |
-| `nextbot2_smooth` | `1` | client, archived | Draw NextBot2 bots moving every frame, a little behind, instead of in the engine's steps |
-| `responserules_debug` | `0` | server, archived | 1 prints each line a speaker says by the response rules, and the rule that chose it |
+Each is archived. All are the server's but `nextbot2_smooth`, which each client sets for
+itself. `nextbot2_clearance_ms` is what
+[nextbot2.locomotion.clearance](locomotion.md#nextbot2locomotionclearance) may spend. Three
+defaults are read from the code: `nextbot2_path_budget_ms` is `2`, from
+`nextbot2.extensions.pursuit.PATH_BUDGET`, `nextbot2_path_links` is `3000`, its `SEARCH_LINKS`,
+and `nextbot2_clearance_ms` is `2`.
+
+<!-- reference: rest console -->
 
 ## Bot players
 
-| Name | What |
-|---|---|
-| `nb2_walker_add [name]` | Puts a [`nextbot_walker`](nextbot-walker.md) in the game, or says why none was made (no binary module, no free slot) |
-| `nb2_walker_goto [x y z]` | Sends every walker to the point, or with no arguments to where the caller looks |
+The two commands of [`nextbot_walker`](nextbot-walker.md), which any gamemode can put in the
+game:
+
+```
+nb2_walker_add Alice
+nb2_walker_goto 120 -340 64
+```
+
+### `nb2_walker_add [NAME]`
+
+<!-- reference: entry nb2_walker_add -->
+
+### `nb2_walker_goto [X Y Z]`
+
+<!-- reference: entry nb2_walker_goto -->
 
 ## The debug overlays
 
-Each superadmin has their own subscription: what they draw is sent to them alone.
+Each superadmin has their own subscription: what they draw is sent to them alone. Select a bot
+first, then turn on the layers to draw:
 
-| Name | What |
-|---|---|
-| `nb2_debug_select [index]` | Selects the bot named, else the one under the crosshair |
-| `nb2_debug [LAYER...\|ALL\|OFF\|HELP]` | Toggles overlay layers: `PATH`, `COST`, `BEHAVIOR`, `LOOK_AT`, `VISION`, `NAV`, `NOTES`, the custom slots `GAME1` and `ADDON1` to `ADDON3`, and `MARKS` (`COST`, `NAV`, `NOTES` and `MARKS` draw the selected bot alone). A custom slot draws what the library that claimed it draws, and nothing while it is vacant; `HELP` lists each claimed slot with its label and toggles nothing. The engine keeps a command's help from its first registration, so `help nb2_debug` names no claim. A prefix of a layer's name is enough; no argument turns all off |
-| `nb2_debug_filter [token...]` | Limits the overlays to bots by class or entity index; no argument clears the filter |
-| `nb2_behavior_print [index]` | Prints a bot's action stack to your console |
-| `nb2_dump` | Writes the selected bot's last path search as JSON |
+```
+nb2_debug_select
+nb2_debug PATH VISION BEH
+```
+
+`COST`, `NAV`, `NOTES` and `MARKS` draw the selected bot alone. A custom slot (`GAME1`,
+`ADDON1` to `ADDON3`) draws what the library that claimed it draws, and nothing while it is
+vacant ([nextbot2.debug](debug.md#the-custom-slots)). The engine keeps a command's help from
+its first registration, so `help nb2_debug` names no claim; `nb2_debug HELP` lists them as they
+are now.
+
+### `nb2_debug_select [INDEX]`
+
+<!-- reference: entry nb2_debug_select -->
+
+### `nb2_debug [LAYER... | ALL | OFF | HELP]`
+
+<!-- reference: entry nb2_debug -->
+
+### `nb2_debug_filter [TOKEN...]`
+
+<!-- reference: entry nb2_debug_filter -->
+
+### `nb2_behavior_print [INDEX]`
+
+<!-- reference: entry nb2_behavior_print -->
+
+### `nb2_dump`
+
+<!-- reference: entry nb2_dump -->
 
 ## Step tracing
 
-| Name | What |
-|---|---|
-| `nb2_select [INDEX \| CLASS \| all]` | Selects the bot under your crosshair, else those named |
-| `nb2_track start [COMPONENT...] \| stop \| clear` | Starts or stops recording the selected bots' steps, for all components or those named (`behavior`, `vision`, `locomotion`, `body`) |
-| `nb2_watch add COMPONENT KIND [PATTERN] \| state PATH \| list \| clear [ID]` | Watches for a kind of step, or a value in a bot's state |
-| `nb2_report [print \| file] [SECONDS] [json]` | Reports what was recorded, to the console or a file |
-| `nb2_probe X Y Z X Y Z [X Y Z...] \| path` | Has a path follower walk the points, or each selected bot's path, and report its findings as steps |
-| `nb2_routes record \| stop \| dump` | Records the selected bots' path searches and writes them to `data/` |
+The steps a selected bot takes are recorded while tracked, and a watch raises an alert when a
+step matches it. Their rules are [nextbot2.debug.trace](debug.md#nextbot2debugtrace).
+
+```
+nb2_select npc_pathfollower
+nb2_track start loco
+nb2_watch add locomotion stuck
+nb2_report print 30
+```
+
+### `nb2_select [INDEX | CLASS | all]`
+
+<!-- reference: entry nb2_select -->
+
+### `nb2_track start [COMPONENT...] | stop | clear`
+
+<!-- reference: entry nb2_track -->
+
+### `nb2_watch add COMPONENT KIND [PATTERN] | state PATH | list | clear [ID]`
+
+<!-- reference: entry nb2_watch -->
+
+### `nb2_report [print | file] [SECONDS] [json]`
+
+<!-- reference: entry nb2_report -->
+
+### `nb2_probe X Y Z X Y Z [X Y Z...] | path`
+
+<!-- reference: entry nb2_probe -->
+
+### `nb2_routes record | stop | dump`
+
+<!-- reference: entry nb2_routes -->
 
 ## Response rules and the path bench
 
-| Name | What |
-|---|---|
-| `responserules_reload` | Reads the response rules (`scripts/responserules/`) again |
-| `responserules_print` | Prints the response rules as loaded. Its exact output was not determined |
-| `ns_pathfollower_send fromX fromY fromZ toX toY toZ [seconds]` | Sends an [`npc_pathfollower`](npc-pathfollower.md) from one point to another; it reports its route when it arrives or its time is out |
+### `responserules_reload`
+
+<!-- reference: entry responserules_reload -->
+
+### `responserules_print`
+
+<!-- reference: entry responserules_print -->
+
+### `ns_pathfollower_send fromX fromY fromZ toX toY toZ [seconds]`
+
+<!-- reference: entry ns_pathfollower_send -->
+
+The bench is [`npc_pathfollower`](npc-pathfollower.md).
 
 ## The engine's own
 
