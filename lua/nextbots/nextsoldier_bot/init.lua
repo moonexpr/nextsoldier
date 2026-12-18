@@ -48,6 +48,11 @@ for key in pairs (SoldierPort) do SoldierPort [key] = nil end
 ---@type table
 BOT.soldierPort = SoldierPort
 
+--- The keys its vision is made with, as its debug subject's `GetVisionParameters` answers them:
+--- its class's `Vision`. A derived class whose vision is made otherwise sets its port's own.
+---@type table|false
+SoldierPort.VISION = BOT.Vision
+
 include ("sv_port.lua").Extend (SoldierPort)
 include ("sv_walk.lua").Extend (SoldierPort)
 include ("sv_legs.lua").Extend (SoldierPort)
@@ -169,7 +174,7 @@ function DebugSubject:Look () return nil end
 function BOT:DebugSubject (me)
 	local entry = self:Enlistment (me)
 	if not entry then return nil end
-	local subject = { entry = entry, visionParameters = self.soldierPort.SIGHT }
+	local subject = { entry = entry, visionParameters = self.soldierPort.VISION }
 	entry.debugSubject = entry.debugSubject or setmetatable (subject, DebugSubject)
 	return entry.debugSubject
 end

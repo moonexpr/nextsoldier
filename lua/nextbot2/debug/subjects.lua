@@ -21,7 +21,8 @@ module ("nextbot2.debug.subjects")
 ---@field Vision fun(self): vision: userdata|nil The bot's vision itself, its `CLuaNextBotVision`, or
 --- nil.
 ---@field GetVisionParameters fun(self): parameters: table|nil The keys the bot's vision is made with,
---- its class's `Vision`: its reaction, range, `fieldOfView`, `noticeNear` and the rest; or nil.
+--- its class's `Vision` or, for a bot a host offers, what the host names: its reaction, range,
+--- `fieldOfView`, `noticeNear` and the rest; or nil.
 ---@field Look fun(self): look: table|nil Where the bot's head turns, `{ looking, lookAt, look, urgent }`
 --- as `base_nextbot2` networks it, or nil.
 SUBJECT = Port.New (
