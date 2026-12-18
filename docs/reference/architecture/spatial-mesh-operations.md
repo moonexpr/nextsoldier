@@ -1,9 +1,9 @@
 # Spatial operations on the nav mesh
 
-This page is about how an actor asks the nav mesh things, and why the answers come from where they
-do. It assumes you have read [Getting Started](../getting-started/index.md). It does not repeat
-any function's contract; those are on the libraries' pages, linked where each part comes up:
-[navmesh and Path additions](../nextbot2/extensions.md), [nav_notes](../nextbot2/nav-notes.md),
+This page explains how an actor asks the nav mesh questions, and why the answers come from where
+they do. It assumes you have read [Getting Started](../getting-started/index.md) and does not
+repeat any function's contract. Those are on the libraries' pages, linked where each part comes
+up: [navmesh and Path additions](../nextbot2/extensions.md), [nav_notes](../nextbot2/nav-notes.md),
 [nextbot2.world](../nextbot2/world.md), [info_annotator](../nextbot2/info-annotator.md),
 [func_nav_prerequisite](../nextbot2/func-nav-prerequisite.md) and the guide
 [Shaping routes](../guides/route-costs.md).
@@ -14,8 +14,8 @@ not settle from this repository.
 
 ## The one idea
 
-The engine owns the mesh. Areas, their links, ladders, visibility sets and the A* search
-(`NavAreaBuildPath`) are GMod's, and NextBot2 does not keep a second copy of any of them in Lua.
+**The engine owns the mesh.** Areas, their links, ladders, visibility sets and the A* search
+(`NavAreaBuildPath`) are *GMod*'s, and NextBot2 does not keep a second copy of any of them in Lua.
 What NextBot2 adds is knowledge the mesh lacks, handed to the engine's search as plain tables the
 price of each link reads:
 
@@ -28,18 +28,18 @@ price of each link reads:
 
 Everything else on this page is one of two things: a question about *where* (which area is under
 this point, which areas touch this volume) or a question about *how far and which way* (a priced
-search). Exposure and retreat are the two places where Lua plans over the mesh itself, and they
-are the exceptions the rest of the design explains.
+search). Exposure and retreat are the two exceptions, where Lua plans over the mesh itself, and
+the rest of the design explains why.
 
-The rule for which language runs an operation is frequency. A price is asked for every link a
+Which language runs an operation depends on **frequency**. A price is asked for every link a
 search expands, so it is Rust. A drop of an annotation happens a few times a minute, so it is Lua.
-The things that need the engine's memory and that the binary could not read safely stay in Lua
+Anything that needs the engine's memory and that the binary could not read safely stays in Lua
 (the search's parent chain, see [Parts](#the-props-parts)).
 
 ## Finding areas
 
-Every "where" question is GMod's `navmesh` library, called from Lua. This tree implements none of
-the lookups; it chooses how far to reach.
+Every "where" question goes to *GMod*'s `navmesh` library, called from Lua. This tree implements
+none of the lookups; it chooses how far to reach.
 
 | Question | Call | Reach, and who asks |
 |---|---|---|
@@ -49,30 +49,31 @@ the lookups; it chooses how far to reach.
 | Every area | `navmesh.GetAllNavAreas ()` | the clearance memo, and the mesh's small tops (`sv_jumps.lua`) |
 | One area by id | `navmesh.GetNavAreaByID (id)` | the ports below, the debugger |
 
-Three things follow from this and are easy to miss.
+Three consequences are easy to miss.
 
 **There is more than one answer to "which area is the bot in".** The engine's search starts from
 the actor's last known area (`m_lastNavArea`), which the engine updates only while the actor stands on
 the ground within reach of an area. An actor swimming or carried off the mesh keeps the one it left.
 `native/src/nb_locomotion/path_start.rs` replaces it with the nearest area for the length of one
 search when it is stale. Spatial queries (`CanReach` and the rest) start from
-`GetNearestNavArea`'s answer instead, and exposure from its own. Three questions, three code paths,
-which agree wherever the actor stands plainly on the floor and can differ at the edges.
+`GetNearestNavArea`'s answer instead, and exposure from its own. That makes three code paths for
+one question. They agree wherever the actor stands plainly on the floor and can differ at the
+edges.
 
 **Annotations bind areas, found once.** A note's areas are looked up when it is dropped and kept as
 ids (`Set:Drop` in `nav_notes.lua`). A mesh changed afterwards (areas added, split or removed) is
 not seen by notes already dropped. *Inference:* a long-lived note over a mesh that is regenerated
 at runtime would point at ids that no longer mean the same place; nothing in the tree revisits
-them. How `navmesh.Find` measures "within radius" (to an area's centre, or its nearest point) and
-what the two vertical arguments mean at the same value is GMod's, and the code passes the radius
-three times. `[VERIFY: navmesh.Find's distance rule, which decides whether a big area is bound by a small note that only grazes it]`
+them. How `navmesh.Find` measures "within radius" (to an area's centre, or its nearest point), and
+what the two vertical arguments mean at the same value, are *GMod*'s to say, and the code passes
+the radius three times. `[VERIFY: navmesh.Find's distance rule, which decides whether a big area is bound by a small note that only grazes it]`
 
 **The granularity of every area query is the area.** A note closes the whole area that Find
 returned, not the part of it in the sphere. A mesh with large areas is coarse to annotate, and no
 code on this page refines that.
 
-The mesh's complexity for these lookups is the engine's, not this tree's. I have not measured it,
-and [PERFORMANCE.md](https://github.com/moonexpr/nextsoldier/blob/indev/docs/PERFORMANCE.md) does not either.
+The complexity of these lookups is the engine's, not this tree's. I have not measured it, and
+[PERFORMANCE.md](https://github.com/moonexpr/nextsoldier/blob/indev/docs/PERFORMANCE.md) has not either.
 
 ## Links: floors, ladders, gaps
 
@@ -80,7 +81,7 @@ The engine's search expands, from an area, the floor links in the order north, e
 each ladder up's top areas (forward, left and right, never the one behind); and each ladder down's
 bottom area. `CNavArea:GetSearchNeighbors` in `lua/nextbot2/extensions/nav_area.lua` is a Lua
 mirror of that order, copied from the SDK's `nav_pathfind.h` and with elevators left out because
-GMod does not expose them. The mirror is used for one thing only: the route recorder, which logs
+*GMod* does not expose them. The mirror is used for one thing only: the route recorder, which logs
 what a search read so the debugger can show it (`sv_locomotion.lua`, `RouteRecording`). No search
 runs on it.
 
@@ -92,9 +93,9 @@ That makes three definitions of "connected" in this tree, deliberately different
 | The native walk, `engine.Travel`, behind `CanReach`, `GetTravelDistance` and the rest | floor links only; a ladder is not walked | it reads an area's connections by their sides, as the hull's clearance does (`path_compute_bind.rs`) |
 | The Lua retreat planner (`navmesh_port`'s `Neighbors`) | `GetAdjacentAreas`: outgoing floor links | the code does not say; it is the one neighbour call the port needs |
 
-The second row is a stated limit, not an accident: [nextbot2.world](../nextbot2/world.md#limits)
-lists it, and `CanReach` answers `false` where a ladder is the only way while the path search finds
-one. The reason in the third row is not stated anywhere; I only observe what `navmesh_port` calls.
+The second row is a stated limit: [nextbot2.world](../nextbot2/world.md#limits) lists it, and
+`CanReach` answers `false` where a ladder is the only way although the path search finds one. No
+source states the reason for the third row; I only observe what `navmesh_port` calls.
 
 **Sprint jumps** are links that only a body able to sprint-jump may use. `navmesh.LaySprintJump`
 keeps one by the two areas it joins, with its flight, and mirrors the pair into the plain `links`
@@ -133,7 +134,7 @@ The function exists twice, and the second is the first's oracle:
   areas read as fields so that no Lua runs per link.
 
 Both read one spec, the table `ENT:GetPathCostSpec` builds. The twin's order of questions is the
-specification, and I give it because the order is where the edge cases live:
+specification, and the order is where the edge cases live, so here it is:
 
 1. Past `links` links priced already: refuse. Past `bound` already spent: refuse.
 2. Props' parts, if told: refuse a move the parts do not admit.
@@ -164,20 +165,22 @@ generator:
 
 A bot player has no Lua twin to fall back on: `Path.ComputeBudgeted` raises an error where
 `engine.ComputePath` is missing, and the native compute refuses a spec with `parts`, so props'
-parts reach `base_nextbot2` only. The measured payoff is in [PERFORMANCE.md](https://github.com/moonexpr/nextsoldier/blob/indev/docs/PERFORMANCE.md) §3.2: on gm_construct under Wine, a full-mesh search
-cost 112 ms with a hull trace per link, 0.82 ms priced by the Lua twin with verdicts kept, and
-0.27 ms by `engine.ComputePath`; the engine's own default cost takes 0.12 ms. These are the
-document's numbers from one map on one server build, not something I re-ran. The class that adds
-a Lua `GetLinkCost` gives all of that back, and the cost is a function of how many links it
-expands, not of the route's length.
+parts reach `base_nextbot2` only.
 
-How the engine comes to ask Rust is each build's own and fragile, and the code says so: on
-Windows `Path::Compute` takes any `IPathCost` and is called with ours; on linux64 GCC inlined it,
+The measured payoff is in [PERFORMANCE.md](https://github.com/moonexpr/nextsoldier/blob/indev/docs/PERFORMANCE.md) §3.2. On `gm_construct` under *Wine*, a full-mesh search
+cost 112 ms with a hull trace per link, 0.82 ms priced by the Lua twin with verdicts kept, and
+0.27 ms by `engine.ComputePath`; the engine's own default cost takes 0.12 ms. These are that
+document's numbers from one map on one server build, and I did not re-run them. A class that adds
+a Lua `GetLinkCost` gives all of that back, and the cost depends on how many links the search
+expands, not on the route's length.
+
+How the engine comes to call Rust differs by build and is fragile, and the code says so. On
+Windows `Path::Compute` takes any `IPathCost` and is called with ours. On linux64 GCC inlined it,
 so the binary writes its operator into the one slot of the cost object's vtable for as long as the
-binding is open, and every other caller goes on to GMod's operator
-(`native/src/nb_locomotion/path_compute_linux64.rs`). A GMod update that moves what is read
+binding is open, and every other caller goes on to *GMod*'s operator
+(`native/src/nb_locomotion/path_compute_linux64.rs`). A *GMod* update that moves what is read
 refuses the binding of `ComputePath` alone; it does not call a stale address. The Lua twin is the
-fallback, and the reason the twin is kept.
+fallback, which is why it is kept.
 
 ### What bounds a search
 
@@ -191,11 +194,11 @@ A search can be a whole-mesh search, so it is bounded three ways, none of them i
 
 The hull's verdicts are a fourth budget, `nextbot2_clearance_ms` (2 ms a tick), but it is spent
 outside any search: the search never sweeps, it reads the memo, and a move not yet measured *fits*
-and is queued for measuring. Consequence worth knowing: a route is correct about hulls only as far
-as the memo is warm (`clearance:IsWarm ()`).
+and is queued for measuring. So a route is correct about hulls only as far as the memo is warm
+(`clearance:IsWarm ()`).
 
-Two interactions of these bounds with annotations come straight from the order of the price.
-Neither is in the code's comments, and I have not seen either live; both are *inferences*.
+Two interactions between these bounds and annotations follow from the order of the price. Neither
+is in the code's comments and I have not seen either live, so both are *inferences*.
 
 - **A factor can push a near goal over the cost bound.** `bound` is compared with the cumulative
   cost, which includes factors. A 600-unit route through an `avoid_pass` of 8 costs about 4800,
@@ -214,7 +217,7 @@ Neither is in the code's comments, and I have not seen either live; both are *in
 
 ### The unreachable goal
 
-Nothing about a search is cheap when its goal cannot be reached: it expands everything reachable
+A search whose goal cannot be reached is expensive: it expands everything reachable
 within its bounds before giving up ([PERFORMANCE.md](https://github.com/moonexpr/nextsoldier/blob/indev/docs/PERFORMANCE.md) §1.3). `GOAL_SNAP` refuses a search outright
 when the goal is farther than 128 units from any area, and a goal that failed is not searched
 again for `0.005 * distance` seconds, at most 2 (`Pursuit.FailWait`). A goal inside a closed area
@@ -222,14 +225,14 @@ is a goal the search can never enter; it fails like any other.
 
 ### Travel: answering without a path
 
-`nextbot2.world.travel` asks "how far, can it, what is within reach" without laying a path. The walk
+`nextbot2.world.travel` answers "how far, can it, what is within reach" without laying a path. The walk
 is `native/src/nb_locomotion/travel.rs`: Dijkstra from the start area with a binary heap, cut at a
 bound and stopped early once a goal is settled. It is Dijkstra and not A* because the questions
 with no goal (`Areas`) have none to aim at, and the ones with a goal share the code. Its price is
-the same price a path's search takes, which is why a query and a path agree (except on ladders).
+the price a path's search takes, so a query and a path agree (except on ladders).
 
 Costs, from the code: one walk per call, nothing kept between calls, each copying the areas it
-reaches out of the engine. The walk costs in proportion to the areas inside the range or
+reaches out of the engine. The walk's cost is proportional to the areas inside the range or
 `spec.bound`; the goal's distance does not change it. Queries do not share the tick's search
 budget. `Walk::cost_of` is a linear scan of the settled list. A spec that prices
 in Lua (`cost`, `extra`) cannot be walked and is refused rather than approximated.
@@ -247,7 +250,7 @@ A `Set` is a list of notes and a version number. A note holds its position, radi
 parsed filter, expiry and the ids of its areas. The filter is parsed once into lookup sets, so
 checking whether it binds an actor is a handful of table reads.
 
-What the search sees is a *told*, `{ closed, factors, must, parts }`, built from the notes that
+What the search sees is a **told**, `{ closed, factors, must, parts }`, built from the notes that
 bind an audience:
 
 - `closed` is a set of area ids. `no_pass` is the only kind that writes it.
@@ -258,7 +261,7 @@ bind an audience:
 
 A told is cached per audience (class, team, player or not) and discarded whenever the set changes
 (`Set:Changed`). Actors of one audience therefore share one table, and the native price reads that
-table raw, through the C API, with no copy. That is the rule that nobody may mutate a told.
+table raw, through the C API, with no copy. That is why nobody may mutate a told.
 
 What this costs, from the code:
 
@@ -271,15 +274,14 @@ What this costs, from the code:
 | `FindAt` | a scan of every note (the file's comment says a map holds tens), then a sort |
 | Expiry | `info_annotator` thinks every 0.25 s and scans the notes |
 
-The entity-filter row deserves a look, because it is the one that scales against you. `BriefBot`
-is called each time a move is stepped (`Loco:Leg`, through `ENT:GetAnnotations`) and for each path
-spec, so
-an actor named by one note's `entities` filter rebuilds its told at that rate, while an actor not named
-by any note reads a cache. Naming an actor in a filter is a per-actor cost; filtering by class or team
-is not. *Inference from the call sites; I did not profile it.*
+The entity-filter row is the one that scales against you. `BriefBot` is called each time a move is
+stepped (`Loco:Leg`, through `ENT:GetAnnotations`) and for each path spec, so an actor named by one
+note's `entities` filter rebuilds its told at that rate, while an actor not named by any note reads
+a cache. Naming an actor in a filter is a per-actor cost; filtering by class or team is not.
+*Inference from the call sites; I did not profile it.*
 
-Expiry has a resolution: a note whose life is over still binds for up to 0.25 s until the
-annotator's next think, and neither `FindAt` nor `BriefBot` checks the clock.
+Expiry is coarse: a note whose life is over still binds for up to 0.25 s, until the annotator's
+next think, and neither `FindAt` nor `BriefBot` checks the clock.
 
 ### What each kind does, and where
 
@@ -290,7 +292,7 @@ annotator's next think, and neither `FindAt` nor `BriefBot` checks the clock.
 | `prefer_pass` | the price | the step into the area is scaled down |
 | `must_pass` | *not* the search | `Loco:Leg` changes the goal the move is aimed at |
 
-Three things about the first three:
+Three things hold for the first three kinds:
 
 - They act on entering an area. An actor already standing in a `no_pass` area is not stopped from
   leaving it; the search starts from that area and prices what it enters.
@@ -303,7 +305,7 @@ Three things about the first three:
 ### `must_pass` is not a price, and that has consequences
 
 A `must_pass` cannot be a price: a price answers "what does this link cost", and "go through this
-point first" is about the route's shape. So it is a goal-rewriter. `Loco:Leg` picks the next
+point first" is about the route's shape. So it is a **goal-rewriter**. `Loco:Leg` picks the next
 unvisited note that binds the actor by `NextWaypoint` (the one whose two legs, here to it and it to
 the goal, sum least), aims the move at it, and counts it visited once the actor is within its radius.
 The search is then an ordinary search to the waypoint. Reaching a leg is not arriving.
@@ -311,11 +313,11 @@ The search is then an ordinary search to the waypoint. Reaching a leg is not arr
 Where this departs from what you would guess:
 
 - **The legs are priced by straight-line distance**, not by a search (`NextWaypoint`'s default
-  cost is `Geometry.Distance`). The header says why: GMod's `Path:Compute` searches only from the
+  cost is `Geometry.Distance`). The header says why: *GMod*'s `Path:Compute` searches only from the
   actor, so a waypoint-to-goal leg cannot be searched. A waypoint on the far side of a wall can win
   "cheapest", and the walk to it may be long.
 - **A waypoint with no path is not dropped.** [`docs/nav-annotations-plan.md`](https://github.com/moonexpr/nextsoldier/blob/indev/docs/nav-annotations-plan.md) says one whose legs
-  find no path is dropped for that actor. I find no code that does it; when the search to the
+  find no path is dropped for that actor. I found no code that does that; when the search to the
   waypoint fails, `Loco:Move` answers `"unreachable"` as for any goal. *Inference from reading
   `Loco:Move` and `Loco:Leg`; not run.*
 - **The visited set is never cleared** that I can find. It is a weak-keyed table on the
@@ -333,12 +335,12 @@ Where this departs from what you would guess:
 props on the floor: which links of an area belong to which connected component. They are not
 guidance, so a disabled set still tells them. The rule (`Admits` in `sv_model.lua`) judges a move
 out of a judged area by the link that area was *entered by*, which is its parent in the
-engine's search. That is a Lua method call on the area (`GetParent`, `GetParentHow`) and a thing
-the native cost cannot read: the binary has no verified offset for it, so `engine.ComputePath`
+engine's search. That is a Lua method call on the area (`GetParent`, `GetParentHow`), which the
+native cost cannot read: the binary has no verified offset for it. So `engine.ComputePath`
 refuses a spec with `parts`, and such a compute runs on the Lua twin, with the finished route
-checked and searched again up to three times (`Checked`, `RECHECKS`). This is the seam where the
-design chose correctness over speed; the cost is the Lua twin's price on every search of every
-`base_nextbot2` while parts are told.
+checked and searched again up to three times (`Checked`, `RECHECKS`). Here the design chose
+correctness over speed: every search of every `base_nextbot2` pays the Lua twin's price while
+parts are told.
 
 ### The annotator
 
@@ -353,7 +355,7 @@ and they are Lua for the same reason the annotator is: they run on a timer, not 
 
 ### Exposure
 
-`nextbot2.body.area_exposure` is L4D2's exposed-area bookkeeping (`SurvivorBot::OnNavAreaChanged`
+`nextbot2.body.area_exposure` is *L4D2*'s exposed-area bookkeeping (`SurvivorBot::OnNavAreaChanged`
 and `LookAround`). It stores `{ id, center, size }` per area, newest last, with a set of held ids.
 
 - Entering a new area adds every area *completely visible* from it (`EnterArea`).
@@ -374,7 +376,7 @@ The data structure is a pair of array and set, so `EnterArea` is linear in the a
 `PruneHidden` and `LookAround` linear in the areas held, and both rebuild the array in place.
 `ExposedArea ()` is the sum of sizes.
 
-It is `base_nextbot2`'s (`sv_vision.lua`). A bot player does not have it: `LegsPace` hands `pace`
+Exposure belongs to `base_nextbot2` (`sv_vision.lua`). A bot player does not have it: `LegsPace` hands `pace`
 an `exposedArea` of 0, with a comment that a player has no area exposure. The pace that slows a
 leader through exposed ground (`pace.lua`, `EXPOSURE_WALK`) takes the exposed area as an input, and
 I found no caller that passes `ENT:GetExposedArea ()` to it: the comment at the head of
@@ -383,14 +385,14 @@ a call on disk.
 
 ### Retreat
 
-`nextbot2.locomotion.retreat_search` is L4D2's `RetreatPathBuilder` for a walker that plans in Lua.
-It is Dijkstra from where the walker stands, because the goal is not known: the goal is *the
-reachable area farthest from the threat*, found as the settled area with the greatest horizontal
-distance to the threat, and the way there is the cheapest by length plus a climb weight of 10 a
-unit of rise plus a danger term of up to 1000 for a step within 500 units of the threat.
+`nextbot2.locomotion.retreat_search` is *L4D2*'s `RetreatPathBuilder` for a walker that plans in
+Lua. It runs Dijkstra from where the walker stands, because the goal is not known in advance. The
+goal is *the reachable area farthest from the threat*, found as the settled area with the greatest
+horizontal distance to the threat. The way there is the cheapest by length, plus a climb weight of
+10 a unit of rise, plus a danger term of up to 1000 for a step within 500 units of the threat.
 
 It reads the mesh through four methods only (`MESH`: `AreaAt`, `Neighbors`, `Center`, `Closest`), so a
-test passes a fake and `nextbot2.world.navmesh_port` passes GMod's. Its limits:
+test passes a fake and `nextbot2.world.navmesh_port` passes *GMod*'s. Its limits:
 
 - It considers only areas within `range` of the start, never the threat's own area, and never an
   area *beyond* the threat: on the far side of the plane through the threat facing the walker. The
@@ -408,8 +410,8 @@ test passes a fake and `nextbot2.world.navmesh_port` passes GMod's. Its limits:
 - The cost: the heap makes it O((V + E) log V) over the areas inside `range`
   `[VERIFY: tree.heap is foundation's, not in this repository; binary heap assumed]`, with, per
   edge, about four `GetNavAreaByID` lookups (`Center`, two `Closest`, `Center` again) and a table
-  from `GetAdjacentAreas` per area. It is Lua over the engine's per-area calls, which is the
-  reason `range` is a parameter and why a caller asks on a decision, not on a tick.
+  from `GetAdjacentAreas` per area. It is Lua over the engine's per-area calls, which is why
+  `range` is a parameter and why a caller asks on a decision, not on a tick.
 
 ## Where the seams are
 
@@ -446,14 +448,14 @@ the fast path.
 
 [Status](../status.md) names what a running server has confirmed: bot players walked the engine's
 paths on two maps (an 8v8 war on `ctf_2fort`, and `gm_construct`'s scripted moves), on one
-linux64 build (27328237), and an adopted root ran on Windows under Wine. It lists two parts as
+linux64 build (27328237), and an adopted root ran on Windows under *Wine*. It lists two parts as
 held by tests alone and not yet checked live: `nav_notes.Set` (the props' parts in particular) and
 `ENT:GetPricedAnnotations`.
 
 Everything else on this page, `engine.Travel`, exposure, the retreat planner, `must_pass`,
 `func_nav_prerequisite` and the cost-bound interaction, is not named by Status as checked live. I
-also found no Lua test of `nav_notes`, `retreat_search` or `area_exposure` under `tests/`; its
+also found no Lua test of `nav_notes`, `retreat_search` or `area_exposure` under `tests/`; the
 Lua tests there are `architecture_test.lua` and `components_test.lua`. The Rust sources of the
 search and the walk carry unit tests (`path_cost.rs`, `travel.rs`). The timings above are
-[PERFORMANCE.md](https://github.com/moonexpr/nextsoldier/blob/indev/docs/PERFORMANCE.md)'s, measured under Wine on one map, and [`docs/nav-annotations-plan.md`](https://github.com/moonexpr/nextsoldier/blob/indev/docs/nav-annotations-plan.md) records that
+[PERFORMANCE.md](https://github.com/moonexpr/nextsoldier/blob/indev/docs/PERFORMANCE.md)'s, measured under *Wine* on one map. [`docs/nav-annotations-plan.md`](https://github.com/moonexpr/nextsoldier/blob/indev/docs/nav-annotations-plan.md) records that
 a dev map and a live check of annotations were still to come when it was last edited.

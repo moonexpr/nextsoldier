@@ -4,15 +4,15 @@ NextBot2 does not know your gamemode's rules. What it needs to know, it asks a *
 table of methods the gamemode installs once, as it loads.
 
 You do not have to write one. The addon installs a default host
-([`nextsoldier.host.DEFAULT`](../nextsoldier/host.md#default)) with Garry's Mod's own
-answers, so an actor works on Sandbox or any gamemode. Write a host when your mode's answers
-differ: its teams, its movement, its factions.
+([`nextsoldier.host.DEFAULT`](../nextsoldier/host.md#default)) with *Garry's Mod*'s own
+answers, so an actor works on *Sandbox* or any other gamemode. Write a host when your mode's
+answers differ: its teams, its movement, its factions.
 
 ## What a host answers
 
-Six methods are needed by every actor ([`nextbot2.host.NEXTBOT`](../nextbot2/host.md)), and
-three more by a soldier ([`nextsoldier.host.SOLDIER`](../nextsoldier/host.md)). Each is
-called as a method (`host:Movement ()`).
+Every actor needs six methods ([`nextbot2.host.NEXTBOT`](../nextbot2/host.md)), and a soldier
+needs three more ([`nextsoldier.host.SOLDIER`](../nextsoldier/host.md)). Each is called on the
+host, as in `host:Movement ()`.
 
 | Method | Returns | Needed by |
 |---|---|---|
@@ -50,10 +50,10 @@ end
 nextsoldier.host.Install (Host)
 ```
 
-`nextsoldier.host.Install` installs the host for both libraries. It raises an error naming
-any of the six `NEXTBOT` methods the table does not answer. Use it rather than
-`nextbot2.host.Install` whenever NextSoldier is loaded, which it is with this addon: it
-installs NextBot2's host too, and keeps the soldier's part where the table answers it.
+`nextsoldier.host.Install` installs the host for both libraries: NextBot2's, and the soldier's
+part wherever the table answers it. It raises an error naming any of the six `NEXTBOT` methods
+the table does not answer. Use it rather than `nextbot2.host.Install` whenever NextSoldier is
+loaded, which it is with this addon.
 
 !!! note "Install on both realms"
     `GazeUpdate` runs on clients, and the host modules load on both realms. Install your

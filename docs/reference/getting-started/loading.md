@@ -25,8 +25,8 @@ nextsoldier.host.Install (nextsoldier.host.DEFAULT)
    **bot player classes** from every `nextbots/` folder and adds the `nb2_walker_*` console
    commands.
 
-Because all of this happens in autorun, your entity files and gamemode files can read
-`nextbot2` and `nextsoldier` as they load.
+All of this happens in autorun, so your entity files and gamemode files can read `nextbot2`
+and `nextsoldier` as they load.
 
 ## What runs where
 
@@ -35,12 +35,12 @@ Because all of this happens in autorun, your entity files and gamemode files can
 | Server | Everything |
 | Client | `nextbot2.host`, `nextbot2.body.gaze`, `nextbot2.body.noise`, `nextbot2.behavior` (the event and query names only), `nextbot2.debug.model` and the debug layer's wire and view, `nextsoldier.host`, and the client files of the entities |
 
-Clients never simulate an actor, so nothing else is sent to them. A reference page says
-"Server" or "Shared" at its top; calling a server module on a client is a `nil` index.
+Clients never simulate an actor, so nothing else is sent to them. Each reference page says
+"Server" or "Shared" at its top. Calling a server module on a client indexes `nil`.
 
 ## The binary modules
 
-Both are optional to *load*, but parts of the API need them.
+The addon loads without either module, but parts of the API need them.
 
 | Module | Publishes | Without it |
 |---|---|---|
@@ -48,7 +48,7 @@ Both are optional to *load*, but parts of the API need them.
 | `gmsv_nextsoldier` | [`nextsoldier.engine`](../nextsoldier/engine.md) | Its native action kinds and path walkers are absent |
 
 `require` only runs where `util.IsBinaryModuleInstalled` says the module is there, so a
-server without them loads without error. They bind on win64 and linux64 (GMod's x86-64
+server without them loads without error. They bind on win64 and linux64 (*GMod*'s x86-64
 branch) servers; on any other, `nextbot2.engine` is refused.
 
 ### Checking whether the engine is bound
@@ -76,12 +76,12 @@ not check: no bot player is made of it where the engine cannot run one.
 
 ## Load order inside your own addon
 
-- **An entity** on `base_nextbot2`: nothing to do. Set `ENT.Base = "base_nextbot2"`.
-- **A bot player class**: put its file in `lua/nextbots/` (an addon) or
+- An entity on `base_nextbot2`: nothing to do. Set `ENT.Base = "base_nextbot2"`.
+- A bot player class: put its file in `lua/nextbots/` (an addon) or
   `<gamemode>/entities/nextbots/` (a gamemode). NextBot2 finds and loads it. See
   [A first bot player](first-bot-player.md).
-- **An action** registered with `action_registry`: register it from a server file that runs
+- An action registered with `action_registry`: register it from a server file that runs
   at load (an entity's `init.lua`, a bot player class's file, or your own autorun server file).
   Classes need not be registered in order: one whose base is not registered yet waits
   for it.
-- **A host**: install it as your gamemode loads, before any actor is made.
+- A host: install it as your gamemode loads, before any actor is made.
