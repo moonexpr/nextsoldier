@@ -138,7 +138,7 @@ end
 function BOT:Reset (me)
 	Player.Get (Player.ROOT_CLASS).Reset (self, me)
 	local entry = self.state.enlisted
-	if entry then entry.soldier.bodyMeasures = nil end
+	if entry then entry.soldier:ForgetBodyMeasures () end
 end
 
 --- Hurt, after the game took the damage: enlisted, its vision notices whoever hurt it whichever way
