@@ -1,8 +1,8 @@
-//! Whose path a driven bot player follows, and how it is kept. The path is Lua's object (a
-//! PathFollower its mode computed), which Lua's collector deletes once nothing in Lua holds it;
-//! the engine's follower is run on it by its address each tick. So an address is held here only
-//! while a [`Keeper`] keeps its object alive, and is let go of in the same step that stops
-//! keeping it: there is no moment a [`Leash`] names a path nothing keeps.
+//! Whose path a bot player whose VInputs are dispatched follows, and how it is kept. The path is
+//! Lua's object (a PathFollower its mode computed), which Lua's collector deletes once nothing in
+//! Lua holds it; the engine's follower is run on it by its address each tick. So an address is held
+//! here only while a [`Keeper`] keeps its object alive, and is let go of in the same step that
+//! stops keeping it: there is no moment a [`Leash`] names a path nothing keeps.
 //!
 //! The keeper is the binding's (`follow_bind`: the object in Lua's registry); here it is a
 //! trait, so the rule is tested with no Lua.
@@ -33,7 +33,7 @@ pub enum Outcome {
 /// How long a bot's locomotion may say it is stuck (the engine's `ILocomotion::IsStuck`) before
 /// the path it follows is given up, in seconds: TF2's bots do something drastic once
 /// `GetStuckDuration` passes 3 (`CTFBotMainAction::OnStuck`). The engine's follower gives a bot
-/// player's path no failure for being stuck, so the drive judges it.
+/// player's path no failure for being stuck, so its VInputs judge it.
 pub const STUCK_LIMIT: f64 = 3.0;
 
 /// Whether a followed path is to be given up for being stuck: the locomotion's word held for

@@ -19,8 +19,8 @@ end)
 
 Its walks are the engine's: the path is searched for and followed by the engine, and nothing
 of the walk runs in Lua
-([how](locomotion.md#walking-a-bot-player-with-the-engines-follower)). It searches and drives
-through its base's `BOT:ComputePath` and `BOT:Drive`, which give the engine its body's measures.
+([how](locomotion.md#walking-a-bot-player-with-the-engines-follower)). It searches and dispatches
+through its base's `BOT:ComputePath` and `BOT:DispatchVInputs`, which give the engine its body's measures.
 A search refused by the tick's shared budget leaves the goal pending: it is asked for again each
 tick, and `WalkStatus` answers `MOVING` meanwhile. Like every bot player, it needs the binary
 module.

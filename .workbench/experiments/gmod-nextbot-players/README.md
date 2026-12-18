@@ -23,7 +23,7 @@ Three seconds after the map is up the smoke makes `ns_gmod_nextbot` (`player.Cre
 `IsNextBot`, `GetClass`, `IsFlagSet (FL_FAKECLIENT)`, its ids, every Entity or Player method with
 `Bot` in its name that only reads, five internal variables, the keys its save table has that the
 engine bot's lacks and the reverse (`world.sets`), the binary's `nextbot2.engine` readers
-(`IsNextBotPlayer`, `IsNextBot2`, `Stack`, `GroupStack`, `DriveReport`, `PathOutcome`) and
+(`IsNextBotPlayer`, `IsNextBot2`, `Stack`, `GroupStack`, `VInputsReport`, `PathOutcome`) and
 `nextbot2.player.Of`, each in a `pcall`. Then it asks each `FindPlayerKind` (the method below) and
 lists `player.GetNextBots (false)` and `(true)`, kicks GMod's NextBot player (the state broken on
 purpose) and asks again.
@@ -61,7 +61,7 @@ GMod has **no `player.CreateBot`** (nil on this build): the `bot` command is the
 | `engine.IsNextBot2 (ply)` | error: not a CLuaNextBot | same | same |
 | `engine.Stack (ply)` | error: **entity N is not a CLuaNextBot or a NextSoldier** | error: **player N was not made with player.CreateNextBot2** | its frames (1) |
 | `engine.GroupStack (ply)` | {} | {} | {} |
-| `engine.DriveReport (ply)`, `engine.PathOutcome (ply)` | error: **entity N is not a NextBot player** | error: **player N was not made with player.CreateNextBot2** | nil (no drive, no path) |
+| `engine.VInputsReport (ply)`, `engine.PathOutcome (ply)` | error: **entity N is not a NextBot player** | error: **player N was not made with player.CreateNextBot2** | nil (no VInputs dispatched, no path) |
 | `nextbot2.player.Of (ply)` | nil | nil | nextbot_walker |
 | `FindPlayerKind (ply)` | engine_bot | gmod_nextbot | nextbot2 |
 | after GMod's bot is kicked | engine_bot | error: NULL entity | nextbot2 |
@@ -76,7 +76,7 @@ GMod has **no `player.CreateBot`** (nil on this build): the `bot` command is the
   what it is: an engine bot can crouch, and a player's crouch follows its keys. It is no method.
 - **The binary tells them apart**, by the player's C++ class (`NextBotPlayer<CGMOD_Player>`'s
   vtable, the check `create_next_bot2` and `soldier_at` already make). The first three runs saw it
-  only in the text of its refusals (`PathOutcome`, `DriveReport` and `Stack` refuse GMod's own
+  only in the text of its refusals (`PathOutcome`, `VInputsReport` and `Stack` refuse GMod's own
   NextBot player as "not made with player.CreateNextBot2" and an engine bot as "not a NextBot
   player"). An error string is no interface, so R-03 gave the binary a reader,
   `engine.IsNextBotPlayer (ply)` (`native/src/nb_player/kind.rs`, registered in

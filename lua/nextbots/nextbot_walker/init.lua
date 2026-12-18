@@ -1,7 +1,7 @@
 -- nextbot_walker: the bot player any gamemode can put in the game (a CLuaNextBotPlayer, on
 -- base_nextbot_player), which walks where it is sent, by the engine: its path searched for by
 -- NextBot2's native search and laid where its body fits (its base's ComputePath), followed
--- by the engine's own PathFollower (engine.Drive's orders.path), its keys made natively. Nothing
+-- by the engine's own PathFollower (engine.DispatchVInputs' commands.path), its keys made natively. Nothing
 -- of the walk runs in Lua: no route planned, no steering, no command composed; WalkStatus asks
 -- the engine how its path stands (engine.PathOutcome) when it is asked. A mode sends it with
 -- WalkTo and asks how its walk stands with WalkStatus, on the bot's input controller
@@ -43,21 +43,21 @@ BOT.Base = Player.ROOT_CLASS
 -------------------------------------------------------------------------------
 -- Its walk
 
--- Its path follower (NewPath), its hull's clearance (PathClearance) and its drive's pan (DrivePan) are
+-- Its path follower (NewPath), its hull's clearance (PathClearance) and its VInputs' pan (DrivePan) are
 -- the base's.
 
---- Lets go of its drive and of the path it followed, so its keys are its class's again.
+--- Stops dispatching its VInputs and lets go of the path it followed, so its keys are its class's again.
 ---@param me Player The bot player.
 ---@return nil
 function BOT:StopFollowing (me)
 	local state = self.state
 	if not state.follow then return end
 	state.follow = nil
-	Player.current.Engine.StopDriving (me)
+	Player.current.Engine.StopDispatchingVInputs (me)
 end
 
 --- What `WalkTo` calls: searches for its path to a goal by its base's `ComputePath` and has the
---- engine's follower drive it along it (its base's `Drive`), which give the binary its body's
+--- engine's follower walk it along it (its base's `DispatchVInputs`), which give the binary its body's
 --- measures once a life. Where this tick's searches have spent their budget, the goal is kept
 --- pending and asked for again each tick (`StartCommand`), `WalkStatus` answering `MOVING` meanwhile.
 ---@param me Player The bot player.
@@ -89,7 +89,7 @@ function BOT:FollowTo (me, goal)
 		return nil
 	end
 	state.follow, state.walked = { path = path, goal = goal }, nil
-	self:Drive (
+	self:DispatchVInputs (
 		me,
 		{
 			now = Player.current.Now (),

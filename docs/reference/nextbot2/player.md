@@ -22,8 +22,8 @@ a complete example, [Creating a player bot: a simple TTT bot](../guides/ttt-bot.
 
 A bot player's walk is the engine's: its path is searched for by NextBot2's native search and
 followed by the engine's own `PathFollower`, which climbs ledges, vaults what the bot can jump
-and makes laid sprint jumps. The follower never asks the bot to climb a ladder, so the drive
-climbs the ladders on its path itself, up and down. A path the bot is stuck on for 3 s is
+and makes laid sprint jumps. The follower never asks the bot to climb a ladder, so its
+dispatched VInputs climb the ladders on its path themselves, up and down. A path the bot is stuck on for 3 s is
 given up, and [`engine.PathOutcome`](engine.md#bot-players) says how each path ended.
 
 The contract of each export (its description, parameters and returns) is written in the source

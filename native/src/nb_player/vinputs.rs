@@ -1,8 +1,8 @@
-//! A soldier in a player's body, driven as TF2's bots drive theirs (`PlayerBody`,
-//! `PlayerLocomotion`): each tick, where it is sent, where it looks and what it shoots become
-//! the command a player's keys would make. `nextsoldier.body.player_body`'s `Command`, moved
-//! here so it runs every tick in a soldier's Upkeep, from standing orders its mode sends at
-//! think intervals, with no Lua in the tick.
+//! A soldier in a player's body, its virtual inputs (VInputs) made as TF2's bots make theirs
+//! (`PlayerBody`, `PlayerLocomotion`): each tick, where it is sent, where it looks and what it
+//! shoots become the command a player's keys would make. `nextsoldier.body.player_body`'s
+//! `Command`, moved here so it runs every tick in a soldier's Upkeep, from the standing VInput
+//! commands its mode sends at think intervals, with no Lua in the tick.
 //!
 //! Its moves and its aim are apart, as a player's are: it walks one way (the command's move
 //! yaw) and looks another (its eyes), turning no faster than [`TURN_RATE`]. Its aim at an
@@ -79,7 +79,7 @@ pub struct Angles {
 }
 
 /// What a tick's command is made from: what it is (its place, eyes and motion, read each tick)
-/// and what it is told (its standing orders, sent at think intervals).
+/// and what it is told (its standing VInput commands, sent at think intervals).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Sense {
     /// Where it stands.
@@ -102,7 +102,7 @@ pub struct Sense {
     pub crouch_area: bool,
     /// The nav mesh's word where it stands: jump here.
     pub jump_area: bool,
-    /// Its orders ask a jump.
+    /// Its commands ask a jump.
     pub hop: bool,
     /// Something ahead at its knees.
     pub low_blocked: bool,
@@ -172,9 +172,9 @@ pub struct Hand {
     pub yaw: f64,
 }
 
-/// A soldier's drive: what it remembers from tick to tick.
+/// A soldier's VInputs: what its keys remember from tick to tick.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Drive {
+pub struct VInputs {
     /// When it began to make no headway, on the ground.
     stuck_since: Option<f64>,
     /// When it began to hang still in the air.
@@ -326,10 +326,10 @@ fn engage(sense: &Sense) -> Option<f64> {
     }
 }
 
-impl Drive {
-    /// A drive with nothing behind it.
-    pub fn new() -> Drive {
-        Drive::default()
+impl VInputs {
+    /// VInputs with nothing behind them.
+    pub fn new() -> VInputs {
+        VInputs::default()
     }
 
     /// The jump key this tick: pressed for one tick, let go the next.
@@ -640,12 +640,12 @@ mod tests {
         }
     }
 
-    /// Commands for seconds of ticks, the eye following the drive's own turns and the clock
+    /// Commands for seconds of ticks, the eye following the VInputs' own turns and the clock
     /// running on; the last command.
-    fn run(drive: &mut Drive, now: f64, seconds: f64, mut sense: Sense) -> Command {
+    fn run(vinputs: &mut VInputs, now: f64, seconds: f64, mut sense: Sense) -> Command {
         let mut cmd = Command::default();
         for i in 1..=((seconds / TICK + 0.5).floor() as usize) {
-            cmd = drive.command(now + i as f64 * TICK, TICK, &sense);
+            cmd = vinputs.command(now + i as f64 * TICK, TICK, &sense);
             sense.eye = Angles {
                 pitch: cmd.pitch,
                 yaw: cmd.yaw,
@@ -660,11 +660,11 @@ mod tests {
 
     #[test]
     fn test_command_sent_somewhere_moves_straight_at_it_and_stands_once_there() {
-        let mut drive = Drive::new();
-        let cmd = drive.command(0.0, TICK, &sent(NORTH));
+        let mut vinputs = VInputs::new();
+        let cmd = vinputs.command(0.0, TICK, &sent(NORTH));
         assert!(near(cmd.move_yaw.expect("moves"), 90.0, 1e-6), "north");
         assert!(!cmd.walk, "runs");
-        let cmd = drive.command(
+        let cmd = vinputs.command(
             0.0,
             TICK,
             &Sense {
@@ -674,14 +674,14 @@ mod tests {
         );
         assert!(cmd.walk, "walks at a walk");
         assert_eq!(
-            drive
+            vinputs
                 .command(0.0, TICK, &sent([ARRIVE - 1.0, 0.0, 0.0]))
                 .move_yaw,
             None,
             "there: stands"
         );
         assert_eq!(
-            drive.command(0.0, TICK, &sense()).move_yaw,
+            vinputs.command(0.0, TICK, &sense()).move_yaw,
             None,
             "sent nowhere: stands"
         );
@@ -690,7 +690,7 @@ mod tests {
     #[test]
     fn test_command_aims_at_its_enemy_whichever_way_it_moves() {
         let cmd = run(
-            &mut Drive::new(),
+            &mut VInputs::new(),
             0.0,
             1.0,
             Sense {
@@ -704,9 +704,9 @@ mod tests {
 
     #[test]
     fn test_command_with_no_enemy_faces_where_told_to_look_else_the_way_it_goes() {
-        let mut drive = Drive::new();
+        let mut vinputs = VInputs::new();
         let looking = run(
-            &mut drive,
+            &mut vinputs,
             0.0,
             1.0,
             Sense {
@@ -715,7 +715,7 @@ mod tests {
             },
         );
         assert!(near(looking.yaw, 90.0, 1e-6), "standing, looking north");
-        let going = run(&mut drive, 1.0, 1.0, sent([-1000.0, 0.0, 0.0]));
+        let going = run(&mut vinputs, 1.0, 1.0, sent([-1000.0, 0.0, 0.0]));
         assert!(
             near(going.yaw, 180.0, 1e-6),
             "moving west, facing west: {}",
@@ -725,7 +725,7 @@ mod tests {
 
     #[test]
     fn test_command_turns_no_faster_than_its_turn_rate() {
-        let cmd = Drive::new().command(0.0, TICK, &aiming([-1000.0, 1.0, 64.0]));
+        let cmd = VInputs::new().command(0.0, TICK, &aiming([-1000.0, 1.0, 64.0]));
         assert!(
             near(cmd.yaw.abs(), TURN_RATE * TICK, 1e-6),
             "one tick's turn toward the enemy behind"
@@ -736,7 +736,7 @@ mod tests {
     #[test]
     fn test_pan_a_quick_hand_overshoots_and_settles_a_steady_one_does_not() {
         let pan_with = |damping: f64| {
-            let mut drive = Drive::new();
+            let mut vinputs = VInputs::new();
             let mut s = Sense {
                 pan: Pan {
                     frequency: 2.0,
@@ -747,7 +747,7 @@ mod tests {
             };
             let (mut furthest, mut cmd) = (0.0f64, Command::default());
             for i in 1..=((2.0 / TICK) as usize) {
-                cmd = drive.command(i as f64 * TICK, TICK, &s);
+                cmd = vinputs.command(i as f64 * TICK, TICK, &s);
                 s.eye = Angles {
                     pitch: cmd.pitch,
                     yaw: cmd.yaw,
@@ -769,7 +769,7 @@ mod tests {
         const SPEED: f64 = 300.0;
         const RANGE: f64 = 1000.0;
         let trail = |pursuit: f64| {
-            let mut drive = Drive::new();
+            let mut vinputs = VInputs::new();
             let mut s = Sense {
                 aim_radius: 16.0,
                 aim_velocity: [0.0, SPEED, 0.0],
@@ -786,7 +786,7 @@ mod tests {
                 let t = i as f64 * TICK;
                 aim = [RANGE, SPEED * (t - 1.5), 64.0];
                 s.aim = Some(aim);
-                cmd = drive.command(t, TICK, &s);
+                cmd = vinputs.command(t, TICK, &s);
                 s.eye = Angles {
                     pitch: cmd.pitch,
                     yaw: cmd.yaw,
@@ -805,7 +805,7 @@ mod tests {
 
     #[test]
     fn test_pan_with_nothing_to_aim_at_the_hand_comes_to_rest() {
-        let mut drive = Drive::new();
+        let mut vinputs = VInputs::new();
         let mut s = Sense {
             aim_radius: 16.0,
             aim_velocity: [0.0, 300.0, 0.0],
@@ -813,7 +813,7 @@ mod tests {
         };
         for i in 1..=((2.0 / TICK) as usize) {
             s.aim = Some([1000.0, 300.0 * i as f64 * TICK, 64.0]);
-            let cmd = drive.command(i as f64 * TICK, TICK, &s);
+            let cmd = vinputs.command(i as f64 * TICK, TICK, &s);
             s.eye = Angles {
                 pitch: cmd.pitch,
                 yaw: cmd.yaw,
@@ -821,14 +821,14 @@ mod tests {
         }
         s.aim = None;
         s.aim_velocity = [0.0; 3];
-        let cmd = drive.command(2.0, TICK, &s);
+        let cmd = vinputs.command(2.0, TICK, &s);
         s.eye = Angles {
             pitch: cmd.pitch,
             yaw: cmd.yaw,
         };
         let yaw = cmd.yaw.to_radians();
         s.aim = Some([1000.0 * yaw.cos(), 1000.0 * yaw.sin(), 64.0]);
-        let still = drive.command(2.0 + TICK, TICK, &s);
+        let still = vinputs.command(2.0 + TICK, TICK, &s);
         assert!(
             near(still.yaw, cmd.yaw, 1e-6),
             "an enemy dead ahead: the hand does not swing on past it"
@@ -838,7 +838,7 @@ mod tests {
     #[test]
     fn test_command_aims_up_and_down_at_an_enemy_above_or_below() {
         let cmd = run(
-            &mut Drive::new(),
+            &mut VInputs::new(),
             0.0,
             1.0,
             aiming([1000.0, 0.0, 64.0 + 1000.0]),
@@ -852,14 +852,14 @@ mod tests {
 
     #[test]
     fn test_command_fires_only_once_on_the_enemy_and_not_when_told_to_hold() {
-        let mut drive = Drive::new();
+        let mut vinputs = VInputs::new();
         assert!(
-            !drive.command(0.0, TICK, &aiming(NORTH)).attack,
+            !vinputs.command(0.0, TICK, &aiming(NORTH)).attack,
             "still turning"
         );
-        assert!(run(&mut drive, 0.0, 1.0, aiming(NORTH)).attack, "on target");
+        assert!(run(&mut vinputs, 0.0, 1.0, aiming(NORTH)).attack, "on target");
         let held = run(
-            &mut drive,
+            &mut vinputs,
             1.0,
             0.1,
             Sense {
@@ -903,9 +903,9 @@ mod tests {
             weapon: Some(semi),
             ..aiming([1000.0, 0.0, 64.0])
         };
-        let mut drive = Drive::new();
+        let mut vinputs = VInputs::new();
         let presses: Vec<bool> = (0..3)
-            .map(|i| drive.command(i as f64 * TICK, TICK, &s).attack)
+            .map(|i| vinputs.command(i as f64 * TICK, TICK, &s).attack)
             .collect();
         assert_eq!(
             presses,
@@ -916,9 +916,9 @@ mod tests {
             weapon: Some(GUN),
             ..s
         };
-        let mut drive = Drive::new();
+        let mut vinputs = VInputs::new();
         assert!(
-            drive.command(0.0, TICK, &s).attack && drive.command(TICK, TICK, &s).attack,
+            vinputs.command(0.0, TICK, &s).attack && vinputs.command(TICK, TICK, &s).attack,
             "held"
         );
     }
@@ -926,7 +926,7 @@ mod tests {
     #[test]
     fn test_command_an_empty_gun_is_reloaded_not_fired() {
         let mut empty = Weapon { clip: 0, ..GUN };
-        let cmd = Drive::new().command(
+        let cmd = VInputs::new().command(
             0.0,
             TICK,
             &Sense {
@@ -937,7 +937,7 @@ mod tests {
         assert!(!cmd.attack, "no shot");
         assert!(cmd.reload, "reloads");
         empty.reserve = 0;
-        let cmd = Drive::new().command(
+        let cmd = VInputs::new().command(
             0.0,
             TICK,
             &Sense {
@@ -958,7 +958,7 @@ mod tests {
             reserve: 0,
         };
         let at = |x: f64| {
-            Drive::new().command(
+            VInputs::new().command(
                 0.0,
                 TICK,
                 &Sense {
@@ -973,16 +973,16 @@ mod tests {
 
     #[test]
     fn test_command_stuck_it_crouch_jumps_once_then_waits_to_be_stuck_again() {
-        let mut drive = Drive::new();
+        let mut vinputs = VInputs::new();
         let stuck = Sense {
             speed: 0.0,
             ..sent(EAST)
         };
-        let cmd = run(&mut drive, 0.0, STUCK_TIME - 0.1, stuck.clone());
+        let cmd = run(&mut vinputs, 0.0, STUCK_TIME - 0.1, stuck.clone());
         assert!(!cmd.jump, "not stuck long enough");
-        let cmd = run(&mut drive, STUCK_TIME - 0.1, 0.1 + TICK, stuck.clone());
+        let cmd = run(&mut vinputs, STUCK_TIME - 0.1, 0.1 + TICK, stuck.clone());
         assert!(cmd.jump, "jumps");
-        let cmd = drive.command(
+        let cmd = vinputs.command(
             STUCK_TIME + 2.0 * TICK,
             TICK,
             &Sense {
@@ -992,16 +992,16 @@ mod tests {
         );
         assert!(!cmd.jump, "the jump is let go");
         assert!(cmd.duck, "ducks in the air: a crouch jump");
-        let cmd = drive.command(STUCK_TIME + CROUCH_JUMP_TIME + 0.1, TICK, &stuck);
+        let cmd = vinputs.command(STUCK_TIME + CROUCH_JUMP_TIME + 0.1, TICK, &stuck);
         assert!(!cmd.duck, "stands again on landing");
         assert!(!cmd.jump, "and waits to be stuck again");
         assert!(
-            !run(&mut Drive::new(), 0.0, STUCK_TIME + 0.1, sent(EAST)).jump,
+            !run(&mut VInputs::new(), 0.0, STUCK_TIME + 0.1, sent(EAST)).jump,
             "a soldier on the move never jumps"
         );
         assert!(
             !run(
-                &mut Drive::new(),
+                &mut VInputs::new(),
                 0.0,
                 STUCK_TIME + 0.1,
                 Sense {
@@ -1016,9 +1016,9 @@ mod tests {
 
     #[test]
     fn test_command_ducks_where_the_mesh_says_crouch_and_jumps_once_where_it_says_jump() {
-        let mut drive = Drive::new();
+        let mut vinputs = VInputs::new();
         assert!(
-            drive
+            vinputs
                 .command(
                     0.0,
                     TICK,
@@ -1034,17 +1034,17 @@ mod tests {
             jump_area: true,
             ..sent(EAST)
         };
-        assert!(drive.command(TICK, TICK, &jump_area).jump, "jump area");
+        assert!(vinputs.command(TICK, TICK, &jump_area).jump, "jump area");
         assert!(
-            !drive.command(2.0 * TICK, TICK, &jump_area).jump,
+            !vinputs.command(2.0 * TICK, TICK, &jump_area).jump,
             "once, not held"
         );
         assert!(
-            !drive.command(3.0 * TICK, TICK, &sent(EAST)).jump,
+            !vinputs.command(3.0 * TICK, TICK, &sent(EAST)).jump,
             "left it"
         );
         assert!(
-            drive.command(4.0 * TICK, TICK, &jump_area).jump,
+            vinputs.command(4.0 * TICK, TICK, &jump_area).jump,
             "a jump area again"
         );
     }
@@ -1053,7 +1053,7 @@ mod tests {
     fn test_command_sent_nowhere_closes_past_chase_backs_off_inside_avoid_holds_between() {
         let (chase, avoid) = (1000.0, 750.0);
         let engage_at = |x: f64| {
-            Drive::new().command(
+            VInputs::new().command(
                 0.0,
                 TICK,
                 &Sense {
@@ -1076,7 +1076,7 @@ mod tests {
             "backs off"
         );
         assert_eq!(engage_at((chase + avoid) / 2.0).move_yaw, None, "holds");
-        let sent_north = Drive::new().command(
+        let sent_north = VInputs::new().command(
             0.0,
             TICK,
             &Sense {
@@ -1091,7 +1091,7 @@ mod tests {
             "sent somewhere, it goes there whatever its enemy"
         );
         assert_eq!(
-            Drive::new()
+            VInputs::new()
                 .command(0.0, TICK, &aiming([5000.0, 0.0, 64.0]))
                 .move_yaw,
             None,
@@ -1101,7 +1101,7 @@ mod tests {
 
     #[test]
     fn test_command_jumps_a_low_obstacle_ducks_a_high_one_and_uses_a_door() {
-        let low = Drive::new().command(
+        let low = VInputs::new().command(
             0.0,
             TICK,
             &Sense {
@@ -1110,7 +1110,7 @@ mod tests {
             },
         );
         assert!(low.jump, "jumps the low obstacle");
-        let head = Drive::new().command(
+        let head = VInputs::new().command(
             0.0,
             TICK,
             &Sense {
@@ -1120,7 +1120,7 @@ mod tests {
         );
         assert!(head.duck, "ducks under the high one");
         assert!(!head.jump, "and does not jump into it");
-        let wall = Drive::new().command(
+        let wall = VInputs::new().command(
             0.0,
             TICK,
             &Sense {
@@ -1134,7 +1134,7 @@ mod tests {
             "a wall is neither: being stuck deals with it"
         );
         assert!(
-            !Drive::new()
+            !VInputs::new()
                 .command(
                     0.0,
                     TICK,
@@ -1146,7 +1146,7 @@ mod tests {
                 .jump,
             "standing still, nothing"
         );
-        let mut drive = Drive::new();
+        let mut vinputs = VInputs::new();
         let focused = Sense {
             door_ahead: true,
             look: Some([100.0, 0.0, 64.0]),
@@ -1154,26 +1154,26 @@ mod tests {
             ..sent(EAST)
         };
         assert!(
-            drive.command(0.0, TICK, &focused).use_ahead,
+            vinputs.command(0.0, TICK, &focused).use_ahead,
             "uses the door while looking at it"
         );
         assert!(
-            !drive.command(TICK, TICK, &focused).use_ahead,
+            !vinputs.command(TICK, TICK, &focused).use_ahead,
             "once, not held"
         );
         assert!(
-            !drive.command(USE_INTERVAL - TICK, TICK, &focused).use_ahead,
+            !vinputs.command(USE_INTERVAL - TICK, TICK, &focused).use_ahead,
             "not again while it swings"
         );
         assert!(
-            drive.command(USE_INTERVAL + TICK, TICK, &focused).use_ahead,
+            vinputs.command(USE_INTERVAL + TICK, TICK, &focused).use_ahead,
             "again when it stayed shut"
         );
     }
 
     #[test]
     fn test_command_door_focus_takes_priority_over_an_enemy_until_it_can_use_it() {
-        let mut drive = Drive::new();
+        let mut vinputs = VInputs::new();
         let mut fields = Sense {
             door_ahead: true,
             look: Some([0.0, 1000.0, 64.0]),
@@ -1181,7 +1181,7 @@ mod tests {
             target: Some(EAST),
             ..aiming(EAST)
         };
-        let first = drive.command(0.0, TICK, &fields);
+        let first = vinputs.command(0.0, TICK, &fields);
         assert!(!first.use_ahead, "does not use before turning");
         assert!(
             first.yaw > 0.0,
@@ -1191,14 +1191,14 @@ mod tests {
             pitch: 0.0,
             yaw: 90.0,
         };
-        let command = drive.command(1.0, TICK, &fields);
+        let command = vinputs.command(1.0, TICK, &fields);
         assert!(near(command.yaw, 90.0, 1e-6), "looks directly at the door");
         assert!(command.use_ahead, "uses once it is looking at the door");
     }
 
     #[test]
-    fn test_command_a_hop_its_orders_ask_for_is_a_jump_toward_its_target() {
-        let cmd = Drive::new().command(
+    fn test_command_a_hop_its_commands_ask_for_is_a_jump_toward_its_target() {
+        let cmd = VInputs::new().command(
             0.0,
             TICK,
             &Sense {
@@ -1226,13 +1226,13 @@ mod tests {
 
     #[test]
     fn test_command_held_still_in_the_air_it_backs_away_from_where_it_is_sent() {
-        let mut drive = Drive::new();
-        let cmd = run(&mut drive, 0.0, STUCK_TIME / 2.0, wedged());
+        let mut vinputs = VInputs::new();
+        let cmd = run(&mut vinputs, 0.0, STUCK_TIME / 2.0, wedged());
         assert!(
             near(cmd.move_yaw.expect("moves"), 0.0, 1e-6),
             "not yet: still toward it"
         );
-        let cmd = run(&mut drive, STUCK_TIME / 2.0, STUCK_TIME, wedged());
+        let cmd = run(&mut vinputs, STUCK_TIME / 2.0, STUCK_TIME, wedged());
         assert!(
             near(cmd.move_yaw.expect("moves").abs(), 180.0, 1e-6),
             "wedged: away"
@@ -1242,9 +1242,9 @@ mod tests {
 
     #[test]
     fn test_command_having_backed_away_it_goes_on_toward_where_it_is_sent() {
-        let mut drive = Drive::new();
-        run(&mut drive, 0.0, STUCK_TIME * 1.5, wedged());
-        let cmd = run(&mut drive, STUCK_TIME * 1.5, BACKOFF_TIME * 1.5, sent(EAST));
+        let mut vinputs = VInputs::new();
+        run(&mut vinputs, 0.0, STUCK_TIME * 1.5, wedged());
+        let cmd = run(&mut vinputs, STUCK_TIME * 1.5, BACKOFF_TIME * 1.5, sent(EAST));
         assert!(
             near(cmd.move_yaw.expect("moves"), 0.0, 1e-6),
             "toward it again"
@@ -1257,7 +1257,7 @@ mod tests {
             climb: -400.0,
             ..wedged()
         };
-        let cmd = run(&mut Drive::new(), 0.0, STUCK_TIME * 2.0, falling);
+        let cmd = run(&mut VInputs::new(), 0.0, STUCK_TIME * 2.0, falling);
         assert!(near(cmd.move_yaw.expect("moves"), 0.0, 1e-6), "toward it");
     }
 
@@ -1355,8 +1355,8 @@ mod tests {
         let mut lifted_sense = aiming(EAST);
         lifted_sense.aim_lift = 28.0;
         lifted_sense.aim = Some(lifted(EAST, lifted_sense.aim_lift));
-        let level = Drive::new().command(0.0, TICK, &aiming(EAST));
-        let raised = Drive::new().command(0.0, TICK, &lifted_sense);
+        let level = VInputs::new().command(0.0, TICK, &aiming(EAST));
+        let raised = VInputs::new().command(0.0, TICK, &lifted_sense);
         assert!(
             raised.pitch < level.pitch,
             "aimed higher: {} vs {}",

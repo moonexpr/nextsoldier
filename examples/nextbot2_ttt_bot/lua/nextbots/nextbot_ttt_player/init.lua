@@ -132,7 +132,7 @@ function BOT:WalkTo (me, goal)
 	)
 	if found == nil then return nil end
 	if not (found and ttt.path:IsValid ()) then return false end
-	self:Drive (
+	self:DispatchVInputs (
 		me,
 		{
 			now = CurTime (),
@@ -146,12 +146,12 @@ function BOT:WalkTo (me, goal)
 	return true
 end
 
--- Lets go of the engine's drive: its keys are its class's again.
+-- Stops the engine dispatching its VInputs: its keys are its class's again.
 function BOT:StopWalking (me)
 	local ttt = self.state.ttt
 	if not ttt.walking then return end
 	ttt.walking = false
-	Player.current.Engine.StopDriving (me)
+	Player.current.Engine.StopDispatchingVInputs (me)
 end
 
 -- Called every update it should keep going to goal: "moving", "arrived" or "failed".

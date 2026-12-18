@@ -267,7 +267,8 @@ end)
 ## Step 5: walking, by the engine's follower
 
 A bot player does not steer itself along a path. It asks the engine for a path and then
-lets the engine drive it: the engine's own path follower presses its movement keys.
+has the engine dispatch its virtual inputs (VInputs): the engine's own path follower presses
+its movement keys.
 
 <!-- reference: quote examples/nextbot2_ttt_bot/lua/nextbots/nextbot_ttt_player/init.lua -->
 
@@ -286,7 +287,7 @@ function BOT:WalkTo (me, goal)
 	)
 	if found == nil then return nil end
 	if not (found and ttt.path:IsValid ()) then return false end
-	self:Drive (
+	self:DispatchVInputs (
 		me,
 		{
 			now = CurTime (),
@@ -300,12 +301,12 @@ function BOT:WalkTo (me, goal)
 	return true
 end
 
--- Lets go of the engine's drive: its keys are its class's again.
+-- Stops the engine dispatching its VInputs: its keys are its class's again.
 function BOT:StopWalking (me)
 	local ttt = self.state.ttt
 	if not ttt.walking then return end
 	ttt.walking = false
-	Player.current.Engine.StopDriving (me)
+	Player.current.Engine.StopDispatchingVInputs (me)
 end
 ```
 
@@ -314,16 +315,17 @@ Step by step:
 1. [`BOT:ComputePath`](../nextbot2/base-nextbot-player.md#paths) searches for the path with
    the engine's search. It shares one per-tick budget with every other bot, so it can
    answer `nil`: "not this tick, ask again".
-2. [`BOT:Drive`](../nextbot2/base-nextbot-player.md#paths) hands the bot to the engine with
-   the path in its orders. From here until `StopDriving`, the bot's keys are the engine's.
+2. [`BOT:DispatchVInputs`](../nextbot2/base-nextbot-player.md#paths) hands the bot to the
+   engine with the path in its commands. From here until `StopDispatchingVInputs`, the bot's
+   keys are the engine's.
 
 The class never tells the engine its body's measures (its hull, how high it steps and jumps,
 how far it will drop). Its base reads them from
 [`BOT:GetBodyMeasures`](../nextbot2/base-nextbot-player.md#paths) and gives them once a life,
-before the life's first search or drive, and `ComputePath` lays the path where that body fits.
+before the life's first search or dispatch, and `ComputePath` lays the path where that body fits.
 A class whose body differs overrides `GetBodyMeasures`.
 
-While it is driven, the class must not write a user command of its own, so `StartCommand`
+While its VInputs are dispatched, the class must not write a user command of its own, so `StartCommand`
 steps aside:
 
 <!-- reference: quote examples/nextbot2_ttt_bot/lua/nextbots/nextbot_ttt_player/init.lua -->
@@ -365,7 +367,7 @@ end
 
 ## Step 6: fighting, with its own keys
 
-To fight, the bot lets go of the engine's drive and presses its own keys. Each tick it
+To fight, the bot stops the engine dispatching its VInputs and presses its own keys. Each tick it
 gives itself one **user command**: where its eyes point, how it moves, which buttons are
 down ([nextbot2.player.usercmd](../nextbot2/usercmd.md)).
 

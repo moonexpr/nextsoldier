@@ -11,12 +11,12 @@
 //!   `IsOnGround` (the player's `FL_ONGROUND`, read once a tick) and `GetGroundNormal` (up);
 //! - what it is told: `Approach` and `DriveTo` (where to go), `FaceTowards` (where to look),
 //!   `Jump`, `JumpAcrossGap` and `ClimbUpToLedge`, kept as what it was [`Asked`] this tick, which
-//!   its drive turns into keys (`drive_bind`): the SDK's presses the keys itself, relative to
-//!   where the player looks, which is what the drive does with a target and a look;
+//!   its VInputs turn into keys (`vinputs_bind`): the SDK's presses the keys itself, relative to
+//!   where the player looks, which is what the VInputs do with a target and a look;
 //! - what it is doing: `IsClimbingOrJumping`, `IsClimbingUpToLedge`, `IsJumpingAcrossGap`, and
 //!   the jump or climb under way, carried on each tick until it has left the ground and landed
 //!   (the SDK's `Update`);
-//! - ladders: `ClimbLadder` and `DescendLadder` (the ladder named, made a [`Climb`] by its drive,
+//! - ladders: `ClimbLadder` and `DescendLadder` (the ladder named, made a [`Climb`] by its VInputs,
 //!   which reads it from the path followed: `nb_player::ladder`) and `IsUsingLadder` (from the
 //!   moment it is asked until the climb is over), the climb's steps asked in its place each tick
 //!   (the SDK's `TraverseLadder`).
@@ -186,7 +186,7 @@ impl PlayerLocomotion {
     }
 
     /// The ladder `ClimbLadder` or `DescendLadder` named since, by its address, and which way:
-    /// taken, for its drive to make a climb of ([`start_climb`]).
+    /// taken, for its VInputs to make a climb of ([`start_climb`]).
     ///
     /// [`start_climb`]: PlayerLocomotion::start_climb
     pub fn take_ladder_asked(&self) -> Option<(usize, Way)> {
@@ -411,7 +411,7 @@ impl Locomotion for PlayerLocomotion {
         Some(&UP)
     }
 
-    /// Kept: a point at the height of its eyes is its drive's to make of it.
+    /// Kept: a point at the height of its eyes is its VInputs' to make of it.
     fn face_towards(&self, target: Vector) -> Option<()> {
         self.count("FaceTowards");
         self.ask(|asked| {

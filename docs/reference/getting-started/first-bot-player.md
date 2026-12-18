@@ -134,7 +134,7 @@ check for it; report the reason `Create` returns, or ask
 [`nextbot2.player.Refused`](../nextbot2/player.md#nextbot2playerrefused) first.
 
 **Walking somewhere.** A path across the nav mesh is searched for and followed by the engine
-(the base's `BOT:ComputePath`, then `BOT:Drive` with the path in its orders, which give the
+(the base's `BOT:ComputePath`, then `BOT:DispatchVInputs` with the path in its commands, which give the
 engine the body's measures once a life).
 [nextbot2.locomotion](../nextbot2/locomotion.md#walking-a-bot-player-with-the-engines-follower)
 shows the calls.

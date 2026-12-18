@@ -55,7 +55,7 @@ use crate::nb_locomotion::path_start;
 use crate::nb_locomotion::clearance::Area;
 use crate::nb_locomotion::travel::{self, Walks};
 use std::collections::HashMap;
-use crate::nb_player::drive_bind::measures_at;
+use crate::nb_player::vinputs_bind::measures_at;
 use crate::nb_player::measures::Measures;
 use foundation::lua::{api, push_str, raise_where, tostring, GLOBALSINDEX, L, TBOOLEAN, TFUNCTION, TNIL, TNUMBER, TTABLE};
 use nextbot2_api::nb_locomotion::path_pricer::{PathPricer, NO_ROOM};

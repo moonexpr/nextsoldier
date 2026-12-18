@@ -1,19 +1,20 @@
-//! `engine.Drive (ply, orders)`: a NextSoldier bot player driven as TF2's bots drive theirs,
-//! its keys made every tick in its Upkeep (`main_nextbotplayer`) from standing orders its mode
-//! sends at think intervals, with no Lua in the tick (`body::drive`).
+//! `engine.DispatchVInputs (ply, commands)`: a NextSoldier bot player's virtual inputs (VInputs)
+//! made as TF2's bots make theirs, its keys made every tick in its Upkeep (`main_nextbotplayer`)
+//! from the standing VInput commands its mode sends at think intervals, with no Lua in the tick
+//! (`nb_player::vinputs`).
 //!
 //! Each tick: where it stands and looks, how it moves and whether it stands on something are
 //! read from the player (`engine::eye_position`, `eye_angles`, `abs_velocity`, `on_ground`),
 //! its enemy and where it believes it is from its vision (`engine.SetupVision`'s, recognized
-//! and in sight), and the command made of them and the orders: its eyes set, its move as its
+//! and in sight), and the command made of them and the commands: its eyes set, its move as its
 //! input's button scale (its locomotion answering `GetRunSpeed` with its gait's speed, the base
 //! `ILocomotion`'s being 0: `player_locomotion`), its crouch as its body's posture (the base
 //! `IBody` answering every posture, so a bot player crouched: `player_posture`), its keys
 //! pressed or released.
 //!
-//! With `orders.path` (a PathFollower its mode computed) the engine's own follower walks it:
+//! With `commands.path` (a PathFollower its mode computed) the engine's own follower walks it:
 //! run each tick before the keys are made (`follow_bind`), it asks the bot's locomotion where to
-//! go and look, which stand in for the orders' `target` and, where they look nowhere, their
+//! go and look, which stand in for the commands' `target` and, where they look nowhere, their
 //! `look`. No Lua follows the path, and none runs in the tick.
 
 use crate::engine::{
@@ -26,8 +27,8 @@ use crate::nb_locomotion::path_compute_bind::path_at;
 use crate::nb_player::component_slots::{place_of, Kind, IS_STUCK};
 use crate::nb_player::override_bind::{adopt_player, player_component, unadopt};
 use crate::nb_player::component::{Implementation, Vector};
-use crate::nb_player::drive::{
-    ladder_keys, lifted, presses, Angles, Drive, LadderKeys, Pan, Sense, Weapon, V3,
+use crate::nb_player::vinputs::{
+    ladder_keys, lifted, presses, Angles, LadderKeys, Pan, Sense, VInputs, Weapon, V3,
 };
 use crate::nb_player::follow::{judge_outcome, Leash, Outcome, StuckJudge};
 use crate::nb_player::follow_bind::{self, Run, Slot};
@@ -43,18 +44,19 @@ use foundation::lua::{push_str, raise_where, L, TBOOLEAN, TNIL, TNUMBER, TTABLE,
 use std::ffi::{c_int, CStr};
 use std::rc::Rc;
 
-/// A driven soldier's drive: its keys' memory, its orders, its locomotion and its clock.
-pub(crate) struct Driven {
-    drive: Drive,
-    /// Its standing orders, as a Sense whose readings each tick fills in.
-    orders: Sense,
+/// A soldier's VInputs being dispatched: its keys' memory, its commands, its locomotion and its
+/// clock.
+pub(crate) struct Dispatching {
+    vinputs: VInputs,
+    /// Its standing commands, as a Sense whose readings each tick fills in.
+    commands: Sense,
     loco: Rc<PlayerLocomotion>,
     posture: Rc<PlayerPosture>,
-    /// Game time as of its last orders, carried on a tick at a time.
+    /// Game time as of its last commands, carried on a tick at a time.
     now: f64,
     /// A tick's length.
     interval: f64,
-    /// The path the engine's follower walks it along (`orders.path`), kept while it does.
+    /// The path the engine's follower walks it along (`commands.path`), kept while it does.
     leash: Leash,
     /// Its entity index: its place among the paths kept.
     entindex: usize,
@@ -73,9 +75,9 @@ struct Climbed {
     ladder: Option<u64>,
 }
 
-impl Driven {
-    /// It follows no path from now on, as it stops being driven or goes: the one kept for it is
-    /// let go of.
+impl Dispatching {
+    /// It follows no path from now on, as its VInputs stop being dispatched or it goes: the one
+    /// kept for it is let go of.
     ///
     /// # Safety
     /// On the game's thread, while Lua's state is open.
@@ -85,7 +87,7 @@ impl Driven {
     }
 }
 
-// Reading the orders -------------------------------------------------------------------
+// Reading the commands -----------------------------------------------------------------
 
 /// The field `name` of the table at `index` (absolute) on the top of the stack.
 unsafe fn field(l: L, index: c_int, name: &CStr) -> c_int {
@@ -103,7 +105,7 @@ unsafe fn required(l: L, index: c_int, name: &CStr) -> f64 {
     number(l, index, name).unwrap_or_else(|| {
         raise_where(
             l,
-            format!("the orders' {} is not a number", name.to_string_lossy()),
+            format!("the commands' {} is not a number", name.to_string_lossy()),
         )
     })
 }
@@ -125,7 +127,7 @@ unsafe fn point(l: L, index: c_int, name: &CStr) -> Option<V3> {
     if kind != TTABLE && kind != TUSERDATA {
         raise_where(
             l,
-            format!("the orders' {} is not a point", name.to_string_lossy()),
+            format!("the commands' {} is not a point", name.to_string_lossy()),
         )
     }
     let at = l.gettop();
@@ -149,20 +151,20 @@ unsafe fn table<T>(l: L, index: c_int, name: &CStr, read: impl FnOnce(c_int) -> 
         }
         _ => raise_where(
             l,
-            format!("the orders' {} is not a table", name.to_string_lossy()),
+            format!("the commands' {} is not a table", name.to_string_lossy()),
         ),
     }
 }
 
-/// What the table at 2 orders, and its gait's speed, game time and tick length.
-unsafe fn orders_at(l: L) -> (Sense, f32, f64, f64) {
+/// What the commands at 2 ask, and its gait's speed, game time and tick length.
+unsafe fn commands_at(l: L) -> (Sense, f32, f64, f64) {
     let t = 2;
     let pan = table(l, t, c"pan", |p| Pan {
         frequency: required(l, p, c"frequency"),
         damping: required(l, p, c"damping"),
         pursuit: required(l, p, c"pursuit"),
     })
-    .unwrap_or_else(|| raise_where(l, "the orders have no pan".into()));
+    .unwrap_or_else(|| raise_where(l, "the commands have no pan".into()));
     let weapon = table(l, t, c"weapon", |w| Weapon {
         automatic: flag(l, w, c"automatic"),
         melee: flag(l, w, c"melee"),
@@ -205,21 +207,21 @@ unsafe fn orders_at(l: L) -> (Sense, f32, f64, f64) {
     )
 }
 
-/// `orders.path`, left on the stack (at 3): the PathFollower's address, or none for nil or
+/// `commands.path`, left on the stack (at 3): the PathFollower's address, or none for nil or
 /// false. A Lua error for anything else, or where this build follows no path.
-unsafe fn path_ordered(l: L) -> Option<usize> {
+unsafe fn path_commanded(l: L) -> Option<usize> {
     match field(l, 2, c"path") {
         TNIL | TBOOLEAN if l.toboolean(-1) == 0 => None,
         TUSERDATA => {
             if let Some(why) = follow_bind::refused() {
-                raise_where(l, format!("the orders' path cannot be followed: {why}"));
+                raise_where(l, format!("the commands' path cannot be followed: {why}"));
             }
             match path_at(l.gettop()) {
                 Ok(path) if !path.is_null() => Some(path as usize),
-                _ => raise_where(l, "the orders' path is not a PathFollower".into()),
+                _ => raise_where(l, "the commands' path is not a PathFollower".into()),
             }
         }
-        _ => raise_where(l, "the orders' path is not a PathFollower".into()),
+        _ => raise_where(l, "the commands' path is not a PathFollower".into()),
     }
 }
 
@@ -247,39 +249,40 @@ unsafe fn soldier_reading<R>(l: L, read: impl FnOnce(&mut Soldier) -> R) -> (usi
     }
 }
 
-/// engine.Drive(ply, orders)
+/// engine.DispatchVInputs(ply, commands)
 ///
-/// Has a bot player drive itself every tick by these orders, until it is given the next. Its
+/// Dispatches a bot player's virtual inputs (VInputs): its keys are made every tick from these
+/// commands, until it is given the next. Its
 /// locomotion answers `GetRunSpeed` with `speed` from the first.
 ///
 /// With `path`, it follows that path with the engine's own follower. It climbs a ladder the path
 /// takes itself: it starts the climb once its feet are within 32 units of the ladder's point, since
 /// GMod's follower passes that point without asking `ClimbLadder` or `DescendLadder`. It crouches
 /// into a top area marked `NAV_MESH_CROUCH`, and jumps off forward where a ceiling over the top
-/// keeps it held on the ladder. Going down, it looks down over the top as it walks off, since GMod's
-/// movement takes a player onto a ladder below it only along where the player looks. Held on a
-/// ladder it uses none of, it jumps off. A path it is stuck on for 3 seconds it gives up, as
+/// keeps it held on the ladder. Going down, it looks down over the top as it walks off, since
+/// GMod's movement takes a player onto a ladder below it only along where the player looks. Held on
+/// a ladder it uses none of, it jumps off. A path it is stuck on for 3 seconds it gives up, as
 /// "stuck".
 ///
 /// @param ply Player A bot player made by `player.CreateNextBot2`; any other is refused with a Lua error.
-/// @param orders table Its orders: `now`, the game's time; `interval`, a tick; `speed`, its gait's; `target`, where it is sent, or nil; `crouchArea`, `jumpArea`, `hop`, `lowBlocked`, `headBlocked` and `doorAhead`; `look`, or nil, and `lookPriority`; `pan`, `{ frequency, damping, pursuit }`; `aimRadius`; `aimLift`, how far above the enemy's centre it aims (0 where none is given); `chase` and `avoid`, or nil; `fire`; `weapon`, `{ automatic, melee, reach, clip, reserve }`, or nil; `path`, a PathFollower walked in place of `target`, or nil, kept from collection while it is followed; and `audit`, read as its drive is made, true to count every slot of its locomotion for `engine.DriveReport`.
+/// @param commands table Its VInput commands: `now`, the game's time; `interval`, a tick; `speed`, its gait's; `target`, where it is sent, or nil; `crouchArea`, `jumpArea`, `hop`, `lowBlocked`, `headBlocked` and `doorAhead`; `look`, or nil, and `lookPriority`; `pan`, `{ frequency, damping, pursuit }`; `aimRadius`; `aimLift`, how far above the enemy's centre it aims (0 where none is given); `chase` and `avoid`, or nil; `fire`; `weapon`, `{ automatic, melee, reach, clip, reserve }`, or nil; `path`, a PathFollower walked in place of `target`, or nil, kept from collection while it is followed; and `audit`, read as its dispatch is set up, true to count every slot of its locomotion for `engine.VInputsReport`.
 /// @return nil
-pub(crate) unsafe extern "C-unwind" fn drive(l: L) -> c_int {
+pub(crate) unsafe extern "C-unwind" fn dispatch_vinputs(l: L) -> c_int {
     l.settop(2);
     l.checktype(2, TTABLE);
     let (entity, intention) = soldier_at(l);
     let entindex = entity_at(l, 1).1;
-    let (orders, speed, now, interval) = orders_at(l);
+    let (commands, speed, now, interval) = commands_at(l);
     let audit = flag(l, 2, c"audit");
-    // from here the stack is the player, the orders and their path
-    let path = path_ordered(l);
-    let driving = with_soldier(intention, |s| match s.drive.as_mut() {
-        Some(driven) => {
-            driven.orders = orders.clone();
-            driven.loco.set_run_speed(speed);
-            driven.now = now;
-            driven.interval = interval;
-            driven
+    // from here the stack is the player, the commands and their path
+    let path = path_commanded(l);
+    let dispatching = with_soldier(intention, |s| match s.vinputs.as_mut() {
+        Some(dispatching) => {
+            dispatching.commands = commands.clone();
+            dispatching.loco.set_run_speed(speed);
+            dispatching.now = now;
+            dispatching.interval = interval;
+            dispatching
                 .leash
                 .hold(path, &mut Slot::of(l, entindex).holding(3));
             true
@@ -287,7 +290,7 @@ pub(crate) unsafe extern "C-unwind" fn drive(l: L) -> c_int {
         None => false,
     })
     .unwrap_or(false);
-    if driving {
+    if dispatching {
         return 0;
     }
     let b = binding();
@@ -306,7 +309,7 @@ pub(crate) unsafe extern "C-unwind" fn drive(l: L) -> c_int {
         Implementation::Locomotion(loco.clone()),
         None,
     ) {
-        raise_where(l, format!("its locomotion cannot be driven: {why}"))
+        raise_where(l, format!("its locomotion cannot take VInputs: {why}"))
     }
     let posture = Rc::new(PlayerPosture::new(measures));
     let body = player_component(entity, Kind::Body);
@@ -319,16 +322,16 @@ pub(crate) unsafe extern "C-unwind" fn drive(l: L) -> c_int {
         None,
     ) {
         unadopt(b, component);
-        raise_where(l, format!("its body cannot be driven: {why}"))
+        raise_where(l, format!("its body cannot take VInputs: {why}"))
     }
     let mut leash = Leash::new();
     leash.hold(path, &mut Slot::of(l, entindex).holding(3));
     with_soldier(intention, |s| {
-        // a drive jumps off a ladder it uses none of itself (`jumps_off`)
+        // dispatched VInputs jump off a ladder they use none of themselves (`jumps_off`)
         s.letting_go = false;
-        s.drive = Some(Driven {
-            drive: Drive::new(),
-            orders,
+        s.vinputs = Some(Dispatching {
+            vinputs: VInputs::new(),
+            commands,
             loco,
             posture,
             now,
@@ -366,10 +369,11 @@ pub(crate) unsafe fn measures_at(l: L, index: c_int) -> Measures {
 /// engine.SetBodyMeasures(ply, measures)
 ///
 /// Tells the binary a bot player's legs and hull, which its locomotion and body answer the engine
-/// from now on, driven now or later. It is given once, read from the player; until then the measures
-/// are a GMod player's. A class on `base_nextbot_player` never calls it: its base gives the class's
-/// `GetBodyMeasures` once a life, before the life's first search or drive. It is called directly only
-/// for a bot player with no class, such as one `engine.CreateBotPlayer` makes alone.
+/// from now on, dispatched now or later. It is given once, read from the player; until then the
+/// measures are a GMod player's. A class on `base_nextbot_player` never calls it: its base gives
+/// the class's `GetBodyMeasures` once a life, before the life's first search or dispatch. It is
+/// called directly only for a bot player with no class, such as one `engine.CreateBotPlayer` makes
+/// alone.
 ///
 /// @param ply Player A bot player made by `player.CreateNextBot2`.
 /// @param measures table `stepHeight`, `maxJumpHeight`, `deathDropHeight`, `hullWidth`, `standHeight` and `crouchHeight` (numbers), `solidMask`, a contents mask, and `climbs` and `jumpsGaps`, whether it jumps up to ledges and across gaps. One missing, or no measure, is refused with a Lua error naming it.
@@ -380,36 +384,37 @@ pub(crate) unsafe extern "C-unwind" fn body(l: L) -> c_int {
     let measures = measures_at(l, 2);
     with_soldier(intention, |s| {
         s.measures = measures;
-        if let Some(driven) = s.drive.as_ref() {
-            driven.loco.set_measures(measures);
-            driven.posture.set_measures(measures);
+        if let Some(dispatching) = s.vinputs.as_ref() {
+            dispatching.loco.set_measures(measures);
+            dispatching.posture.set_measures(measures);
         }
     });
     0
 }
 
-/// engine.StopDriving(ply)
+/// engine.StopDispatchingVInputs(ply)
 ///
-/// Gives a bot player its keys back, and its locomotion is plain again. Where the game holds it on a
-/// ladder, or is moving it onto one, it jumps off in the ticks after (`engine.LettingGoOfLadder`):
-/// GMod's ladders hold a player for as long as its ladder is set, and only the jump key clears it.
+/// Stops dispatching a bot player's VInputs and gives it its keys back, and its locomotion is plain
+/// again. Where the game holds it on a ladder, or is moving it onto one, it jumps off in the ticks
+/// after (`engine.LettingGoOfLadder`): GMod's ladders hold a player for as long as its ladder is
+/// set, and only the jump key clears it.
 ///
 /// @param ply Player A bot player made by `player.CreateNextBot2`.
-/// @return boolean driven Whether it was driven.
-pub(crate) unsafe extern "C-unwind" fn undrive(l: L) -> c_int {
+/// @return boolean dispatched Whether its VInputs were dispatched.
+pub(crate) unsafe extern "C-unwind" fn stop_dispatching_vinputs(l: L) -> c_int {
     let (entity, intention) = soldier_at(l);
     // a bot let go of on a ladder would stay on it for good: no key of its own lets go, and the
     // game puts a ladder's move type back each tick while its ladder is set (`Hold`)
     let by_ladder = Hold::of(move_type(entity)) != Hold::Free;
-    let driven = with_soldier(intention, |s: &mut Soldier| {
-        let driven = s.drive.take();
-        s.letting_go = driven.is_some() && by_ladder;
-        driven
+    let dispatching = with_soldier(intention, |s: &mut Soldier| {
+        let dispatching = s.vinputs.take();
+        s.letting_go = dispatching.is_some() && by_ladder;
+        dispatching
     })
     .flatten();
-    let was = driven.is_some();
-    if let Some(mut driven) = driven {
-        driven.let_go_path();
+    let was = dispatching.is_some();
+    if let Some(mut dispatching) = dispatching {
+        dispatching.let_go_path();
     }
     if was {
         unadopt(binding(), player_component(entity, Kind::Locomotion));
@@ -419,21 +424,21 @@ pub(crate) unsafe extern "C-unwind" fn undrive(l: L) -> c_int {
     1
 }
 
-/// engine.DriveReport(ply)
+/// engine.VInputsReport(ply)
 ///
-/// Reports on a bot player's drive.
+/// Reports on the dispatch of a bot player's VInputs.
 ///
 /// @param ply Player A bot player made by `player.CreateNextBot2`.
-/// @return table|nil report `{ following, updates, counts }`: whether a path is followed, how often the engine's follower was run on its paths, and `{ slot = calls }` of its locomotion where its drive was made with `audit`; nil for a bot not driven.
-pub(crate) unsafe extern "C-unwind" fn report(l: L) -> c_int {
+/// @return table|nil report `{ following, updates, counts }`: whether a path is followed, how often the engine's follower was run on its paths, and `{ slot = calls }` of its locomotion where its commands set up the dispatch with `audit`; nil for a bot whose VInputs are not dispatched.
+pub(crate) unsafe extern "C-unwind" fn vinputs_report(l: L) -> c_int {
     l.settop(1);
     let (_, intention) = soldier_at(l);
     let Some((following, updates, counts)) = with_soldier(intention, |s| {
-        s.drive.as_ref().map(|driven| {
+        s.vinputs.as_ref().map(|dispatching| {
             (
-                driven.leash.path().is_some(),
-                driven.leash.updates(),
-                driven.loco.counts(),
+                dispatching.leash.path().is_some(),
+                dispatching.leash.updates(),
+                dispatching.loco.counts(),
             )
         })
     })
@@ -458,16 +463,18 @@ pub(crate) unsafe extern "C-unwind" fn report(l: L) -> c_int {
 
 /// engine.PathOutcome(ply)
 ///
-/// Says how the path a bot player's orders name ended, once the engine's follower let it go. It is
-/// judged in the tick the path was let go, and kept until the path is computed again.
+/// Says how the path a bot player's commands name ended, once the engine's follower let it go. It
+/// is judged in the tick the path was let go, and kept until the path is computed again.
 ///
 /// @param ply Player A bot player made by `player.CreateNextBot2`.
-/// @return string|nil outcome "arrived" at its end, "failed" short of it, or "stuck", given up after the bot was stuck on the way for 3 seconds; nil while it is under way, with no path ordered, and for a bot not driven.
+/// @return string|nil outcome "arrived" at its end, "failed" short of it, or "stuck", given up after the bot was stuck on the way for 3 seconds; nil while it is under way, with no path commanded, and for a bot whose VInputs are not dispatched.
 pub(crate) unsafe extern "C-unwind" fn path_outcome(l: L) -> c_int {
     l.settop(1);
     let (_, intention) = soldier_at(l);
     let outcome = with_soldier(intention, |s| {
-        s.drive.as_ref().and_then(|driven| driven.leash.outcome())
+        s.vinputs
+            .as_ref()
+            .and_then(|dispatching| dispatching.leash.outcome())
     })
     .flatten();
     match outcome {
@@ -481,10 +488,10 @@ pub(crate) unsafe extern "C-unwind" fn path_outcome(l: L) -> c_int {
 
 /// engine.LettingGoOfLadder(ply)
 ///
-/// Says whether a bot player jumps off a ladder this tick: its drive ended with the game holding it
-/// on the ladder or moving it onto one, and the ladder holds it now. A command written in Lua takes
-/// the place of the keys the binary presses, so `base_nextbot_player`'s `StartCommand` presses jump
-/// while this is true.
+/// Says whether a bot player jumps off a ladder this tick: its VInputs stopped being dispatched
+/// with the game holding it on the ladder or moving it onto one, and the ladder holds it now. A
+/// command written in Lua takes the place of the keys the binary presses, so
+/// `base_nextbot_player`'s `StartCommand` presses jump while this is true.
 ///
 /// @param ply Player A bot player made by `player.CreateNextBot2`.
 /// @return boolean jumps True while it jumps off.
@@ -607,7 +614,7 @@ unsafe fn climb_due(
 /// `ILocomotion`'s stuck monitor (`PlayerLocomotion` leaves it to it), asked through its vtable.
 ///
 /// # Safety
-/// `entity` is a live bot player, driven, on the game's thread.
+/// `entity` is a live bot player whose VInputs are dispatched, on the game's thread.
 unsafe fn is_stuck(entity: usize) -> bool {
     /// `IsStuck`'s place in an `ILocomotion`'s vtable in the server's binary.
     const PLACE: usize = place_of(Kind::Locomotion, IS_STUCK);
@@ -652,15 +659,15 @@ unsafe fn press(input: *mut u8, name: &str, wanted: bool) {
     }
 }
 
-/// A soldier its drive let go of by a ladder, each tick until it is off: it presses jump while
-/// the game holds it on the ladder, the ladder's move letting go of a player whose jump key is
-/// down, and waits out a move onto the ladder or off it (`Hold::let_go`). Its other keys are its
-/// own. A command its class writes in Lua takes the place of the keys pressed here, so the class
-/// presses jump itself while `engine.LettingGoOfLadder` says so.
+/// A soldier whose VInputs stopped being dispatched by a ladder, each tick until it is off: it
+/// presses jump while the game holds it on the ladder, the ladder's move letting go of a player
+/// whose jump key is down, and waits out a move onto the ladder or off it (`Hold::let_go`). Its
+/// other keys are its own. A command its class writes in Lua takes the place of the keys pressed
+/// here, so the class presses jump itself while `engine.LettingGoOfLadder` says so.
 ///
 /// # Safety
-/// `entity` is the live bot player of the soldier at `intention`, not driven, on the game's
-/// thread.
+/// `entity` is the live bot player of the soldier at `intention`, its VInputs not dispatched, on
+/// the game's thread.
 pub(crate) unsafe fn let_go(intention: usize, entity: usize) {
     match Hold::of(move_type(entity)).let_go() {
         LetGo::Jump => {
@@ -679,24 +686,24 @@ fn v3(p: [f32; 3]) -> V3 {
     [p[0] as f64, p[1] as f64, p[2] as f64]
 }
 
-/// A driven soldier's tick: the engine's follower run on the path it follows, if it follows one,
-/// then its command, made and pressed. The soldier at `intention` must be alive; one not driven
-/// is left as it is.
+/// A tick of a soldier whose VInputs are dispatched: the engine's follower run on the path it
+/// follows, if it follows one, then its command, made and pressed. The soldier at `intention` must
+/// be alive; one whose VInputs are not dispatched is left as it is.
 pub(crate) unsafe fn upkeep(intention: usize, entity: usize) {
     let stands = on_ground(entity);
     let held = on_ladder(entity);
     // its locomotion's tick: what the engine's follower asks of it between its beginning and its
-    // end is where it goes and looks this tick. The follower is run with the drive left where it
-    // is and nothing of the soldiers borrowed: its events may run Lua, which may send orders.
+    // end is where it goes and looks this tick. The follower is run with the dispatch left where it
+    // is and nothing of the soldiers borrowed: its events may run Lua, which may send commands.
     let Some((loco, posture, path, entindex)) = with_soldier(intention, |s| {
-        s.drive.as_mut().map(|driven| {
-            driven.now += driven.interval;
-            driven.loco.begin_tick(driven.now, stands, held);
+        s.vinputs.as_mut().map(|dispatching| {
+            dispatching.now += dispatching.interval;
+            dispatching.loco.begin_tick(dispatching.now, stands, held);
             (
-                driven.loco.clone(),
-                driven.posture.clone(),
-                driven.leash.path(),
-                driven.entindex,
+                dispatching.loco.clone(),
+                dispatching.posture.clone(),
+                dispatching.leash.path(),
+                dispatching.entindex,
             )
         })
     })
@@ -717,10 +724,10 @@ pub(crate) unsafe fn upkeep(intention: usize, entity: usize) {
     let asked_ladder = loco.take_ladder_asked();
     if let Some(path) = path.filter(|_| !matches!(run, Run::Refused)) {
         let climb = with_soldier(intention, |s| {
-            s.drive.as_mut().and_then(|driven| {
+            s.vinputs.as_mut().and_then(|dispatching| {
                 climb_due(
                     path,
-                    &mut driven.climbed,
+                    &mut dispatching.climbed,
                     asked_ladder,
                     loco.using_ladder(),
                     feet,
@@ -736,36 +743,36 @@ pub(crate) unsafe fn upkeep(intention: usize, entity: usize) {
         loco.start_climb(None);
     }
     let asked = loco.end_tick(feet, Vector(at));
-    let Some(mut driven) = with_soldier(intention, |s| s.drive.take()).flatten() else {
+    let Some(mut dispatching) = with_soldier(intention, |s| s.vinputs.take()).flatten() else {
         return;
     };
     let stuck = matches!(run, Run::UnderWay) && is_stuck(entity);
     match run {
         Run::Refused => {}
-        Run::UnderWay => driven.leash.count_update(None),
-        Run::Idle => driven.leash.count_idle(),
+        Run::UnderWay => dispatching.leash.count_update(None),
+        Run::Idle => dispatching.leash.count_idle(),
         // judged where it stood as its follower let go, before this tick's keys move it on
-        Run::LetGo(end) => {
-            driven
-                .leash
-                .count_update(Some(judge_outcome(at, end, driven.posture.stand_height())))
-        }
+        Run::LetGo(end) => dispatching.leash.count_update(Some(judge_outcome(
+            at,
+            end,
+            dispatching.posture.stand_height(),
+        ))),
     }
     // the engine's follower never fails a path for being stuck: held stuck, it is given up
-    if let (true, Some(path)) = (driven.stuck.judge(driven.now, stuck), path) {
+    if let (true, Some(path)) = (dispatching.stuck.judge(dispatching.now, stuck), path) {
         follow_bind::give_up(path);
-        driven.leash.give_up();
-        driven.stuck = StuckJudge::default();
+        dispatching.leash.give_up();
+        dispatching.stuck = StuckJudge::default();
     }
     let b = binding();
     let eye = v3(at);
     let was = eye_angles(entity);
     let velocity = v3(abs_velocity(entity));
-    let mut sense = driven.orders.clone();
+    let mut sense = dispatching.commands.clone();
     if path.is_some() {
         sense.target = asked.goal.map(|goal| v3(goal.0));
         // it faces a point at the height of its eyes, as PlayerLocomotion::FaceTowards does,
-        // unless its orders look elsewhere; a jump's facing outranks them, and a ladder's looks
+        // unless its commands look elsewhere; a jump's facing outranks them, and a ladder's looks
         // up or down it
         let face = asked.face.map(|face| {
             let height = if asked.pitched { face.0[2] as f64 } else { eye[2] };
@@ -789,8 +796,8 @@ pub(crate) unsafe fn upkeep(intention: usize, entity: usize) {
     if let Some(vision) = crate::engine::nextbot_bind::vision_of(b, entity) {
         let engaged = vision
             .enemy()
-            .filter(|&enemy| vision.visible(enemy) && vision.recognized(enemy, driven.now));
-        if let Some(estimate) = engaged.and_then(|enemy| vision.estimate(enemy, driven.now)) {
+            .filter(|&enemy| vision.visible(enemy) && vision.recognized(enemy, dispatching.now));
+        if let Some(estimate) = engaged.and_then(|enemy| vision.estimate(enemy, dispatching.now)) {
             let moving = estimate.velocity;
             sense.aim = Some(lifted(estimate.position, sense.aim_lift));
             sense.aim_velocity = [
@@ -800,13 +807,15 @@ pub(crate) unsafe fn upkeep(intention: usize, entity: usize) {
             ];
         }
     }
-    let cmd = driven.drive.command(driven.now, driven.interval, &sense);
+    let cmd = dispatching
+        .vinputs
+        .command(dispatching.now, dispatching.interval, &sense);
     let mut keys = presses(&cmd);
     // off a ladder: its climb's end, or held on one it uses none of
     keys.jump |= jumps_off(held, loco.using_ladder(), asked.let_go);
     keys.crouch |= asked.crouch;
     // what its PhysicsSimulate asks its body, which presses IN_DUCK for a crouch
-    driven.posture.set_crouched(keys.crouch);
+    dispatching.posture.set_crouched(keys.crouch);
     let turned = [cmd.pitch as f32, cmd.yaw as f32, 0.0];
     if turned[0] != was.pitch || turned[1] != was.yaw {
         let set: unsafe extern "C" fn(usize, *const [f32; 3]) =
@@ -836,8 +845,8 @@ pub(crate) unsafe fn upkeep(intention: usize, entity: usize) {
         }
     }
     with_soldier(intention, |s| {
-        if s.drive.is_none() {
-            s.drive = Some(driven);
+        if s.vinputs.is_none() {
+            s.vinputs = Some(dispatching);
         }
     });
 }

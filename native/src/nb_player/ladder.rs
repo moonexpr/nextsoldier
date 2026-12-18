@@ -2,7 +2,7 @@
 //! (`NextBotPlayerLocomotion.cpp`: `ClimbLadder`, `DescendLadder` and `TraverseLadder`'s states),
 //! in plain values: each tick, where its feet and eyes are and whether the game holds it on a
 //! ladder (`MOVETYPE_LADDER`) become where it goes, where it looks and whether it jumps, which its
-//! drive turns into keys. GMod's player movement does the climbing: pushed into the ladder's face
+//! VInputs turn into keys. GMod's player movement does the climbing: pushed into the ladder's face
 //! it goes up, pulled away it goes down, and its jump key takes it off.
 //!
 //! Up: it walks to the ladder's foot, facing it, until the game holds it on the ladder; it looks up
@@ -144,11 +144,11 @@ impl Ladder {
     }
 }
 
-/// Whether a driven bot player presses jump to come off a ladder: its climb asks it to (`let_go`),
-/// or the game holds it on one (`held`) while it uses none (`using`, the SDK's `IsUsingLadder`):
-/// its path, its orders or their end leave the ladder to it, and pushed toward its next point it
-/// would only climb (the SDK's `TraverseLadder` sets such a player walking). The game's ladder
-/// move lets go of a player whose jump key is down.
+/// Whether a bot player whose VInputs are dispatched presses jump to come off a ladder: its climb
+/// asks it to (`let_go`), or the game holds it on one (`held`) while it uses none (`using`, the
+/// SDK's `IsUsingLadder`): its path, its commands or their end leave the ladder to it, and pushed
+/// toward its next point it would only climb (the SDK's `TraverseLadder` sets such a player
+/// walking). The game's ladder move lets go of a player whose jump key is down.
 pub fn jumps_off(held: bool, using: bool, let_go: bool) -> bool {
     let_go || (held && !using)
 }
@@ -168,7 +168,8 @@ pub enum Hold {
     Free,
 }
 
-/// What a bot player let go of by its drive does for a ladder each tick after: see [`Hold::let_go`].
+/// What a bot player whose VInputs stopped being dispatched does for a ladder each tick after: see
+/// [`Hold::let_go`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LetGo {
     /// It presses jump, which the ladder's move lets go of it on.
@@ -189,9 +190,9 @@ impl Hold {
         }
     }
 
-    /// What a bot player whose drive ended by a ladder does this tick: it jumps off while the
-    /// ladder holds it, as a drive does (`jumps_off`), waits out a forced move, and is done once
-    /// free.
+    /// What a bot player whose VInputs stopped being dispatched by a ladder does this tick: it
+    /// jumps off while the ladder holds it, as dispatched VInputs do (`jumps_off`), waits out a
+    /// forced move, and is done once free.
     pub fn let_go(self) -> LetGo {
         match self {
             Hold::Held => LetGo::Jump,
@@ -216,10 +217,10 @@ pub fn due(legs: &[LadderLeg], from: usize, feet: Vector, height: f32) -> Option
 pub const EYES_UNDER_TOP: f32 = 8.0;
 
 /// Where the feet of a player are, its eyes at `eye`, `stand` tall standing and `crouch` tall
-/// crouched: under its eyes by its hull as the game has it (`ducked`, m_fFlags' FL_DUCKING), not
-/// by the keys it pressed, since a bot already crouched as its drive is given (left in a crouch
-/// area, as the vent at a ladder's top) presses none yet. What its climb measures a ladder's ends
-/// against.
+/// crouched: under its eyes by its hull as the game has it (`ducked`, m_fFlags' FL_DUCKING), not by
+/// the keys it pressed, since a bot already crouched as its VInputs are dispatched (left in a
+/// crouch area, as the vent at a ladder's top) presses none yet. What its climb measures a ladder's
+/// ends against.
 pub fn feet_under(eye: [f32; 3], stand: f32, crouch: f32, ducked: bool) -> Vector {
     let height = if ducked { crouch } else { stand };
     Vector([eye[0], eye[1], eye[2] - (height - EYES_UNDER_TOP)])

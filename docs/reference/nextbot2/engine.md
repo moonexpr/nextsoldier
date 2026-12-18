@@ -208,12 +208,14 @@ the bodies the engine keeps a roster of, and reads the factions `SetFactions` se
 ## Bot players
 
 A bot player made by `player.CreateNextBot2` answers the engine through its own components, which
-a Lua table may stand in for (`OverrideComponent`). Its keys are its class's own until `Drive`
-has it drive itself every tick, along a path the engine's follower walks where its orders name
-one; `StopDriving` gives the keys back. `base_nextbot_player` drives its kept move this way.
+a Lua table may stand in for (`OverrideComponent`). Its keys are its class's own until
+`DispatchVInputs` dispatches its virtual inputs (VInputs): the engine makes its keys every tick
+from the commands it was given, along a path the engine's follower walks where the commands name
+one. `StopDispatchingVInputs` gives the keys back. `base_nextbot_player` walks its kept move this
+way.
 
-A class on `base_nextbot_player` searches and drives through its base
-([`BOT:ComputePath` and `BOT:Drive`](base-nextbot-player.md#paths)), which gives the engine its
+A class on `base_nextbot_player` searches and dispatches through its base
+([`BOT:ComputePath` and `BOT:DispatchVInputs`](base-nextbot-player.md#paths)), which gives the engine its
 body's measures once a life, so it never calls `SetBodyMeasures` itself. The raw calls below are
 for a bot player with no class, such as one `CreateBotPlayer` makes alone.
 
@@ -222,10 +224,10 @@ local nb = nextbot2.engine
 
 -- measures: the bot's legs and hull, as base_nextbot_player's GetBodyMeasures reads them
 nb.SetBodyMeasures (ply, measures)
-nb.Drive (ply, { now = CurTime (), interval = engine.TickInterval (), speed = 200, path = path })
+nb.DispatchVInputs (ply, { now = CurTime (), interval = engine.TickInterval (), speed = 200, path = path })
 
 -- in a later tick
-if nb.PathOutcome (ply) == "arrived" then nb.StopDriving (ply) end
+if nb.PathOutcome (ply) == "arrived" then nb.StopDispatchingVInputs (ply) end
 ```
 
 ### `nextbot2.engine.IsNextBotPlayer (ply)`
@@ -248,21 +250,21 @@ if nb.PathOutcome (ply) == "arrived" then nb.StopDriving (ply) end
 
 <!-- reference: entry nextbot2.engine.SetBodyMeasures -->
 
-### `nextbot2.engine.Drive (ply, orders)`
+### `nextbot2.engine.DispatchVInputs (ply, commands)`
 
-<!-- reference: entry nextbot2.engine.Drive -->
+<!-- reference: entry nextbot2.engine.DispatchVInputs -->
 
-### `nextbot2.engine.StopDriving (ply)`
+### `nextbot2.engine.StopDispatchingVInputs (ply)`
 
-<!-- reference: entry nextbot2.engine.StopDriving -->
+<!-- reference: entry nextbot2.engine.StopDispatchingVInputs -->
 
 ### `nextbot2.engine.LettingGoOfLadder (ply)`
 
 <!-- reference: entry nextbot2.engine.LettingGoOfLadder -->
 
-### `nextbot2.engine.DriveReport (ply)`
+### `nextbot2.engine.VInputsReport (ply)`
 
-<!-- reference: entry nextbot2.engine.DriveReport -->
+<!-- reference: entry nextbot2.engine.VInputsReport -->
 
 ### `nextbot2.engine.PathOutcome (ply)`
 
@@ -314,8 +316,8 @@ nextbot2.engine.PressJumpButton (ply)
 nextbot2.engine.PressCrouchButton (ply, 0.5)
 ```
 
-The two fields after the buttons say why the engine is not bound, and why `Drive` takes no path,
-where either is so.
+The two fields after the buttons say why the engine is not bound, and why `DispatchVInputs` takes no
+path, where either is so.
 
 <!-- reference: rest nextbot2.engine -->
 

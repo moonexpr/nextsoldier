@@ -21,7 +21,7 @@ the examples.
 
 A bot player's path across the nav mesh is searched for and followed by the binary module.
 Nothing of the walk runs in Lua: no route is planned, no steering is done, and no user
-command is composed while it is driven. The calls, as a class on `base_nextbot_player` makes
+command is composed while its virtual inputs (VInputs) are dispatched. The calls, as a class on `base_nextbot_player` makes
 them in one of its methods (`self` the input controller, `me` the bot player), as
 [`nextbot_walker`](nextbot-walker.md) does:
 
@@ -41,9 +41,9 @@ local found = self:ComputePath (
 	}
 )
 
--- 2. Drive the bot along it. From here its keys are the engine's.
+-- 2. Dispatch the bot's VInputs along it. From here its keys are the engine's.
 if found and path:IsValid () then
-	self:Drive (
+	self:DispatchVInputs (
 		me,
 		{
 			now = CurTime (),
@@ -57,14 +57,14 @@ end
 
 -- 3. Later: how it ended, and letting go.
 local outcome = nextbot2.engine.PathOutcome (me) -- "arrived", "failed", "stuck", or nil while under way
-nextbot2.engine.StopDriving (me)
+nextbot2.engine.StopDispatchingVInputs (me)
 ```
 
 Notes on those calls:
 
 - The class never tells the binary its body's measures. Its base gives them
   ([`BOT:GetBodyMeasures`](base-nextbot-player.md#paths)) once a life, before the life's first
-  search or drive, and `BOT:ComputePath` fills the spec's `fit` with them, so the path is laid
+  search or dispatch, and `BOT:ComputePath` fills the spec's `fit` with them, so the path is laid
   where that body fits. The raw calls, `nextbot2.engine.SetBodyMeasures` and a spec's `fit` passed
   to `nextbot2.engine.ComputePath`, are for a bot player with no class, such as one
   `nextbot2.engine.CreateBotPlayer` makes alone.
@@ -74,18 +74,19 @@ Notes on those calls:
 - The engine's calls are on [`nextbot2.engine`](engine.md) and exist only where the binary is
   bound, on win64 and linux64 servers. On linux64, following a path has been checked live on two
   maps, `ctf_2fort` and `gm_construct`.
-- `engine.DrivePathRefused` is set when the binary could not read GMod's own `Path:Update` in
-  the running server, or when that server's path cost reads a nav ladder's length at another
-  offset than a bot's climb reads it. It says why, and `engine.Drive` then takes no `path`. No bot player is
-  made on such a server ([`nextbot2.player.Refused`](player.md#nextbot2playerrefused)), so a
+- `engine.DispatchVInputsRefused` is set when the binary could not read GMod's own `Path:Update`
+  in the running server, or when that server's path cost reads a nav ladder's length at another
+  offset than a bot's climb reads it. It says why, and `engine.DispatchVInputs` then takes no
+  `path`; it refuses only the path, and commands with a `target` are still dispatched. No bot
+  player is made on such a server ([`nextbot2.player.Refused`](player.md#nextbot2playerrefused)), so a
   bot's class need not check it.
 - `engine.ComputePath` returns a second value where `fit` was given: how many points were
   moved to fit the body, or a string saying why the path was left as the engine laid it.
-- While a bot is driven, its class must not write its own user command: `nextbot_walker`
+- While a bot's VInputs are dispatched, its class must not write its own user command: `nextbot_walker`
   returns early from `BOT:StartCommand` while it follows.
 - `path:IsValid ()` turns false when the follower lets the path go, whether it arrived, failed
   or was given up stuck; `engine.PathOutcome` says which.
-- A ladder on the path is climbed by the drive, up or down. A nav ladder is taken down only from
+- A ladder on the path is climbed by the dispatched VInputs, up or down. A nav ladder is taken down only from
   a top area that lists it at its down side; NavGen+'s repair lists each ladder where its areas
   lack it (`navgenplus.mesh.ladders.Reconnect`).
 - A search for a bot player in water, or off the mesh, starts from the area nearest it in place
@@ -191,8 +192,8 @@ path, steps it each tick and tells the behaviours one of two events:
 - `OnMoveToFailure (me, move, reason)` where it cannot get there, `reason` one of the `FAIL_*`.
   Both bodies give the reason their engine gives: `FAIL_NO_PATH_EXISTS` where the search finds
   no way, and `FAIL_STUCK` where an entity's locomotion is stuck (GMod's `IsStuck`), where the
-  engine's follower lets a bot player's path go short of its end, or where the drive gives the
-  path up after the bot was stuck for 3 s.
+  engine's follower lets a bot player's path go short of its end, or where the dispatched VInputs give
+  the path up after the bot was stuck for 3 s.
 
 `move` is the value the intent returned, so an action tells its own move from one asked before
 it. A move replaced by another, or stopped, ends quietly. Where `move` is `nil`, the event came

@@ -1,15 +1,16 @@
-//! `orders.path` of `engine.Drive`: the engine's `PathFollower::Update` run on a driven bot
-//! player each tick of its upkeep, before its keys are made (`drive_bind`). The follower asks the
+//! `commands.path` of `engine.DispatchVInputs`: the engine's `PathFollower::Update` run on a bot
+//! player whose VInputs are dispatched, each tick of its upkeep, before its keys are made
+//! (`vinputs_bind`). The follower asks the
 //! bot's `ILocomotion` (`locomotion`) where to go and look; nothing of it runs in Lua but what
 //! its own events reach (`OnMoveToSuccess`, `OnMoveToFailure`, `OnStuck`).
 //!
 //! The path is Lua's object, run by its address. It is kept alive for as long as a bot follows it
 //! in a table of Lua's registry, by the bot's entity index (`Slot`, `follow::Leash`): let go of
-//! when its orders name another or none, when it is no longer driven, when its entity is removed
-//! and when the binding closes. Each tick the object is taken from that table onto Lua's stack
-//! for the length of the call, and run only if it is the path the leash names: so the collector
-//! cannot delete it under the follower whatever its events do (new orders, an undrive, the bot's
-//! removal), and an address the table no longer holds is never called.
+//! when its commands name another or none, when its VInputs are no longer dispatched, when its
+//! entity is removed and when the binding closes. Each tick the object is taken from that table
+//! onto Lua's stack for the length of the call, and run only if it is the path the leash names: so
+//! the collector cannot delete it under the follower whatever its events do (new commands, a stop,
+//! the bot's removal), and an address the table no longer holds is never called.
 //!
 //! Where a PathFollower's `Update` is in its vtable is read from GMod's own `Path:Update`
 //! (`path_follow`). A server whose binary no longer holds it as read follows no path, saying so.

@@ -18,7 +18,7 @@
 //! nb_body        IBody: where a head looks and what it reaches, a CLuaNextBot's body
 //! nb_locomotion  ILocomotion: paths (cost, compute) and a group's spacing
 //! nb_vision      IVision: what a bot sees and knows, whom it is hostile to
-//! nb_player      a bot player: INextBotPlayerInput, its keys driven, its components from Lua
+//! nb_player      a bot player: INextBotPlayerInput, its VInputs, its components from Lua
 //! memory         the binary as laid out: layouts, RTTI, x86, vtable swaps
 //! engine         the binding to server.dll and Lua: what Lua calls, the engine's world
 //! utils          library values: the roster, the handles the engine passes

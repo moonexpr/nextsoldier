@@ -1,6 +1,6 @@
 //! What a CLuaNextBotPlayer's components answer from Lua: the slots of a bot player's
-//! `ILocomotion`, `IBody` and `IVision` a Lua table may take over (`engine.OverrideComponent`), as a
-//! CLuaNextBot's `NEXTBOT` hooks take over its Lua base's.
+//! `ILocomotion`, `IBody` and `IVision` a Lua table may take over (`engine.OverrideComponent`), as
+//! a CLuaNextBot's `NEXTBOT` hooks take over its Lua base's.
 //!
 //! GMod's `NextBotPlayer<CGMOD_Player>` keeps the components `INextBot`'s constructor makes:
 //! plain `ILocomotion`, `IBody` and `IVision`, which answer nothing of their own (TF2's
@@ -151,9 +151,11 @@ pub enum Shape {
     FloatInt,
     /// `bool f(int) const` (a `PostureType`)
     BoolInt,
-    /// `void AimHeadTowards(CBaseEntity *, LookAtPriorityType, float, INextBotReply *, const char *)`
+    /// `void AimHeadTowards(CBaseEntity *, LookAtPriorityType, float, INextBotReply *, const char
+    /// *)`
     AimEntity,
-    /// `void AimHeadTowards(const Vector &, LookAtPriorityType, float, INextBotReply *, const char *)`
+    /// `void AimHeadTowards(const Vector &, LookAtPriorityType, float, INextBotReply *, const char
+    /// *)`
     AimVector,
     /// `const Vector &f() const`: what it answers must outlive the call, so only a fixed vector
     /// does (a component in Rust; a Lua table has none to give)
@@ -211,7 +213,7 @@ const AIM_HEAD_TOWARDS: usize = 50;
 pub const DESTRUCTOR: usize = 0;
 /// `INextBotComponent::Update`'s slot, whose hook is told the component's interval.
 pub const UPDATE: usize = 43;
-/// `ILocomotion::IsStuck`'s slot: what a bot player's drive asks of its stuck monitor.
+/// `ILocomotion::IsStuck`'s slot: what a bot player's VInputs ask of its stuck monitor.
 pub const IS_STUCK: usize = 95;
 
 /// A slot, for `component`'s table.
@@ -341,7 +343,8 @@ mod tests {
         assert_eq!(Vision.accessor() - 1, crate::memory::layout::GET_INTENTION);
     }
 
-    /// The body's and vision's slots are where the binary has them (`layout`, read by `actor_layout`).
+    /// The body's and vision's slots are where the binary has them (`layout`, read by
+    /// `actor_layout`).
     #[test]
     fn test_slots_body_and_vision_are_the_binarys() {
         use crate::memory::layout::*;

@@ -1,8 +1,8 @@
-//! A bot player's `IBody`, as far as a driven soldier needs it: its posture and its hull.
-//! GMod's bot player has the base `IBody`, whose `IsActualPosture` answers true whatever it is
-//! asked, and the player's `PhysicsSimulate` presses `IN_DUCK` whenever
+//! A bot player's `IBody`, as far as a soldier whose VInputs are dispatched needs it: its posture
+//! and its hull. GMod's bot player has the base `IBody`, whose `IsActualPosture` answers true
+//! whatever it is asked, and the player's `PhysicsSimulate` presses `IN_DUCK` whenever
 //! `IsActualPosture(CROUCH)` answers true: so with the base's a bot player always crouches.
-//! Answered here, it crouches when its drive ducks and stands otherwise.
+//! Answered here, it crouches when its VInputs duck and stands otherwise.
 //!
 //! The base's hull is an NPC's (26 wide, 68 tall, stopped by `MASK_NPCSOLID`), which the
 //! engine's `PathFollower` feels ahead with and the path's drops are laid for: a player's own
@@ -28,8 +28,8 @@ const OWN: [&str; 6] = [
     "GetSolidMask",
 ];
 
-/// What a driven soldier's body answers: `IsActualPosture`, standing or crouched as its drive
-/// says, and its hull.
+/// What the body of a soldier whose VInputs are dispatched answers: `IsActualPosture`, standing
+/// or crouched as its VInputs say, and its hull.
 #[derive(Debug, Default)]
 pub struct PlayerPosture {
     crouched: Cell<bool>,
