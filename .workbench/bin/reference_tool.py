@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The reference's command line: the annotation block to paste, the file-to-page table, a page as the build fills it, the names a Rust file registers, lua-language-server's meta, the type witness's calls."""
+"""The reference's command line: the annotation block to paste, the file-to-page table, a page as the build fills it, the names a Rust file registers, lua-language-server's meta, the type witness's calls, jaycemod's index."""
 # It reads the source through reference_source.py and fills pages as the MkDocs hook does
 # (reference_site.py's fill_page), so what it prints is what the build makes. It writes nothing
 # but the meta, and that only into the folder it is given.
@@ -24,6 +24,11 @@
 #                                      what jaycemod's check_lua.sh hands its harness's type witness
 #                                      (tests/witness.lua), written where it is told, never into
 #                                      docs/reference
+#   reference_tool.py --index          one line a module, `name: Export, Export`, modules by name and
+#                                      exports in the order the reader finds them: a section of kind
+#                                      module, rust or rust-fn, and a methods section that adds to one
+#                                      of them or to the root they share (`nextbot2.Iterator`); what
+#                                      jaycemod's nextsoldier_index.py writes into its CLAUDE.md
 import argparse
 import sys
 from dataclasses import dataclass
@@ -35,7 +40,9 @@ import reference_render  # noqa: E402
 import reference_site  # noqa: E402
 from reference_source import Contract, ReferenceFault, read_rust_registered, read_rust_table  # noqa: E402
 
-__all__ = ["Reference", "main", "render_names", "render_stub"]
+__all__ = ["Reference", "main", "render_index", "render_names", "render_stub"]
+
+MODULE_KINDS = ("module", "rust", "rust-fn")
 
 
 @dataclass(frozen=True)
@@ -99,6 +106,25 @@ class Reference:
                 owners.setdefault(file, set()).add(page)
         return {file: sorted(pages) for file, pages in sorted(owners.items())}
 
+    def map_module_exports(self) -> Dict[str, List[str]]:
+        """Each module the sections publish, by name, with its export names, each once, in reading order."""
+        sections = self.list_sections()
+        modules: Dict[str, List[str]] = {}
+        for page, (kind, args) in sections:
+            if kind in MODULE_KINDS:
+                modules.setdefault(args[0], [])
+        roots = {name.split(".")[0] for name in modules}
+        for page, (kind, args) in sections:
+            name = args[0].split("=")[-1] if kind == "methods" else args[0]
+            if kind not in MODULE_KINDS and not (kind == "methods" and (name in modules or name in roots)):
+                continue
+            exports = modules.setdefault(name, [])
+            for contract in self.read_definitions(page, kind, args):
+                export = contract.name[len(name) + 1:]
+                if export not in exports:
+                    exports.append(export)
+        return {name: modules[name] for name in sorted(modules)}
+
     def preview_page(self, page):
         """A page with its fill markers filled, named from docs/reference or from the root."""
         path = next((p for p in (self.pages / page, self.root / page) if p.is_file()), None)
@@ -117,6 +143,12 @@ def render_stub(contract: Contract) -> str:
         first = "/// %s" % " ".join(part for part in said if part)
         return "\n".join([first] + ["/// @%s %s" % tag for tag in tags]) + "\n"
     return "\n".join(["--- %s" % contract.description] + ["---@%s %s" % tag for tag in tags]) + "\n"
+
+
+def render_index(modules: Dict[str, List[str]]) -> str:
+    """A module a line, `name: Export, Export`, or its name alone where it exports nothing."""
+    return "".join("%s: %s\n" % (name, ", ".join(exports)) if exports else "%s\n" % name
+                   for name, exports in modules.items())
 
 
 def render_names(root, path, table=None):
@@ -140,6 +172,7 @@ def main(argv):
     action.add_argument("--names", nargs="+", metavar=("PATH", "TABLE"))
     action.add_argument("--meta", type=Path, metavar="DIR")
     action.add_argument("--witness", type=Path, metavar="FILE")
+    action.add_argument("--index", action="store_true")
     options = parser.parse_args(argv)
     if options.names and len(options.names) > 2:
         parser.error("--names takes a PATH and at most one TABLE")
@@ -162,6 +195,8 @@ def main(argv):
             print("%s: %d functions" % (options.witness, reference.write_witness(options.witness)))
         elif options.names:
             sys.stdout.write(render_names(options.root, *options.names))
+        elif options.index:
+            sys.stdout.write(render_index(reference.map_module_exports()))
         elif options.owners:
             for file, pages in reference.map_owners().items():
                 print("%s: %s" % (file, ", ".join(pages)))
