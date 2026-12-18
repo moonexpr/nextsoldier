@@ -2,7 +2,8 @@
 
 **Status: approved (2026-12-02); phases 1 and 2 done; phase 3 done as revised (2026-12-13, the superproject's `docs/aiwar-routes-plan.md`); the dev map and a live check next.** Annotations are records `info_annotator` holds; an empty filter binds every bot; `must_pass` acts in the search; the war's soldiers later (phase 3). The design `nextbot2-split-plan.md` §6 asks for
 ("its own plan and tests"): logical entities made by Lua that bias or bind the routes NextBot2's
-bots take, each with a radius, a kind, a filter and a life. Nothing is built yet.
+bots take, each with a radius, a kind, a filter and a life. Phases 1 to 3 are built:
+`nav_notes`, `info_annotator` and `func_nav_prerequisite`.
 
 **Goal (the operator, 2026-12-02):** "Ephemeral navigation mesh annotations with an entity
 filter ... so nb2 entities can drop in world annotations using Lua to help guide nextbots ...

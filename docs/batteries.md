@@ -53,5 +53,8 @@ battery per team:
   own actions (an assault, an ambush, an occupation) ignore the mode, so
   until the mode answers `Mustering()` with a `Muster` order, a spent squad
   on a mission keeps going.
-- **Bot players have no actor battery yet.** They run the war's Lua vision
-  and `player_body`'s keys, not `base_nextbot2`.
+- **Bot players have an actor battery of their own.** `base_nextbot_player`
+  gives each life a full one from `BOT.BatteryDefaults` (`GetBattery`,
+  `IsExhausted`, `SpendBattery`, `RewardBattery`, as `base_nextbot2` has
+  them), and a kept move spends `SprintCost` while it runs. What else of a
+  bot player's work should spend it is not settled.

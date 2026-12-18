@@ -105,10 +105,17 @@ unload).
 ## Order of work
 
 1. ~~The live probe of `INextBotPlayerInput`~~: done; the consumer runs (above).
-2. `ILocomotion`'s layout read and tested; `PlayerLocomotion` in Rust,
-   behind a per-bot vtable swap, released at removal and unload like the
-   intention's.
-3. `actor.locomotion`; `PathFollower` driving a bot player; then the
-   `IBody` swap onto `look.rs`.
-4. Only then retire `body/player_body.lua`'s key path, keeping
-   `StartCommand` overrides as the escape hatch.
+2. ~~`ILocomotion`'s layout and a `PlayerLocomotion` in Rust~~: done. The
+   slots are read and tested, and a bot player's locomotion is NextBot2's
+   `PlayerLocomotion`, in Rust, on a copy of the component's vtable
+   (`engine.OverrideComponent`; ARCHITECTURE §1.1).
+3. ~~The engine's `PathFollower` driving a bot player~~: done.
+   `engine.Drive`'s `orders.path` runs the follower on the bot each tick and
+   `engine.PathOutcome` says how the path ended; nothing of the walk runs in
+   Lua. No `actor.locomotion` object was built: the `"locomotion"` actor kind
+   and the kept move took its place. The `"body"` actor answers `IBody` from
+   Lua (`engine.Actor`); whether `look.rs` should answer it natively is not
+   decided.
+4. Open: `body/player_body.lua`'s key path is still loaded, and
+   `base_nextbot_player` and `base_nextsoldier` still read it. Retiring it
+   keeps `StartCommand` overrides as the escape hatch.

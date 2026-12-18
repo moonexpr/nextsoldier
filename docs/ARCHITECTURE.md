@@ -1,5 +1,12 @@
 # NextSoldier architecture
 
+**Design history.** This document records how NextSoldier was designed and
+built, and why. It is not kept level with the code: sections were revised as
+the work went on, and a sentence here describes the code on the day it was
+written. The API as it stands is the reference
+([moonexpr.github.io/nextsoldier](https://moonexpr.github.io/nextsoldier/),
+`docs/reference/`), which a check holds to the source.
+
 This document describes the code as of commit `54282ac`: how NextSoldier sits
 on Source's NextBot, how its memory is laid out, where Rust and Lua and C++
 meet, and what runs on which thread. Then it compares it with GMod's own
@@ -125,14 +132,18 @@ names to what each recognisable slot's code does, in MSVC's code and in GCC's
 the same, one later. `engine.OverrideComponentRefused[kind]` still says why a kind has
 no override when its class is not as read
 ([component_slots.rs](../native/src/nb_player/component_slots.rs),
-[override_bind.rs](../native/src/nb_player/override_bind.rs)). The bot's
-locomotion is then Lua's alone: its class's `Locomotion` table, called from
-Lua, feeds its user command, but GMod's `PathFollower` cannot drive it through
-the engine.
+[override_bind.rs](../native/src/nb_player/override_bind.rs)). A bot
+player's locomotion is NextBot2's `PlayerLocomotion`, in Rust, and the
+engine's own `PathFollower` drives it: `engine.Drive`'s `orders.path` runs the
+follower on the bot each tick, and `engine.PathOutcome` says how the path
+ended (the table above; [drive.rs](../native/src/nb_player/drive.rs),
+[follow.rs](../native/src/nb_player/follow.rs)). Nothing of the walk runs in
+Lua.
 
 `Get{Locomotion,Body,Vision}Interface` are `layout.rs`'s `GET_BODY` and
-`GET_VISION`; locomotion's, the slot before them, is inferred. No
-CLuaNextBotPlayer has run on a live server. The Lua is tested over fakes
+`GET_VISION`; locomotion's, the slot before them, is inferred.
+CLuaNextBotPlayers have run on live servers: on linux64 they have fought an
+8v8 war (the README's Status). The Lua is also tested over fakes
 ([JM tests/nextsoldier_player_test.lua](https://github.com/moonexpr/jaycemod/blob/main/tests/nextsoldier_player_test.lua)).
 
 **What still drives bot players by hand.**
@@ -1014,7 +1025,7 @@ chooses, for example the AI war while it has a field
 | Path search | engine A* (`PathFollower:Compute`), synchronous, priced natively by a spec (`engine.ComputePath`), the hull's clearance measured and kept in the binary; a class with its own `GetLinkCost` has a **Lua cost callback per expanded edge** | the same API; the cost callback is optional ([Wiki](https://wiki.facepunch.com/gmod/PathFollower:Compute)) | the same `NavAreaBuildPath`, synchronous, with a **C++** `CTFBotPathCost` ([SDK tf_bot.h L905](https://github.com/ValveSoftware/source-sdk-2013/blob/e1f1fd42271805072f052051c26c21caa2c87b04/src/game/server/tf/bot/tf_bot.h#L905)); path stored inline, at most 256 segments ([NextBotPath.h L591-L592](https://github.com/ValveSoftware/source-sdk-2013/blob/e1f1fd42271805072f052051c26c21caa2c87b04/src/game/server/NextBot/Path/NextBotPath.h#L591-L592)) | A* through the nav mesh; no path optimization, since it has a "Nontrivial CPU cost at path build time" and "Paths are recomputed often" ([Booth p12, p13](https://cdn.fastly.steamstatic.com/apps/valve/2009/ai_systems_of_l4d_mike_booth.pdf#page=12)) |
 | Repath policy | three modes (chase 32 u or a third of the distance / 0.5 s, follow 64 u / 2 s, precise 8 u / never), each bot's age limit scaled 1 to 1.25; a chase's minimum interval of 0.5 s, a failure back-off of `0.005 × distance` (at most 2 s), a path retuned when only the mode changes (PERFORMANCE §1.3) | whatever the script does | `ChasePath`: 0.5 s minimum, tolerance `0.33 × distance`, failure back-off `0.005 × range` ([SDK NextBotChasePath.h L115-L250](https://github.com/ValveSoftware/source-sdk-2013/blob/e1f1fd42271805072f052051c26c21caa2c87b04/src/game/server/NextBot/Path/NextBotChasePath.h#L115-L250)) | "(Re)pathing is cheap" under reactive following, at the price that it "Can avoid off path too much, requiring repath" ([Booth p14](https://cdn.fastly.steamstatic.com/apps/valve/2009/ai_systems_of_l4d_mike_booth.pdf#page=14)); its intervals are not public |
 | Group movement | boids separation in Rust (`GroupPush`), squad orders and rooms in NextLegs ([locomotion.rs](../native/src/nb_locomotion/group.rs#L13-L41)) | — | squads and formation waits in the tactical monitor ([SDK … L364](https://github.com/ValveSoftware/source-sdk-2013/blob/e1f1fd42271805072f052051c26c21caa2c87b04/src/game/server/tf/bot/behavior/tf_bot_tactical_monitor.cpp#L364)) | local avoidance "Superposes well with mob flocking behavior" ([Booth p14](https://cdn.fastly.steamstatic.com/apps/valve/2009/ai_systems_of_l4d_mike_booth.pdf#page=14)); the survivors' Legs keep them near the team ([Booth p50](https://cdn.fastly.steamstatic.com/apps/valve/2009/ai_systems_of_l4d_mike_booth.pdf#page=50)); a survivor far out of place "is teleported near the team when no human is looking at it" ([Booth p49](https://cdn.fastly.steamstatic.com/apps/valve/2009/ai_systems_of_l4d_mike_booth.pdf#page=49)) |
-| Vision | Lua, every 0.2 s, over all combatants with up to 2 traces each. Recognition 0.1 s, memory 30 s ([sv_vision.lua L53-L66](../lua/entities/base_nextbot2/vision/sv_vision.lua#L53-L66)) | no Lua object. Four `NextBot` methods (`IsAbleToSee`, `Get`/`SetFOV`, `Get`/`SetMaxVisionRange`) and two hooks (`OnEntitySight`, `OnEntitySightLost`); the first vision call creates the vision interface, which the wiki warns is a significant performance hit (§5.1) | `IVision::Update` every `0.5 × MinRecognizeTime`; `CTFBotVision` rescans every 0.9 to 1.1 s and refreshes its NPC list every 3 to 4 s ([SDK NextBotVisionInterface.cpp L547-L561](https://github.com/ValveSoftware/source-sdk-2013/blob/e1f1fd42271805072f052051c26c21caa2c87b04/src/game/server/NextBot/NextBotVisionInterface.cpp#L547-L561), [tf_bot_vision.cpp L26-L31, L104-L108](https://github.com/ValveSoftware/source-sdk-2013/blob/e1f1fd42271805072f052051c26c21caa2c87b04/src/game/server/tf/bot/tf_bot_vision.cpp#L26-L31)) | the Vision component "Maintains recognized set of entities" ([Booth p38](https://cdn.fastly.steamstatic.com/apps/valve/2009/ai_systems_of_l4d_mike_booth.pdf#page=38)); the nav mesh answers "Is area X potentially visible by area Y?" ([Booth p57](https://cdn.fastly.steamstatic.com/apps/valve/2009/ai_systems_of_l4d_mike_booth.pdf#page=57)), which the Director uses for the areas any survivor might see ([Booth p60](https://cdn.fastly.steamstatic.com/apps/valve/2009/ai_systems_of_l4d_mike_booth.pdf#page=60)) |
+| Vision | the binary's `CLuaNextBotVision` (`engine.SetupVision`), in Rust: it looks over the engine's roster of bodies with the engine's own traces and PVS, from every 1 s at ease to every 0.2 s at the most urgent, and its host sets the reaction and memory ([known.rs L25-L44](../native/src/nb_vision/known.rs#L25-L44); [sv_vision.lua L1-L21](../lua/entities/base_nextbot2/vision/sv_vision.lua#L1-L21)) | no Lua object. Four `NextBot` methods (`IsAbleToSee`, `Get`/`SetFOV`, `Get`/`SetMaxVisionRange`) and two hooks (`OnEntitySight`, `OnEntitySightLost`); the first vision call creates the vision interface, which the wiki warns is a significant performance hit (§5.1) | `IVision::Update` every `0.5 × MinRecognizeTime`; `CTFBotVision` rescans every 0.9 to 1.1 s and refreshes its NPC list every 3 to 4 s ([SDK NextBotVisionInterface.cpp L547-L561](https://github.com/ValveSoftware/source-sdk-2013/blob/e1f1fd42271805072f052051c26c21caa2c87b04/src/game/server/NextBot/NextBotVisionInterface.cpp#L547-L561), [tf_bot_vision.cpp L26-L31, L104-L108](https://github.com/ValveSoftware/source-sdk-2013/blob/e1f1fd42271805072f052051c26c21caa2c87b04/src/game/server/tf/bot/tf_bot_vision.cpp#L26-L31)) | the Vision component "Maintains recognized set of entities" ([Booth p38](https://cdn.fastly.steamstatic.com/apps/valve/2009/ai_systems_of_l4d_mike_booth.pdf#page=38)); the nav mesh answers "Is area X potentially visible by area Y?" ([Booth p57](https://cdn.fastly.steamstatic.com/apps/valve/2009/ai_systems_of_l4d_mike_booth.pdf#page=57)), which the Director uses for the areas any survivor might see ([Booth p60](https://cdn.fastly.steamstatic.com/apps/valve/2009/ai_systems_of_l4d_mike_booth.pdf#page=60)) |
 | Head aim | bot players: `PlayerBody::AimHeadTowards` priority rules ported to Rust and run every tick from `Upkeep`, with no Lua involved. NPCs: attention picks the focus and clients turn the head ([look.rs L1-L4](../native/src/nb_body/look.rs#L1-L4); [sv_vision.lua L5-L9](../lua/entities/base_nextbot2/vision/sv_vision.lua#L5-L9)) | none: no Lua body object, so no `AimHeadTowards` (§5.1) | `PlayerBody::AimHeadTowards` with BORING…CRITICAL priorities and settle/steady convars ([SDK NextBotPlayerBody.cpp L18-L21, L375](https://github.com/ValveSoftware/source-sdk-2013/blob/e1f1fd42271805072f052051c26c21caa2c87b04/src/game/server/NextBot/Player/NextBotPlayerBody.cpp#L375)) | part of Main's "attention" ([Booth p50](https://cdn.fastly.steamstatic.com/apps/valve/2009/ai_systems_of_l4d_mike_booth.pdf#page=50)); its mechanism is not public |
 | Update scheduling | the engine's manager for engine trees, or Lua-paced (`engine.SetManualUpdate`). Lua `Think`/`BodyUpdate` every tick | the engine's manager calls `BehaveUpdate`; `Think` is up to the script | `NextBotManager`: `Upkeep` every tick, `Update` round-robin at `nb_update_frequency` within a frame budget ([SDK NextBotManager.cpp L308-L456](https://github.com/ValveSoftware/source-sdk-2013/blob/e1f1fd42271805072f052051c26c21caa2c87b04/src/game/server/NextBot/NextBotManager.cpp#L308-L456)) | a survivor bot from its own `PhysicsSimulate`, its intention running both trees (§5.2, [Source-1-Games #8331](https://github.com/ValveSoftware/Source-1-Games/issues/8331)); population bounded by area: "Allows for hundreds of enemies using a small set of reused entities" ([Booth p59](https://cdn.fastly.steamstatic.com/apps/valve/2009/ai_systems_of_l4d_mike_booth.pdf#page=59)), wanderers kept as a count per area until it enters the active set ([Booth p66](https://cdn.fastly.steamstatic.com/apps/valve/2009/ai_systems_of_l4d_mike_booth.pdf#page=66)) |
 | Debugging | the engine's own stack (`engine.Stack`), `LOOK_AT` lines in the engine's format, path reports when watched | `nb_debug` on engine parts | `nb_debug` categories, `DevMsg` on repath and fail | reason strings "invaluable for realtime debug output" ([Booth p40](https://cdn.fastly.steamstatic.com/apps/valve/2009/ai_systems_of_l4d_mike_booth.pdf#page=40)); `nb_debug` |
@@ -1249,12 +1260,13 @@ breaks.
 
 ### Where CTFBot is still ahead
 
-- Everything is native: path cost, vision and every behaviour hook. A
-  NextSoldier soldier pays a Lua call per expanded edge, per action per
-  update, and per scenario predicate per update.
+- Every behaviour hook is native. A NextSoldier soldier's path cost and
+  vision are the binary's too (`engine.ComputePath` prices a route by its
+  spec, or by a pricer another binary registered, with no Lua for any link),
+  but it still pays a Lua call for each Lua action per update, and for each
+  scenario predicate per update. Only a class with its own `GetLinkCost`
+  prices its links in Lua.
 - Repath throttling and failure back-off, as covered in PERFORMANCE §1.3.
-- Vision cadence: about 1 s with jitter in CTFBot, against 0.2 s with up to
-  2 traces per combatant here.
 - Breadth of the tactical monitor. Of the queries, `SelectTargetPoint`,
   `IsPositionAllowed` and `SelectMoreDangerousThreat` are not wired.
 
