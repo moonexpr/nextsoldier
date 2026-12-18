@@ -17,9 +17,10 @@ local BaseClass = baseclass.Get("base_nextbot2")
 -------------------------------------------------------------------------------
 -- The soldier: setup
 
--- The bot (base_nextbot2's: its profile, components and root), then the soldier: its weapons'
--- and aim's state on its body, its intention and ranges, a weapon from its profile, and the
--- class's own (CustomInitialize).
+--- Sets the bot up as `base_nextbot2` does, its profile, components and root, then the soldier: its
+--- weapons' and aim's state on its body, its intention and ranges, a weapon from its profile, and the
+--- class's own `CustomInitialize`. A bot its base refused is left as it is, and removed the next tick.
+---@return nil
 function ENT:Initialize()
 	BaseClass.Initialize(self)
 	-- refused by its base (no binary, or no root): removed next tick
@@ -45,21 +46,28 @@ function ENT:Initialize()
 	self:CustomInitialize()
 end
 
--- A soldier has every component (base_nextbot2's ENT.NextBotFeatures): its intention runs from its
--- root, looks through its vision and paths through its locomotion, and its aim and weapons are
--- its body's. A class on it that turns one off is refused at its spawn.
+--- The components a soldier needs, all four. Its intention runs from its root, looks through its vision
+--- and paths through its locomotion, and its aim and weapons are its body's. A class on it that turns
+--- one off is refused at its spawn.
+-- base_nextbot2's ENT.NextBotFeatures
+---@return table names `nextbot2.components.NAMES`.
 function ENT:NeededComponents() return nextbot2.components.NAMES end
 
--- Its looks' factors (base_nextbot2's), with its squad's adherence to its director: a squad whose
--- commander fails the director's commands looks the harder, every member of it.
+--- What its looks' interval is of, `base_nextbot2`'s factors with its squad's adherence to its director.
+--- A squad whose commander fails the director's commands looks the harder, every member of it.
+---@param now number The time, in seconds.
+---@return number hurry Its behaviour's `ShouldHurry`, from 0 to 1.
+---@return number stress Its mode's stress and its own fighting, from 0 to 1.
+---@return number adherence How well its squad keeps to its directive, from 0 to 1; 1 with none.
 function ENT:ShouldWorry(now)
 	local hurry, stress = BaseClass.ShouldWorry(self, now)
 	local order = self.LegsOrder and self:LegsOrder()
 	return hurry, stress, Director.Adherence(order, now)
 end
 
--- The team it fights for: the one its host set (its ws_team), read through
--- Team as a player's is.
+--- The team it fights for, the one the gamemode set as its NW2 integer `ws_team`, read as a player's
+--- team is.
+---@return number team Its team, or `TEAM_UNASSIGNED` where none was set.
 function ENT:Team() return self:GetNW2Int("ws_team", TEAM_UNASSIGNED) end
 
 -------------------------------------------------------------------------------
@@ -80,10 +88,14 @@ function Soldier:Update(me, interval)
 	return self:Continue()
 end
 
+--- `"NextSoldier"`, its root action, deriving from `base_nextbot2`'s `"NextBot2"`. Each update, alive
+--- and neither climbing nor switched off, it runs the class's `CustomThink`, sets its pace and runs its
+--- intention.
 ENT.Behavior = "NextSoldier"
 
--- Whether an engine action may steer its body: the engine updates one whatever the body
--- is doing, where its intention waits.
+--- Whether an engine action may steer its body. The engine updates an action whatever the body is doing,
+--- where its intention waits.
+---@return boolean may True while it is alive, not climbing and not switched off.
 function ENT:MayAct()
 	return self:IsAlive() and not self:IsClimbing() and not self:IsAIDisabled()
 end
@@ -94,18 +106,68 @@ end
 -- are their component's: GetDesiredSpeed (sv_intention), and base_nextbot2's ShouldClimb
 -- (sv_jumps), OnSoundHeard (sv_vision), GetPathGenerator (sv_locomotion).
 
+--- Called at the end of `Initialize`, for the class's own setup. The default does nothing.
+---@return nil
 function ENT:CustomInitialize() end
+--- Called every update while it is alive, before its intention runs. The default does nothing.
+---@return nil
 function ENT:CustomThink() end
+--- Called each update it has no enemy. The default does nothing.
+---@return nil
 function ENT:OnIdle() end
+--- Called when its enemy is beyond its reach. The base chases it, a step each update, unless the hook
+--- handles it.
+---@param enemy Entity The enemy.
+---@return boolean handled True where the class handled it. The default returns false.
 function ENT:OnChaseEnemy(enemy) return false end
+--- Called when its enemy is nearer than its avoid range. The base backs away from it unless the hook
+--- handles it.
+---@param enemy Entity The enemy.
+---@return boolean handled True where the class handled it. The default returns false.
 function ENT:OnAvoidEnemy(enemy) return false end
+--- Called when its enemy is between its avoid range and its reach. The base faces it unless the hook
+--- handles it.
+---@param enemy Entity The enemy.
+---@return boolean handled True where the class handled it. The default returns false.
 function ENT:OnIdleEnemy(enemy) return false end
+--- Called when its enemy is in sight and within its gun's range. The base fires, by `RangeAttack`,
+--- unless the hook handles it.
+---@param enemy Entity The enemy.
+---@return boolean handled True where the class handled it. The default returns false.
 function ENT:OnRangeAttack(enemy) return false end
+--- Called when its enemy is in sight and within melee reach and it holds a melee weapon. The base strikes,
+--- by `MeleeAttack`, which does nothing, unless the hook handles it, so a melee strike is the class's.
+---@param enemy Entity The enemy.
+---@param weapon Weapon The melee weapon it holds.
+---@return boolean handled True where the class handled it. The default returns false.
 function ENT:OnMeleeAttack(enemy, weapon) return false end
+--- Called when the weapon it holds changes, before its ranges are read again, so a class may change
+--- `self.IntentionDefaults` here. The default does nothing.
+---@param old Weapon? The weapon it held, or nil.
+---@param new Weapon The weapon it holds now.
+---@return nil
 function ENT:OnWeaponChange(old, new) end
+--- A default hook that does nothing. Nothing in this addon calls it.
+---@param event any The event.
+---@param ... any The event's values.
+---@return nil
 function ENT:OnAnimEvent(event, ...) end
+--- A default hook that returns nil. Nothing in this addon calls it.
+---@param dmg CTakeDamageInfo The damage.
+---@param hitgroup number The hit group.
+---@return nil
 function ENT:OnTakeDamage(dmg, hitgroup) return nil end
+--- A default hook that does nothing. Nothing in this addon calls it.
+---@param dmg CTakeDamageInfo The damage.
+---@param dir Vector The direction of the attack.
+---@param trace table The trace that hit it.
+---@return nil
 function ENT:OnTraceAttack(dmg, dir, trace) end
+--- Called as damage it deals is taken, through the hook `EntityTakeDamage`. A number it returns scales
+--- the damage; anything else leaves the damage as dealt.
+---@param victim Entity The one it damages.
+---@param dmg CTakeDamageInfo The damage.
+---@return number? scale The damage's scale, or nil to leave it. The default returns nil.
 function ENT:OnDealtDamage(victim, dmg) end
 
 -- What a soldier deals, scaled by its class's OnDealtDamage (a number, else

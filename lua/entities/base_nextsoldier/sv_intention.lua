@@ -78,22 +78,35 @@ end
 -- The ENT's intention and relations (TF2's IIntention and INextBot's
 -- methods)
 
+--- Runs one update of its intention: it looks, and with no enemy calls `OnIdle`. With one it chases,
+--- backs away or faces it by distance, each step offered to the class's hook first, then attacks where
+--- the enemy is in sight and in range. Spent, it backs off 300 units whatever the range. Its root
+--- calls it.
+---@param interval number The seconds since the last update, which it leaves unread.
+---@return nil
 function ENT:IntentionUpdate(interval) self.state.intention:Update(CurTime()) end
 
+--- Switches its intention off or on. Off, its root runs the class's `CustomThink` alone.
+---@param disabled boolean True to switch it off.
+---@return nil
 function ENT:SetAIDisabled(disabled) self.state.intention.disabled = disabled == true end
+--- Whether its intention is switched off.
+---@return boolean disabled True while it is off.
 function ENT:IsAIDisabled() return self.state.intention.disabled end
 
--- How fast it wants to go now (the class's hook, which replaces DrGBase's
--- ShouldRun): it runs while closing in on its enemy, else walks. A class
--- weighs its own state: panic, falling behind, straying off its path.
+--- How fast it wants to go now. It runs while closing in on its enemy, and walks otherwise. A class
+--- weighs its own state here: panic, falling behind, straying off its path.
+-- the class's hook, which replaces DrGBase's ShouldRun
+---@return number speed Its profile's `RunSpeed` or `WalkSpeed`.
 function ENT:GetDesiredSpeed()
 	local locomotion = self.LocomotionDefaults
 	if self.state.intention.stage == Ranges.CHASE then return locomotion.RunSpeed end
 	return locomotion.WalkSpeed
 end
 
--- Its profile's ranges (which OnWeaponChange may change, in
--- self.IntentionDefaults), read again as its weapon changes.
+--- Reads its profile's ranges again, from `self.IntentionDefaults`. It is called as its weapon changes,
+--- after `OnWeaponChange`, and a class that changes the ranges at another time calls it.
+---@return nil
 function ENT:ReadRanges()
 	local intention = self.IntentionDefaults
 	self.state.intention.ranges = Ranges.Ranges({
