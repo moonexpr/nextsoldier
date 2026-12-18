@@ -266,7 +266,7 @@ end
 -------------------------------------------------------------------------------
 -- Sessions
 
---- One admin's, or the console's, tracing: its selection, what it tracks, its watches and what they
+--- One superadmin's, or the console's, tracing: its selection, what it tracks, its watches and what they
 --- recorded. Steps are kept for the selected bots alone: every step of a tracked component, and the
 --- last `RECENT` of each bot whatever is tracked, which an alert carries.
 ---@class nextbot2.debug.trace.Session

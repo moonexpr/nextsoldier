@@ -12,7 +12,7 @@
 -- live nav annotations near it and what they brief it), the custom slots GAME1 (the gamemode's)
 -- and ADDON1 to ADDON3 (the addons'), each drawing what the library that claimed it draws, and
 -- MARKS (each time the system stepped in on the NPC's movement: recovered, hopped, sent
--- aside..., marked where it happened). An admin's
+-- aside..., marked where it happened). A superadmin's
 -- Subscription holds the layers, a filter and a selection; the controller
 -- watches an NPC only while some subscription wants it (PathWatch,
 -- WatchesBehavior), so nothing is recorded for NPCs nobody is looking at.
@@ -490,10 +490,10 @@ function Pick (eye, forward, candidates)
 end
 
 -------------------------------------------------------------------------------
--- Subscriptions: one per admin
+-- Subscriptions: one per superadmin
 
---- An admin's subscription to the layer: the layers they show, their filter and the bot they
---- selected. The server keeps one for each admin, and draws for each what it wants.
+--- A superadmin's subscription to the layer: the layers they show, their filter and the bot they
+--- selected. The server keeps one for each superadmin, and draws for each what it wants.
 ---@class nextbot2.debug.model.Subscription
 ---@type nextbot2.debug.model.Subscription
 Subscription = {}
@@ -654,7 +654,7 @@ end
 
 --- What to record of a bot's path searches. Its costs, the areas explored for `COST` and
 --- `nb2_dump`, are recorded while some subscription has it selected.
----@param subscriptions table The admins' subscriptions, a list.
+---@param subscriptions table The superadmins' subscriptions, a list.
 ---@param bot table The bot as the layer sees it: `{ key, index, class, variant }`.
 ---@return table? watch `{ costs }`, or nil where no subscription draws its `PATH` or has it
 --- selected.
@@ -672,7 +672,7 @@ function PathWatch (subscriptions, bot)
 end
 
 --- Whether some subscription wants the bot's `LOOK_AT` layer drawn.
----@param subscriptions table The admins' subscriptions, a list.
+---@param subscriptions table The superadmins' subscriptions, a list.
 ---@param bot table The bot as the layer sees it.
 ---@return boolean watched
 function WatchesLookAt (subscriptions, bot)
@@ -683,7 +683,7 @@ function WatchesLookAt (subscriptions, bot)
 end
 
 --- Whether some subscription wants the bot's `VISION` layer drawn.
----@param subscriptions table The admins' subscriptions, a list.
+---@param subscriptions table The superadmins' subscriptions, a list.
 ---@param bot table The bot as the layer sees it.
 ---@return boolean watched
 function WatchesVision (subscriptions, bot)
@@ -694,7 +694,7 @@ function WatchesVision (subscriptions, bot)
 end
 
 --- Whether some subscription wants the bot's `BEHAVIOR` layer drawn, so its changes are logged.
----@param subscriptions table The admins' subscriptions, a list.
+---@param subscriptions table The superadmins' subscriptions, a list.
 ---@param bot table The bot as the layer sees it.
 ---@return boolean watched
 function WatchesBehavior (subscriptions, bot)

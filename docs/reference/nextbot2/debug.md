@@ -33,23 +33,28 @@ filled in, the page shows only the overview and the examples.
 
 ## nextbot2.debug.model
 
-The layers, the filter, the selection and each admin's subscription, and the lines and colours
+The layers, the filter, the selection and each superadmin's subscription, and the lines and colours
 each overlay draws. The server's controller decides what to record and send by it, and a
 client's view draws what it is sent.
 
 <!-- reference: module nextbot2.debug.model lua/nextbot2/debug/model.lua -->
 
-A library claims the first addon slot left, as it loads on each realm:
+A library claims the first addon slot left as it loads on each realm, with a drawer for each:
+the server's is called each tick with the players who show the slot and the time, so it can send
+them what to draw, and a client's with nothing, each frame the slot is shown:
 
 ```lua
 local Debug = nextbot2.debug.model
 
-local slot = Debug.FirstVacant ("addon", "my_addon")
-if slot then
-	Debug.Claim (slot, "my_addon", "my addon's markers", function (viewers, now)
-		print (#viewers, now)
-	end)
+local Draw
+if SERVER then
+	Draw = function (viewers, now) print (#viewers, now) end
+else
+	Draw = function () print ("drawn") end
 end
+
+local slot = Debug.FirstVacant ("addon", "my_addon")
+if slot then Debug.Claim (slot, "my_addon", "my addon's markers", Draw) end
 ```
 
 ### The custom slots
@@ -100,8 +105,8 @@ A test makes its own set with `NewSlots`, so that it claims nothing of `Shared`.
 
 <!-- reference: class nextbot2.debug.model.Subscription lua/nextbot2/debug/model.lua -->
 
-An admin's subscription is what they asked the layer for: the layers they show, their filter
-and the bot they selected. The server makes one for each admin with `NewSubscription` the first
+A superadmin's subscription is what they asked the layer for: the layers they show, their filter
+and the bot they selected. The server makes one for each superadmin with `NewSubscription` the first
 time they use one of the overlays' commands (`nb2_debug`, `nb2_debug_filter`, ...), and sends each only
 what theirs shows.
 
@@ -124,7 +129,7 @@ is recorded. A search the engine prices with no Lua a link records nothing.
 <!-- reference: class nextbot2.debug.model.BehaviorLog lua/nextbot2/debug/model.lua -->
 
 A behaviour log is the watcher of one bot's behaviour, which the `BEHAVIOR` layer and
-`nb2_behavior_print` read. The server makes one with `NewBehaviorLog` when an admin watches the
+`nb2_behavior_print` read. The server makes one with `NewBehaviorLog` when a superadmin watches the
 bot's behaviour, hands it to the bot's subject (`Watch (log)`), and lets it go once nobody
 watches.
 
@@ -153,7 +158,7 @@ print (Trace.Matches (watch, { component = "locomotion", kind = "stuck" })) -- t
 
 <!-- reference: class nextbot2.debug.trace.Session lua/nextbot2/debug/trace.lua -->
 
-A session is one admin's tracing, or the console's: the server makes one with `NewSession` the
+A session is one superadmin's tracing, or the console's: the server makes one with `NewSession` the
 first time they use a tracing command, and each step a bot reports passes through it.
 
 <!-- reference: rest nextbot2.debug.trace.Session -->
