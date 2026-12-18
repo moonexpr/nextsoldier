@@ -613,7 +613,18 @@ end
 -- The ENT's locomotion (TF2's ILocomotion, as NextBot's): its three intents, each the move its
 -- locomotion keeps, as a bot player's are (the core contract, nextbot2.contract).
 
+--- The path its locomotion follows.
+---@return PathFollower? path The path, or nil before its first.
 function ENT:GetPath() return self.state.loco:Path() end
+--- Plans a path to a goal as `FollowPath` would, without following it: kept while young or failing,
+--- else searched again. A path that found no way holds its goal a while, invalid until then.
+---@param goal Vector The goal.
+---@param tolerance? number How near counts, in place of the follow mode's.
+---@return PathFollower path The path it has now.
+---@return boolean afresh True where the path is new: none before, another mode's, or for a goal
+--- moved away.
+---@return boolean planned True where it was searched now.
+---@return boolean? waits True where the tick's search budget is spent and the search waits a tick.
 function ENT:PlanPath(goal, tolerance) return self.state.loco:PlanFollow(goal, tolerance, CurTime()) end
 
 --- Keeps a move to a goal that stands, or nearly, stepped each tick by its locomotion, which tells
@@ -645,12 +656,16 @@ function ENT:GetMove() return Mover(self):Current() end
 ---@return nil
 function ENT:StopMoving() Mover(self):Stop() end
 
--- A climb (TF2's ClimbUpToLedge, JumpAcrossGap: a locomotion process
--- carried out over ticks, no coroutine): { duration, curve (a math.curve) or
--- at(t) -> position, done(), act and rate (what its body plays, or its usual
--- animation), jumps (it plays its jump) }, its momentum stopped each step
--- (sv_motion's climbing); nothing else moves it, and its intention waits,
--- until it ends. Refused where its locomotion cannot climb (CanClimb: a stand-in's).
+--- Begins a climb: a movement carried out over several ticks along a curve, onto a ledge, across a
+--- gap or up a ladder. Nothing else moves the bot until it ends. It draws `ClimbCost` from the
+--- battery, and gives `ManeuverReward` back where it ends with the bot under no stress.
+---@param motion table `{ duration, curve or at, done?, act?, rate?, jumps? }`: its length in seconds;
+--- a `math.curve`, or `at (t)` giving the position for t from 0 to 1; what is called as it ends; what
+--- its body plays and how fast, else its usual animation; and true where it plays its jump.
+---@return boolean began True where the climb began.
+---@return string? why Where it did not: its locomotion climbs nothing (a stand-in's, a flyer's).
+-- TF2's ClimbUpToLedge and JumpAcrossGap, a locomotion process with no coroutine; its momentum is
+-- stopped each step (sv_motion's climbing).
 function ENT:PerformClimb(motion)
 	if not self:CanClimb() then return false, "its locomotion cannot climb" end
 	local done = motion.done
@@ -672,16 +687,25 @@ function ENT:PerformClimb(motion)
 	return true
 end
 
--- The climb under way ({ act, rate, jumps, began, ... }), or nil; whether it is in one;
--- whether one may begin (not where its locomotion cannot climb: a stand-in's).
+--- The climb under way.
+---@return table? climb `{ duration, curve, done, act, rate, jumps, began }`, or nil where it climbs
+--- nothing.
 function ENT:GetClimb() return self.state.loco:Climb() end
+--- Whether it is in a climb.
+---@return boolean climbing
 function ENT:IsClimbing() return self.state.loco:Climb() ~= nil end
+--- Whether a climb may begin: not where its locomotion component is a stand-in.
+---@return boolean can
 function ENT:CanClimb() return self.state.loco:CanClimb() end
 
--- Its path planned again, from where a climb has set it or it stuck.
+--- Has its path planned again, from where it stands: where a climb has set it, or where it stuck.
+---@return nil
 function ENT:Repath() self.state.loco:Repath() end
 
--- Its pace this update (its root's: sv_main), as its locomotion has it.
+--- Sets its pace for this update, held down while it recovers from a hard landing. Its root calls it
+--- each update; a class changes `GetDesiredSpeed` instead.
+---@param gait number The speed, in units a second.
+---@return nil
 function ENT:Pace(gait) self.state.loco:Pace(gait, CurTime()) end
 
 --- Whether it has come to its goal, as its locomotion judges it (the native one by the rule both
@@ -703,11 +727,15 @@ function Loco:Arrived(goal, within)
 	return Model.Arrived(bot:GetPos(), goal, within, maxs.z - mins.z)
 end
 
--- A hook: it has landed hard, at fallSpeed (units a second), and its locomotion has begun its
--- recovery (slowed a while). For what a class adds of its own: a grunt, a gesture. Nothing here.
+--- A hook: it has landed hard. Its locomotion noticed the fall itself and has already slowed it while
+--- it recovers, so a class adds only its own, a grunt or a gesture. Nothing by default.
+---@param fallSpeed number How fast it fell, in units a second.
+---@return nil
 function ENT:OnFallImpact(fallSpeed) end
 
--- It stands still for seconds, its path waiting (a taunt played whole).
+--- Has it stand still a while, its path waiting: a taunt played whole.
+---@param seconds number How long.
+---@return nil
 function ENT:HoldStill(seconds) self.state.loco:Hold(seconds, CurTime()) end
 
 -- The ladder move its path comes to next: the goal it walks to, or the one
@@ -761,34 +789,52 @@ end
 --- Whether it is moving across the ground (a fall straight down is not).
 ---@return boolean moving True while it crosses the ground.
 function ENT:IsMoving() return self.loco:GetVelocity():Length2DSqr() > 1 end
+--- Has its engine locomotion jump now.
+---@return boolean true
 function ENT:PerformJump()
 	self.loco:Jump()
 	return true
 end
+--- Its engine locomotion's step height.
+---@return number height In units.
 function ENT:GetStepHeight() return self.loco:GetStepHeight() end
+--- Its engine locomotion's death drop height, the farthest it will drop.
+---@return number height In units.
 function ENT:GetDeathDropHeight() return self.loco:GetDeathDropHeight() end
+--- Whether it stands on the ground.
+---@return boolean grounded
 function ENT:IsOnGround() return self.loco:IsOnGround() end
 
--- What a class adds to each link of its path, or below 0 to refuse it (DrGBase's contract;
--- ladder, a third argument, when it climbs one): nothing by default, and a class that keeps
--- the default is priced with no call to it.
+--- A hook, asked for each link of a path being searched: what a class adds to the link's cost, or a
+--- number below 0 to refuse it. Nil by default, and a class that keeps the default is priced with no
+--- call to it. A class that defines it is priced in Lua, so it has no native spec.
+---@param from CNavArea The area the link leaves.
+---@param to CNavArea The area it enters.
+---@param ladder? CNavLadder The ladder it climbs, or nil.
+---@param route string The name of the move's route, `"default"` where it names none.
+---@return number? cost The cost to add, below 0 to refuse, or nil for nothing.
+-- DrGBase's contract, with the route after it.
 function ENT:GetLinkCost(from, to, ladder, route) return nil end
 
--- The routes its moves may name (loco:FollowPath's how.route), each priced as GetPathCostSpec and
--- GetLinkCost say for it (their route argument): the default alone, unless a class names more.
+--- The route names its moves may take (`how.route`), each passed to `GetLinkCost` and the path cost
+--- methods as `route`, so a class prices it as it likes: `{ default = true }`, unless a class names
+--- more. A move naming another is refused.
+---@type table
 ENT.Routes = { [MoveModel.DEFAULT_ROUTE] = true }
 local DEFAULT_LINK_COST = ENT.GetLinkCost
 
--- Its path's cost, as data: the spec nextbot2.locomotion.path_cost.New takes, and the
--- Lua twin below reads. Its hull's clearance (each destination and opening traced once a
--- hull, the verdict kept); the mode's strategy (cost), else the base rule: the length of each
--- link or the ladder it climbs, plus GetLinkCost, a link rising past its jump or falling
--- past its death drop refused (the mesh links a slope up to a deck no body climbs), and a
--- sprint jump the mesh lays refused to a bot that cannot make it; the search's bound, on
--- its cost and on the links it prices (nil: none); route, the one its move names (the default
--- where it names none), for a class that prices its routes apart; and the props' parts told
--- it, as a compute takes them (parted: GetPathParts, nil: none), gating every move whatever
--- prices it.
+--- Its path's cost as data: the spec `nextbot2.locomotion.path_cost.New` takes. It holds its hull's
+--- clearance, its jump and death drop, the sprint jumps it can make, the tops it goes round, the
+--- annotations binding it, and `GetLinkCost` where a class defines it. Without a strategy each link
+--- costs its length or its ladder's, and one rising past its jump or falling past its death drop is
+--- refused.
+---@param cost? function A mode's strategy, or nil for the base rule.
+---@param bound? number The search's bound on its cost, or nil for none.
+---@param links? number The search's bound on the links it prices, or nil for none.
+---@param route? string The route the move names, the default where it names none.
+---@param parted? table The props' parts told it (`GetPathParts`'s), which gate every move whatever
+--- prices it, or nil for none.
+---@return table spec The path spec.
 function ENT:GetPathCostSpec(cost, bound, links, route, parted)
 	local sprintJumps = self.LocomotionDefaults.SprintJumps
 	return {
@@ -816,8 +862,9 @@ function ENT:GetPathCostSpec(cost, bound, links, route, parted)
 	}
 end
 
--- What the annotations binding it say (info_annotator's For: closed, factors, must), or nil
--- where none binds it or there is no annotator.
+--- What the map's `info_annotator` annotations binding this bot say.
+---@return table? told `{ closed, factors, must, parts }`, or nil where none binds it or the map has
+--- no annotator.
 function ENT:GetAnnotations()
 	local Annotator = nav_notes.Annotator
 	if not Annotator then return nil end
@@ -843,16 +890,21 @@ function ENT:GetPathParts(goal)
 		IsValid(goalArea) and goalArea:GetID() or nil, goal)
 end
 
--- Its annotations as its path's cost reads them (closed, factors), or nil where none prices.
+--- Its annotations as its path's cost reads them, closed areas and factors.
+---@return table? told What `GetAnnotations` gives, or nil where nothing in it prices a path.
 function ENT:GetPricedAnnotations()
 	local told = self:GetAnnotations()
 	if not told or (next(told.closed) == nil and next(told.factors) == nil) then return nil end
 	return told
 end
 
--- Its path's cost as a spec the engine's own search prices with no Lua a link
--- (engine.ComputePath), or nil where pricing it calls Lua a link: a class that adds to a link
--- (GetLinkCost), or a mode's strategy (the AI war's, WS.WarSoldier's own GetNativePathSpec).
+--- Its path's cost as a spec the engine's own search (`engine.ComputePath`) prices without calling
+--- Lua.
+---@param bound? number The search's bound on its cost, or nil for none.
+---@param links? number The search's bound on the links it prices, or nil for none.
+---@param route? string The route the move names, the default where it names none.
+---@return table? spec The spec, or nil where pricing needs Lua: a class that defines `GetLinkCost`.
+-- A mode's strategy prices in Lua too (the AI war's soldier has its own GetNativePathSpec).
 function ENT:GetNativePathSpec(bound, links, route)
 	local spec = self:GetPathCostSpec(nil, bound, links, route)
 	if spec.extra then return nil end
@@ -866,8 +918,18 @@ end
 -- (2.0 against 2.1 ms warm, the same routes), the native's first runs slower, and what a link
 -- still costs is the Lua each calls (the class's GetLinkCost, a ladder's IsValid): so the
 -- twin stays the default until the native beats it.
+--- False: its path search's generator is the Lua twin. True has it use the binary's cost function
+--- where the binary reads the engine's areas directly.
 ENT.NativePathCost = false
 
+--- The cost function its path search takes, `Path:Compute`'s generator: the Lua twin of
+--- `GetPathCostSpec`'s spec, or the binary's where `ENT.NativePathCost` asks for it.
+---@param cost? function A mode's strategy, or nil for the base rule.
+---@param bound? number The search's bound on its cost, or nil for none.
+---@param links? number The search's bound on the links it prices, or nil for none.
+---@param route? string The route the move names, the default where it names none.
+---@param parted? table The props' parts told it, or nil for none.
+---@return function generator The cost function.
 function ENT:GetPathGenerator(cost, bound, links, route, parted)
 	local spec = self:GetPathCostSpec(cost, bound, links, route, parted)
 	local native = nextbot2.locomotion.path_cost
