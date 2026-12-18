@@ -12,9 +12,10 @@ module ("nextbot2.debug.trace")
 --- The components a step can be of, in order: `"behavior"`, `"vision"`, `"locomotion"`, `"body"`.
 ---@type table
 COMPONENTS = { "behavior", "vision", "locomotion", "body" }
---- How many steps are kept: `STEP_CAP` of one bot's while it is tracked, past which the oldest are
---- dropped, and `RECENT`, the last of its bot an alert keeps, tracked or not.
-STEP_CAP, RECENT = 5000, 20
+--- How many of one bot's steps are kept while it is tracked, past which the oldest are dropped.
+STEP_CAP = 5000
+--- How many of its bot's last steps an alert keeps, tracked or not.
+RECENT = 20
 --- A watch's word for any kind, or any detail.
 ANY = "*"
 

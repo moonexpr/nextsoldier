@@ -22,9 +22,11 @@ local tonumber, tostring = tonumber, tostring
 local huge = math.huge
 module ("nextbot2.debug.route_record")
 
---- What a written record begins with: `FORMAT`, its format's name, then `VERSION`, its version.
---- `Read` refuses any other.
-FORMAT, VERSION = "nb2_route_record", 1
+--- The name of the format a written record begins with. `Read` refuses a record that begins with
+--- any other.
+FORMAT = "nb2_route_record"
+--- The format's version, written after `FORMAT`. `Read` refuses a record of any other.
+VERSION = 1
 
 local TRUE, FALSE = 1, 0
 

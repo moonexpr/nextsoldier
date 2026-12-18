@@ -29,18 +29,35 @@ module ("nextbot2.debug.model")
 -------------------------------------------------------------------------------
 -- Layers (nb_debug)
 
---- A layer, named as `nb2_debug` takes it. `PATH` shows the computed path by move type, its cost and
---- the time its search took; `COST` every area the search considered, coloured by its cost so far;
---- `BEHAVIOR` the action stack and its recent changes; `LOOK_AT` the focus of the bot's attention,
---- what its head turns to and whether it snaps there; `VISION` its field of view, what near it is in
---- sight, its enemy and where it believes the enemy is; `NAV` the nav areas near it; and `MARKS` each
---- time the system stepped in on its movement, where it happened (`MARK_KINDS`).
-PATH, COST, BEHAVIOR, LOOK_AT, VISION, NAV, MARKS = "PATH", "COST", "BEHAVIOR", "LOOK_AT", "VISION", "NAV", "MARKS"
+--- The layer showing the selected bot's computed path by move type, its cost and the time its search
+--- took.
+PATH = "PATH"
+--- The layer showing every area the selected bot's search considered, coloured by its cost so far.
+COST = "COST"
+--- The layer showing the selected bot's action stack and its recent changes.
+BEHAVIOR = "BEHAVIOR"
+--- The layer showing the focus of the selected bot's attention: what its head turns to, and whether
+--- it snaps there.
+LOOK_AT = "LOOK_AT"
+--- The layer showing the selected bot's field of view, what near it is in sight, its enemy and where
+--- it believes the enemy is.
+VISION = "VISION"
+--- The layer showing the nav areas near the selected bot.
+NAV = "NAV"
+--- The layer marking each time the system stepped in on the selected bot's movement, where it
+--- happened (`MARK_KINDS`).
+MARKS = "MARKS"
 --- The layer showing the live nav annotations near the selected bot, and what they brief it.
 NOTES = "NOTES"
---- The custom slots: layers that draw nothing until a library above NextBot2 claims one with
---- `Claim`. `GAME1` is the gamemode's, and `ADDON1` to `ADDON3` are the addons'.
-GAME1, ADDON1, ADDON2, ADDON3 = "GAME1", "ADDON1", "ADDON2", "ADDON3"
+--- The gamemode's custom slot: a layer that draws nothing until the gamemode claims it with `Claim`.
+GAME1 = "GAME1"
+--- The first of the addons' custom slots: a layer that draws nothing until an addon claims it with
+--- `Claim`.
+ADDON1 = "ADDON1"
+--- The second of the addons' custom slots, claimed as `ADDON1` is.
+ADDON2 = "ADDON2"
+--- The third of the addons' custom slots, claimed as `ADDON1` is.
+ADDON3 = "ADDON3"
 --- The custom slots, in order.
 ---@type table
 SLOTS = { GAME1, ADDON1, ADDON2, ADDON3 }
@@ -58,9 +75,12 @@ SLOT_KINDS =
 LAYERS = { PATH, COST, BEHAVIOR, LOOK_AT, VISION, NAV, NOTES, GAME1, ADDON1, ADDON2, ADDON3, MARKS }
 local LAYER = Sets.Named ("nb2_debug layer", LAYERS)
 
---- A token of `nb2_debug` beside the layers' names: `ALL` turns every layer on, and `*`, the engine's
---- `nb_debug` shorthand, does the same; `OFF` turns every layer off.
-ALL_TOKEN, ALL_SHORTHAND, OFF_TOKEN = "ALL", "*", "OFF"
+--- The token of `nb2_debug` that turns every layer on.
+ALL_TOKEN = "ALL"
+--- The engine's `nb_debug` shorthand for `ALL_TOKEN`, which `nb2_debug` takes too.
+ALL_SHORTHAND = "*"
+--- The token of `nb2_debug` that turns every layer off.
+OFF_TOKEN = "OFF"
 --- The token that asks nb2_debug for its help, the claimed slots and their labels among it.
 HELP_TOKEN = "HELP"
 
@@ -939,10 +959,12 @@ end
 -------------------------------------------------------------------------------
 -- PATH: what a search computed, reported by whoever ran it
 
---- A path report's source: `SOURCE_ENGINE` for the engine's `Path:Compute`, priced by NextBot2's cost
---- function, and `SOURCE_ROUTE` for foundation's `graph.pathfinder`, for a body that cannot use the
---- engine's search.
-SOURCE_ENGINE, SOURCE_ROUTE = "Path:Compute", "foundation.graph.pathfinder"
+--- A path report's source where the engine's `Path:Compute` searched, priced by NextBot2's cost
+--- function.
+SOURCE_ENGINE = "Path:Compute"
+--- A path report's source where foundation's `graph.pathfinder` searched, for a body that cannot use
+--- the engine's search.
+SOURCE_ROUTE = "foundation.graph.pathfinder"
 
 --- A path segment's type, as GMod's path segments carry it and the engine's `Path::SegmentType`
 --- numbers it.
@@ -1339,9 +1361,12 @@ MAX_NOTES = 32
 --- The most briefed areas the NOTES layer yields, the nearest.
 MAX_BRIEFED_AREAS = 64
 
---- Why a briefed area is drawn: closed to the bot, its cost multiplied by a factor, or judged
---- into the parts the props on it leave.
-BRIEF_CLOSED, BRIEF_FACTOR, BRIEF_PARTS = "closed", "factor", "parts"
+--- Why a briefed area is drawn: it is closed to the bot.
+BRIEF_CLOSED = "closed"
+--- Why a briefed area is drawn: its cost is multiplied by a factor.
+BRIEF_FACTOR = "factor"
+--- Why a briefed area is drawn: it is judged into the parts the props on it leave.
+BRIEF_PARTS = "parts"
 
 --- Each annotation kind's colour, `{ r, g, b }`.
 ---@type table
