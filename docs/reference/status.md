@@ -19,7 +19,7 @@ full; the rest are stubs.
 | [nextbot2.host](nextbot2/host.md) | NextBot2 |
 | [nextbot2.world](nextbot2/world.md) | NextBot2 |
 | [nextbot2.behavior](nextbot2/behavior.md) | NextBot2 |
-| [nextbot2.bots](nextbot2/bots.md) | NextBot2 |
+| [nextbot2.npc](nextbot2/npc.md) | NextBot2 |
 | [nextbot2.player](nextbot2/player.md) | NextBot2 |
 | [base_nextbot_player](nextbot2/base-nextbot-player.md) | NextBot2 |
 | [nextbot2.player.usercmd and commands](nextbot2/usercmd.md) | NextBot2 |

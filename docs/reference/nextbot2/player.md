@@ -157,11 +157,24 @@ if nextbot2.player.Of (ply) == "nextbot_walker" then print (ply:Nick () .. " is 
 
 **Returns** the bot players NextBot2 drives, in no particular order, as one array that is
 kept until a bot starts or stops being driven. A loop over it builds no table, and
-[`nextbot2.BotIterator`](bots.md#nextbot2botiterator) walks it. The array is shared: do not
+[`nextbot2.player.Iterator`](#nextbot2playeriterator) walks it. The array is shared: do not
 change it, and copy it before a loop that removes bots.
 
 ```lua
 for _, bot in ipairs (nextbot2.player.Driven ()) do print (bot:Nick ()) end
+```
+
+### `nextbot2.player.Iterator ()`
+
+Walks the bot players NextBot2 drives, the players `player.GetNextBots ()` lists, in no
+particular order, as GMod's `player.Iterator` walks the players. It returns `ipairs` over the
+array [`Driven ()`](#nextbot2playerdriven) returns, so a loop builds no table. Do not start or
+stop driving a bot inside a loop over it. The live NPCs are walked by
+[`nextbot2.npc.Iterator ()`](npc.md#nextbot2npciterator), and both kinds by
+[`nextbot2.Iterator ()`](npc.md#nextbot2iterator).
+
+```lua
+for _, bot in nextbot2.player.Iterator () do print (bot:Nick ()) end
 ```
 
 ### `nextbot2.player.NextBots (bots, includeRegular)`

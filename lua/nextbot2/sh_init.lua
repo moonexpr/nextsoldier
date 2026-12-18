@@ -9,7 +9,8 @@
 --   vision      what a bot perceives: its vision, the bodies it looks at, gunfire heard
 --   behavior    what behaviours hear and are asked; actions, battery, intention
 --   components  a bot's components and their stand-ins
---   player      the CLuaNextBotPlayer
+--   npc         the live NPCs on base_nextbot2
+--   player      the CLuaNextBotPlayer, and the bot players it drives
 --   debug       the nb2_* debug layer
 -- The mode hosting it gives what it needs through nextbot2.host. One line a file, never a
 -- loop; a collection comes after the ones its files read.
@@ -37,11 +38,11 @@ if not CLIENT then require ("action_registry") end
 -- the server's alone, where paths are priced.
 if not CLIENT then require ("nav_notes") end
 
--- The live bots on this base, which others' noises reach; and, read through its metatable so
+-- The live NPCs on this base, which others' noises reach; and, read through its metatable so
 -- it is no key among them, ACTIVE_TARGET: how many agents active at once NextBot2 is built and
 -- measured for, the reference its per-agent budgets are set against (docs/PERFORMANCE.md §3.2).
--- Nothing is refused past it.
-nextbot2.bots = nextbot2.bots or setmetatable ({}, { __mode = "k", __index = { ACTIVE_TARGET = 32 } })
+-- Nothing is refused past it. Its Add, Remove and Iterator are nextbot2/npc.lua's, the server's.
+nextbot2.npc = nextbot2.npc or setmetatable ({}, { __mode = "k", __index = { ACTIVE_TARGET = 32 } })
 
 -- A file clients run too: only what a client's own files read (it draws bots, hears their steps,
 -- shows the nb2_* view), since clients simulate no bot's input controller and what is sent them can be read
@@ -139,9 +140,9 @@ LoadServer ("nextbot2/player.lua")
 LoadServer ("nextbot2/player/usercmd.lua")
 LoadServer ("nextbot2/player/commands.lua")
 LoadServer ("nextbot2/player/actors.lua")
--- nextbot2.NPCIterator, BotIterator and Iterator over the live bots, after GMod's player.Iterator;
--- nextbot2.bots' Add and Remove; the server's alone, where the bots are
-LoadServer ("nextbot2/iterators.lua")
+-- nextbot2.npc's Add, Remove and Iterator, and nextbot2.Iterator over the NPCs and the bot players,
+-- after GMod's player.Iterator; the server's alone, where the bots are
+LoadServer ("nextbot2/npc.lua")
 
 -- What its bots reach the game through, on the server: the engine's bot players. Where the binary
 -- is not bound none is made (nextbot2.player.Refused says why)

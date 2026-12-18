@@ -68,7 +68,7 @@ local function BotOf (ent) return { index = ent:EntIndex (), class = ent:GetClas
 
 local function LiveBots ()
 	local bots = {}
-	for _, ent in nextbot2.NPCIterator () do
+	for _, ent in nextbot2.npc.Iterator () do
 		if IsValid (ent) then bots [#bots + 1] = ent end
 	end
 	return bots

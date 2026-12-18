@@ -75,7 +75,7 @@ nav:
       - nextbot2.behavior: nextbot2/behavior.md
       - nextbot2.behavior.action: nextbot2/action.md
       - nextbot2.body: nextbot2/body.md
-      - nextbot2.bots: nextbot2/bots.md
+      - nextbot2.npc: nextbot2/npc.md
       - nextbot2.components: nextbot2/components.md
       - nextbot2.contract: nextbot2/contract.md
       - nextbot2.debug: nextbot2/debug.md
