@@ -6,7 +6,7 @@ NextSoldier's soldier as a bot player: a bot player class deriving from
 [`base_nextbot_player`](../nextbot2/base-nextbot-player.md), as
 [`base_nextsoldier`](base-nextsoldier.md) is the soldier as an NPC. It reads foundation,
 NextBot2 and NextSoldier alone, so any gamemode can field it, and a mode's own soldier bot player
-derives from it (`BOT.Base = "player_nextsoldier"`): WetSands' `ws_bot_soldier`, the AI war's bot player,
+derives from it (`BOT.Base = "player_nextsoldier"`): WetSands' `player_beachbot`, the AI war's bot player,
 is one.
 
 Its folder is `init.lua` and four parts it includes by hand, each returning an `Extend (Port)`
