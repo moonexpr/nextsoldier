@@ -19,12 +19,12 @@ NextBot2 names no layer of a library above it. Four custom slots stand in their 
 like the others: `GAME1` is the gamemode's, and `ADDON1` to `ADDON3` are the addons'. A slot draws
 nothing until a library claims it with `Claim (slot, holder, label, draw)`, on each realm: on the
 server its drawer is called each tick of the layer with the players who show the slot, so it can
-send them what to draw, and with an empty list once none does; on a client it is called each frame the slot is shown, in the world
-pass. A library asks `FirstVacant (kind, holder)` or `IsVacant (slot)` before it claims one. A slot
-held by another holder is refused, naming that holder; the same holder claiming again replaces
-its own claim, so a live reload of the library is safe, and a live reload of the layer keeps every
-claim (`Shared`). NextSoldier claims the first vacant addon slot for its
-squads ([`nextsoldier.squad.overlay`](../nextsoldier/squad.md#nextsoldiersquadoverlay)), and
+send them what to draw, and with an empty list while nobody shows it; on a client it is called
+each frame the slot is shown, in the world pass. A library asks `FirstVacant (kind, holder)` or
+`IsVacant (slot)` before it claims one. A slot held by another holder is refused, naming that
+holder; the same holder claiming again replaces its own claim, so a live reload of the library is
+safe, and a live reload of the layer keeps every claim (`Shared`). NextSoldier claims the first
+vacant addon slot for its squads ([`nextsoldier.squad.overlay`](../nextsoldier/squad.md#nextsoldiersquadoverlay)), and
 Wetsands claims `GAME1` for the AI war's overlay.
 
 The contract of each export (its description, parameters and returns) is written in the source
@@ -100,17 +100,33 @@ A test makes its own set with `NewSlots`, so that it claims nothing of `Shared`.
 
 <!-- reference: class nextbot2.debug.model.Subscription lua/nextbot2/debug/model.lua -->
 
+An admin's subscription is what they asked the layer for: the layers they show, their filter
+and the bot they selected. The server makes one for each admin with `NewSubscription` the first
+time they use one of the overlays' commands (`nb2_debug`, `nb2_debug_filter`, ...), and sends each only
+what theirs shows.
+
 <!-- reference: rest nextbot2.debug.model.Subscription -->
 
 ### A cost recorder
 
 <!-- reference: class nextbot2.debug.model.CostRecorder lua/nextbot2/debug/model.lua -->
 
+A cost recorder keeps what a watched path search paid for each area it priced, which the
+`COST` layer draws. NextBot2 does not make one itself: `base_nextbot2` asks the host's
+`PathDebug ()` for its `NewCostRecorder ()` (NextBot2's own is this module's) when a search is
+watched for its costs and priced in Lua, and wraps the search's cost function so that each call
+is recorded. A search the engine prices with no Lua a link records nothing.
+
 <!-- reference: rest nextbot2.debug.model.CostRecorder -->
 
 ### A behaviour log
 
 <!-- reference: class nextbot2.debug.model.BehaviorLog lua/nextbot2/debug/model.lua -->
+
+A behaviour log is the watcher of one bot's behaviour, which the `BEHAVIOR` layer and
+`nb2_behavior_print` read. The server makes one with `NewBehaviorLog` when an admin watches the
+bot's behaviour, hands it to the bot's subject (`Watch (log)`), and lets it go once nobody
+watches.
 
 <!-- reference: rest nextbot2.debug.model.BehaviorLog -->
 
@@ -136,6 +152,9 @@ print (Trace.Matches (watch, { component = "locomotion", kind = "stuck" })) -- t
 ### A session
 
 <!-- reference: class nextbot2.debug.trace.Session lua/nextbot2/debug/trace.lua -->
+
+A session is one admin's tracing, or the console's: the server makes one with `NewSession` the
+first time they use a tracing command, and each step a bot reports passes through it.
 
 <!-- reference: rest nextbot2.debug.trace.Session -->
 

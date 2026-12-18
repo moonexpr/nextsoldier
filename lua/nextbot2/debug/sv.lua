@@ -331,8 +331,8 @@ end
 -------------------------------------------------------------------------------
 -- The tick and the hooks
 
--- Each claimed slot's drawer on the server, handed the players who show it (none, once nobody
--- does), so its holder sends them what to draw.
+-- Each claimed slot's drawer on the server, called each tick with the players who show it (an
+-- empty list while nobody does), so its holder sends them what to draw.
 function Controller:DrawSlots(now)
 	for _, claim in ipairs(Debug.Claims()) do
 		local viewers = {}
