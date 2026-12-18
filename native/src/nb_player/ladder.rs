@@ -32,8 +32,9 @@ use crate::nb_player::component::Vector;
 
 /// Where a `CNavLadder` keeps its top and bottom (`m_top`, `m_bottom`): the SDK's first two
 /// fields, a vector each. Its length follows them at [`LADDER_LENGTH`], where GMod's own path cost
-/// reads it in both builds (`path_compute`'s `ladder_length`, held to each binary): so nothing
-/// else stands before them.
+/// reads it in both builds (`path_compute`'s `ladder_length`, held to each binary by its tests,
+/// and to the running one as the engine is bound: where it differs, no path is followed): so
+/// nothing else stands before them.
 pub const LADDER_TOP: usize = 0;
 /// See [`LADDER_TOP`].
 pub const LADDER_BOTTOM: usize = 12;

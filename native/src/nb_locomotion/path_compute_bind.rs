@@ -927,15 +927,6 @@ unsafe fn read_cost(l: L, engine: &Engine, direct: &'static Direct, who: &str) -
     }
 }
 
-/// Where the bound binary's own path cost reads a nav ladder's length, or none where it is not
-/// bound: what a bot player's climb holds its read of a ladder to (`nb_player::ladder`).
-pub(crate) fn ladder_length() -> Option<usize> {
-    match ENGINE.get() {
-        Some(Ok(engine)) => Some(engine.layout.ladder_length),
-        _ => None,
-    }
-}
-
 /// Where the bot at 2 is a bot player whose last known area is stale (`path_start`), the
 /// area nearest it written as its last known one for the search to start from, the area it
 /// held put back as what this answers is dropped. The engine's own count of the bots in each

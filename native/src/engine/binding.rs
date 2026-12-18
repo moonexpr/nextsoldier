@@ -2894,9 +2894,20 @@ unsafe fn bind(l: L) -> Result<Binding, String> {
     let path_held = path_type
         .map_err(Clone::clone)
         .and_then(|path_type| path_follow::layout_held(&image, path_type).map(|()| path_type));
+    // a followed path's ladders are read where GMod's own cost reads a ladder's length
+    // (`nb_player::ladder`): a binary reading it elsewhere follows no path
+    let ladder_held = || match path_compute.as_ref().map(|layout| layout.ladder_length) {
+        Ok(crate::nb_player::ladder::LADDER_LENGTH) => Ok(()),
+        Ok(at) => Err(format!(
+            "a nav ladder's length is read at {at:#x}, not {:#x}",
+            crate::nb_player::ladder::LADDER_LENGTH
+        )),
+        Err(why) => Err(why.clone()),
+    };
     crate::nb_player::follow_bind::set_update(
         path_held
             .clone()
+            .and_then(|path_type| ladder_held().map(|()| path_type))
             .and_then(|path_type| path_follow::read(&image, path_type)),
     );
     crate::nb_locomotion::path_fit_bind::set_layout(path_held.map(|_| ()));
@@ -2998,7 +3009,8 @@ pub unsafe extern "C-unwind" fn gmod13_open(l: L) -> c_int {
             }
             // Why `engine.Drive` takes no `path` in its orders, where it takes none: GMod's
             // `Path:Update`, or on linux64 a path's layout, was not found in the running server
-            // as the binary expects it. While it is set, no bot player is made.
+            // as the binary expects it, or its path cost reads a nav ladder's length elsewhere
+            // than a climb reads it. While it is set, no bot player is made.
             if let Some(why) = crate::nb_player::follow_bind::refused() {
                 foundation::lua::push_str(l, &why);
                 (api.setfield)(l, -2, c"DrivePathRefused".as_ptr());

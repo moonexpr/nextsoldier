@@ -33,8 +33,7 @@ use crate::nb_player::follow::{judge_outcome, Leash, Outcome, StuckJudge};
 use crate::nb_player::follow_bind::{self, Run, Slot};
 use crate::nb_player::input::{button_named, OFFSET, SET_BUTTON_SCALE};
 use crate::nb_player::ladder::{
-    due, feet_under, jumps_off, Climb, Hold, Ladder, LetGo, Way, LADDER_BOTTOM, LADDER_LENGTH,
-    LADDER_TOP,
+    due, feet_under, jumps_off, Climb, Hold, Ladder, LetGo, Way, LADDER_BOTTOM, LADDER_TOP,
 };
 use crate::nb_player::locomotion::PlayerLocomotion;
 use crate::nb_locomotion::path_segments::{self, LadderLeg};
@@ -508,16 +507,15 @@ unsafe fn ladder_legs_of(path: usize) -> Vec<LadderLeg> {
 
 /// The climb of `leg`: its ladder's top and bottom read from the ladder, its face from the point
 /// the path laid for it, where it is left for from the point after (none: past its end), and
-/// whether it crouches at the top from the area it is left for. None where the bound binary
-/// reads a ladder's length elsewhere than [`LADDER_LENGTH`], or the leg's point has no side.
+/// whether it crouches at the top from the area it is left for. None where the leg's point has
+/// no side. A path is followed only where the bound binary reads a ladder's length at
+/// [`LADDER_LENGTH`](crate::nb_player::ladder::LADDER_LENGTH) (`follow_bind::refused`), so its
+/// ladders are read as laid out here.
 ///
 /// # Safety
 /// `leg` is of the live path followed this tick, its ladder and area the engine's, on the game's
 /// thread.
 unsafe fn climb_of(leg: &LadderLeg) -> Option<Climb> {
-    if crate::nb_locomotion::path_compute_bind::ladder_length() != Some(LADDER_LENGTH) {
-        return None;
-    }
     let ladder = leg.ladder as usize as *const u8;
     // SAFETY: a CNavLadder begins with its top and bottom, the length after them at the offset
     // GMod's own cost reads it (`path_compute`'s `ladder_length`, held to both binaries)
