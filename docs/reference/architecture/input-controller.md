@@ -2,7 +2,7 @@
 
 This page explains why a bot player is built the way it is. It gives no API listing: the
 contracts are in [`nextbot2.player`](../nextbot2/player.md),
-[`nextbot2.player.usercmd`](../nextbot2/usercmd.md),
+[`nextbot2.player.vinputcmd`](../nextbot2/vinputcmd.md),
 [`base_nextbot_player`](../nextbot2/base-nextbot-player.md) and
 [`nextbot2.engine`](../nextbot2/engine.md#bot-players). Read
 [A first bot player](../getting-started/first-bot-player.md) first.
@@ -108,17 +108,17 @@ the module does not pretend to a fallback.
 ## The user command as a value
 
 A **user command** is what a client sends each tick: buttons, three moves, eyes, an impulse. In
-`lua/nextbot2/player/usercmd.lua` it is a frozen table. `New (fields)` parses every field once
+`lua/nextbot2/player/vinputcmd.lua` it is a frozen table. `New (fields)` parses every field once
 and refuses the whole command with an error naming the field if any is wrong: an unknown field,
 a negative or fractional mask, an unknown button name, an impulse outside 0 to 255, a NaN, or
 eyes given as a pitch without a yaw. A write to a built command raises an error. `With (cmd,
 mask, impulse)` returns a copy with more buttons.
 
 ```lua
-local Usercmd = nextbot2.player.usercmd
+local VInputCmd = nextbot2.player.vinputcmd
 
-local cmd = Usercmd.New ({ buttons = { "attack" }, forward = 200, pitch = 0, yaw = 90 })
-local crouched = Usercmd.With (cmd, Usercmd.BUTTONS.duck)
+local cmd = VInputCmd.New ({ buttons = { "attack" }, forward = 200, pitch = 0, yaw = 90 })
+local crouched = VInputCmd.With (cmd, VInputCmd.BUTTONS.duck)
 
 print (cmd.buttons, crouched.buttons)           --> 1 5
 print (pcall (function () cmd.forward = 0 end)) --> false (the error says it is a value)
@@ -206,9 +206,12 @@ What a method does is the design:
   component's answer. A panic in the Rust side of a hook is caught by `guard` for the same effect.
 
 Then `ComposeUserCmd` drains the mailbox once, at `StartCommand`. It aims the move at
-`loco.goal` (clearing it on arrival), takes the eyes from `GetLookTarget` (an unexpired aim wins,
-else a one-tick `face`, else the way it is going), steers with `Steer` at the bot player's pace, presses
-jump if one was asked, and ducks while the posture is crouch. `StartCommand` then takes the
+`loco.goal` (clearing it on arrival), takes where the eyes should go from `GetLookTarget` (an
+unexpired aim wins, else a one-tick `face`, else the way it is going), and moves them there as the
+native path does: an aim pans by the hand of `VInputsPan`, any other turn goes at 720 degrees a
+second, and the turn becomes a mouse's counts (see [Aiming](#aiming-vision-and-looks-with-the-mouse-under-them)).
+It steers with `Steer` at the bot player's pace, presses jump if one was asked, and ducks while the
+posture is crouch. `StartCommand` then takes the
 command `SetUserCmd` gave (once) or the composed one, ORs in the held keys and impulse, gives
 `OnUserCmd` the last word, presses jump while a ladder is being let go of, and `Apply`s it.
 
@@ -233,15 +236,15 @@ same arithmetic. `BOT:UpdateMove` therefore does not compose when it can avoid i
    `vinputs_bind::upkeep`: it runs the engine's own `PathFollower` on the path (whose `Approach`
    and `FaceTowards` land in a *Rust* locomotion, `PlayerLocomotion`, not in Lua's table), reads
    the player's place, eyes, velocity and ground, reads the enemy from the vision, makes a
-   command from them in `vinputs.rs` (eyes panned by a spring-and-damper hand, turn rate capped
-   at 720 degrees a second, stuck detection, ladders), sets the eyes, and presses keys through
+   `VInputCmd` from them in `vinputs.rs` (eyes panned by a spring-and-damper hand, turn rate capped
+   at 720 degrees a second, the turn as mouse counts, stuck detection, ladders), sets the eyes, and presses keys through
    the bot player's `INextBotPlayerInput`: `SetButtonScale` for the moves and `Press…Button` or
    `Release…Button` for the rest.
 4. `PathOutcome` tells Lua how the path ended (`arrived`, `failed`, `stuck`), and `UpdateMove`
    settles the move and stops dispatching. A path the bot player is stuck on for 3 seconds is given up.
 
-While VInputs are dispatched, `BOT:StartCommand` **returns without writing anything**, so the
-native keys stand. Everything from the section above is dormant until the dispatch ends: a
+While VInputs are dispatched, `BOT:StartCommand` **writes no keys**, so the native keys stand. It
+writes only the mouse counts the VInputs made, and only for a class that sets `BOT.WriteVInputMouse`. Everything from the section above is dormant until the dispatch ends: a
 `SetUserCmd` waits, `OnUserCmd` is not called, held `+` keys are not applied, `FaceTowards` waits.
 The base class says so in each of those methods' comments. `nextbot_walker` goes further: while
 it walks, it does not even call the base's composer, so no Lua runs in its tick.
@@ -259,6 +262,55 @@ The seam between them is the ladder. A dispatch that ends with the bot player he
 none of leaves the game holding it there until the jump key clears it. The native side presses
 jump (`vinputs_bind::let_go`) while no dispatch runs; where a Lua command is written instead,
 `Engine.LettingGoOfLadder` says so and `StartCommand` presses jump over what `OnUserCmd` returned.
+
+## Aiming: vision and looks, with the mouse under them
+
+A bot player's author aims it by saying what it sees and what it should look at. The mouse is what
+the binary makes of that, the way a player's hand makes it of where the player wants to look.
+Moving the mouse by hand is possible, and it is the lowest tool on offer.
+
+- **Vision.** On the native path, the enemy its vision recognizes and has in sight is what its hand
+  pans onto: `upkeep` reads the vision's estimate of the enemy's place and motion, raises the point
+  by the commands' `aimLift`, and pans toward it, following its sweep across the view by
+  `VInputsPan`'s `pursuit`. To change where a bot player aims in a fight, change what its vision
+  recognizes and which enemy it takes ([`nextbot2.vision`](../nextbot2/vision.md)), and how its
+  hand moves (`BOT.VInputsPan`: `frequency`, `damping`, `pursuit`).
+- **Looks.** A point to face comes in the dispatch's commands as `look`, and `lookPriority` holds
+  it over the enemy's aim, as a bot player using a door must. On the Lua path the same comes from
+  `GetLookTarget`: what its body aims at, else what `FaceTowards` turned it to.
+- **The mouse.** Every turn of the eyes, on either path, is reckoned as a player's mouse would make
+  it: counts across (`mousedx`, positive turning right) and up and down (`mousedy`, positive
+  looking down), at 0.022 degrees a count times a sensitivity. With `VInputsPan.sensitivity` set,
+  the eyes move a whole count at a time, as a player's do. Without it they move as the hand says
+  and the counts follow, the fraction carried to the next tick. Lua reckons this with
+  `nextbot2.player.vinputcmd.Mouse`, and the binary with the same arithmetic in `vinputs.rs`.
+
+Each tick's result is a **VInputCmd**, the engine's `CUserCmd` in shape: its view angles, its
+moves, its `IN_` buttons and its mouse counts. Lua's [`nextbot2.player.vinputcmd`](../nextbot2/vinputcmd.md)
+holds one as a value, and [`nextbot2.engine.VInputCmd`](../nextbot2/engine.md#nextbot2enginevinputcmd-ply)
+gives the one the binary made last.
+
+Who reads the mouse decides whether the counts matter. The eyes turn without them, since the
+view angles set the eyes. They are for code that reads a player's mouse from the command. The Lua
+path always writes them (`vinputcmd.Apply`). The native path writes them only for a class that sets
+`BOT.WriteVInputMouse`, because that costs a call from Lua each tick, which the native path
+otherwise avoids. *Inference, unchecked:* GMod's physics gun rotates a held prop by the mouse, and
+some servers' anti-cheats compare the mouse with the turn; those are the readers this is for.
+
+To move the mouse by hand, give `SetUserCmd` or `OnUserCmd` a command with `mousedx` and
+`mousedy`. They move no eyes, which `pitch` and `yaw` set; they only change what a reader of the
+mouse sees.
+
+Limits:
+
+- None of this has been run on a server. [VERIFY: the counts written by `WriteVInputMouse` on a
+  live server, and whether `StartCommand` runs before or after the bot player's `Upkeep` in a tick.]
+  The counts are drained each time they are read, so they are never written twice; read after
+  `Upkeep`, they reach the engine one tick late.
+- A sensitivity of 3 is assumed when none is given. It is a choice, not a reading of any player's
+  convar.
+- On the Lua path the hand pans toward where the target is, with no lead on its motion: the Lua
+  path has no estimate of the target's velocity, which the native path takes from the vision.
 
 ## Realm and thread boundaries
 
@@ -366,7 +418,7 @@ Constraints, each from the code:
   `native/layout.toml` was read from.]
 - `.workbench/bin/srcds_smoke` has no script that exercises `SetUserCmd`, `ComposeUserCmd` or
   `OnUserCmd`. The status page does not say whether the Lua-composed command has run live.
-  [VERIFY: whether `ComposeUserCmd` and `usercmd.Apply` have been run on a live server, and on
+  [VERIFY: whether `ComposeUserCmd` and `vinputcmd.Apply` have been run on a live server, and on
   which build; the page above describes them from the source and from `reference_check`'s
   compile of the examples only.]
 
@@ -377,6 +429,6 @@ Constraints, each from the code:
   [moves](../nextbot2/base-nextbot-player.md#moves) sections.
 - The registry and hooks: [`nextbot2.player`](../nextbot2/player.md), and its
   [components](../nextbot2/player.md#components).
-- The value and the `+`/`-` commands: [`nextbot2.player.usercmd`](../nextbot2/usercmd.md).
+- The value and the `+`/`-` commands: [`nextbot2.player.vinputcmd`](../nextbot2/vinputcmd.md).
 - The binary's side: [`nextbot2.engine`, bot players](../nextbot2/engine.md#bot-players).
 - A class that dispatches and composes nothing: [`nextbot_walker`](../nextbot2/nextbot-walker.md).

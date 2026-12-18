@@ -270,6 +270,10 @@ if nb.PathOutcome (ply) == "arrived" then nb.StopDispatchingVInputs (ply) end
 
 <!-- reference: entry nextbot2.engine.PathOutcome -->
 
+### `nextbot2.engine.VInputCmd (ply)`
+
+<!-- reference: entry nextbot2.engine.VInputCmd -->
+
 ### `nextbot2.engine.SetButtonScale (ply, forward, right)`
 
 <!-- reference: entry nextbot2.engine.SetButtonScale -->

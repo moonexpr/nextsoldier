@@ -1,17 +1,31 @@
--- The user command a CLuaNextBotPlayer is given (nextbot2.player): a player's keys as a
--- value, what the engine's CUserCmd carries from a client each tick. Parsed once from a table
+-- A VInputCmd: the user command a CLuaNextBotPlayer is given (nextbot2.player), a player's keys
+-- and mouse as a value, in the shape of what the engine's CUserCmd carries from a client each tick.
+-- The binary's VInputs make the same shape each tick they are dispatched (engine.VInputCmd). Parsed once from a table
 -- (New), refused whole when any field is not one, and written onto the engine's CUserCmd
 -- (Apply) as the bot player's StartCommand. A command is a value: With makes another.
 --
 -- Its fields: buttons (Source's IN_ bits: a mask, or a list of names of BUTTONS), forward,
 -- side and up (its moves, Source's units a second: side positive to the right), pitch, yaw and
 -- roll (its eyes, Source's degrees: pitch positive looking down, yaw 0 along +x; none: its
--- eyes are kept as they are), impulse (0-255), weapon (the class it switches to, or none).
+-- eyes are kept as they are), mousedx and mousedy (how far a player's mouse moved this tick, in
+-- counts: mousedx positive turning right, mousedy positive looking down; they move no eyes, which
+-- pitch and yaw set, and are there for what reads a player's mouse), impulse (0-255), weapon (the
+-- class it switches to, or none).
 local atan2, deg, rad, cos, sin, sqrt = math.atan2, math.deg, math.rad, math.cos, math.sin, math.sqrt
-local floor = math.floor
+local floor, max, min = math.floor, math.max, math.min
 local bor, band, bnot = bit.bor, bit.band, bit.bnot
 local error, ipairs, pairs, setmetatable, tostring, type = error, ipairs, pairs, setmetatable, tostring, type
-module ("nextbot2.player.usercmd")
+module ("nextbot2.player.vinputcmd")
+
+--- Degrees one mouse count turns the eyes at a sensitivity of 1: Source's `m_yaw` and `m_pitch`
+--- defaults.
+---@type number
+DEGREES_PER_COUNT = 0.022
+
+--- The sensitivity mouse counts are reckoned at when none is given: an assumption, not a reading of
+--- any player's convar.
+---@type number
+SENSITIVITY = 3
 
 --- Source's button bits (`in_buttons.h`), each by the name of its `+` console command: `attack` 1,
 --- `jump` 2, `duck` 4 and so on, to `grenade2` at 16777216.
@@ -104,6 +118,12 @@ local function Byte (field, value)
 	return value
 end
 
+local function Count (field, value)
+	Number (field, value)
+	if value < -32768 or value > 32767 or value ~= floor (value) then Refuse (field, value, "is not a mouse count") end
+	return value
+end
+
 local function ClassName (field, value)
 	if type (value) ~= "string" then Refuse (field, value, "is not a class name") end
 	return value
@@ -118,6 +138,8 @@ local FIELDS =
 	pitch   = Number,
 	yaw     = Number,
 	roll    = Number,
+	mousedx = Count,
+	mousedy = Count,
 	impulse = Byte,
 	weapon  = ClassName
 }
@@ -128,6 +150,8 @@ local DEFAULTS =
 	forward = 0,
 	side    = 0,
 	up      = 0,
+	mousedx = 0,
+	mousedy = 0,
 	impulse = 0
 }
 
@@ -187,6 +211,51 @@ function Steer (eyeYaw, moveYaw, speed)
 	return speed * cos (off), -speed * sin (off)
 end
 
+-- An angle in (-180, 180].
+local function Normal (a)
+	a = a % 360
+	if a > 180 then a = a - 360 end
+	return a
+end
+
+-- Whole counts for a turn of degrees at perCount degrees a count, with the remainder carried in
+-- rest [key]; clamped to a short, as CUserCmd holds them.
+local function Counts (degrees, perCount, rest, key)
+	local exact = degrees / perCount + rest [key]
+	local whole = max (-32768, min (32767, floor (exact + 0.5)))
+	rest [key] = exact - whole
+	return whole
+end
+
+--- A turn of the eyes as a player's mouse would make it: the counts across and up and down, and where
+--- the eyes end. With a sensitivity the eyes go a whole count at a time and the rest of the turn is
+--- left for the next tick, as a player's are; without one the eyes go where they were sent and the
+--- counts follow them, the remainder carried in `rest`. The binary's VInputs reckon theirs the same
+--- way.
+---@param pitch number The eyes' pitch now, in degrees.
+---@param yaw number The eyes' yaw now, in degrees.
+---@param toPitch number The pitch the turn sends them to, in degrees.
+---@param toYaw number The yaw the turn sends them to, in degrees.
+---@param sensitivity number|nil The mouse's sensitivity, or nil to reckon the counts at `SENSITIVITY` and move the eyes as sent.
+---@param rest table `{ x = 0, y = 0 }`, the remainders carried from tick to tick; updated.
+---@return number mousedx The counts across, positive turning right.
+---@return number mousedy The counts up and down, positive looking down.
+---@return number pitch The eyes' new pitch, in degrees.
+---@return number yaw The eyes' new yaw, in degrees.
+function Mouse (pitch, yaw, toPitch, toYaw, sensitivity, rest)
+	local perCount = DEGREES_PER_COUNT * (sensitivity or SENSITIVITY)
+	if sensitivity then
+		rest.x, rest.y = 0, 0
+		local dx = Counts (-Normal (toYaw - yaw), perCount, rest, "x")
+		local dy = Counts (toPitch - pitch, perCount, rest, "y")
+		rest.x, rest.y = 0, 0
+		return dx, dy, pitch + dy * perCount, Normal (yaw - dx * perCount)
+	end
+	local dx = Counts (-Normal (toYaw - yaw), perCount, rest, "x")
+	local dy = Counts (toPitch - pitch, perCount, rest, "y")
+	return dx, dy, toPitch, toYaw
+end
+
 --- The pitch and yaw from one point to another.
 ---@param eye Vector|table The point looked from: a Vector, or a table of `x`, `y` and `z`.
 ---@param at Vector|table The point looked at, in either form.
@@ -197,8 +266,8 @@ function AnglesTo (eye, at)
 	return deg (atan2 (-dz, sqrt (dx * dx + dy * dy))), deg (atan2 (dy, dx))
 end
 
---- Writes a user command onto the engine's `CUserCmd`, replacing what it held: its buttons, moves and
---- impulse, and its eyes where the command has them. The command's weapon is not applied here:
+--- Writes a user command onto the engine's `CUserCmd`, replacing what it held: its buttons, moves,
+--- mouse counts and impulse, and its eyes where the command has them. The command's weapon is not applied here:
 --- selecting it is the player's (`ply:SelectWeapon`), which `BOT:StartCommand` does.
 ---@param cmd table The user command.
 ---@param target CUserCmd The engine's command, as GMod's `StartCommand` hook hands it.
@@ -212,5 +281,7 @@ function Apply (cmd, target, angle)
 	target:SetSideMove (cmd.side)
 	target:SetUpMove (cmd.up)
 	target:SetImpulse (cmd.impulse)
+	target:SetMouseX (cmd.mousedx)
+	target:SetMouseY (cmd.mousedy)
 	if cmd.yaw then target:SetViewAngles (angle (cmd.pitch, cmd.yaw, cmd.roll or 0)) end
 end

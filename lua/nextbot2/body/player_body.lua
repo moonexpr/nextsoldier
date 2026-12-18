@@ -82,9 +82,16 @@ local function AnglesTo (eyePos, p)
 	return -deg (atan2 (p.z - eyePos.z, flat)), YawTo (eyePos, p)
 end
 
--- One tick's turn from (pitch, yaw) toward (toPitch, toYaw): both axes
--- scaled together so the larger moves at most step.
-local function Turn (pitch, yaw, toPitch, toYaw, step)
+--- One tick's turn of the eye toward a point that does not sweep: both axes scaled together so the
+--- larger moves at most `step`.
+---@param pitch number The eye's pitch, in degrees.
+---@param yaw number The eye's yaw, in degrees.
+---@param toPitch number The pitch it turns toward, in degrees.
+---@param toYaw number The yaw it turns toward, in degrees.
+---@param step number The most either axis moves, in degrees: `TURN_RATE` times the tick.
+---@return number pitch The eye's new pitch.
+---@return number yaw The eye's new yaw.
+function Turn (pitch, yaw, toPitch, toYaw, step)
 	local dp, dy = toPitch - pitch, Normal (toYaw - yaw)
 	local largest = abs (dp) > abs (dy) and abs (dp) or abs (dy)
 	if largest <= step then return toPitch, Normal (toYaw) end

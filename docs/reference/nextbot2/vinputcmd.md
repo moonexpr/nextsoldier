@@ -1,14 +1,16 @@
-# nextbot2.player.usercmd and commands
+# nextbot2.player.vinputcmd and commands
 
-Two small server modules a bot player's class uses: `usercmd`, a player's keys for one tick
+Two small server modules a bot player's class uses: `vinputcmd`, a player's keys for one tick
 as a value, and `commands`, which splits a line of console commands.
 
-## nextbot2.player.usercmd
+## nextbot2.player.vinputcmd
 
-**Realm:** server · **Source:** `lua/nextbot2/player/usercmd.lua`
+**Realm:** server · **Source:** `lua/nextbot2/player/vinputcmd.lua`
 
-A **user command** is what a client sends the server each tick: which buttons are down,
-how it moves, where its eyes point. This module makes one as an immutable table, and writes
+A **VInputCmd** is a bot player's user command: what a client sends the server each tick,
+which buttons are down, how it moves, where its eyes point and how far its mouse moved. The
+binary's VInputs make the same shape each tick they are dispatched
+([`nextbot2.engine.VInputCmd`](engine.md#nextbot2enginevinputcmd-ply)). This module makes one as an immutable table, and writes
 it onto the engine's `CUserCmd`. [`base_nextbot_player`](base-nextbot-player.md#the-user-command)
 builds one for its bot player every tick; you make them to give a bot player exact keys
 (`BOT:SetUserCmd`) or to change its command (`BOT:OnUserCmd`).
@@ -24,6 +26,8 @@ builds one for its bot player every tick; you make them to give a bot player exa
 | `pitch` | number | none | Eye pitch, degrees; positive looks down |
 | `yaw` | number | none | Eye yaw, degrees; 0 is along +x |
 | `roll` | number | none | Eye roll, degrees |
+| `mousedx` | number | `0` | Mouse counts across this tick, a whole number in a `short`; positive turns right. Moves no eyes |
+| `mousedy` | number | `0` | Mouse counts up and down, the same; positive looks down |
 | `impulse` | number | `0` | A whole number from 0 to 255 |
 | `weapon` | string | none | The weapon class to switch to |
 
@@ -37,16 +41,16 @@ The contract of each export (its description, parameters and returns) is written
 beside the code, and the site fills it in under each section. On GitHub, where nothing is
 filled in, the page shows only the overview and the examples.
 
-<!-- reference: module nextbot2.player.usercmd lua/nextbot2/player/usercmd.lua -->
+<!-- reference: module nextbot2.player.vinputcmd lua/nextbot2/player/vinputcmd.lua -->
 
-### `nextbot2.player.usercmd.New (fields)`
+### `nextbot2.player.vinputcmd.New (fields)`
 
-<!-- reference: entry nextbot2.player.usercmd.New -->
+<!-- reference: entry nextbot2.player.vinputcmd.New -->
 
 ```lua
-local Usercmd = nextbot2.player.usercmd
+local VInputCmd = nextbot2.player.vinputcmd
 
-local command = Usercmd.New (
+local command = VInputCmd.New (
 	{
 		buttons = { "attack", "duck" },
 		forward = 200,
@@ -57,28 +61,28 @@ local command = Usercmd.New (
 print (command.buttons) --> 5
 ```
 
-### `nextbot2.player.usercmd.With (cmd, mask, impulse)`
+### `nextbot2.player.vinputcmd.With (cmd, mask, impulse)`
 
-<!-- reference: entry nextbot2.player.usercmd.With -->
+<!-- reference: entry nextbot2.player.vinputcmd.With -->
 
 ```lua
-local running = Usercmd.With (command, Usercmd.BUTTONS.speed)
+local running = VInputCmd.With (command, VInputCmd.BUTTONS.speed)
 ```
 
-### `nextbot2.player.usercmd.Apply (cmd, target, angle)`
+### `nextbot2.player.vinputcmd.Apply (cmd, target, angle)`
 
-<!-- reference: entry nextbot2.player.usercmd.Apply -->
+<!-- reference: entry nextbot2.player.vinputcmd.Apply -->
 
 ```lua
 hook.Add ("StartCommand", "example", function (ply, cmd)
 	if not ply.ExampleCommand then return end
-	Usercmd.Apply (ply.ExampleCommand, cmd, Angle)
+	VInputCmd.Apply (ply.ExampleCommand, cmd, Angle)
 end)
 ```
 
-### `nextbot2.player.usercmd.BUTTONS`
+### `nextbot2.player.vinputcmd.BUTTONS`
 
-<!-- reference: entry nextbot2.player.usercmd.BUTTONS -->
+<!-- reference: entry nextbot2.player.vinputcmd.BUTTONS -->
 
 | Button | Bit | Button | Bit | Button | Bit |
 |---|---|---|---|---|---|
@@ -96,26 +100,26 @@ A mask is made of names by `Buttons`, and read and changed a button at a time by
 and `Release`:
 
 ```lua
-local mask = Usercmd.Buttons ({ "attack", "jump" }) --> 3
-mask = Usercmd.Release (mask, "jump")
-print (Usercmd.Has (mask, "jump")) --> false
+local mask = VInputCmd.Buttons ({ "attack", "jump" }) --> 3
+mask = VInputCmd.Release (mask, "jump")
+print (VInputCmd.Has (mask, "jump")) --> false
 ```
 
-### `nextbot2.player.usercmd.AnglesTo (eye, at)`
+### `nextbot2.player.vinputcmd.AnglesTo (eye, at)`
 
-<!-- reference: entry nextbot2.player.usercmd.AnglesTo -->
+<!-- reference: entry nextbot2.player.vinputcmd.AnglesTo -->
 
 With `Steer`, it walks a bot player toward a goal while it looks at an enemy:
 
 ```lua
-local pitch, yaw = Usercmd.AnglesTo (me:EyePos (), enemy:WorldSpaceCenter ())
-local _, moveYaw = Usercmd.AnglesTo (me:GetPos (), goal)
-local forward, side = Usercmd.Steer (yaw, moveYaw, 200)
+local pitch, yaw = VInputCmd.AnglesTo (me:EyePos (), enemy:WorldSpaceCenter ())
+local _, moveYaw = VInputCmd.AnglesTo (me:GetPos (), goal)
+local forward, side = VInputCmd.Steer (yaw, moveYaw, 200)
 
 controller:SetUserCmd (me, { pitch = pitch, yaw = yaw, forward = forward, side = side })
 ```
 
-<!-- reference: rest nextbot2.player.usercmd -->
+<!-- reference: rest nextbot2.player.vinputcmd -->
 
 ## nextbot2.player.commands
 
