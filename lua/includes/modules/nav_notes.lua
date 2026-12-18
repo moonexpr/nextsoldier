@@ -57,7 +57,8 @@ Note.__index = Note
 local Found = {}
 Found.__index = Found
 
--- A refusal of a drop that is not one: the caller's mistake, blamed on its line.
+-- A refusal of a drop that is not one: the caller's mistake, blamed on its line where Drop refuses it
+-- itself, and on a line here where a filter's parse refuses it.
 local function Refuse (why) error ("an annotation " .. why, 3) end
 
 -- A set of nav ids or names from a filter's list.
@@ -134,8 +135,8 @@ function Set:Changed ()
 	self.told = {}
 end
 
---- Drops an annotation. A spec that is not one is refused with an error naming what is wrong, blamed
---- on the caller's line.
+--- Drops an annotation. A spec that is not one is refused with an error naming what is wrong. Its
+--- error is blamed on the caller's line, but a filter's is blamed on a line of nav_notes.
 ---@param spec table `{ kind, pos, radius, life?, factor?, filter?, name?, reason?, areas? }`: `kind` one
 --- of `KINDS`; `pos` required, its centre; `radius` above 0; `life` in seconds above 0, lasting
 --- until removed where it is nil; `factor` above 1, an `avoid_pass`'s or a
