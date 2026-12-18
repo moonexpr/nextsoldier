@@ -30,62 +30,149 @@ shows only the overview and the example.
 
 <!-- reference: methods ENT lua/entities/npc_pathfollower -->
 
-## `ENT.Type`
+## Class fields
+
+### `ENT.Type`
 
 <!-- reference: entry ENT.Type -->
 
-## `ENT.Base`
+### `ENT.Base`
 
 <!-- reference: entry ENT.Base -->
 
-## `ENT.PrintName`
+### `ENT.PrintName`
 
 <!-- reference: entry ENT.PrintName -->
 
-## `ENT.Category`
+### `ENT.Category`
 
 <!-- reference: entry ENT.Category -->
 
-## `ENT.Spawnable`
+### `ENT.Spawnable`
 
 <!-- reference: entry ENT.Spawnable -->
 
-## `ENT.NextBotDefaults`
+### `ENT.NextBotDefaults`
 
 <!-- reference: entry ENT.NextBotDefaults -->
 
-## `ENT.BodyDefaults`
+### `ENT.BodyDefaults`
 
 <!-- reference: entry ENT.BodyDefaults -->
 
-## `ENT.Queries`
+### `ENT.Queries`
 
 <!-- reference: entry ENT.Queries -->
 
-## `ENT.PathMessage`
+### `ENT.PathMessage`
 
 <!-- reference: entry ENT.PathMessage -->
 
-## `ENT.MaxPathPoints`
+### `ENT.MaxPathPoints`
 
 <!-- reference: entry ENT.MaxPathPoints -->
 
-## `ENT:GetInitialAction ()`
+## Setup and hooks
+
+What every follower answers, whichever its master.
+
+### `ENT:OnProfile ()`
+
+<!-- reference: entry ENT.OnProfile -->
+
+### `ENT:Initialize ()`
+
+<!-- reference: entry ENT.Initialize -->
+
+### `ENT:GetInitialAction ()`
 
 <!-- reference: entry ENT.GetInitialAction -->
 
-## `ENT:GiveTask (goal, seconds)`
+### `ENT:NetworkedFields ()`
+
+<!-- reference: entry ENT.NetworkedFields -->
+
+### `ENT:MayAct ()`
+
+<!-- reference: entry ENT.MayAct -->
+
+### `ENT:GetDesiredSpeed ()`
+
+<!-- reference: entry ENT.GetDesiredSpeed -->
+
+### `ENT:GetAnimation ()`
+
+<!-- reference: entry ENT.GetAnimation -->
+
+## A tool's follower
+
+It waits for the tool's clicks, answers queries as the tool's checkboxes say, and shows its clients
+the path it follows.
+
+### `ENT:WantedBehavior ()`
+
+<!-- reference: entry ENT.WantedBehavior -->
+
+### `ENT:Respond (name, yes)`
+
+<!-- reference: entry ENT.Respond -->
+
+### `ENT:SetGoal (goal)`
+
+<!-- reference: entry ENT.SetGoal -->
+
+### `ENT:Stop ()`
+
+<!-- reference: entry ENT.Stop -->
+
+### `ENT:SendPath (path)`
+
+<!-- reference: entry ENT.SendPath -->
+
+### `ENT:ShowPath (now)`
+
+<!-- reference: entry ENT.ShowPath -->
+
+### `ENT:UpdateToolBehavior ()`
+
+<!-- reference: entry ENT.UpdateToolBehavior -->
+
+### `ENT:DrawOverlay ()`
+
+<!-- reference: entry ENT.DrawOverlay -->
+
+## A console's follower
+
+### `ENT:GiveTask (goal, seconds)`
 
 <!-- reference: entry ENT.GiveTask -->
 
 A console's follower is given its task once it has spawned. Its report is printed, saved and
 handed to the hook `NSPathFollowerDone (follower, report)`.
 
-## `ENT:GiveProbe (points)`
+### `ENT:UpdateTask ()`
+
+<!-- reference: entry ENT.UpdateTask -->
+
+### `ENT:FinishTask (status)`
+
+<!-- reference: entry ENT.FinishTask -->
+
+## A probe's follower
+
+### `ENT:GiveProbe (points)`
 
 <!-- reference: entry ENT.GiveProbe -->
 
 A probe's follower has `ProbeManaged` set before it spawns. Its report is handed to the hook
 `NSPathFollowerProbed (follower, report)`.
+
+### `ENT:UpdateProbe ()`
+
+<!-- reference: entry ENT.UpdateProbe -->
+
+### `ENT:FinishProbe ()`
+
+<!-- reference: entry ENT.FinishProbe -->
 
 <!-- reference: rest ENT -->

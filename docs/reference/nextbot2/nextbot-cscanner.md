@@ -103,6 +103,14 @@ is neutral to the rest. While `ai_ignoreplayers` is on, it is neutral to every p
 
 ## Setup and hooks
 
+### `ENT:OnProfile ()`
+
+<!-- reference: entry ENT.OnProfile -->
+
+### `ENT:Initialize ()`
+
+<!-- reference: entry ENT.Initialize -->
+
 ### `ENT:GetInitialAction ()`
 
 <!-- reference: entry ENT.GetInitialAction -->
@@ -110,6 +118,18 @@ is neutral to the rest. While `ai_ignoreplayers` is on, it is neutral to every p
 ### `ENT:Think ()`
 
 <!-- reference: entry ENT.Think -->
+
+### `ENT:ShouldWorry (now)`
+
+<!-- reference: entry ENT.ShouldWorry -->
+
+### `ENT:OnInjured (dmg)`
+
+<!-- reference: entry ENT.OnInjured -->
+
+### `ENT:OnDeath ()`
+
+<!-- reference: entry ENT.OnDeath -->
 
 ## What its actions ask of it
 
@@ -210,5 +230,18 @@ Its actions ask it before a photograph, as HL2's scanner traces before one.
 ### `ENT:Ask (query)`
 
 <!-- reference: entry ENT.Ask -->
+
+## What its methods call
+
+Two helpers stand behind the port's methods: `Inspect` looks for its target by `FindTarget`, and
+`Photograph` and `Flash` each end in `Blind`.
+
+### `ENT:FindTarget ()`
+
+<!-- reference: entry ENT.FindTarget -->
+
+### `ENT:Blind (who)`
+
+<!-- reference: entry ENT.Blind -->
 
 <!-- reference: rest ENT -->

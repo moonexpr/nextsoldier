@@ -109,11 +109,15 @@ Which events arrive:
 | `OnInjured` | none | the engine |
 | `OnStuck` | none | the engine |
 | `OnCommandString` | `command` (string) | the engine (`nb_command`, `nextbot2.engine.Command`) |
-| `OnMoveToSuccess` | none | the engine |
-| `OnMoveToFailure` | `reason` (number) | the engine |
+| `OnMoveToSuccess` | `move` | the bot's locomotion, its move settled; the engine, `move` nil |
+| `OnMoveToFailure` | `move`, `reason` (number, `FAIL_*`) | the bot's locomotion, its move settled; the engine, `move` nil |
 | `OnPickUp` | `item`, `giver` | the engine |
 | `OnDrop` | `item` | the engine |
 | any name | whatever was sent | Lua: `nextbot2.engine.Event (bot, name, ...)` |
+
+A move event carries the move it settles, the value its intent returned
+([`nextbot2.locomotion.move`](locomotion.md#nextbot2locomotionmove)), so an action can tell its own
+move from one asked before it. Where the engine's own follower sends it, the move is nil.
 
 The names in [`nextbot2.behavior.EVENTS`](behavior.md#nextbot2behavior) (`OnSight`,
 `OnLostSight`, `OnContact`, `OnOtherKilled`, ...) are a vocabulary for the last row: the
