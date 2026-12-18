@@ -280,7 +280,7 @@ local NOT_PATHS = { ["nil"] = true, boolean = true, number = true, string = true
 --- is left out.
 ---@param frames table The frames of the bot's actions, as `nextbot2.engine.Stack` gives them. Each
 --- carries its action's Lua table.
----@param own table? The locomotion's path, listed first with the owner `"locomotion"`.
+---@param own (table|PathFollower)? The locomotion's path, listed first with the owner `"locomotion"`.
 ---@return table paths The paths, each `{ path, owner }`, its owner the name of its action's frame.
 function Paths (frames, own)
 	local paths, seen = {}, {}
@@ -299,7 +299,7 @@ end
 --- The paths a bot follows, as `Paths` finds them over its main stack and its legs' stack. With no
 --- engine bound it lists `own` alone. It is what `ENT:GetPaths` and `BOT:GetPaths` return.
 ---@param bot Entity The bot.
----@param own table? The locomotion's path, listed first.
+---@param own (table|PathFollower)? The locomotion's path, listed first.
 ---@return table paths The paths, each `{ path, owner }`.
 -- engine.Stack and engine.GroupStack give the frames.
 function PathsOf (bot, own)
@@ -327,8 +327,8 @@ EngineRoot.__index = EngineRoot
 ---@param me any What its actions are handed as `me`.
 ---@param kind string A name for it.
 ---@param engine table `nextbot2.engine`.
----@param paced boolean True where its main tree runs only when `Update` is called
---- (`engine.SetManualUpdate`), and false where it runs on the engine's own turn.
+---@param paced boolean? True where its main tree runs only when `Update` is called
+--- (`engine.SetManualUpdate`), and false or nil where it runs on the engine's own turn.
 ---@return nextbot2.behavior.action.EngineBehavior behavior The behaviour, not yet started.
 function EngineBehavior (ent, initial, me, kind, engine, paced)
 	return setmetatable (
@@ -413,7 +413,8 @@ end
 ---@param ent Entity The bot.
 ---@param me any What its actions are handed as `me`.
 ---@param engine table? `nextbot2.engine`.
----@param paced boolean True where its main tree runs only when `Update` is called.
+---@param paced boolean? True where its main tree runs only when `Update` is called, and false or
+--- nil where it runs on the engine's own turn.
 ---@return function? make `make (initial, kind)`, which returns an `EngineBehavior`, or nil where
 --- the engine is not bound, so the chart runs the behaviour instead.
 -- What Npc.New takes to run a variant on the engine.

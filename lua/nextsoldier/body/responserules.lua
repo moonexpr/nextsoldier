@@ -86,7 +86,7 @@ end
 --- affiliation, which may differ from its team, since a team may wear either side's models.
 ---@param role string Its team's role, `OFFENSE` or `DEFENSE`.
 ---@param randomnum number A random draw from 0 to 100, TF2's `randomnum`.
----@param blocked boolean Whether the enemy holds the cart.
+---@param blocked boolean? Whether the enemy holds the cart. Nil counts as false.
 ---@param gesture? string The gesture it plays, by `nextsoldier.body.gestures.Name`, or nil.
 ---@return table criteria `{ affiliation, voice, teamrole, randomnum, cartblocked, gesture }`, with
 --- `cartblocked` 1 or 0.

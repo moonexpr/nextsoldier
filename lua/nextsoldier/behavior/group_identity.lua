@@ -191,7 +191,7 @@ function Order:StagingOf (place) return self.staging and self.staging [place] en
 
 --- Marks a member as at its staging place, from the time given. A member staged already keeps its
 --- first time.
----@param member table The member, the soldier its legs tell as `me`.
+---@param member any The member, the soldier its legs tell as `me`. An order keeps a member by identity alone.
 ---@param now number The time, in seconds.
 ---@return nil
 function Order:Staged (member, now)
@@ -200,7 +200,7 @@ function Order:Staged (member, now)
 end
 
 --- When a member was staged.
----@param member table The member.
+---@param member any The member, kept by identity.
 ---@return number|nil at The time it was staged, in seconds, or nil where it is not.
 function Order:StagedAt (member) return self.stagedAt and self.stagedAt [member] end
 
@@ -236,7 +236,7 @@ function Order:BreachOf (place) return self.breach and self.breach [place] end
 function Order:DecoyOf (place) return self.decoys and self.decoys [place] end
 
 --- Names the squad's decoy. If it leaves the squad, falling, it has drawn the enemy (`Leave`).
----@param member table The member.
+---@param member any The member, kept by identity.
 ---@return nil
 function Order:Decoy (member) self.decoy = member end
 
@@ -251,7 +251,7 @@ function Order:Engaged () return self.engaged == true end
 
 --- Marks a member as holding its assault point, from the time given. A member's first time is kept,
 --- and the squad's quiet starts again from it.
----@param member table The member.
+---@param member any The member, kept by identity.
 ---@param now number The time, in seconds.
 ---@return nil
 function Order:Breached (member, now)
@@ -287,13 +287,13 @@ function Order:CallClear ()
 end
 
 --- Names the member who leads the squad and calls its fall back.
----@param member table The member.
+---@param member any The member, kept by identity.
 ---@return nil
 function Order:Lead (member) self.leader = member end
 
 --- Takes a member out of the squad: it no longer leads, stages or holds a point, and its seat is free.
 --- The decoy leaving means the enemy is drawn.
----@param member table The member.
+---@param member any The member, kept by identity.
 ---@return nil
 function Order:Leave (member)
 	if self.leader == member then self.leader = nil end
@@ -305,7 +305,7 @@ end
 
 --- Counts a member killed as a casualty, draws `CASUALTY_COST` from the squad's battery, and takes the
 --- member out of the squad.
----@param member table The member.
+---@param member any The member, kept by identity.
 ---@return nil
 function Order:Casualty (member)
 	self.lost = self.lost + 1
@@ -366,7 +366,7 @@ end
 
 --- Gives a member the seat nearest a point that is a body's breadth clear of every seat another
 --- member holds, in place of any seat it held.
----@param member table The member.
+---@param member any The member, kept by identity.
 ---@param seats table The seats, a list of points.
 ---@param near table The point a seat is chosen nearest to.
 ---@return table|nil seat The seat, now the member's, or nil where every one is held.
@@ -566,7 +566,7 @@ end
 --- Where a member hides, having evacuated the room by a way out: the ground past it, out of the room's
 --- sight with `STACK_COVER` to spare, nearest the way out and apart from where the others hide. The
 --- spot is kept once found.
----@param member table The member.
+---@param member any The member, kept by identity.
 ---@param exit table The way out it took, a point.
 ---@param apart number How far from the others it hides, in units.
 ---@param admitAt function `admitAt (around)`, the map's word on ground around a point: an `admit` as
@@ -1014,11 +1014,11 @@ end
 
 --- The orphan a member owns: the one nearest it by travel that no other member is nearer to. One
 --- member breaks off to cover an orphan, and the others stay.
----@param me table The member, a `who` of `members`.
----@param members table The members, `{ who, at }`s.
+---@param me any The member, a `who` of `members`, compared by identity.
+---@param members table The members, `{ who, at }`s, each `who` whatever the caller names a member by.
 ---@param travel function `travel (from, to)`, the distance between two members by travel, or nil where
 --- one cannot reach the other.
----@return table|nil orphan The orphan's `who`, or nil for none.
+---@return any orphan The orphan's `who`, or nil for none.
 function OwnedOrphan (me, members, travel)
 	local owned, nearest = nil, huge
 	for _, orphan in ipairs (Orphans (members)) do
