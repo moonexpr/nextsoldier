@@ -4,13 +4,6 @@
 -- Path("Follow") and Path("Chase"), are the engine's, passed through. Path also
 -- holds pursuit's rules (Path.Decide, Path.Lead, Path.NewBudget...), so a
 -- walker asks one name for its paths and how to keep them.
---
---   Path(mode, tolerance)       a follower for the mode named; tolerance, when
---                               given, in place of the mode's
---   Path.Calibrate(path, mode, tolerance)   a follower retuned to a mode
---   Path.SharedBudget()         what every bot's searches may spend in one tick together
---   Path.ComputeBudgeted(path, bot, goal, spec)   the engine's own search under that budget
---   Path.engine                 GMod's Path
 local Pursuit = nextbot2.extensions.pursuit
 local error, pairs, setmetatable, tostring, type = error, pairs, setmetatable, tostring, type
 
@@ -37,16 +30,24 @@ local PATH_BUDGET = CreateConVar ("nextbot2_path_budget_ms", tostring (Pursuit.P
 	0, 1000)
 local sharedBudget = Pursuit.NewBudget ()
 
--- The one budget, as the convar says now.
+--- The one budget every bot's path searches share in a tick, an NPC's and a bot player's alike, set
+--- to what the convar `nextbot2_path_budget_ms` says now.
+---@return nextbot2.extensions.pursuit.Budget budget The shared budget.
 function path.SharedBudget ()
 	sharedBudget.seconds = PATH_BUDGET:GetFloat () / 1000
 	return sharedBudget
 end
 
--- follower's path for bot (a NextBot, or a bot player) to goal, by the engine's own search priced
--- by spec with no Lua a link (nextbot2.engine.ComputePath), under the tick's budget: whether it
--- found the goal, or nil where the tick's searches have spent it, to ask again next tick. What it
--- took is spent of the budget. Without the binary's search there is none: no Lua stands in for it.
+--- Computes a follower's path with the engine's own search (`nextbot2.engine.ComputePath`), priced by a
+--- spec with no Lua a link, under the tick's shared budget. What the search took is spent of the
+--- budget. No Lua search stands in for the binary's: where `engine.ComputePath` is missing, it is an
+--- error.
+---@param follower PathFollower The follower whose path is computed.
+---@param bot Entity The bot it is computed for, a NextBot or a bot player.
+---@param goal Vector Where the path goes.
+---@param spec table The path's cost spec, as `engine.ComputePath` takes it.
+---@return boolean|nil found Whether it found the goal, or nil where the tick's searches have spent the
+--- budget, to ask again the next tick.
 function path.ComputeBudgeted (follower, bot, goal, spec)
 	local compute = nextbot2.engine.ComputePath
 	if not compute then

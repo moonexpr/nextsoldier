@@ -4,7 +4,9 @@
 -- bot stands within its larger half-width. TeamNum (2 RED, 3 BLU; else every team) binds that
 -- team's bots alone; StartDisabled, Enable and Disable as TF2's. TF2's Task, Entity and Value
 -- (destroy an entity, move to one, wait there) are not kept: here it is the volume gone through.
+--- `"brush"`: a brush entity, as TF2's is.
 ENT.Type = "brush"
+--- `"base_brush"`, GMod's own brush base.
 ENT.Base = "base_brush"
 
 local function ParseNumber (value) return tonumber (value) end
@@ -18,6 +20,11 @@ local KEYVALUES =
 	startdisabled = ParseFlag
 }
 
+--- Reads one of its keyvalues, `TeamNum` and `StartDisabled`, whose names are case-free. GMod sets a
+--- map's keyvalues before `Initialize`.
+---@param key string The keyvalue's name.
+---@param value string Its value, as the map gives it.
+---@return nil
 function ENT:KeyValue (key, value)
 	key = string.lower (key)
 	-- GMod sets a map's keyvalues before Initialize
@@ -25,6 +32,8 @@ function ENT:KeyValue (key, value)
 	if KEYVALUES [key] then self.kv [key] = KEYVALUES [key] (value) end
 end
 
+--- Sets the brush up with no solid and no movement, and drops its annotation unless it starts disabled.
+---@return nil
 function ENT:Initialize ()
 	self.kv = self.kv or {}
 	self:SetSolid (SOLID_NONE)
@@ -32,7 +41,9 @@ function ENT:Initialize ()
 	if not self.kv.startdisabled then self:InputEnable () end
 end
 
--- Its must_pass annotation dropped, once.
+--- The `Enable` input: drops its `must_pass` annotation over the nav areas in its volume, once. It
+--- binds the bots of its `TeamNum` alone where that is 2 or 3, and every bot otherwise.
+---@return nil
 function ENT:InputEnable ()
 	if self.note then return end
 	local mins, maxs = self:WorldSpaceAABB ()
@@ -51,6 +62,8 @@ function ENT:InputEnable ()
 	)
 end
 
+--- The `Disable` input: removes its annotation.
+---@return nil
 function ENT:InputDisable ()
 	if not self.note then return end
 	self.note:Remove ()
@@ -64,6 +77,12 @@ local INPUTS =
 	disable = ENT.InputDisable
 }
 
+--- Routes an input to its `Input` method. Input names are case-free.
+---@param name string The input's name.
+---@param activator Entity What set the input off.
+---@param caller Entity What fired the input.
+---@param value string The input's parameter.
+---@return boolean accepted True where it has the input.
 function ENT:AcceptInput (name, activator, caller, value)
 	local input = INPUTS [string.lower (name)]
 	if not input then return false end
@@ -71,4 +90,6 @@ function ENT:AcceptInput (name, activator, caller, value)
 	return true
 end
 
+--- Removes its annotation as the brush is removed.
+---@return nil
 function ENT:OnRemove () self:InputDisable () end

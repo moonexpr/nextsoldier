@@ -8,7 +8,9 @@
 --   Inputs     Enable, Disable, Drop ("kind target radius [life]": at the named entity, binding
 --              every bot, named for it), Remove (a name), RemoveAll
 --   Outputs    OnDropped, OnExpired (the annotation's name as the parameter)
+--- `"point"`: a point entity, with no model and no volume.
 ENT.Type = "point"
+--- `"base_point"`, GMod's own point base.
 ENT.Base = "base_point"
 
 -- The annotator is the server's: GMod runs this file on clients too, which make none and read
@@ -29,23 +31,31 @@ local function AreasNear (pos, radius)
 	return ids
 end
 
--- The notes at origin on the map's annotator, to iterate and filter: nav_notes.FindAt (origin[, radius]).
+--- The annotations held at a point, asked of the map's annotator (`ENT:FindAt`), which is made where
+--- the map has none.
+---@param origin Vector The point.
+---@param radius number? How far round the point to look, `nav_notes.FIND_RADIUS` where it is nil.
+---@return nav_notes.Found found Every annotation held there, nearest first, bound or not.
 function nav_notes.FindAt (origin, radius)
 	return nav_notes.Annotator ():FindAt (origin, radius)
 end
 
 local NO_NOTES = {}
 
--- The map's notes in drop order, walked as GMod's player.Iterator walks its players: for i, note
--- in nav_notes.Iterator () do. The server's alone. It walks the annotator's own list, so no
--- table is built for a loop and a drop or a removal is seen by the next loop; with no annotator
--- the walk is empty and none is made.
+--- Walks the map's annotations in drop order, as GMod's `player.Iterator` walks the players:
+--- `for i, note in nav_notes.Iterator () do`. It walks the annotator's own list, so a loop builds no
+--- table and the next loop sees a drop or a removal. With no annotator on the map the walk is empty,
+--- and none is made. It is the server's alone.
+---@return function iterator The iterator `ipairs` returns.
+---@return table notes The annotations, which the caller must not change.
+---@return number start The control value `0`.
 function nav_notes.Iterator ()
 	if not IsValid (current) then return ipairs (NO_NOTES) end
 	return ipairs (current.annotations:Notes ())
 end
 
--- The map's annotator, made where it has none.
+--- The map's annotator, made where the map has none.
+---@return Entity annotator The `info_annotator`.
 function nav_notes.Annotator ()
 	if IsValid (current) then return current end
 	local made = ents.Create ("info_annotator")
@@ -70,6 +80,12 @@ local KEYVALUES =
 -- under the name it is stored by).
 local OUTPUTS = { ondropped = "OnDropped", onexpired = "OnExpired" }
 
+--- Reads one of its keyvalues, `avoidfactor`, `preferfactor` and `startdisabled`, or stores one of
+--- its outputs, `OnDropped` and `OnExpired`. The names are case-free. GMod sets a map's keyvalues
+--- before `Initialize`.
+---@param key string The keyvalue's name.
+---@param value string Its value, as the map gives it.
+---@return nil
 function ENT:KeyValue (key, value)
 	key = string.lower (key)
 	-- GMod sets a map's keyvalues before Initialize
@@ -95,6 +111,9 @@ local function AudienceOfAny (value)
 	return value
 end
 
+--- Makes its annotation set, disabled where it starts disabled. The first annotator a map holds is
+--- the map's, and a second is ignored.
+---@return nil
 function ENT:Initialize ()
 	self.kv = self.kv or {}
 	self.annotations = Annotations.New (
@@ -109,7 +128,10 @@ function ENT:Initialize ()
 	if not IsValid (current) then current = self end
 end
 
--- Drop(spec) -> the annotation (nav_notes' Drop, now the clock's).
+--- Drops an annotation now, as the set's `Drop` does, and fires `OnDropped` with its name. A spec
+--- that is not one is refused with an error.
+---@param spec table The annotation, as the set's `Drop` takes it.
+---@return nav_notes.Note note The annotation dropped.
 function ENT:Drop (spec)
 	local note = self.annotations:Drop (spec, CurTime ())
 	self:TriggerOutput ("OnDropped", self, note.name or "")
@@ -128,24 +150,37 @@ function ENT:SetParts (parts, component) self.annotations:SetParts (parts, compo
 ---@return number removed How many it removed.
 function ENT:RemoveByName (name) return self.annotations:RemoveByName (name) end
 
--- What binds bot, as one told { version, closed, factors, must, parts, component }.
+--- What binds a bot, as one told: `{ version, closed, factors, must, parts, component }`. Bots of one
+--- audience share a told until an annotation changes.
+---@param bot Entity The bot, read as an audience by its class, itself, whether it is a player and
+--- its team (the host's `TeamOf` where there is a host).
+---@return table told What binds it.
 function ENT:BriefBot (bot)
 	return self.annotations:BriefBot (AudienceOf (bot))
 end
 
--- The notes at origin (nav_notes' FindAt): every note held, which Filter narrows by a bot.
+--- The annotations held at a point, as the set's `FindAt` finds them. Their `Filter` takes a bot or
+--- an audience.
+---@param origin Vector The point.
+---@param radius number? How far round the point to look, `nav_notes.FIND_RADIUS` where it is nil.
+---@return nav_notes.Found found Every annotation held there, nearest first, bound or not.
 function ENT:FindAt (origin, radius)
 	return self.annotations:FindAt (origin, radius)
 end
 
--- What the annotations binding bot price its path by, as a path spec's annotations (the told's
--- closed areas and factors), or nil where none prices it.
+--- What the annotations binding a bot price its path by, as a path spec's `annotations`: its told,
+--- whose closed areas and factors the search reads.
+---@param bot Entity The bot.
+---@return table? told What binds it, or nil where no annotation prices its path.
 function ENT:BriefPathCost (bot)
 	local told = self:BriefBot (bot)
 	if next (told.closed) == nil and next (told.factors) == nil then return nil end
 	return told
 end
 
+--- Removes the annotations whose life is over and fires `OnExpired` with each one's name, four times
+--- a second.
+---@return boolean think True, so the engine thinks it again at the time it set.
 function ENT:Think ()
 	for _, note in ipairs (self.annotations:Expire (CurTime ())) do
 		self:TriggerOutput ("OnExpired", self, note.name or "")
@@ -155,12 +190,26 @@ function ENT:Think ()
 end
 
 -- Its inputs, named as Source's entities name theirs: InputX for the input X.
+--- The `Enable` input: its annotations bind bots again.
+---@return nil
 function ENT:InputEnable () self.annotations:SetEnabled (true) end
+--- The `Disable` input: its annotations bind no bot until it is enabled. The props' parts are still
+--- told, since they are facts of the floor.
+---@return nil
 function ENT:InputDisable () self.annotations:SetEnabled (false) end
+--- The `Remove` input: removes its annotations of a name.
+---@param value string The name.
+---@return nil
 function ENT:InputRemove (value) self.annotations:RemoveByName (value) end
+--- The `RemoveAll` input: removes every annotation.
+---@return nil
 function ENT:InputRemoveAll () self.annotations:RemoveAll () end
 
--- Drop: "kind target radius [life]", at the named entity; a bad one drops nothing and says why.
+--- The `Drop` input: drops an annotation at the entity named, binding every bot and named for that
+--- entity. One that names no entity, or is not an annotation, drops nothing and says why in the
+--- console.
+---@param value string The annotation, as `"kind target radius [life]"`.
+---@return nil
 function ENT:InputDrop (value)
 	local kind, target, radius, life = string.match (value or "", "^%s*(%S+)%s+(%S+)%s+(%S+)%s*(%S*)")
 	local at = target and ents.FindByName (target) [1]
@@ -183,6 +232,12 @@ local INPUTS =
 	removeall = ENT.InputRemoveAll
 }
 
+--- Routes an input to its `Input` method. Input names are case-free.
+---@param name string The input's name.
+---@param activator Entity What set the input off.
+---@param caller Entity What fired the input.
+---@param value string The input's parameter.
+---@return boolean accepted True where it has the input.
 function ENT:AcceptInput (name, activator, caller, value)
 	local input = INPUTS [string.lower (name)]
 	if not input then return false end

@@ -5,29 +5,36 @@
 What a bot perceives, named after NextBot's `IVision`: its vision, the bodies it looks at, and
 gunfire heard.
 
-!!! warning "Stub"
-    This page lists every exported name with its signature and a one-line description from
-    the source. Parameters, returns and examples are not written yet.
+The contract of each export (its description, parameters and returns) is written in the source
+beside the code, and the site fills it in under each section. On GitHub, where nothing is
+filled in, the page shows only the overview and the examples.
 
 ## nextbot2.vision
 
 A bot's vision component, made by the binary module, and the world it looks at. The vision
 looks, remembers, ranks and reports, and never calls into Lua: a bot's class sets it up and
 reads what changed from its events. [`base_nextbot2`](base-nextbot2.md#vision-and-enemies)
-wraps it in the entity's own methods, which is where most code should reach it.
+wraps it in the entity's own methods, which is where most code should reach it. The methods of
+the handle `Vision` returns are the binary's, listed under
+[nextbot2.engine](engine.md).
+
+The bodies a vision may look at are kept by this module as they come and go: every player,
+and every NPC, NextBot or body its mode marks `Combatant` while the engine counts it as
+someone's target. Nothing needs to register them.
 
 A bot also hears gunfire, as TF2's bots do: one that hears a shot within earshot turns to look,
-and its vision does the rest. A listener is `{ team, pos }`; a shot is `{ team, pos, dir }`
-(`team` is `nil` for a shot from no side, `dir` a unit vector).
+and its vision does the rest.
 
 <!-- reference: module nextbot2.vision lua/nextbot2/vision.lua -->
 
-| Name | What |
-|---|---|
-| `HEARING_RANGE` | `3000`: how far away a shot is heard, in units |
-| `HEARING_AIM_REACH` | `1000`: on hearing an ally's shot, a listener looks this far along the shot's aim, toward what the ally fights |
-| `HeardLookAt (listener, shot)` | Where the listener looks on hearing the shot (an enemy's or a sideless shot: at the shooter), or `nil` when out of earshot |
-| `Factions (ent)` | **Returns** the factions `ent` is in, as every vision reads them: a bot player's its own (its input controller's `GetFactions`), another player's as the mode says (the host's `PlayerFactions`), any other body's own `GetFactions ()`; `nil` for a body in none |
-| `Vision (bot, sight)` | Makes the vision of `bot` (a `base_nextbot2` entity, or a bot player made by `nextbot2.engine.CreateBotPlayer`). `sight` is a table: `track`, `cullByPVS`, `reaction` and `memory` (seconds), `range` and `noticeNear` (units), `fieldOfView` (degrees), `hostility` (`"relations"`, with `defaultDisposition` and `allyDisposition`, or `"teams"`). An unknown key or a value out of range is an error naming it; so is a server whose binary has no vision |
+A gamemode that tells its bots of a shot asks each listener where it looks:
 
-The methods of the vision it returns are not listed here yet.
+```lua
+local Vision = nextbot2.vision
+
+local listener = { team = 2, pos = { x = 0, y = 0, z = 0 } }
+local shot = { team = 3, pos = { x = 500, y = 0, z = 0 }, dir = { x = -1, y = 0, z = 0 } }
+local look = Vision.HeardLookAt (listener, shot) -- the shooter, at { x = 500, y = 0, z = 0 }
+```
+
+<!-- reference: rest nextbot2.vision -->

@@ -41,6 +41,9 @@ if not CLIENT then require ("nav_notes") end
 -- it is no key among them, ACTIVE_TARGET: how many agents active at once NextBot2 is built and
 -- measured for, the reference its per-agent budgets are set against (docs/PERFORMANCE.md §3.2).
 -- Nothing is refused past it.
+--- The live bots on `base_nextbot2`: a set keyed by entity, with weak keys. Its `Add`, `Remove` and
+--- `ACTIVE_TARGET` are read through its metatable, so they are no keys among the bots.
+---@type table
 nextbot2.bots = nextbot2.bots or setmetatable ({}, { __mode = "k", __index = { ACTIVE_TARGET = 32 } })
 
 -- A file clients run too: only what a client's own files read (it draws bots, hears their steps,

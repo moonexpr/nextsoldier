@@ -9,6 +9,8 @@
 -- change a set inside a loop over it, as GMod's own iterators say. Built by hand, no module.
 local Bots = nextbot2.bots
 local Player = nextbot2.player
+--- What the set of live bots holds in its metatable, so that none of it is a key among the bots.
+---@class nextbot2.bots
 local Members = getmetatable (Bots).__index
 
 local HOOK_ID = "nextbot2.iterators"
@@ -20,8 +22,8 @@ local both, bothNPCs, bothBots = nil, nil, nil
 local function Stale () npcs = nil end
 
 --- Adds a bot to the live bots, as `base_nextbot2` does as one spawns.
----@param bots table `nextbot2.bots`.
----@param bot NextBot The bot.
+---@param bots table The set of live bots, `nextbot2.bots`.
+---@param bot NextBot The bot to add.
 ---@return nil
 function Members.Add (bots, bot)
 	rawset (bots, bot, true)
@@ -29,8 +31,8 @@ function Members.Add (bots, bot)
 end
 
 --- Takes a bot out of the live bots, as `base_nextbot2` does as one is removed.
----@param bots table `nextbot2.bots`.
----@param bot NextBot The bot.
+---@param bots table The set of live bots, `nextbot2.bots`.
+---@param bot NextBot The bot to take out.
 ---@return nil
 function Members.Remove (bots, bot)
 	rawset (bots, bot, nil)
@@ -46,25 +48,25 @@ end
 
 --- Walks the live NextBot2 NPCs, the `base_nextbot2` entities in `nextbot2.bots`, as GMod's
 --- `ents.Iterator` walks the entities: `for i, bot in nextbot2.NPCIterator () do`. The array is
---- kept until a bot is added or removed, or an entity made or removed. The server's alone.
----@return function iterator `ipairs`' own.
+--- kept until a bot is added or removed, or an entity made or removed. It is the server's alone.
+---@return function iterator The iterator `ipairs` returns.
 ---@return table bots The NPCs, a list in no particular order, which the caller must not change.
----@return number start `0`.
+---@return number start The control value `0`.
 function nextbot2.NPCIterator () return ipairs (NPCs ()) end
 
 --- Walks the bot players NextBot2 drives, those `player.GetNextBots ()` lists, as GMod's
 --- `player.Iterator` walks the players: `for i, ply in nextbot2.BotIterator () do`. The array is
---- kept until a bot player starts or stops being driven. The server's alone.
----@return function iterator `ipairs`' own.
+--- kept until a bot player starts or stops being driven. It is the server's alone.
+---@return function iterator The iterator `ipairs` returns.
 ---@return table bots The bot players, a list in no particular order, which the caller must not change.
----@return number start `0`.
+---@return number start The control value `0`.
 function nextbot2.BotIterator () return ipairs (Player.Driven ()) end
 
 --- Walks the live NextBot2 NPCs, then the bot players NextBot2 drives: a caller that needs one
---- kind asks `IsPlayer`. The array is kept until either changes. The server's alone.
----@return function iterator `ipairs`' own.
+--- kind asks `IsPlayer`. The array is kept until either changes. It is the server's alone.
+---@return function iterator The iterator `ipairs` returns.
 ---@return table bots The NPCs, then the bot players, which the caller must not change.
----@return number start `0`.
+---@return number start The control value `0`.
 function nextbot2.Iterator ()
 	local npcList, botList = NPCs (), Player.Driven ()
 	if not both or bothNPCs ~= npcList or bothBots ~= botList then

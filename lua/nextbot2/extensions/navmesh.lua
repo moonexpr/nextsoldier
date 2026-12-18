@@ -2,18 +2,6 @@
 -- sprint jumps laid on the mesh, which a bot's path prices and its locomotion jumps. Whatever
 -- lays them (NavGen+, a gamemode's own pass) lays them here. Ladders' and areas' own geometry
 -- are nav_ladder.lua's and nav_area.lua's.
---
---   navmesh.LaySprintJump(jump)       lays one: { a, b (the area ids it leaves and enters),
---                                     from, to, flight, ... }, kept by its two areas
---   navmesh.GetSprintJump(from, to)   the jump laid from area from into to
---                                     (areas or their ids), or nil
---   navmesh.GetSprintJumps()          every one laid, a list
---   navmesh.GetSprintLinks()          the same as links [fromId] [toId] = true, the table
---                                     itself: what a path's cost reads raw, a call saved a link
---   navmesh.GetSprintGeneration()     how many times they were cleared: what is kept of them
---                                     elsewhere (a bot's verdicts, base_nextbot2's sv_jumps)
---                                     is kept by it
---   navmesh.ClearSprintJumps()        as the mesh's links are made anew
 local PairMap = world.pairmap
 local navmesh = navmesh
 local pairs, type = pairs, type
@@ -30,14 +18,25 @@ local function Id (area)
 	return area:GetID ()
 end
 
+--- Lays a sprint jump on the mesh, kept by the two areas it joins. A jump laid again between the same
+--- two areas replaces the one before.
+---@param jump table The jump, `{ a, b, from, to, flight, ... }`: `a` and `b` the ids of the areas it
+--- leaves and enters, and what its locomotion reads to make it.
+---@return nil
 function navmesh.LaySprintJump (jump)
 	sprints:Set (jump.a, jump.b, jump)
 	links [jump.a] = links [jump.a] or {}
 	links [jump.a] [jump.b] = true
 end
 
+--- The sprint jump laid from one area into another.
+---@param from CNavArea|number The area it leaves, or its id.
+---@param to CNavArea|number The area it enters, or its id.
+---@return table? jump The jump, as it was laid, or nil where none is.
 function navmesh.GetSprintJump (from, to) return sprints:Get (Id (from), Id (to)) end
 
+--- Every sprint jump laid.
+---@return table jumps The jumps, a new list.
 function navmesh.GetSprintJumps ()
 	local jumps = {}
 	for fromId, row in pairs (links) do
@@ -46,9 +45,17 @@ function navmesh.GetSprintJumps ()
 	return jumps
 end
 
+--- The sprint jumps laid as links, `links [fromId] [toId] = true`. A path's cost reads the table itself,
+--- with no call a link, so the caller must not change it.
+---@return table links The links, the module's own table.
 function navmesh.GetSprintLinks () return links end
+--- How many times the sprint jumps were cleared. What is kept of them elsewhere (a bot's verdicts,
+--- `base_nextbot2`'s jumps) is kept by this number, and dropped when it changes.
+---@return number generation The count.
 function navmesh.GetSprintGeneration () return generation end
 
+--- Forgets every sprint jump, as when the mesh's links are made anew, and counts a generation.
+---@return nil
 function navmesh.ClearSprintJumps ()
 	sprints:Clear ()
 	links = {}
