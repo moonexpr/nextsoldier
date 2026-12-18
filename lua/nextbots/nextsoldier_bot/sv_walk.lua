@@ -1,4 +1,4 @@
--- How a bot soldier walks and hops as a player's body does, on a port class: its walks swept with
+-- How a soldier bot player walks and hops as a player's body does, on a port class: its walks swept with
 -- its own hull under player movement's mask, a floor all along them, and its hops over what a
 -- crouch jump clears. Returns its Extend (Port[, facts]): facts, what the mode measures a walk by
 -- (`height`, the sweep's top; `lift`, a Vector, how far above the feet it is swept; `maxRise`, the
@@ -12,7 +12,7 @@ local WALK_HEIGHT, WALK_LIFT, WALK_MAX_RISE = 52, 20, 40
 -- ground and press it.
 local HOP_WISH = 0.5
 -- A hop's way is swept this high (a crouch jump's lift: a player's jump with its legs tucked), and
--- a bot hops at most once in HOP_RETRY seconds.
+-- a bot player hops at most once in HOP_RETRY seconds.
 local HOP_CLEAR = 56
 local HOP_RETRY = 6
 -- A straight walk's floor is looked for from a stair step above its line to two below

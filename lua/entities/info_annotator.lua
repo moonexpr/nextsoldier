@@ -3,10 +3,10 @@
 -- mapper placed one (its kv and I/O), else one NextBot2 makes as the map loads and again
 -- after a cleanup. Everything reaches the annotations through it, nav_notes.Annotator ():
 -- it holds them (nav_notes, its state), expires them as it thinks, and briefs
--- each bot on what binds it.
+-- each actor on what binds it.
 --   kv  avoidfactor, preferfactor (a drop's factor when it gives none), startdisabled
 --   Inputs     Enable, Disable, Drop ("kind target radius [life]": at the named entity, binding
---              every bot, named for it), Remove (a name), RemoveAll
+--              every actor, named for it), Remove (a name), RemoveAll
 --   Outputs    OnDropped, OnExpired (the annotation's name as the parameter)
 --- `"point"`: a point entity, with no model and no volume.
 ENT.Type = "point"
@@ -97,7 +97,7 @@ function ENT:KeyValue (key, value)
 	end
 end
 
--- The audience a bot is, as an annotation's filter reads it: its class, itself, whether it is a
+-- The audience an actor is, as an annotation's filter reads it: its class, itself, whether it is a
 -- player, and its team (the host's word on it where there is a host).
 local function AudienceOf (bot)
 	local host = nextbot2.host and nextbot2.host.current
@@ -105,7 +105,7 @@ local function AudienceOf (bot)
 	return { class = bot:GetClass (), ent = bot, player = bot:IsPlayer (), team = team }
 end
 
--- What Filter is handed, as an audience: a bot read as above; an audience as it is.
+-- What Filter is handed, as an audience: an actor read as above; an audience as it is.
 local function AudienceOfAny (value)
 	if isentity (value) then return AudienceOf (value) end
 	return value
@@ -138,7 +138,7 @@ function ENT:Drop (spec)
 	return note
 end
 
---- Tells every bot the props' parts a host judges, as the set's `SetParts` does. `nil, nil`
+--- Tells every actor the props' parts a host judges, as the set's `SetParts` does. `nil, nil`
 --- clears them.
 ---@param parts table? Area id to its judged links, as `graph.meshsearch`'s `told.parts`.
 ---@param component function? `component (id, pos)`: the component a position in judged area `id` takes.
@@ -150,16 +150,16 @@ function ENT:SetParts (parts, component) self.annotations:SetParts (parts, compo
 ---@return number removed How many it removed.
 function ENT:RemoveByName (name) return self.annotations:RemoveByName (name) end
 
---- What binds a bot, as one told: `{ version, closed, factors, must, parts, component }`. Bots of one
+--- What binds an actor, as one told: `{ version, closed, factors, must, parts, component }`. Actors of one
 --- audience share a told until an annotation changes.
----@param bot Entity The bot, read as an audience by its class, itself, whether it is a player and
+---@param bot Entity The actor, read as an audience by its class, itself, whether it is a player and
 --- its team (the host's `TeamOf` where there is a host).
 ---@return table told What binds it.
 function ENT:BriefBot (bot)
 	return self.annotations:BriefBot (AudienceOf (bot))
 end
 
---- The annotations held at a point, as the set's `FindAt` finds them. Their `Filter` takes a bot or
+--- The annotations held at a point, as the set's `FindAt` finds them. Their `Filter` takes an actor or
 --- an audience.
 ---@param origin Vector The point.
 ---@param radius number? How far round the point to look, `nav_notes.FIND_RADIUS` where it is nil.
@@ -168,9 +168,9 @@ function ENT:FindAt (origin, radius)
 	return self.annotations:FindAt (origin, radius)
 end
 
---- What the annotations binding a bot price its path by, as a path spec's `annotations`: its told,
+--- What the annotations binding an actor price its path by, as a path spec's `annotations`: its told,
 --- whose closed areas and factors the search reads.
----@param bot Entity The bot.
+---@param bot Entity The actor.
 ---@return table? told What binds it, or nil where no annotation prices its path.
 function ENT:BriefPathCost (bot)
 	local told = self:BriefBot (bot)
@@ -190,10 +190,10 @@ function ENT:Think ()
 end
 
 -- Its inputs, named as Source's entities name theirs: InputX for the input X.
---- The `Enable` input: its annotations bind bots again.
+--- The `Enable` input: its annotations bind actors again.
 ---@return nil
 function ENT:InputEnable () self.annotations:SetEnabled (true) end
---- The `Disable` input: its annotations bind no bot until it is enabled. The props' parts are still
+--- The `Disable` input: its annotations bind no actor until it is enabled. The props' parts are still
 --- told, since they are facts of the floor.
 ---@return nil
 function ENT:InputDisable () self.annotations:SetEnabled (false) end
@@ -205,7 +205,7 @@ function ENT:InputRemove (value) self.annotations:RemoveByName (value) end
 ---@return nil
 function ENT:InputRemoveAll () self.annotations:RemoveAll () end
 
---- The `Drop` input: drops an annotation at the entity named, binding every bot and named for that
+--- The `Drop` input: drops an annotation at the entity named, binding every actor and named for that
 --- entity. One that names no entity, or is not an annotation, drops nothing and says why in the
 --- console.
 ---@param value string The annotation, as `"kind target radius [life]"`.

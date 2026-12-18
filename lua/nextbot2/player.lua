@@ -1,10 +1,10 @@
 -- The CLuaNextBotPlayer: a bot player run by an input controller. GMod's
 -- NextBotPlayer<CGMOD_Player> is to it what NextBotPlayer<CTFPlayer> is to TF2's CTFBot: the
 -- player with an INextBot in it, which this gives an input controller, an instance of a BOT class.
--- The input controller coordinates the bot: base_nextbot2's interface for it (its profile, its
+-- The input controller coordinates the bot player: base_nextbot2's interface for it (its profile, its
 -- root in the engine's Behavior, its life and hooks) and what a player has besides: the console
 -- commands it runs (its parts commands) and the user command it is given each tick (usercmd). The
--- player is handed to it as me, as the engine's stack hands an action its bot: every method of an
+-- player is handed to it as me, as the engine's stack hands an action its actor: every method of an
 -- input controller is (inputController, me, ...), and nothing of the input controller is put in
 -- the player, whose own methods (GMod's Player and Entity) stay its own. Its components
 -- (ILocomotion, IBody, IVision) answer the engine from the Lua tables nextbot2.player.Locomotion,
@@ -17,12 +17,12 @@
 -- lua/nextbots/, a gamemode's <folder>/entities/nextbots/, beside its entities/ and weapons/ but
 -- not an entity's: a class to a file (<class>.lua) or to a folder (<class>/init.lua and what it
 -- includes), run with the global BOT its table and registered under its name. An input
--- controller is the server's alone: clients simulate no bot's input controller, so this module,
+-- controller is the server's alone: clients simulate no bot player's input controller, so this module,
 -- its parts and its classes run on the server and nothing of them is sent; a class that draws
--- something on clients sends its own files from its init.lua, as any addon does. A bot is made of
+-- something on clients sends its own files from its init.lua, as any addon does. A bot player is made of
 -- one (Create), or an existing bot player made one (Attach), only on a server where the binary has
 -- given bot players an intention (nextbot2.engine.CreateBotPlayer) and walks them along their paths: with no
--- binary, or one that follows no path, none is made, and Refused says why (nothing of a bot
+-- binary, or one that follows no path, none is made, and Refused says why (nothing of a bot player
 -- player runs from Lua alone). It is a regular player in the game: its team, spawns, health,
 -- loadout and death are the gamemode's, as any player's, and its class hears of them. The mode
 -- hosting them installs the services they reach the game through (Install, SERVICES) before it
@@ -74,7 +74,7 @@ GLOBAL = "BOT"
 LOADER = Port.New ("NextBotPlayer folders", { "Find", "Include" })
 
 local classes = {}
--- The live bots, by player: each one's input controller.
+-- The live bot players, by player: each one's input controller.
 local inputControllers = setmetatable ({}, { __mode = "k" })
 
 -------------------------------------------------------------------------------
@@ -82,7 +82,7 @@ local inputControllers = setmetatable ({}, { __mode = "k" })
 
 --- Registers a class under a name. Its `Base` field names the class it derives from; a class with
 --- none derives from nothing, since `Get` links a class only to the base it names. A name
---- registered again is replaced: bots made afterwards use the new class, and live bots do once
+--- registered again is replaced: bot players made afterwards use the new class, and live bot players do once
 --- `Refresh` is called. A class file in a `nextbots/` folder is registered as it loads.
 ---@param name string The class's name.
 ---@param class table Its fields and methods.
@@ -182,7 +182,7 @@ end
 
 --- Loads one class: runs its file with the global `BOT` set to a fresh table, whose `Folder` is the
 --- class's path from the Lua root, registers the table under the class's name, refreshes the live
---- bots of it (`Refresh`) and puts `BOT` back as it was. A name that is both a file and a folder, is
+--- bot players of it (`Refresh`) and puts `BOT` back as it was. A name that is both a file and a folder, is
 --- neither, or is a folder without `init.lua` is refused with an error.
 ---@param loader nextbot2.player.LOADER What the files are read through.
 ---@param root string A folder from the Lua root, ending in `/`, such as `"nextbots/"`.
@@ -235,27 +235,27 @@ function LoadFolders (loader, gamemode)
 end
 
 -------------------------------------------------------------------------------
--- Bots
+-- Bot players
 
---- The name of the class a player is a bot of.
+--- The name of the class a player is a bot player of.
 ---@param ply Player The player.
----@return string|nil class The class's name, or nil for a player that is no bot of this module.
+---@return string|nil class The class's name, or nil for a player that is no bot player of this module.
 function Of (ply)
 	local inputController = inputControllers [ply]
 	return inputController and inputController.ClassName
 end
 
---- A bot's input controller: how an action, handed the player as `me`, reaches the bot's methods
+--- A bot player's input controller: how an action, handed the player as `me`, reaches the bot player's methods
 --- and state.
 ---@param ply Player The player.
----@return table|nil inputController Its input controller, or nil for a player that is no bot of
+---@return table|nil inputController Its input controller, or nil for a player that is no bot player of
 --- this module.
 function InputController (ply) return inputControllers [ply] end
 
--- The live bots as a list, kept until one starts or stops being driven (Driven); nil while stale.
+-- The live bot players as a list, kept until one starts or stops being driven (Driven); nil while stale.
 local driven = nil
 
---- The bot players NextBot2 drives, as one array kept until a bot starts or stops being driven
+--- The bot players NextBot2 drives, as one array kept until a bot player starts or stops being driven
 --- (`Attach`, its removal), so a loop over it builds no table: `nextbot2.player.Iterator` walks it.
 --- The array is shared, and a caller must not change it.
 ---@return table bots The players, a list in no particular order.
@@ -290,7 +290,7 @@ end
 --- The bot players among `bots` that NextBot2 drives, in their order, as a new list: what
 --- `player.GetNextBots` asks of `player.GetBots ()`. With `includeRegular`, also every other
 --- NextBot player among them, those GMod's own `player.CreateNextBot` made and those of no class,
---- which only the binary tells from an engine bot (`nextbot2.engine.IsNextBotPlayer`); where the
+--- which only the binary tells from an engine bot player (`nextbot2.engine.IsNextBotPlayer`); where the
 --- binary is missing, unbound or has no such reader, `includeRegular` is refused naming why.
 ---@param bots table A list of players.
 ---@param includeRegular? boolean Whether GMod's own NextBot players are listed too.
@@ -313,7 +313,7 @@ local function Adopt (inputController, class)
 	end
 end
 
---- Makes an existing bot player a bot of a class: it gets an input controller of its own, whose
+--- Makes an existing bot player one of a class: it gets an input controller of its own, whose
 --- `ClassName` is the class's name, and the controller's `Initialize (ply)` runs. `Create` calls
 --- this, and a mode calls it to take over a bot player something else made. Refused with an error
 --- where `Refused` gives a reason (with that reason), and where the class or a base of it is not
@@ -333,12 +333,12 @@ function Attach (ply, name)
 	return ply
 end
 
---- Points every live bot of a class at the class as it is registered now: each input controller
+--- Points every live bot player of a class at the class as it is registered now: each input controller
 --- reads through to the new class, and its profile's copies to the new class's tables. What is the
 --- controller's own (its profile's values, its `state`) is kept, and `Initialize` does not run
---- again. `LoadClass` calls this, so a class file reloaded reaches its live bots.
+--- again. `LoadClass` calls this, so a class file reloaded reaches its live bot players.
 ---@param name string The class's name.
----@return number count How many bots were refreshed.
+---@return number count How many bot players were refreshed.
 function Refresh (name)
 	local class
 	local count = 0
@@ -401,12 +401,12 @@ function Create (name, botName)
 end
 
 -------------------------------------------------------------------------------
--- The game's hooks, which reach only its bots
+-- The game's hooks, which reach only its bot players
 
--- Each reaches a bot's input controller, handing it the player.
+-- Each reaches a bot player's input controller, handing it the player.
 local HOOKS =
 {
-	-- each tick's command, the bot's own
+	-- each tick's command, the bot player's own
 	StartCommand = function (ply, cmd)
 		local inputController = inputControllers [ply]
 		if inputController then inputController:StartCommand (ply, cmd) end
@@ -450,10 +450,10 @@ local HOOKS =
 	end
 }
 
---- Installs what bot players reach the game through, and adds the game hooks that reach the bots,
+--- Installs what bot players reach the game through, and adds the game hooks that reach the bot players,
 --- each under `HOOK_ID`: `StartCommand`, `PlayerSpawn`, `EntityTakeDamage`, `DoPlayerDeath`,
 --- `PlayerHurt`, `PlayerDeath`, `Think` and `EntityRemoved`. Each does nothing for a player that is no
---- bot of this module. NextBot2 installs GMod's own on the server as it loads, so a mode calls this
+--- bot player of this module. NextBot2 installs GMod's own on the server as it loads, so a mode calls this
 --- only to put something else in their place (a test's fakes, another way to make bot players).
 --- Refused with an error where a service is missing or `Engine` is no table.
 ---@param services table The services, answering `SERVICES`, with an `Engine` table.

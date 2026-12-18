@@ -1,8 +1,8 @@
 -- Locomotion (ILocomotion): the path followed, priced by the class, and the
 -- climbs (moves along a curve carried out over ticks: ledges, gaps, ladders, sv_jumps) that move it
 -- while its path waits. Its state is self.state.loco, the native implementation
--- of nextbot2.components' locomotion interface (Loco.NATIVE): the bot asks it
--- through the ENT methods below, and it asks the bot (never its vision or body).
+-- of nextbot2.components' locomotion interface (Loco.NATIVE): the NPC asks it
+-- through the ENT methods below, and it asks the NPC (never its vision or body).
 --
 -- Three intents move it, each a mode of nextbot2.locomotion.pursuit:
 --   ChasePath(target)    a moving target: led, repathed often, approached
@@ -10,7 +10,7 @@
 --   FollowPath(goal)     a goal that stands, or nearly
 --   PrecisePath(goal)    a spot to stand on exactly: through a doorway, a
 --                        small gap, a window, over complex geometry
--- Asked of the bot (me:FollowPath (goal[, how]), the core contract's, nextbot2.contract) or of its
+-- Asked of the NPC (me:FollowPath (goal[, how]), the core contract's, nextbot2.contract) or of its
 -- engine locomotion (me.loco:FollowPath (goal[, how])), alike: a move it keeps and steps each tick
 -- itself, its intention told once it settles (OnMoveToSuccess, OnMoveToFailure:
 -- nextbot2.locomotion.move), how { tolerance?, route? } naming one of ENT.Routes. The per-update
@@ -51,7 +51,7 @@ local LOOK_HEIGHT = Vector (0, 0, 64)
 local STEP_HEIGHT, JUMP_HEIGHT = Host.current:Movement ()
 -- How fast it gets up to speed and stops, and turns (degrees a second).
 local ACCELERATION, DECELERATION, MAX_YAW_RATE = 1000, 1000, 250
--- A player's gravity, read as each bot is made.
+-- A player's gravity, read as each NPC is made.
 local SV_GRAVITY = GetConVar ("sv_gravity")
 
 local Loco = {}
@@ -75,15 +75,15 @@ end
 -------------------------------------------------------------------------------
 -- Its locomotion's own verbs (GMod's CLuaLocomotion, bot.loco): a move it keeps, stepped each
 -- tick and settled by events (nextbot2.locomotion.move), for a behaviour that asks where to go
--- and holds no path. Each bot.loco answers for the bot that owns it (Own), weakly; a NextBot not
+-- and holds no path. Each bot.loco answers for the NPC that owns it (Own), weakly; a NextBot not
 -- on base_nextbot2 keeps no move, and is refused.
 
 local owners = setmetatable ({}, { __mode = "k" })
 
--- bot.loco answers for bot from now on (each life's state made: Loco.New).
+-- bot.loco answers for NPC from now on (each life's state made: Loco.New).
 function Loco.Own (bot) owners [bot.loco] = bot end
 
--- The mover of the move bot's locomotion keeps, or an error blamed on the caller of the verb
+-- The mover of the move NPC's locomotion keeps, or an error blamed on the caller of the verb
 -- asking: a NextBot not on base_nextbot2, or whose locomotion keeps none (a flyer's, a stand-in's).
 local function Mover (bot)
 	local loco = bot and bot.state and bot.state.loco
@@ -95,7 +95,7 @@ end
 
 local LocoMeta = FindMetaTable ("CLuaLocomotion")
 
---- Keeps a move to a goal that stands, or nearly, the same move the bot's own `ENT:FollowPath` keeps.
+--- Keeps a move to a goal that stands, or nearly, the same move the NPC's own `ENT:FollowPath` keeps.
 --- Asked again for the same goal and route, it answers the move under way; another replaces it
 --- quietly. An error is raised on a NextBot whose locomotion keeps no move.
 ---@param goal Vector|Entity A point, or an entity where it stands.
@@ -198,7 +198,7 @@ function Loco:Step (now)
 	self.mover:Settle (status)
 end
 
--- The native locomotion, as nextbot2.components.Parts takes it: a life's state for its bot
+-- The native locomotion, as nextbot2.components.Parts takes it: a life's state for its NPC
 -- (made again each life), which needs a body, since its paths are priced for a hull that
 -- crouches where the mesh says (Host's PathClearance) and a ladder into a crouch area crouches it.
 Loco.NATIVE =
@@ -439,7 +439,7 @@ local function ComputePath (bot, path, goal, route)
 	return found
 end
 
--- What a bot with no path yet is given while its search waits its turn: never computed, so never
+-- What an NPC with no path yet is given while its search waits its turn: never computed, so never
 -- valid.
 local waiting
 
@@ -475,7 +475,7 @@ function Loco:Plan (mode, goal, tolerance, now, route)
 		self.mode = mode
 		return path, false, false
 	end
-	-- the searches every bot's ticks share, a bot player's too (Path's shared budget)
+	-- the searches every NPC's ticks share, a bot player's too (Path's shared budget)
 	local budget = Path.SharedBudget ()
 	local tick = engine.TickCount ()
 	if not budget:Allows (tick) then
@@ -670,8 +670,8 @@ function ENT:GetMove () return Mover (self):Current () end
 function ENT:StopMoving () Mover (self):Stop () end
 
 --- Begins a climb: a movement carried out over several ticks along a curve, onto a ledge, across a
---- gap or up a ladder. Nothing else moves the bot until it ends. It draws `ClimbCost` from the
---- battery, and gives `ManeuverReward` back where it ends with the bot under no stress.
+--- gap or up a ladder. Nothing else moves the NPC until it ends. It draws `ClimbCost` from the
+--- battery, and gives `ManeuverReward` back where it ends with the NPC under no stress.
 ---@param motion table `{ duration, curve or at, done?, act?, rate?, jumps? }`: its length in seconds;
 --- a `math.curve`, or `at (t)` giving the position for t from 0 to 1; what is called as it ends; what
 --- its body plays and how fast, else its usual animation; and true where it plays its jump.
@@ -882,7 +882,7 @@ function ENT:GetPathCostSpec (cost, bound, links, route, parted)
 	}
 end
 
---- What the map's `info_annotator` annotations binding this bot say.
+--- What the map's `info_annotator` annotations binding this NPC say.
 ---@return table? told `{ closed, factors, must, parts }`, or nil where none binds it or the map has
 --- no annotator.
 function ENT:GetAnnotations ()

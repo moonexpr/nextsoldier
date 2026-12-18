@@ -1,5 +1,5 @@
 -- NextBot2's extension to GMod's navmesh library, inserted as this loads (server only): the
--- sprint jumps laid on the mesh, which a bot's path prices and its locomotion jumps. Whatever
+-- sprint jumps laid on the mesh, which an actor's path prices and its locomotion jumps. Whatever
 -- lays them (NavGen+, a gamemode's own pass) lays them here. Ladders' and areas' own geometry
 -- are nav_ladder.lua's and nav_area.lua's.
 local PairMap = world.pairmap
@@ -49,7 +49,7 @@ end
 --- with no call a link, so the caller must not change it.
 ---@return table links The links, the module's own table.
 function navmesh.GetSprintLinks () return links end
---- How many times the sprint jumps were cleared. What is kept of them elsewhere (a bot's verdicts,
+--- How many times the sprint jumps were cleared. What is kept of them elsewhere (an actor's verdicts,
 --- `base_nextbot2`'s jumps) is kept by this number, and dropped when it changes.
 ---@return number generation The count.
 function navmesh.GetSprintGeneration () return generation end

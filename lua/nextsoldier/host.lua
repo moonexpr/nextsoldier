@@ -1,5 +1,5 @@
 -- What a soldier on NextSoldier needs of the mode hosting it over what any NextBot does
--- (nextbot2.host's NEXTBOT): the mode installs one host for both as it loads, before any bot
+-- (nextbot2.host's NEXTBOT): the mode installs one host for both as it loads, before any actor
 -- is made, and base_nextsoldier asks for this part (SOLDIER, below).
 local Port = core.port
 local Select = list.select
@@ -13,7 +13,7 @@ module ("nextsoldier.host")
 
 --- What a soldier's host answers beyond NextBot2's `NEXTBOT`, each called as a method of the host.
 --- A soldier in `NearestHealth` and `NearestAmmo` is what its tree was inserted with
---- (`engine.Insert`'s `me`: the bot itself unless the mode gave its own); the native
+--- (`engine.Insert`'s `me`: the actor itself unless the mode gave its own); the native
 --- `TacticalMonitor` asks both of a soldier hurt or low on ammo and hands the place to its
 --- config's `health.action (me, where)` or `ammo.action (me, where)`, as the host answered it.
 ---@class nextsoldier.host.SOLDIER
@@ -49,7 +49,7 @@ SOLDIER = Port.New ("NextSoldier host",
 ---@field PathDebug fun(self): table What records a watched path search.
 ---@field GazeUpdate fun(self, ent: Entity, facing: number, fighting: boolean, hint: table?, team: number, urgent: boolean, enemy: Vector?): nil
 --- Turns a head, on a client.
----@field Marksmanship fun(self): table How a bot's eyes and hand follow a target.
+---@field Marksmanship fun(self): table How an actor's eyes and hand follow a target.
 ---@field SolidMask fun(self): number What a body collides with on this map.
 ---@field TeamOf fun(self, ent: Entity): number The team an entity fights for.
 ---@field NearestHealth fun(self, soldier: table): table? Where the nearest health the soldier may
@@ -144,7 +144,7 @@ function DEFAULT:FactionEnemy () return nil end
 ---@return nil
 function DEFAULT:PathClearance () return nil end
 
---- NextBot2's own debug layer, which records a watched bot's path searches for the `nb2_*` commands.
+--- NextBot2's own debug layer, which records a watched actor's path searches for the `nb2_*` commands.
 ---@return table recorder `nextbot2.debug.model`.
 function DEFAULT:PathDebug () return nextbot2.debug.model end
 
@@ -182,7 +182,7 @@ local MARKSMANSHIP =
 	pan = { frequency = 1.8, damping = 0.6, pursuit = 0.7 }
 }
 
---- How a bot's eyes follow a moving target and its hand pans its aim, at TF2's normal difficulty:
+--- How an actor's eyes follow a moving target and its hand pans its aim, at TF2's normal difficulty:
 --- `track = { alpha = 0.5, beta = 0.2, gamma = 0.02 }`, `pan = { frequency = 1.8, damping = 0.6,
 --- pursuit = 0.7 }`.
 ---@return table marksmanship The same table at every call.

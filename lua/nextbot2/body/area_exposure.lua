@@ -1,10 +1,10 @@
--- The areas a bot is exposed to and has not yet looked at, as L4D2's survivors keep them
+-- The areas an actor is exposed to and has not yet looked at, as L4D2's survivors keep them
 -- (SurvivorBot::OnNavAreaChanged, LookAround): entering an area adds what is completely visible
 -- from it, newest last; idle looking aims at the newest, and clears an area once it is within
 -- NEAR_RANGE of the eyes, or in view (the dot from the view direction above VIEW_CONE) with the
 -- head steady ClearTime(size) seconds, CLEAR_RATE a side of its area, held to CLEAR_MAX; every
 -- PRUNE_INTERVAL seconds the areas no longer potentially visible from where it stands are
--- dropped. The exposed area left (ExposedArea) is the quantity pace takes as exposedArea; a bot
+-- dropped. The exposed area left (ExposedArea) is the quantity pace takes as exposedArea; an actor
 -- player passes it 0 for now.
 --
 -- Positions are { x, y, z }; an area is { id, center, size } (size: its area in square units).
@@ -19,7 +19,7 @@ NEAR_RANGE, VIEW_CONE, PRUNE_INTERVAL = 100, 0.8, 1
 --- `CLEAR_MAX` seconds.
 CLEAR_RATE, CLEAR_MAX = 0.005, 1
 
---- The nav areas a bot is exposed to and has not looked at yet, newest last. `Size ()` says how many it
+--- The nav areas an actor is exposed to and has not looked at yet, newest last. `Size ()` says how many it
 --- holds: GMod's LuaJIT ignores `__len` on a table, so `#exposure` is always 0 there.
 ---@class nextbot2.body.area_exposure.AreaExposure
 local AreaExposure = {}
@@ -50,7 +50,7 @@ function AreaExposure:Size () return #self.areas end
 ---@return table? area `{ id, center, size }`, or nil where it holds none.
 function AreaExposure:NewestArea () return self.areas [#self.areas] end
 
---- How much area the bot is exposed to: the sizes of the areas held, summed.
+--- How much area the actor is exposed to: the sizes of the areas held, summed.
 ---@return number size The sum, in square units.
 function AreaExposure:ExposedArea ()
 	local total = 0
@@ -64,7 +64,7 @@ function AreaExposure:ClearAll ()
 	self.areas, self.held = {}, {}
 end
 
---- Adds each area not held yet, newest last: what is visible from an area the bot enters.
+--- Adds each area not held yet, newest last: what is visible from an area the actor enters.
 ---@param areas table[] The areas, each `{ id, center, size }`.
 ---@return nil
 function AreaExposure:EnterArea (areas)
@@ -92,7 +92,7 @@ end
 
 --- Drops the areas no longer visible, at most once each `PRUNE_INTERVAL` seconds.
 ---@param now number The time, in seconds.
----@param visible fun(id: number): boolean Whether the area of an id is visible from where the bot stands.
+---@param visible fun(id: number): boolean Whether the area of an id is visible from where the actor stands.
 ---@return nil
 function AreaExposure:PruneHidden (now, visible)
 	if self.prunedAt and now - self.prunedAt < PRUNE_INTERVAL then return end

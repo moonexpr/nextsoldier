@@ -2,15 +2,15 @@
 
 A bot player is a real player in the game (it has a team, spawns, health and a loadout, all
 the gamemode's) whose keys a Lua class presses. NextBot2 calls the class's instance the
-bot's **input controller**.
+bot player's **input controller**.
 
-Use a bot player when the bot should be a player to the rest of the game: scored, killed
+Use a bot player when the actor should be a player to the rest of the game: scored, killed
 and respawned as players are. Use [an entity on base_nextbot2](first-nextbot.md) for
 an NPC.
 
-## The quickest bot: nextbot_walker
+## The quickest bot player: nextbot_walker
 
-NextBot2 ships one ready class, [`nextbot_walker`](../nextbot2/nextbot-walker.md), a bot
+NextBot2 ships one ready class, [`nextbot_walker`](../nextbot2/nextbot-walker.md), a bot player
 that walks where it is sent. From the server console, or as a superadmin:
 
 ```
@@ -30,7 +30,7 @@ else
 end
 ```
 
-`CreateNextBot2` returns `nil` and the reason when no bot was made: the binary module is missing or
+`CreateNextBot2` returns `nil` and the reason when no bot player was made: the binary module is missing or
 did not bind, or the server has no free player slot.
 
 ## Writing a class
@@ -40,7 +40,7 @@ A class is one Lua file in a `nextbots/` folder: `lua/nextbots/` in an addon, or
 server once the gamemode is up, with the global `BOT` set to the class's table, and
 registers the class under the file's name. Nothing of it is sent to clients.
 
-This bot jumps every two seconds and answers a console command:
+This bot player jumps every two seconds and answers a console command:
 
 ```lua
 -- lua/nextbots/nextbot_jumper.lua
@@ -71,10 +71,10 @@ function Jumping:Update (me, interval)
 	return self:Continue ()
 end
 
--- The first action the bot runs, under its root.
+-- The first action the bot player runs, under its root.
 function BOT:GetInitialAction (me) return Jumping:New () end
 
--- A console command run as the bot: true when the class handled it.
+-- A console command run as the bot player: true when the class handled it.
 function BOT:OnCommand (me, name, args, argStr)
 	if name == "greet" then
 		me:Say ("Hello, " .. (args [1] or "everyone"), false)
@@ -104,7 +104,7 @@ end)
 player entity itself, so GMod's own `Player` methods stay as they are.
 
 **State lives on the input controller.** `self.state.loco`, `self.state.body` and
-`self.state.vision` hold what the bot means to do; each tick the class turns them into the
+`self.state.vision` hold what the bot player means to do; each tick the class turns them into the
 keys it presses ([`BOT:ComposeUserCmd`](../nextbot2/base-nextbot-player.md#the-user-command)).
 To press exact keys for one tick instead, give it a user command with
 [`BOT:SetUserCmd`](../nextbot2/base-nextbot-player.md#the-user-command), as above.
@@ -129,7 +129,7 @@ end
 ```
 
 **The binary module is required.** A bot player needs `gmsv_nextbot2` bound on the server:
-the engine runs its actions and walks it. Without it no bot is made, so a class need not
+the engine runs its actions and walks it. Without it no bot player is made, so a class need not
 check for it; report the reason `Create` returns, or ask
 [`nextbot2.player.Refused`](../nextbot2/player.md#nextbot2playerrefused) first.
 
@@ -141,7 +141,7 @@ shows the calls.
 
 ## Next
 
-- [Creating a player bot: a simple TTT bot](../guides/ttt-bot.md): a complete worked example.
-- [nextbot2.player](../nextbot2/player.md): registering classes and making bots.
+- [Creating a bot player: a simple TTT bot](../guides/ttt-bot.md): a complete worked example.
+- [nextbot2.player](../nextbot2/player.md): registering classes and making bot players.
 - [base_nextbot_player](../nextbot2/base-nextbot-player.md): every method and hook of the class.
 - [nextbot2.player.usercmd](../nextbot2/usercmd.md): the user command's fields and buttons.

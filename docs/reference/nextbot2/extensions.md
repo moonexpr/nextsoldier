@@ -40,7 +40,7 @@ to keep them.
 
 <!-- reference: entry Path.ComputeBudgeted -->
 
-A bot that is refused keeps the path it has and asks again the next tick:
+An actor that is refused keeps the path it has and asks again the next tick:
 
 ```lua
 local found = Path.ComputeBudgeted (self.path, self, goal, spec)
@@ -72,7 +72,7 @@ print (Pursuit.Decide (mode, { valid = true, mode = mode, moved = 100, distance 
 
 <!-- reference: class nextbot2.extensions.pursuit.Budget lua/nextbot2/extensions/pursuit.lua -->
 
-Every bot's searches share one budget, [`Path.SharedBudget ()`](#pathsharedbudget), which
+Every actor's searches share one budget, [`Path.SharedBudget ()`](#pathsharedbudget), which
 `Path.ComputeBudgeted` spends.
 
 <!-- reference: rest nextbot2.extensions.pursuit.Budget -->
@@ -80,7 +80,7 @@ Every bot's searches share one budget, [`Path.SharedBudget ()`](#pathsharedbudge
 ## navmesh: sprint jumps
 
 Sprint jumps are running jumps across gaps, laid on the nav mesh by whatever generates or
-repairs it. A bot's path prices them and its locomotion jumps them.
+repairs it. An actor's path prices them and its locomotion jumps them.
 
 <!-- reference: methods navmesh lua/nextbot2/extensions/navmesh.lua -->
 

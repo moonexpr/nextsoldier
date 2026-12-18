@@ -1,12 +1,12 @@
 -- The NextBot debug layer's controller (nextbot2.debug), after Sandcastle's
 -- wetsands (features/nbdebug/sv.lua): for each superadmin who asks, what every
--- NextSoldier bot (base_nextbot2 and every class derived from it) is
+-- NextSoldier actor (base_nextbot2 and every class derived from it) is
 -- doing, after the engine's nb_select, nb_debug and nb_debug_filter. The rules
 -- are nextbot2.debug.model's; this file keeps one Subscription per admin,
 -- watches the path searches (DebugPathWatch, reported as OnPathComputed) and
--- the Behaviors (DebugWatch) of the bots someone draws, and sends each admin
+-- the Behaviors (DebugWatch) of the actors someone draws, and sends each admin
 -- only what they asked for (wire.lua's Send). The view is cl.lua; the
--- context menu (C, right-click a bot) is cl_menu.lua.
+-- context menu (C, right-click an actor) is cl_menu.lua.
 -- Each command is described above its key in COMMANDS.
 local Debug = nextbot2.debug.model
 local Subjects = nextbot2.debug.subjects
@@ -18,13 +18,13 @@ local NO_SELECTION = Debug.NO_SELECTION
 
 local TICK_INTERVAL = 0.25
 local NAV_INTERVAL = 0.5
-local NAV_STEP_DOWN, NAV_STEP_UP = 200, 200 -- navmesh.Find's reach below and above the bot
+local NAV_STEP_DOWN, NAV_STEP_UP = 200, 200 -- navmesh.Find's reach below and above the actor
 local NW, SW = 0, 3 -- CNavArea::GetCorner's NavCornerType, first and last
 -- The explored areas sent of one search: a net table carries far more per area
 -- than wetsands' bit-packed event, so fewer fit one message.
 local COST_AREAS = 300
 
--- The bodies near a bot its VISION shows, at most.
+-- The bodies near an actor its VISION shows, at most.
 local MAX_SIGHTINGS = 24
 
 local Clock = {}
@@ -33,7 +33,7 @@ function Clock:Now () return CurTime () end
 local Controller =
 {
 	subscriptions = {}, -- player -> nextbot2.debug.model Subscription
-	bots = {}, -- entity -> bot, as the model sees one, from the last collection
+	bots = {}, -- entity -> actor, as the model sees one, from the last collection
 	pathWatches = {}, -- entity -> { costs }, as last set
 	reports = {}, -- entity -> its last path report, while watched
 	logs = {}, -- entity -> its BehaviorLog, while watched
@@ -67,7 +67,7 @@ function Controller:Subscriptions ()
 	return list
 end
 
--- Every bot, as the model sees one, with its subject (nextbot2.debug.subjects): base_nextbot2's
+-- Every actor, as the model sees one, with its subject (nextbot2.debug.subjects): base_nextbot2's
 -- and the NextBotPlayers, and those a host offers through NextBot2DebugBots(found).
 function Controller:Collect ()
 	local own = {}
@@ -110,7 +110,7 @@ function Controller:SetBehaviorWatch (ent, subject, on)
 	end
 end
 
--- Watches what the subscriptions want of each bot, and nothing more.
+-- Watches what the subscriptions want of each actor, and nothing more.
 function Controller:ApplyWatches (subs)
 	for ent, bot in pairs (self.bots) do
 		self:SetPathWatch (ent, bot.subject, Debug.PathWatch (subs, bot))
@@ -174,7 +174,7 @@ function Controller:SendPath (recipients, bot, report)
 end
 
 -- The explored areas, decimated to fit one message; none when this search's
--- costs were not recorded (the bot was selected after it began).
+-- costs were not recorded (the actor was selected after it began).
 function Controller:SendCost (recipients, bot, report)
 	if #recipients == 0 or report.explored == nil then return end
 	local areas = {}
@@ -222,7 +222,7 @@ local function Body (ent)
 	return IsValid (ent) and (ent:IsPlayer () or ent:IsNPC () or ent:IsNextBot ()) and ent:Health () > 0
 end
 
--- What a bot's vision says of target: where it is, whether in sight as of its
+-- What an actor's vision says of target: where it is, whether in sight as of its
 -- last look, and whether recognized (in sight its reaction time).
 local function Sighting (vision, target, now)
 	return
@@ -234,7 +234,7 @@ local function Sighting (vision, target, now)
 	}
 end
 
--- Each bot's sight (VISION): its eyes and facing, the bodies near it and
+-- Each actor's sight (VISION): its eyes and facing, the bodies near it and
 -- whether each is in sight, and its enemy, with where it believes the enemy is.
 function Controller:SendVision (ply, sub, now)
 	local items = {}
@@ -262,7 +262,7 @@ function Controller:SendVision (ply, sub, now)
 	Send ("vision", { npcs = items }, ply)
 end
 
--- Each bot's attention (LOOK_AT): what its head turns to (base_nextbot2's
+-- Each actor's attention (LOOK_AT): what its head turns to (base_nextbot2's
 -- networked look), and whether it snaps there.
 function Controller:SendLookAt (ply, sub)
 	local items = {}
@@ -310,7 +310,7 @@ local function AreaCenter (id)
 	return nil
 end
 
--- The selected bot's NOTES: what the model decides of the annotations near it (nothing with no
+-- The selected actor's NOTES: what the model decides of the annotations near it (nothing with no
 -- annotator), its briefed areas sent with their corners to outline.
 function Controller:SendNotes (ply, sub)
 	local ent = sub.selected
@@ -372,7 +372,7 @@ function Controller:Tick (now)
 	end
 end
 
--- A watched bot's search is done (base_nextbot2's sv_locomotion).
+-- A watched actor's search is done (base_nextbot2's sv_locomotion).
 function Controller:OnPathComputed (ent, report)
 	local bot = self.bots [ent]
 	if not bot then return end
@@ -392,7 +392,7 @@ function Controller:OnRemoved (ent)
 	if #viewers > 0 then Send ("npc_removed", { index = index }, viewers) end
 end
 
--- Something stepped in on a bot's movement (a Debug.MARK_* kind): to whoever
+-- Something stepped in on an actor's movement (a Debug.MARK_* kind): to whoever
 -- shows MARKS for it, drawn where it happened and worded in their console.
 -- Raised as hook.Run("NextBot2DebugMark", ent, kind, detail, from, to).
 function Controller:OnMark (ent, kind, detail, from, to)
@@ -434,7 +434,7 @@ function Controller:Changed (ply, sub)
 	self:Resend (ply)
 end
 
--- The bot under the crosshair, or nil.
+-- The actor under the crosshair, or nil.
 function Controller:Aimed (ply)
 	local candidates = {}
 	for ent, bot in pairs (self.bots) do
@@ -444,9 +444,9 @@ function Controller:Aimed (ply)
 	return pick and pick.bot
 end
 
--- The bot a command's entity index names (the context menu's), else the
+-- The actor a command's entity index names (the context menu's), else the
 -- fallback's; ok is false, after telling the player why, when the index
--- names no bot. NO_SELECTION names none.
+-- names no actor. NO_SELECTION names none.
 function Controller:Target (ply, command, args, Fallback)
 	self:Collect ()
 	local index, invalid = Debug.ParseIndex (args)
@@ -463,8 +463,8 @@ end
 
 local COMMANDS = {}
 
---- Selects the bot of that entity index for the caller's overlays, else the bot under the caller's
---- crosshair; `0`, or no bot there, clears the selection.
+--- Selects the actor of that entity index for the caller's overlays, else the actor under the caller's
+--- crosshair; `0`, or no actor there, clears the selection.
 COMMANDS.nb2_debug_select = function (self, ply, sub, args)
 	local bot, ok = self:Target (ply, "nb2_debug_select", args, function () return self:Aimed (ply) end)
 	if not ok then return end
@@ -489,7 +489,7 @@ COMMANDS.nb2_debug = function (self, ply, sub, args)
 	self:Changed (ply, sub)
 end
 
---- Limits the caller's overlays to the bots of those entity indexes or classes; no argument clears
+--- Limits the caller's overlays to the actors of those entity indexes or classes; no argument clears
 --- the filter.
 COMMANDS.nb2_debug_filter = function (self, ply, sub, args)
 	sub:SetFilter (args)
@@ -497,7 +497,7 @@ COMMANDS.nb2_debug_filter = function (self, ply, sub, args)
 	self:Changed (ply, sub)
 end
 
---- Writes the selected bot's last path search as JSON under `garrysmod/data/nb2/`.
+--- Writes the selected actor's last path search as JSON under `garrysmod/data/nb2/`.
 COMMANDS.nb2_dump = function (self, ply, sub)
 	local ent = sub.selected
 	if not IsValid (ent) then
@@ -517,7 +517,7 @@ COMMANDS.nb2_dump = function (self, ply, sub)
 	Tell (ply, "nb2_dump: wrote garrysmod/data/" .. path)
 end
 
---- Prints the behaviour of the bot of that entity index, else of the selected bot, to the caller's
+--- Prints the behaviour of the actor of that entity index, else of the selected actor, to the caller's
 --- console: its stack in both notations, and its recent changes where its `BEHAVIOR` layer is
 --- watched.
 COMMANDS.nb2_behavior_print = function (self, ply, sub, args)

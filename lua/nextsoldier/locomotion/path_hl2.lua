@@ -1,5 +1,5 @@
 -- The route cost of HL2's engine NPCs (the AI war's soldiers) on a TF2 nav
--- mesh: TF2's bot cost (nextsoldier.locomotion.path_tfbot), minus every move
+-- mesh: the `CTFBot` cost (nextsoldier.locomotion.path_tfbot), minus every move
 -- their body cannot make. A path strategy, as nextsoldier.locomotion.path_ground
 -- is. The mesh was generated for TF2 players, who crouch and
 -- jump; an engine NPC moving without an AI node graph does neither:
@@ -69,14 +69,14 @@ function MustCrouch (attributes)
 	return band (attributes, NAV_MESH_CROUCH) ~= 0
 end
 
---- The cost of a step, or impassable: TF2's bot cost, and impassable into a crouch-only area for a
+--- The cost of a step, or impassable: the `CTFBot` cost, and impassable into a crouch-only area for a
 --- walker that does not crouch, or into a jump-only area for one that does not jump.
 ---@param step table The move into an area: `{ hasFrom, traversable, ladderLength, length,
 --- centerDistance, heightChange, fromCostSoFar, areaId }`, and `attributes`, the area's `NAV_MESH_*`
 --- flags.
 ---@param limits table The walker's body: `stepHeight`, `jumpHeight`, `deathDropHeight`, and whether
 --- it `crouches` and climbs `ladders`.
----@param bot table `{ entIndex, now, team, route, miniBoss, roundWon, winningTeam }`: the bot, its
+---@param bot table `{ entIndex, now, team, route, miniBoss, roundWon, winningTeam }`: the actor, its
 --- team, its route (a `*_ROUTE`), whether it is a mini-boss, and whether the round is won and by
 --- which team.
 ---@return number cost The cost, the cost so far included, or `path_walker.IMPASSABLE`.
@@ -88,7 +88,7 @@ end
 --- The same cost as a walker model, which applies the crouch and jump areas' rule.
 ---@param limits table The walker's body: `stepHeight`, `jumpHeight`, `deathDropHeight`, and whether
 --- it `crouches` and climbs `ladders`.
----@param bot table `{ entIndex, now, team, route, miniBoss, roundWon, winningTeam }`: the bot, its
+---@param bot table `{ entIndex, now, team, route, miniBoss, roundWon, winningTeam }`: the actor, its
 --- team, its route (a `*_ROUTE`), whether it is a mini-boss, and whether the round is won and by
 --- which team.
 ---@return table model The walker model, for `path_walker.New`.

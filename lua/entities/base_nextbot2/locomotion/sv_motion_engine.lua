@@ -1,6 +1,6 @@
--- Motion's port (sv_motion's ENGINE) over a bot: what its locomotion's tick asks
--- of the engine, each a call on the bot, its engine locomotion (bot.loco), its
--- path, or the bot itself (what it sees is its vision's, asked through the bot). sv_locomotion makes one a life and checks it against the
+-- Motion's port (sv_motion's ENGINE) over an NPC: what its locomotion's tick asks
+-- of the engine, each a call on the NPC, its engine locomotion (bot.loco), its
+-- path, or the NPC itself (what it sees is its vision's, asked through the NPC). sv_locomotion makes one a life and checks it against the
 -- port.
 --   New(bot, loco) -> an engine; loco is its locomotion state (sv_locomotion),
 --   whose Traits says whether a path has a ladder on it
@@ -25,7 +25,7 @@ function Engine:Approach (target) self.bot.loco:Approach (target:GetPos (), 1) e
 function Engine:Follow (path) path:Update (self.bot) end
 
 -- A ladder on its path climbed now: only a path whose segments have one, and
--- only if the bot is where it mounts it (its locomotion's ClimbPathLadder begins the climb).
+-- only if the NPC is where it mounts it (its locomotion's ClimbPathLadder begins the climb).
 function Engine:ClimbsLadder (path)
 	return self.loco:Traits (path).ladder and self.loco:ClimbPathLadder (path)
 end

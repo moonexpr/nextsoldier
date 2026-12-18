@@ -92,7 +92,7 @@ Two lines deserve a word:
   never looks for enemies itself: the question is who looks at *it*. Turning its vision off
   leaves a stand-in that does nothing.
 - `CollisionBounds` is half the hull's width and its height. The doll is small; a small
-  hull also lets the path search take it through gaps a player-sized bot could not use.
+  hull also lets the path search take it through gaps a player-sized NPC could not use.
 
 ## Step 2: the tunables
 
@@ -283,7 +283,7 @@ local Attacking = Action ("HauntedDollAttacking", "Action")
 local Retreating = Action ("HauntedDollRetreating", "Action")
 ```
 
-The engine keeps a bot's actions on a **stack**, and runs the one on top. The doll uses it:
+The engine keeps an NPC's actions on a **stack**, and runs the one on top. The doll uses it:
 stalking is always at the bottom, and everything else happens on top of it.
 
 ```
@@ -307,7 +307,7 @@ words the debug layer will show.
     and the change from one to another; a second copy has to be kept agreeing with it, and
     it can only ever be flat. It knows nothing of being suspended, resumed or interrupted.
 
-The entity names its first action. The base puts it under the bot's root action and the
+The entity names its first action. The base puts it under the NPC's root action and the
 engine starts it:
 
 <!-- reference: quote examples/nextbot2_haunted_doll/lua/entities/npc_haunted_doll/init.lua -->
@@ -582,7 +582,7 @@ harder than it sounds, for two reasons:
 
 - The server learns that a player turned their head one latency *late*. In that time the
   doll, at 420 units a second, has kept running: 42 units at 100 ms.
-- A client draws a bot a little in the *past* (`base_nextbot2` smooths its movement by
+- A client draws an NPC a little in the *past* (`base_nextbot2` smooths its movement by
   drawing it 150 ms behind), so what the player sees is not where the server has the doll now.
 
 The server alone cannot close that gap, so the work is split in two, along one line: **the

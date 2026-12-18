@@ -1,8 +1,8 @@
--- NextSoldier's debug operations, server side: select, track, watch and report a bot's steps
+-- NextSoldier's debug operations, server side: select, track, watch and report an actor's steps
 -- (base_nextbot2's ENT:DebugStep, and its actions' starts, ends, suspensions and resumptions,
 -- with the reason each result gave, which the binary's engine.SetActionObserver tells). The rules are
 -- nextbot2.debug.trace's; this file keeps one session per superadmin and one for the server
--- console (rcon's), marks the bots any session traces (DebugTraced) so no other bot pays for
+-- console (rcon's), marks the actors any session traces (DebugTraced) so no other actor pays for
 -- it, and writes reports.
 -- Each command is described above its key in COMMANDS.
 local Trace = nextbot2.debug.trace
@@ -16,14 +16,14 @@ local REPORTS = "nextbot2/reports/"
 local ROUTES = "nextbot2/routes/"
 -- The most searches one record keeps; past them it stops recording.
 local ROUTE_CAP = 1000
--- How often which bots are traced is brought up to date (a bot spawned since).
+-- How often which actors are traced is brought up to date (an actor spawned since).
 local MARK_EVERY = 0.5
 
 local sessions = {}
 -- key -> { record, recording }: what nb2_routes records for each session
 local routes = {}
 local nextMark = 0
--- bot -> its action stack last seen, where the binary has no engine.SetActionObserver
+-- actor -> its action stack last seen, where the binary has no engine.SetActionObserver
 local stacks = setmetatable ({}, { __mode = "k" })
 
 local function Engine () return nextbot2.engine end
@@ -91,7 +91,7 @@ hook.Add ("NextBot2DebugStep", "nextbot2.trace", function (ent, component, kind,
 	Record (ent, component, kind, detail)
 end)
 
--- What engine.SetActionObserver tells of a traced bot's actions, as its behaviour steps.
+-- What engine.SetActionObserver tells of a traced actor's actions, as its behaviour steps.
 local function Observed (me, event, name, reason, other)
 	local ent = type (me) == "table" and me.ent or me
 	if not (IsValid (ent) and ent.DebugTraced) then return end
@@ -111,9 +111,9 @@ local function PollStack (ent)
 end
 
 -------------------------------------------------------------------------------
--- Which bots are traced
+-- Which actors are traced
 
--- What records a bot's searches (base_nextbot2's RouteRecorder): every recording session that
+-- What records an actor's searches (base_nextbot2's RouteRecorder): every recording session that
 -- selects it, or nil for none.
 local function RouteRecorderFor (bot)
 	local into
@@ -140,7 +140,7 @@ local function Traced (bot)
 	return false
 end
 
--- Each bot marked as some session traces it, the observer set while any is, and sessions of
+-- Each actor marked as some session traces it, the observer set while any is, and sessions of
 -- players gone dropped.
 local function Mark ()
 	for key in pairs (sessions) do
@@ -192,7 +192,7 @@ end)
 -------------------------------------------------------------------------------
 -- Commands
 
--- The bot under a player's crosshair (the debug model's Pick), or nil.
+-- The actor under a player's crosshair (the debug model's Pick), or nil.
 local function Aimed (ply)
 	local candidates = {}
 	for _, ent in ipairs (LiveBots ()) do
@@ -204,8 +204,8 @@ end
 
 local COMMANDS = {}
 
---- Selects the bots the step tracing records, the bot under the caller's crosshair where nothing is
---- named, else the bot of that entity index, every bot of that class, or every bot. The server's
+--- Selects the actors the step tracing records, the actor under the caller's crosshair where nothing is
+--- named, else the actor of that entity index, every actor of that class, or every actor. The server's
 --- console names one.
 function COMMANDS.nb2_select (key, args)
 	local selection, why = Trace.ParseSelection (args)
@@ -222,7 +222,7 @@ end
 
 local TRACK_USAGE = "nb2_track start [" .. table.concat (Trace.COMPONENTS, " ") .. "] | stop | clear"
 
---- Starts recording the selected bots' steps, of every component or of those named (`behavior`,
+--- Starts recording the selected actors' steps, of every component or of those named (`behavior`,
 --- `vision`, `locomotion`, `body`, or the start of a name in lower case, which names the first of
 --- them in that order to begin with it); stops recording, keeping what was recorded; or forgets it.
 function COMMANDS.nb2_track (key, args)
@@ -246,8 +246,8 @@ end
 
 local WATCH_USAGE = "nb2_watch add COMPONENT KIND [PATTERN] | state PATH | list | clear [ID]"
 
---- Watches the selected bots for a kind of step (`*` any), its detail holding the pattern, or for
---- each change of a value in a bot's `self.state`; lists the watches; or removes one by its id, or
+--- Watches the selected actors for a kind of step (`*` any), its detail holding the pattern, or for
+--- each change of a value in an actor's `self.state`; lists the watches; or removes one by its id, or
 --- every one. A watch that fires is an alert in the report.
 function COMMANDS.nb2_watch (key, args)
 	local session, verb = SessionOf (key), args [1]
@@ -273,7 +273,7 @@ function COMMANDS.nb2_watch (key, args)
 	if not session.selection then Tell (key, "nb2_watch: it watches the bots you select (nb2_select)") end
 end
 
--- Names to give bots in a report: a bot's targetname, where it has one.
+-- Names to give actors in a report: an actor's targetname, where it has one.
 local function Names ()
 	local names = {}
 	for _, ent in ipairs (LiveBots ()) do
@@ -312,7 +312,7 @@ end
 
 local ROUTES_USAGE = "nb2_routes record | stop | dump"
 
---- Records the selected bots' path searches, stops recording, or writes what was recorded under
+--- Records the selected actors' path searches, stops recording, or writes what was recorded under
 --- `garrysmod/data/nextbot2/routes/`, to replay outside the game (`nextbot2.debug.route_record`).
 function COMMANDS.nb2_routes (key, args)
 	local verb, route = args [1], routes [key]
@@ -341,7 +341,7 @@ end
 local probers = setmetatable ({}, { __mode = "k" })
 
 -- Where a probe's follower spawns: the first point, else the first spot round it clear for a
--- body (a selected bot's path starts where that bot stands), PROBE_SPREAD off, within the
+-- body (a selected actor's path starts where that actor stands), PROBE_SPREAD off, within the
 -- probe's reach of the point.
 local PROBE_SPREAD, PROBE_TRIES = 40, 8
 local PROBE_HULL_MIN, PROBE_HULL_MAX = Vector (-16, -16, 0), Vector (16, 16, 72)
@@ -373,7 +373,7 @@ local function SendProbe (points)
 	return follower
 end
 
--- Each selected bot's paths, its locomotion's and its actions' (ENT:GetPaths), from where it
+-- Each selected actor's paths, its locomotion's and its actions' (ENT:GetPaths), from where it
 -- stands: the points a probe walks.
 local function SelectedPaths (session)
 	local walks = {}
@@ -389,7 +389,7 @@ local function SelectedPaths (session)
 	return walks
 end
 
---- Has an `npc_pathfollower` walk the points, or one walk each selected bot's path, then selects
+--- Has an `npc_pathfollower` walk the points, or one walk each selected actor's path, then selects
 --- and tracks the followers, so that their findings are steps in the report. It needs the binary
 --- module.
 function COMMANDS.nb2_probe (key, args)
@@ -410,7 +410,7 @@ function COMMANDS.nb2_probe (key, args)
 		end
 	end
 	if #sent == 0 then return Tell (key, "nb2_probe: no follower could be made (is the binary loaded?)") end
-	-- its steps reach a report only from bots a session traces
+	-- its steps reach a report only from actors a session traces
 	local selection = #sent == 1 and Trace.ParseSelection ({ tostring (sent [1]:EntIndex ()) })
 		or Trace.ParseSelection ({ "npc_pathfollower" })
 	session:Select (selection)

@@ -44,9 +44,9 @@ GOAL_SNAP = 128
 
 -- A walker's path ages out at its mode's repathAge times its own scale, from 1 up to
 -- 1 + AGE_JITTER, so walkers made together (a respawn wave) do not all repath on one update,
--- as TF2's bots replan every 1 to 2 seconds (PERFORMANCE §2.2 #10).
---- How much bots' paths differ in the age they are made again at: each bot's scale on its mode's age
---- runs from 1 to 1 plus this, so bots made together do not all make their paths again at once.
+-- as TF2's actors replan every 1 to 2 seconds (PERFORMANCE §2.2 #10).
+--- How much actors' paths differ in the age they are made again at: each actor's scale on its mode's age
+--- runs from 1 to 1 plus this, so actors made together do not all make their paths again at once.
 AGE_JITTER = 0.25
 local AGE_PHASES = 8
 

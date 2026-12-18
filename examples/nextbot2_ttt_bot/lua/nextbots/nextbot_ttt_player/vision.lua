@@ -24,7 +24,7 @@ local function IsTraitor (ply)
 	return ply.GetRole ~= nil and ply:GetRole () == ROLE_TRAITOR
 end
 
--- Whether anyone but the bot would see what happens to ply.
+-- Whether anyone but the bot player would see what happens to ply.
 function BOT:HasWitness (me, ply)
 	for _, other in player.Iterator () do
 		if other ~= me and other ~= ply and self:IsInRound (me, other)

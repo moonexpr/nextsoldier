@@ -2,7 +2,7 @@
 -- server with NextSoldier's binary has the native one at this global, which
 -- keeps this contract, and this file is not loaded there (sh_init.lua).
 --
--- Every caller that wants a bot to look at something passes a point with a
+-- Every caller that wants an actor to look at something passes a point with a
 -- lifetime and a priority, keyed by what it is (an entity's index); tracking
 -- an entity is passing its point again while it is wanted. The head keeps its
 -- focus for that focus's lifetime, renewed or not, and only something more

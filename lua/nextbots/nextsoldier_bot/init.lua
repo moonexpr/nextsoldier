@@ -4,13 +4,13 @@
 -- over a bot player (sv_port.lua, nextsoldier.behavior.PORT whole), its walks and hops
 -- (sv_walk.lua), its legs (sv_legs.lua: NextLegs' port) and its threats (sv_threats.lua:
 -- nextsoldier.behavior.danger's tiers). It reads foundation, NextBot2 and NextSoldier alone, so any
--- mode can field it; a mode's own soldier bot derives from it (BOT.Base = "nextsoldier_bot":
+-- mode can field it; a mode's own soldier bot player derives from it (BOT.Base = "nextsoldier_bot":
 -- WetSands' ws_bot_soldier) and adds what is the mode's (its war, its routes, its arms).
 --
 -- Each part returns its Extend (Port[, facts]), which defines its methods on a port class: this
 -- file applies them to its own (BOT.soldierPort), and a derived class's parts include the same
 -- files by their LUA path and apply them to its own port class, before what is the mode's. A
--- part included again defines its methods afresh, so a reload reaches a live bot's port.
+-- part included again defines its methods afresh, so a reload reaches a live bot player's port.
 --
 -- What it does as a soldier is the mode's to run: it has no root of its own (GetRootAction), its
 -- tree inserted by whoever enlists it (Enlisted, with an entry { soldier, intention }); its
@@ -19,7 +19,7 @@
 -- armed by the player's own class (EquipKit). Nothing in the class looks or steers on its own: each
 -- look (WetSands' LookAround, run by its war's calendar), the mode calls the port's Steer (now),
 -- which lays its kept move, then its vision's Look () and hands TellSight (me, vision:Events ())
--- what it saw; a mode that makes neither call leaves the vision unread and the bot standing.
+-- what it saw; a mode that makes neither call leaves the vision unread and the bot player standing.
 local Player = nextbot2.player
 local CLASS_NAME = "nextsoldier_bot"
 
@@ -32,13 +32,13 @@ local CONTACT, CONTACT_LOST, LOOKED = "OnContact", "OnContactLost", "OnLooked"
 BOT.Base = Player.ROOT_CLASS
 
 --- A soldier's sight, the vision its class opts into (base_nextbot_player's `BOT.Vision`): TF2's
---- bots see 4000 units across 90 degrees, notice an enemy within 256 whichever way they face, keep
+--- bot players see 4000 units across 90 degrees, notice an enemy within 256 whichever way they face, keep
 --- one out of sight 5 seconds, and recognize one they see in a fifth of a second.
 ---@type table
 BOT.Vision = { range = 4000, fieldOfView = 90, noticeNear = 256, memory = 5, reaction = 0.2, cullByPVS = true }
 
 -- The port class is one table kept across a reload of the class and filled again in place, so a
--- live bot's port takes the new methods at once. A port's metatable is the class itself.
+-- live bot player's port takes the new methods at once. A port's metatable is the class itself.
 local registered = Player.IsRegistered (CLASS_NAME) and Player.Get (CLASS_NAME)
 local SoldierPort = registered and rawget (registered, "soldierPort") or {}
 for key in pairs (SoldierPort) do SoldierPort [key] = nil end
@@ -174,7 +174,7 @@ function BOT:TellSight (me, events)
 end
 
 --- Every tick: enlisted and alive, its command is left as its VInputs made it; else it presses
---- nothing (the engine's own command for a bot holds IN_DUCK). `bot_mimic` leaves its keys to copy
+--- nothing (the engine's own command for a bot player holds IN_DUCK). `bot_mimic` leaves its keys to copy
 --- the host's.
 ---@param me Player The bot player.
 ---@param cmd CUserCmd Its command this tick.
@@ -186,7 +186,7 @@ function BOT:StartCommand (me, cmd)
 	cmd:ClearMovement ()
 end
 
--- A bot soldier as the nb2_debug layer shows it (nextbot2.debug.subjects' SUBJECT): its behaviour
+-- A soldier bot player as the nb2_debug layer shows it (nextbot2.debug.subjects' SUBJECT): its behaviour
 -- its intention's, its vision its port's, its vision parameters its port class's.
 local DebugSubject = {}
 DebugSubject.__index = DebugSubject

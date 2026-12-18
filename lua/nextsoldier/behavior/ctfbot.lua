@@ -11,7 +11,7 @@
 -- and, of a soldier built to tend its team's buildings (InitialAction's tends: TF2's engineer
 -- keeping its nest up), BuildingToTend() -> where the one needing it most stands or nil,
 -- WithinWrenchReach(spot), SwingAt(spot). One built without it (MvM's bomb carrier, npc_ctfbot)
--- is never asked them, as TF2's bots run an engineer's actions only as engineers.
+-- is never asked them, as in TF2, where an engineer's actions run only for engineers.
 local Action = nextbot2.behavior.action
 module ("nextsoldier.behavior.ctfbot")
 

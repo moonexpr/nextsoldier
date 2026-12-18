@@ -5,8 +5,8 @@
 
 The functions the binary module publishes for Lua, and the handles some of them give. They are
 what the bases are built on: `base_nextbot2` and `base_nextbot_player` call them for you, and
-most bot classes never need to. Reach for them when you drive behaviour yourself, as in sending
-an event to a bot's actions, asking them a query or walking a bot player along a path.
+most bot player classes never need to. Reach for them when you drive behaviour yourself, as in sending
+an event to an actor's actions, asking them a query or walking a bot player along a path.
 
 The contract of each function, field and handle method (its description, parameters and returns)
 is written in the Rust source beside the code that registers it, and the site fills it in under
@@ -34,7 +34,7 @@ says otherwise.
 A NextBot's behaviour is the engine's own `Behavior`, and an action of ours is a table of hooks
 the engine runs as one of its `Action`s. `SetupNextBot2` puts one at a NextBot's root in place of
 GMod's `CLuaBehaviour`, and `Insert` puts one under the root, or at the root of a bot player.
-`InsertGroup` gives a bot its legs, a second tree beside its main one. Events and queries reach
+`InsertGroup` gives an actor its legs, a second tree beside its main one. Events and queries reach
 the actions through `Event` and `Query`, besides those the engine sends and asks itself
 ([nextbot2.behavior.action](action.md#events) lists them).
 
@@ -118,7 +118,7 @@ local hurry = engine.Query (bot, "ShouldHurry")
 
 <!-- reference: entry nextbot2.engine.DrainPanicPool -->
 
-## A bot's group
+## A bot player's group
 
 A bot player's legs push it apart from its teammates as it walks. `Separation` works out the same
 push for anything that has no tree of the engine's to run it.
@@ -162,7 +162,7 @@ The binary's own components take a NextBot's place in the engine: `SetupVision`,
 `SetupFlight` each make one and give its handle, whose methods are listed with the handles
 further down this page. The library's own modules call them:
 [`nextbot2.vision.Vision`](vision.md#nextbot2vision) and
-[`nextbot2.locomotion.flight`](locomotion.md#nextbot2locomotionflight). Every bot's vision looks at
+[`nextbot2.locomotion.flight`](locomotion.md#nextbot2locomotionflight). Every actor's vision looks at
 the bodies the engine keeps a roster of, and reads the factions `SetFactions` sets.
 
 ### `nextbot2.engine.SetupVision (bot, host)`
@@ -350,16 +350,16 @@ walk its questions.
 `FreePathClocks` times the binary's path work for a debug run, in four spans: `search`, the
 engine's search for `ComputePath` and its walk for `Travel`, each whole; `fit`, a computed path
 laid where its body fits, which is counted within the search as well; `clearance`, the hulls'
-clearances measured within a tick's budget; and `follow`, the engine's follower run once on a bot
+clearances measured within a tick's budget; and `follow`, the engine's follower run once on a bot player
 player. Nothing is counted until a run turns it on, and while it is off a span reads no clock.
 
 <!-- reference: rest nextbot2.engine -->
 
 <!-- reference: rust-fn nextbot2.engine native/src/engine/actor_bind.rs -->
 
-## A bot's engine components
+## An actor's engine components
 
-`Components` sets a bot's `body`, `vision` and `intention`, the handles of its engine components
+`Components` sets an actor's `body`, `vision` and `intention`, the handles of its engine components
 below, which are GMod's own `IBody` and `IVision` and the engine's `IIntention`. A bot player is
 given them as it is made. On `base_nextbot2`, `vision` is then replaced by the binary's own
 vision, a `CLuaNextBotVision`, so the `CLuaVision` handle is what a bot player and a NextBot that
@@ -371,7 +371,7 @@ calls `Components` itself carry.
 
 <!-- reference: handle CLuaVision native/src/engine/actor_bind.rs -->
 
-`actor.vision` is the engine's own `IVision` of the bot, read for debugging and by the live smoke.
+`actor.vision` is the engine's own `IVision` of the actor, read for debugging and by the live smoke.
 Its reads answer from whatever answers the engine's slots, the binary's vision among them. Five
 of its methods change it: `AddKnownEntity`, `ForgetEntity` and `ForgetAllKnownEntities` write the
 engine's known set, which the binary's vision does not read, and `SetFieldOfView` and
@@ -384,17 +384,17 @@ the smoke.
 
 <!-- reference: handle CLuaBody native/src/engine/actor_bind.rs -->
 
-`actor.body` is the engine's `IBody` of the bot. Its head is the binary's where `SetupLook`
+`actor.body` is the engine's `IBody` of the actor. Its head is the binary's where `SetupLook`
 configured it, so `AimHeadTowards` asks the head by the name of one of its sources.
 
 <!-- reference: rest CLuaBody -->
 
-### The bot's intention: `CLuaIntention`
+### The actor's intention: `CLuaIntention`
 
 <!-- reference: handle CLuaIntention native/src/engine/actor_bind.rs -->
 
-`actor.intention` holds the bot's behaviour trees: each of its methods is one of the engine's
-functions above, called on the bot, so `actor.intention:Insert (action)` is
+`actor.intention` holds the actor's behaviour trees: each of its methods is one of the engine's
+functions above, called on the actor, so `actor.intention:Insert (action)` is
 `engine.Insert (actor, action)`.
 
 <!-- reference: rest CLuaIntention -->
@@ -404,7 +404,7 @@ functions above, called on the bot, so `actor.intention:Insert (action)` is
 <!-- reference: handle CLuaNextBotVision native/src/engine/nextbot_bind.rs -->
 
 The handle `SetupVision` gives, which [`nextbot2.vision.Vision`](vision.md#nextbot2vision) wraps.
-It is the bot's whole vision: what it sees and hears, what it knows of others, its relations and
+It is the actor's whole vision: what it sees and hears, what it knows of others, its relations and
 factions, and where its head is asked to look. The class drives it and hears what changed through
 `Events`; it never calls into Lua.
 
@@ -414,7 +414,7 @@ factions, and where its head is asked to look. The class drives it and hears wha
 
 <!-- reference: handle CLuaNextBotBody native/src/engine/nextbot_bind.rs -->
 
-The handle `SetupBody` gives. The body plays the bot's animation from its class's table each tick,
+The handle `SetupBody` gives. The body plays the actor's animation from its class's table each tick,
 and its head turns to what is attended.
 
 <!-- reference: rest CLuaNextBotBody -->
@@ -445,7 +445,7 @@ The handle `NodeRoutes` gives, a body's routes over the map's air nodes, which a
 `engine.CreateBotPlayer (name)` makes a bot player of no class, whose behaviour the engine runs
 once one is put in with `Insert`; it is the binary's own maker, kept by `nextbot2/sh_init.lua`
 before [`player.CreateNextBot2`](player.md#playercreatenextbot2-botname-class) takes its name for
-a bot of a class. A hull's clearance on the mesh (`HullClearance`, `ReadNavAreas`,
+a bot player of a class. A hull's clearance on the mesh (`HullClearance`, `ReadNavAreas`,
 `MeasureClearances`, `ForgetClearances`) is
 [nextbot2.locomotion.clearance](locomotion.md#nextbot2locomotionclearance)'s to use. The binary
 also publishes the native [`nextbot2.body.attention`](body.md#nextbot2bodyattention) and

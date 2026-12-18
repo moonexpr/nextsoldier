@@ -1,6 +1,6 @@
 -- Locomotion's jumps: onto a ledge, across a gap, over a rail and a plain
 -- hop, on its path's asking or on a command (Hop). Each is a climb
--- (sv_locomotion, asked through the bot: PerformClimb, Repath, CanClimb); the
+-- (sv_locomotion, asked through the NPC: PerformClimb, Repath, CanClimb); the
 -- retry, the hop asked for and the sprint verdicts are self.state.jumps
 -- (Jumps.New, a life's).
 
@@ -60,7 +60,7 @@ function Jumps.New()
 	}
 end
 
--- A sprint jump begins this near its take-off; spent at it, the bot holds this long a time,
+-- A sprint jump begins this near its take-off; spent at it, the NPC holds this long a time,
 -- recharging, rather than leap short.
 local TAKEOFF_REACH, SPENT_HOLD = 48, 0.5
 
@@ -211,7 +211,7 @@ function Jumps.ClimbPathGoal(bot, path)
 end
 
 -- The mesh's small tops, id -> the way round (sv_model's BesideTops), made again when the mesh
--- changes; a mesh's, shared by every bot. A mesh changed keeps its count where as many areas
+-- changes; a mesh's, shared by every NPC. A mesh changed keeps its count where as many areas
 -- were made as removed, so the highest id is kept too: the engine gives a new area the next id.
 local tops, topsKey, topsHigh, topsMade
 
@@ -240,7 +240,7 @@ local function MeshTops(radius, jumpHeight)
 			}
 			high = math.max(high, area:GetID())
 		end
-		-- a key of its own each time made, so a bot's tops less those refused are made again too
+		-- a key of its own each time made, so an NPC's tops less those refused are made again too
 		tops, topsHigh = Model.BesideTops(areas, radius, jumpHeight), high
 		topsKey = key
 		topsMade = (topsMade or 0) + 1
@@ -544,7 +544,7 @@ function Jumps.VaultPath(bot)
 	return true
 end
 
---- Asks for a hop toward a point, for a stuck bot: a vault where one fits, else a plain hop, taken as
+--- Asks for a hop toward a point, for a stuck NPC: a vault where one fits, else a plain hop, taken as
 --- it next moves along a path, whose step answers `"hopped"` or `"vaulted"`.
 ---@param p Vector The point it hops toward.
 ---@return boolean hops True, but where it stands at the point itself.

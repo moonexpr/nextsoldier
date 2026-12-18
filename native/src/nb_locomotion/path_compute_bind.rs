@@ -1060,11 +1060,11 @@ unsafe fn nearest_area(l: L, direct: &Direct, feet: c_int) -> Result<Option<*con
 /// engine.ComputePath(path, bot, goal, spec)
 ///
 /// Computes a path with the engine's own search, priced by `spec` with no call into Lua for a link.
-/// The search starts from the bot's last known area. For a bot player whose last known area is gone,
+/// The search starts from the actor's last known area. For a bot player whose last known area is gone,
 /// or more than 100 units from its feet (in water, or carried off the mesh), it starts from the area
-/// nearest the bot within 500 units, and the last known area is put back after, even where the
+/// nearest the actor within 500 units, and the last known area is put back after, even where the
 /// search raises an error. Where `engine.PathStartRefused` is set, the last known area was not
-/// found in this server and every search starts from it, however stale. Where the bot's `GetPos`
+/// found in this server and every search starts from it, however stale. Where the actor's `GetPos`
 /// or `navmesh.GetNearestNavArea` raises, or answers neither a Vector nor a nav area (nil, for no
 /// area near, is an answer), this raises a Lua error naming why.
 /// `nextbot2.locomotion.path_cost` describes the spec.
@@ -1180,12 +1180,12 @@ impl Walks for LiveMesh<'_> {
 
 /// engine.Travel(start, bot, query, spec)
 ///
-/// Walks the mesh from a nav area and lays no path. Each move is priced for the bot by its spec, as
+/// Walks the mesh from a nav area and lays no path. Each move is priced for the actor by its spec, as
 /// `engine.ComputePath` prices it, and no ladder is walked. The walk is cut at `query.range` and at
 /// `spec.bound`. `nextbot2.world.travel` calls it.
 ///
 /// @param start CNavArea The area the walk starts from.
-/// @param bot Entity The bot each move is priced for.
+/// @param bot Entity The actor each move is priced for.
 /// @param query table What is asked: `goal`, a nav area, for the cost of reaching it; `near`, a Vector, for the area reached nearest it; neither, for every area reached; and `range`, where the walk is cut, or nil for none.
 /// @param spec table How each move is priced, as `engine.ComputePath` takes it.
 /// @return any answer For `goal`, the cost of reaching it, or nil. For `near`, the id of the area reached nearest it, or nil where none was reached. For neither, a table of each area reached's cost by its id, the start's 0.

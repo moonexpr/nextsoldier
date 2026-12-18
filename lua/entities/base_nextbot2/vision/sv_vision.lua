@@ -1,8 +1,8 @@
 -- Vision (IVision) and attention. self.vision is whatever implements nextbot2.components'
--- vision interface: natively the bot's CLuaNextBotVision, in Rust (engine.SetupVision:
+-- vision interface: natively the NPC's CLuaNextBotVision, in Rust (engine.SetupVision:
 -- nextsoldier's native/src/nb_vision/nextbot_vision.rs), which looks, remembers, ranks and tells; a
--- stand-in; or a class's own. This file is what that vision asks of a bot and its class, the
--- class's hooks it tells in turn, and the ENT methods through which the rest of the bot asks it
+-- stand-in; or a class's own. This file is what that vision asks of an NPC and its class, the
+-- class's hooks it tells in turn, and the ENT methods through which the rest of the NPC asks it
 -- (CanSeeEntity, CanRecallEntity, PredictEntityMotion, GetStress, GetEnemy).
 --
 -- What self.vision answers (a handle, never a table of Lua's):
@@ -16,7 +16,7 @@
 --   :Hurt(ent)  :Hear(ent, pos[, chanceDraw, delayDraw])  :Forget(ent)  :Reset()
 --
 -- The bodies it may look at are the engine's roster, kept by nextbot2.vision once a
--- game tick for every bot; the line traced and the PVS tested are the engine's own, from Rust.
+-- game tick for every NPC; the line traced and the PVS tested are the engine's own, from Rust.
 -- It never asks Lua: its class sets its relations, the threat it keeps to and its urgency, and
 -- hears its Events.
 --
@@ -76,7 +76,7 @@ function DefaultAttention:Notice(bot, now) end
 -- A look skips tracing what its PVS leaves out (TestPVS, from where it stands, not its eyes),
 -- with ways back should that cull what it could see: never what it already knows of (its
 -- enemy, who hurt it, what it heard), never on every fifth look, never in a class with
--- ENT.CullByPVS false, and not at all while nextbot2_vision_pvs is 0. Every bot's vision reads
+-- ENT.CullByPVS false, and not at all while nextbot2_vision_pvs is 0. Every NPC's vision reads
 -- it, a bot player's too: one setting for the server (engine.SetCullByPVS), told as this loads
 -- (each map, as the binary's binding is) and as it changes.
 local pvsCull = CreateConVar("nextbot2_vision_pvs", "1", FCVAR_ARCHIVE,
@@ -91,7 +91,7 @@ end
 TellCullByPVS(pvsCull:GetBool())
 cvars.AddChangeCallback("nextbot2_vision_pvs", function(_, _, value) TellCullByPVS(tonumber(value) ~= 0) end,
 	"nextbot2.vision")
--- Periodic steps are phased by entity index over this many parts of their interval, so bots
+-- Periodic steps are phased by entity index over this many parts of their interval, so NPCs
 -- made together (a respawn wave) do not all look on one tick (PERFORMANCE §2.2 #1).
 local PHASES = 8
 
@@ -99,7 +99,7 @@ local function Hostile(disposition) return disposition == D_HT or disposition ==
 
 -------------------------------------------------------------------------------
 -- What it sets on its vision and hears from it: the vision never calls into Lua. The bodies it
--- looks at are every bot's (nextbot2.vision's roster).
+-- looks at are every NPC's (nextbot2.vision's roster).
 
 -- Its looks' urgency (ShouldWorry: its hurry, its mode's stress and its adherence), and
 -- whether its battery leaves it the means to look often.
@@ -118,7 +118,7 @@ end
 --- A class's own vision, each key replacing the vision's default where set: `reaction` and `memory`
 --- in seconds, `range` and `noticeNear` in units, and `fieldOfView` in degrees. A class that notices
 --- nothing out of sight sets `noticeNear` to 0. An unknown key, or a value out of range, refuses the
---- bot at its spawn, naming it. Nil by default.
+--- NPC at its spawn, naming it. Nil by default.
 ---@type table?
 ENT.Vision = nil
 
@@ -179,12 +179,12 @@ end
 -- the place's.
 local SAY, EXPOSED = "say", "exposure"
 
--- Exposure (nextbot2.body.area_exposure, L4D2's LookAround): every EXPOSURE_INTERVAL the bot reads
+-- Exposure (nextbot2.body.area_exposure, L4D2's LookAround): every EXPOSURE_INTERVAL the NPC reads
 -- the nav area it stands on (within AREA_REACH of its feet); a new one adds the areas completely
 -- visible from it, and the areas no longer potentially visible from it are pruned. With no enemy,
 -- its idle look goes to the newest exposed area, as a place at EXPOSED_PRIORITY (the lowest, with
 -- a path's hint), and an area looked at steadily is cleared. A mesh without visibility data
--- (GetVisibleAreas empty) exposes nothing, so a bot on it looks as before.
+-- (GetVisibleAreas empty) exposes nothing, so an NPC on it looks as before.
 local EXPOSURE_INTERVAL, AREA_REACH, EXPOSED_PRIORITY = 0.5, 120, 0
 -- The eyes over an area's centre: this share of the hull's height (L4D2's 0.75).
 local EYE_SHARE = 0.75
@@ -218,7 +218,7 @@ function Attending.New(bot)
 		-- when its focus last changed: how long its head has been steady
 		focusChangedAt = now,
 	}, Attending)
-	-- its first say phased, so bots made together do not all look round on one tick
+	-- its first say phased, so NPCs made together do not all look round on one tick
 	attending.runs:Start(SAY, function(now)
 		coroutine.yield(Phased(bot, strategy.interval) - now)
 		Say(strategy, bot)(CurTime())
@@ -413,7 +413,7 @@ end
 function ENT:SetFactionRelationship(faction, disposition, priority)
 	self.vision:SetFactionRelation(faction, disposition, priority)
 end
---- Puts it in a faction. Bots sharing a faction like each other.
+--- Puts it in a faction. NPCs sharing a faction like each other.
 ---@param faction string The faction's name.
 ---@return nil
 function ENT:JoinFaction(faction) self.vision:Join(faction) end
@@ -543,7 +543,7 @@ function Tell(bot, events)
 end
 
 --- A hook: it heard a noise. The default makes a hostile source known where it was heard, noticed by
---- its next looks wherever it stands, and turns a bot with no enemy toward it.
+--- its next looks wherever it stands, and turns an NPC with no enemy toward it.
 ---@param ent Entity The noise's source.
 ---@param soundData table `{ Entity, Pos, SoundLevel, Volume }`.
 ---@return nil

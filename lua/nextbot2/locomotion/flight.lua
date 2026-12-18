@@ -1,8 +1,8 @@
 -- A physics flyer's locomotion, as nextbot2.components' interface: HL2's physics flyer
--- (CAI_BasePhysicsFlyingBot), whole in the binary. Making it adopts the bot's ground locomotion
+-- (CAI_BasePhysicsFlyingBot), whole in the binary. Making it adopts the NPC's ground locomotion
 -- (NextBotGroundLocomotion, which would move the body each tick) by the binary's
 -- CLuaNextBotFlight (nextbot2.engine.SetupFlight), which moves nothing and is never on the ground,
--- and gives the bot a physics box. Each tick its Update hands the binary the box: at HL2's NPC
+-- and gives the NPC a physics box. Each tick its Update hands the binary the box: at HL2's NPC
 -- think (THINK_INTERVAL) it works out the velocity it wants (toward where the engine asked it to
 -- fly, a PathFollower's or a Lua loco:Approach's, else its order's goal along its course over the
 -- map's air nodes, at least its hover height over the floor beneath, off what is near, with its
@@ -58,14 +58,14 @@ local Locomotor = {}
 Locomotor.__index = Locomotor
 
 -- What it keeps, by what each is about:
---   operator        the bot it flies
+--   operator        the NPC it flies
 --   engine_flight   the binary's CLuaNextBotFlight, which flies it
 --   config_speed    its top speed
 --   config_look     where it faces when the engine says nothing: look(bot)
 --   config_alarmed  whether it has an enemy: alarmed(bot)
 -- Made each life (the base's Reset); an error where it cannot fly, which refuses the spawn.
---- Makes the bot's flight locomotion, each life: it adopts the bot's ground locomotion by the binary's
---- flyer (`nextbot2.engine.SetupFlight`) and gives the bot a physics box. An error is raised where
+--- Makes the NPC's flight locomotion, each life: it adopts the NPC's ground locomotion by the binary's
+--- flyer (`nextbot2.engine.SetupFlight`) and gives the NPC a physics box. An error is raised where
 --- the binary cannot fly it, which refuses the spawn.
 ---@param bot NextBot The flyer.
 ---@param config table `speed`, its top speed; `hover`, its height over the floor beneath its goal,
@@ -114,7 +114,7 @@ function New (bot, config)
 end
 
 --- Flies the physics box a tick, toward the velocity the binary works out at each of HL2's NPC
---- thinks. It does nothing while the bot has no physics object.
+--- thinks. It does nothing while the NPC has no physics object.
 ---@param now number The time, in seconds.
 ---@return nil
 function Locomotor:Update (now)

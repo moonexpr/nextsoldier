@@ -72,3 +72,19 @@
 
 ## Git Workflow
 - **Merge straight into `indev`; open no pull request (the PROMPTER, 2026-12-18: "merge directly with indev no pr needed").** When work is done and its checks pass, merge it into `indev` and push `indev`. Do not create a PR and do not target `main`. Do not force-push `indev`; if the push is rejected, fetch, merge `origin/indev` into the work, and push again.
+
+## Terminology
+- **Terms the PROMPTER set (2026-12-18: "language consistency: please avoid using the word 'bot' to refer to both players and NPCs, use the term 'actor' or 'entity' instead").** In prose (docs, README, code comments and descriptions):
+  - **actor**: a non-human gameplay participant.
+  - **entity**: a technical gameplay object, which covers players, actors, the game world and more.
+  - **NPC**: an actor that does not mimic player behaviour.
+  - **bot player** (or NextBot2 player; "bot" alone only where this is unmistakable): an actor that mimics player behaviour and takes up a player slot.
+- Never write "bot" for NPCs and bot players together: write "actor". Identifiers keep their names (`BOT`, `base_nextbot2`, `nextbot2`, `nextbot_walker`, Source's `NextBot`, `CTFBot`); renaming them is a code change, not a prose change.
+- `nextbot2.engine.Actor` and the "actors" that answer the engine for a bot player are component objects. In prose call them component objects, with the code name in a code span, so "actor" keeps the one meaning above.
+
+## Linking design notes in guides
+- **A guide that refers to a Markdown file links it (the PROMPTER, 2026-12-18: "if you reference md files, please link them in the guides").** The design notes in `docs/` are outside the reference site, so the link is a GitHub URL on `indev`: `https://github.com/moonexpr/nextsoldier/blob/indev/docs/<file>.md`. Never leave a bare `docs/x.md` or `X.md` in a guide's prose.
+- Where a guide relies on a note for intent, put the link in a callout (an admonition) rather than only inline, in this form:
+
+      !!! note "Design note"
+          The design note [docs/nav-annotations-plan.md](https://github.com/moonexpr/nextsoldier/blob/indev/docs/nav-annotations-plan.md) records the intent; where it differs from the code below, the code is what I describe.

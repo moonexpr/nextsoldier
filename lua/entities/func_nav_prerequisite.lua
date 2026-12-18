@@ -1,8 +1,8 @@
 -- func_nav_prerequisite: TF2's brush (CFuncNavPrerequisite) GMod lacks, as NextBot2 keeps it: one
 -- must_pass annotation (docs/nav-annotations-plan.md) over the nav areas in its volume, held by the
--- map's info_annotator, so a bot's route goes through it first: to its centre, visited once the
--- bot stands within its larger half-width. TeamNum (2 RED, 3 BLU; else every team) binds that
--- team's bots alone; StartDisabled, Enable and Disable as TF2's. TF2's Task, Entity and Value
+-- map's info_annotator, so an actor's route goes through it first: to its centre, visited once the
+-- actor stands within its larger half-width. TeamNum (2 RED, 3 BLU; else every team) binds that
+-- team's actors alone; StartDisabled, Enable and Disable as TF2's. TF2's Task, Entity and Value
 -- (destroy an entity, move to one, wait there) are not kept: here it is the volume gone through.
 --- `"brush"`: a brush entity, as TF2's is.
 ENT.Type = "brush"
@@ -42,7 +42,7 @@ function ENT:Initialize ()
 end
 
 --- The `Enable` input: drops its `must_pass` annotation over the nav areas in its volume, once. It
---- binds the bots of its `TeamNum` alone where that is 2 or 3, and every bot otherwise.
+--- binds the actors of its `TeamNum` alone where that is 2 or 3, and every actor otherwise.
 ---@return nil
 function ENT:InputEnable ()
 	if self.note then return end

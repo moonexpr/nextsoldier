@@ -1,5 +1,5 @@
 -- What a NextBot on base_nextbot2 needs of the mode hosting it, which NextBot2 does not read
--- for itself: the mode installs a host as it loads, before any bot is made. A soldier's mode
+-- for itself: the mode installs a host as it loads, before any actor is made. A soldier's mode
 -- answers more (nextsoldier.host's SOLDIER); a host for plain NextBots answers this alone.
 local Port = core.port
 module ("nextbot2.host")
@@ -17,7 +17,7 @@ module ("nextbot2.host")
 ---@field PathDebug fun(self): recorder: table What records a watched path search: an object answering
 --- `NewCostRecorder ()` and `NewPathReport (report)`. `nextbot2.debug.model` is NextBot2's own, for a
 --- host that shows the `nb2_*` debug layer.
----@field Marksmanship fun(self): marksmanship: table How a bot's eyes read where an enemy is going,
+---@field Marksmanship fun(self): marksmanship: table How an actor's eyes read where an enemy is going,
 --- and how a bot player's hand pans its aim onto it: `{ track = { alpha, beta, gamma }, pan = {
 --- frequency, damping, pursuit } }`.
 ---@field SolidMask fun(self): mask: number What a body collides with on this map, a contents mask

@@ -3,19 +3,19 @@
 **Realm:** shared entity; almost all of its methods are server only ·
 **Source:** `lua/entities/base_nextbot2/`
 
-A NextBot base, in place of GMod's `base_nextbot`. A bot on it has a **behaviour** (a tree
+A NextBot base, in place of GMod's `base_nextbot`. An NPC on it has a **behaviour** (a tree
 of [actions](action.md) the engine runs), a **locomotion** (paths, climbs, jumps, ladders),
 a **vision** (what it sees and hears, and the enemy it settles on), a **body** (hull,
 posture, animation) and a **battery** (fatigue). There is no coroutine: no `RunBehaviour`
 and no `MoveToPos`.
 
-It needs the binary module `gmsv_nextbot2`; a bot spawned without it prints why and is
+It needs the binary module `gmsv_nextbot2`; an NPC spawned without it prints why and is
 removed. It reads [the host](host.md) for how a body steps and jumps, the clearance a path
 is priced by, and what it collides with.
 
-To make a bot, set `ENT.Base = "base_nextbot2"`, change the profile values you want, return
+To make an NPC, set `ENT.Base = "base_nextbot2"`, change the profile values you want, return
 a first action from `ENT:GetInitialAction ()`, and define the hooks you need.
-[A first bot on base_nextbot2](../getting-started/first-nextbot.md) walks through it.
+[A first NPC on base_nextbot2](../getting-started/first-nextbot.md) walks through it.
 
 ```lua
 ENT.Base = "base_nextbot2"
@@ -43,11 +43,11 @@ commanded:
   nothing.
 - **`Should*`** asks the class a question of judgement. The answer is yes or no, or one of a
   range of graded values (`ShouldWorry` answers three, each from 0 to 1).
-- **`Can*`**, **`Is*`** and **`Has*`** ask about the bot's own state and answer yes or no
+- **`Can*`**, **`Is*`** and **`Has*`** ask about the NPC's own state and answer yes or no
   (`CanSeeEntity`, `IsExhausted`, `HasEnemy`).
 - **`Get*`** and **`Predict*`** ask for a value (`GetAmbientStress`, `GetEyePoint`,
   `PredictEntityMotion`).
-- **`Perform*`** commands the bot to act now. It returns `true` when the bot took the action,
+- **`Perform*`** commands the NPC to act now. It returns `true` when the NPC took the action,
   else `false` and why (`PerformVault`, `PerformSprintJump`).
 
 Its behaviour, locomotion, vision and body methods are named this way. What is left as it was: the engine's and GMod's own hooks (`Initialize`, `Think`, `OnInjured`, `OnKilled`, `BodyUpdate`), setters and requests that are carried out later (`SetCrouching`, `Pace`, `Hop`, `Attend`, `FollowPath`), and the life, networking and debug methods, not yet reviewed.
@@ -109,7 +109,7 @@ them. The bot player's page lists them, read from the source as the site is buil
 
 A class's tunable values, in tables named `...Defaults`. A class sets only the values it
 changes, in a table of the same name (`ENT.LocomotionDefaults = { WalkSpeed = 75 }`); the
-rest read through to its base class's. Each bot has its own copy of each table
+rest read through to its base class's. Each NPC has its own copy of each table
 (`self.LocomotionDefaults`), which only it changes.
 
 ### `ENT.NextBotDefaults`
@@ -149,7 +149,7 @@ end
 
 ## Behaviour
 
-The root action `"NextBot2"` sets the bot's pace each update while it is alive and not
+The root action `"NextBot2"` sets the NPC's pace each update while it is alive and not
 climbing (`GetDesiredSpeed`; held to its walk while its battery is exhausted; a sprint
 draws `SprintCost` a second), answers the `ShouldRetreat` query with yes while exhausted,
 and contains what `GetInitialAction` returns. A class with more to do every update registers
@@ -231,7 +231,7 @@ end
 <!-- reference: entry ENT.BodyUpdate -->
 ## Movement
 
-A behaviour asks the bot once for a move, and its locomotion keeps it: it plans a path when it
+A behaviour asks the NPC once for a move, and its locomotion keeps it: it plans a path when it
 needs one, repaths as its goal moves, walks it every tick, and tells the behaviours how it ended,
 by `OnMoveToSuccess (me, move)` and `OnMoveToFailure (me, move, reason)`
 ([nextbot2.locomotion.move](locomotion.md#nextbot2locomotionmove)). Each of the three intents
@@ -281,7 +281,7 @@ end
 
 ### The move it keeps
 
-A bot whose locomotion keeps no move (a flyer's, a stand-in's) refuses these and the three
+An NPC whose locomotion keeps no move (a flyer's, a stand-in's) refuses these and the three
 intents by name.
 
 ### `ENT:GetMove ()`
@@ -295,7 +295,7 @@ intents by name.
 ### Each update, its own way
 
 An action that walks its own way each update, reading what each step answers, asks its
-locomotion component, `me.state.loco`, and not the bot: `Follow (goal, tolerance, now)`,
+locomotion component, `me.state.loco`, and not the NPC: `Follow (goal, tolerance, now)`,
 `Chase (target, now)` and `Precise (goal, now)` each take one step and **return** one of
 `"moving"`, `"reached"`, `"obstacle"`, `"unreachable"`, `"hopped"` or `"vaulted"`. Each takes the
 wheel: a move the locomotion kept ends quietly. These are the locomotion component's interface
@@ -353,9 +353,9 @@ core contract: a bot player has none.
 <!-- reference: entry ENT.IsOnGround -->
 ### Spatial queries
 
-Questions a behaviour asks without moving the bot or laying a path. They are answered by the
+Questions a behaviour asks without moving the NPC or laying a path. They are answered by the
 binary's walk over the mesh ([nextbot2.world.travel](world.md#nextbot2worldtravel)), each move
-priced by the bot's native path spec for the route named (a name in `ENT.Routes`; the default
+priced by the NPC's native path spec for the route named (a name in `ENT.Routes`; the default
 where none is), so they agree with the paths it lays. A class that prices its links in Lua
 (`GetLinkCost`) has no native spec, and its queries are refused.
 
@@ -399,7 +399,7 @@ end
 ### Climbs, jumps and ladders
 
 A climb is a movement carried out over several ticks along a curve (onto a ledge, across a
-gap, up a ladder). While one is under way nothing else moves the bot.
+gap, up a ladder). While one is under way nothing else moves the NPC.
 
 ### `ENT:PerformClimb (motion)`
 
@@ -475,7 +475,7 @@ How these compare with annotations dropped on the map, and when to use which:
 <!-- reference: entry ENT.GetPricedAnnotations -->
 
 !!! note "Not yet checked live"
-    The props' parts are held by the tests alone. Two live checks are owed: a NextBot2 bot
+    The props' parts are held by the tests alone. Two live checks are owed: a NextBot2 NPC
     walking end to end under parts, and a ladder or drop pair under parts.
 
 ```lua
@@ -497,9 +497,9 @@ end
 
 ## Vision and enemies
 
-The bot's vision looks on its own; the class is told what it found through hooks, and asks
+The NPC's vision looks on its own; the class is told what it found through hooks, and asks
 it questions through these methods. Who counts as an enemy is decided by *relationships*:
-the bot's own toward an entity, then its factions', then its default.
+the NPC's own toward an entity, then its factions', then its default.
 
 ### `ENT:GetEnemy ()`
 
@@ -835,7 +835,7 @@ For a class that swings at things. A swing is a
 
 ## Networked properties
 
-What the server tells clients about a bot, each an NW2 variable behind `self.state.net`,
+What the server tells clients about an NPC, each an NW2 variable behind `self.state.net`,
 which reads and writes the same on both realms.
 
 ### `ENT.NetworkedField (kind, key, default)`

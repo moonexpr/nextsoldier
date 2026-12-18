@@ -22,7 +22,7 @@ setfenv (1, _M)
 
 -- A path is followed, or a target approached, every tick while its intention asked
 -- for it this recently: its intention runs at the engine's NextBot rate, slower with
--- many bots, its locomotion every tick, as TF2's does.
+-- many NPCs, its locomotion every tick, as TF2's does.
 FOLLOW_HOLD = 0.5
 
 IDLE, CLIMBING, APPROACHING, FOLLOWING = "idle", "climbing", "approaching", "following"

@@ -4,7 +4,7 @@
 local abs, ipairs = math.abs, ipairs
 module ("nextbot2.world")
 
---- The clips a bot stands on: a player's (`MASK_PLAYERSOLID`) on a map made for players, an NPC's
+--- The clips an actor stands on: a player's (`MASK_PLAYERSOLID`) on a map made for players, an NPC's
 --- (`MASK_NPCSOLID`) on any other.
 -- Which clip brushes the AI war's soldiers stand on. Maps made for players
 -- (TF2's, CS:S's) close gaps and drops with player clips (CONTENTS_PLAYERCLIP)
@@ -23,7 +23,7 @@ local PLAYER_MAP_CLASSES =
 	info_player_counterterrorist = true
 }
 
---- The clips a bot stands on, on a map holding entities of these classes. A map with TF2's gamerules,
+--- The clips an actor stands on, on a map holding entities of these classes. A map with TF2's gamerules,
 --- or with TF2's or CS:S's team spawns, was made for players; any other was made for NPCs.
 ---@param classes table The class names of the map's entities, a list.
 ---@return string clip `CLIP_PLAYER` or `CLIP_NPC`.

@@ -3,7 +3,7 @@
 -- cannot. The binary walks the mesh (nextbot2.engine.Travel, NextBot's NavAreaTravelDistance),
 -- each move priced by the body's own spec, as its path's search prices it, so a query answers as
 -- its path would. A ladder is not walked. A goal is a point or an entity (where it stands); the
--- walk starts at the area under the bot. The bodies' methods (base_nextbot2's and
+-- walk starts at the area under the actor. The bodies' methods (base_nextbot2's and
 -- base_nextbot_player's CanReach, GetTravelDistance, GetReachableAreas, GetNearestReachableArea)
 -- ask these with their spec.
 local error, setmetatable, tostring = error, setmetatable, tostring
@@ -15,7 +15,7 @@ module ("nextbot2.world.travel")
 ---@type table
 PORTS = { "Travel", "AreaNear", "AreaById" }
 
---- Spatial queries over a set of ports, each walking the mesh from the area under a bot. A query
+--- Spatial queries over a set of ports, each walking the mesh from the area under an actor. A query
 --- raises an error, saying why, where the ports have no walk.
 ---@class nextbot2.world.travel.Queries
 local Queries = {}
@@ -39,12 +39,12 @@ local function Walk (self, start, bot, query, spec)
 	return ports.Travel (start, bot, query, spec)
 end
 
---- The cost of the bot's walk to the area of a goal.
----@param bot Entity The bot, a NextBot or a bot player, whose walk starts at the area under it.
----@param spec table The path spec the walk is priced by, as the bot's path is.
+--- The cost of the actor's walk to the area of a goal.
+---@param bot Entity The actor, a NextBot or a bot player, whose walk starts at the area under it.
+---@param spec table The path spec the walk is priced by, as the actor's path is.
 ---@param goal Entity|Vector|table The goal: a point, or an entity where it stands.
 ---@param range? number How far the walk goes, at the most.
----@return number|nil cost The walk's cost, or nil where the bot or the goal is off the mesh or the
+---@return number|nil cost The walk's cost, or nil where the actor or the goal is off the mesh or the
 --- walk does not reach the goal.
 function Queries:Distance (bot, spec, goal, range)
 	local ports = self.ports
@@ -53,28 +53,28 @@ function Queries:Distance (bot, spec, goal, range)
 	return Walk (self, start, bot, { goal = finish, range = range }, spec)
 end
 
---- Whether the bot's walk reaches the area of a goal.
----@param bot Entity The bot, a NextBot or a bot player, whose walk starts at the area under it.
----@param spec table The path spec the walk is priced by, as the bot's path is.
+--- Whether the actor's walk reaches the area of a goal.
+---@param bot Entity The actor, a NextBot or a bot player, whose walk starts at the area under it.
+---@param spec table The path spec the walk is priced by, as the actor's path is.
 ---@param goal Entity|Vector|table The goal: a point, or an entity where it stands.
 ---@param range? number How far the walk goes, at the most.
 ---@return boolean reaches True where `Distance` finds a cost.
 function Queries:CanReach (bot, spec, goal, range) return self:Distance (bot, spec, goal, range) ~= nil end
 
---- Every area the bot's walk reaches within a range, with its cost.
----@param bot Entity The bot, a NextBot or a bot player, whose walk starts at the area under it.
----@param spec table The path spec the walk is priced by, as the bot's path is.
+--- Every area the actor's walk reaches within a range, with its cost.
+---@param bot Entity The actor, a NextBot or a bot player, whose walk starts at the area under it.
+---@param spec table The path spec the walk is priced by, as the actor's path is.
 ---@param range number How far the walk goes, at the most.
----@return table areas The cost of each area reached, by its id; empty where the bot is off the mesh.
+---@return table areas The cost of each area reached, by its id; empty where the actor is off the mesh.
 function Queries:Areas (bot, spec, range)
 	local start = self.ports.AreaNear (bot:GetPos ())
 	if not start then return {} end
 	return Walk (self, start, bot, { range = range }, spec)
 end
 
---- The area the bot's walk reaches nearest a goal, for a goal it may not reach.
----@param bot Entity The bot, a NextBot or a bot player, whose walk starts at the area under it.
----@param spec table The path spec the walk is priced by, as the bot's path is.
+--- The area the actor's walk reaches nearest a goal, for a goal it may not reach.
+---@param bot Entity The actor, a NextBot or a bot player, whose walk starts at the area under it.
+---@param spec table The path spec the walk is priced by, as the actor's path is.
 ---@param goal Entity|Vector|table The goal: a point, or an entity where it stands.
 ---@param range? number How far the walk goes, at the most.
 ---@return CNavArea|nil area The area reached nearest the goal, or nil where none is.

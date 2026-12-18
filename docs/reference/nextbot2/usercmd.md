@@ -10,7 +10,7 @@ as a value, and `commands`, which splits a line of console commands.
 A **user command** is what a client sends the server each tick: which buttons are down,
 how it moves, where its eyes point. This module makes one as an immutable table, and writes
 it onto the engine's `CUserCmd`. [`base_nextbot_player`](base-nextbot-player.md#the-user-command)
-builds one for its bot every tick; you make them to give a bot exact keys
+builds one for its bot player every tick; you make them to give a bot player exact keys
 (`BOT:SetUserCmd`) or to change its command (`BOT:OnUserCmd`).
 
 ### The fields
@@ -105,7 +105,7 @@ print (Usercmd.Has (mask, "jump")) --> false
 
 <!-- reference: entry nextbot2.player.usercmd.AnglesTo -->
 
-With `Steer`, it walks a bot toward a goal while it looks at an enemy:
+With `Steer`, it walks a bot player toward a goal while it looks at an enemy:
 
 ```lua
 local pitch, yaw = Usercmd.AnglesTo (me:EyePos (), enemy:WorldSpaceCenter ())
@@ -121,7 +121,7 @@ controller:SetUserCmd (me, { pitch = pitch, yaw = yaw, forward = forward, side =
 
 **Realm:** server · **Source:** `lua/nextbot2/player/commands.lua`
 
-Splits console text the way the engine does, for the commands a bot runs
+Splits console text the way the engine does, for the commands a bot player runs
 ([`BOT:RunCommand`](base-nextbot-player.md#console-commands)).
 
 <!-- reference: module nextbot2.player.commands lua/nextbot2/player/commands.lua -->

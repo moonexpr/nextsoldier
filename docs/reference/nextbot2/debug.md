@@ -3,15 +3,15 @@
 **Realm:** `model` is shared; `trace`, `route_record` and `subjects` are server only ·
 **Source:** `lua/nextbot2/debug/`
 
-The debug layer behind the `nb2_*` [console commands](console.md): overlays of a bot's
+The debug layer behind the `nb2_*` [console commands](console.md): overlays of an actor's
 path, its path search's costs, its action stack, where it looks and what it sees, the live nav
 annotations near it and what they brief it, plus
 step tracing and path-search recording. These modules are the layer's pure rules (parsing
 a command's tokens, building the lines an overlay shows, deciding what to record). You are
-unlikely to call them unless you extend the layer; the hooks a bot offers the layer
+unlikely to call them unless you extend the layer; the hooks an actor offers the layer
 (`ENT:DebugStack`, `ENT:DebugStep`, ...) are on [base_nextbot2](base-nextbot2.md#debugging).
 
-A gamemode whose bots the engine knows only as players offers them to the layer through
+A gamemode whose actors the engine knows only as players offers them to the layer through
 the hook `NextBot2DebugBots (found)`, setting `found [ent]` to a subject (see
 `nextbot2.debug.subjects`).
 
@@ -81,9 +81,9 @@ already holds, so a library that claims again as it is reloaded keeps its slot.
 
 ### The rest of the model
 
-What the `NOTES` layer draws of the selected bot comes from `Annotations`: the notes
+What the `NOTES` layer draws of the selected actor comes from `Annotations`: the notes
 [`nav_notes`](nav-notes.md) holds near it, each a sphere of its radius in its kind's colour and
-dim where it binds another bot, and the nav areas its brief closes, prices by a factor or judges
+dim where it binds another actor, and the nav areas its brief closes, prices by a factor or judges
 into parts, each once, outlined in its first brief's colour and labelled with every brief it is
 under. The model decides all of it from the map's annotator, so the view only draws; a map with
 no annotator yields nothing.
@@ -106,7 +106,7 @@ A test makes its own set with `NewSlots`, so that it claims nothing of `Shared`.
 <!-- reference: class nextbot2.debug.model.Subscription lua/nextbot2/debug/model.lua -->
 
 A superadmin's subscription is what they asked the layer for: the layers they show, their filter
-and the bot they selected. The server makes one for each superadmin with `NewSubscription` the first
+and the actor they selected. The server makes one for each superadmin with `NewSubscription` the first
 time they use one of the overlays' commands (`nb2_debug`, `nb2_debug_filter`, ...), and sends each only
 what theirs shows.
 
@@ -128,9 +128,9 @@ is recorded. A search the engine prices with no Lua a link records nothing.
 
 <!-- reference: class nextbot2.debug.model.BehaviorLog lua/nextbot2/debug/model.lua -->
 
-A behaviour log is the watcher of one bot's behaviour, which the `BEHAVIOR` layer and
+A behaviour log is the watcher of one actor's behaviour, which the `BEHAVIOR` layer and
 `nb2_behavior_print` read. The server makes one with `NewBehaviorLog` when a superadmin watches the
-bot's behaviour, hands it to the bot's subject (`Watch (log)`), and lets it go once nobody
+actor's behaviour, hands it to the actor's subject (`Watch (log)`), and lets it go once nobody
 watches.
 
 <!-- reference: rest nextbot2.debug.model.BehaviorLog -->
@@ -138,7 +138,7 @@ watches.
 ## nextbot2.debug.trace
 
 The rules of the step-tracing commands (`nb2_select`, `nb2_track`, `nb2_watch`,
-`nb2_report`, `nb2_probe`). A *step* is one thing a bot did, as `ENT:DebugStep` reports it:
+`nb2_report`, `nb2_probe`). A *step* is one thing an actor did, as `ENT:DebugStep` reports it:
 `{ t, component, kind, detail }`.
 
 <!-- reference: module nextbot2.debug.trace lua/nextbot2/debug/trace.lua -->
@@ -160,7 +160,7 @@ print (Trace.Matches (watch, { component = "locomotion", kind = "stuck" })) -- t
 <!-- reference: class nextbot2.debug.trace.Session lua/nextbot2/debug/trace.lua -->
 
 A session is one superadmin's tracing, or the console's: the server makes one with `NewSession` the
-first time they use a tracing command, and each step a bot reports passes through it.
+first time they use a tracing command, and each step an actor reports passes through it.
 
 <!-- reference: rest nextbot2.debug.trace.Session -->
 
@@ -189,9 +189,9 @@ end
 
 ## nextbot2.debug.subjects
 
-What the debug layer shows of a bot, whatever runs it: its *subject*. The layer makes one for
-each bot of its own, a `base_nextbot2` entity or a bot player NextBot2 drives. A gamemode whose
-bots the engine knows only as players offers them through the hook `NextBot2DebugBots (found)`,
+What the debug layer shows of an actor, whatever runs it: its *subject*. The layer makes one for
+each actor of its own, a `base_nextbot2` entity or a bot player NextBot2 drives. A gamemode whose
+actors the engine knows only as players offers them through the hook `NextBot2DebugBots (found)`,
 setting `found [ent]` to a subject of its own.
 
 <!-- reference: module nextbot2.debug.subjects lua/nextbot2/debug/subjects.lua -->

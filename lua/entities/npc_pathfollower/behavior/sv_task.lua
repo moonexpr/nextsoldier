@@ -1,7 +1,7 @@
 -- A task's rules (ns_pathfollower_send): a follower sent from one point to
 -- another, watched for headway, recovered and nudged when it has none, and
 -- reported once it arrives or its time is out. Positions are anything with
--- x, y, z; init.lua shows it what the bot sees each update and acts on what
+-- x, y, z; init.lua shows it what the NPC sees each update and acts on what
 -- it asks.
 --   New(goal, from, now, seconds) -> a task (seconds: DEFAULT_SECONDS)
 --   Step(task, seen, now) -> "arrived" or "timed out" when it ends, else

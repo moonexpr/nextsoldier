@@ -5,23 +5,23 @@ table of methods the gamemode installs once, as it loads.
 
 You do not have to write one. The addon installs a default host
 ([`nextsoldier.host.DEFAULT`](../nextsoldier/host.md#default)) with Garry's Mod's own
-answers, so a bot works on Sandbox or any gamemode. Write a host when your mode's answers
+answers, so an actor works on Sandbox or any gamemode. Write a host when your mode's answers
 differ: its teams, its movement, its factions.
 
 ## What a host answers
 
-Six methods are needed by every bot ([`nextbot2.host.NEXTBOT`](../nextbot2/host.md)), and
+Six methods are needed by every actor ([`nextbot2.host.NEXTBOT`](../nextbot2/host.md)), and
 three more by a soldier ([`nextsoldier.host.SOLDIER`](../nextsoldier/host.md)). Each is
 called as a method (`host:Movement ()`).
 
 | Method | Returns | Needed by |
 |---|---|---|
-| `Movement ()` | `stepHeight, jumpHeight`: how high a body steps and jumps, in units | every bot |
-| `PathClearance (bot)` | `nextbot2.locomotion.clearance.OfBody (bot, mask)`: where the bot's hull fits, under the mask walkers move by on this map; `nil`: everywhere | every bot |
-| `PathDebug ()` | what records a watched path search; `nextbot2.debug.model` is NextBot2's own | every bot |
-| `Marksmanship ()` | `{ track = { alpha, beta, gamma }, pan = { frequency, damping, pursuit } }`: how a bot's eyes follow a moving target and how a bot player's aim pans onto it | every bot |
-| `SolidMask ()` | the mask a body collides with (`MASK_NPCSOLID`, `MASK_PLAYERSOLID`, ...) | every bot |
-| `TeamOf (ent)` | the team number `ent` fights for | every bot |
+| `Movement ()` | `stepHeight, jumpHeight`: how high a body steps and jumps, in units | every actor |
+| `PathClearance (bot)` | `nextbot2.locomotion.clearance.OfBody (bot, mask)`: where the actor's hull fits, under the mask walkers move by on this map; `nil`: everywhere | every actor |
+| `PathDebug ()` | what records a watched path search; `nextbot2.debug.model` is NextBot2's own | every actor |
+| `Marksmanship ()` | `{ track = { alpha, beta, gamma }, pan = { frequency, damping, pursuit } }`: how an actor's eyes follow a moving target and how a bot player's aim pans onto it | every actor |
+| `SolidMask ()` | the mask a body collides with (`MASK_NPCSOLID`, `MASK_PLAYERSOLID`, ...) | every actor |
+| `TeamOf (ent)` | the team number `ent` fights for | every actor |
 | `PlayerFactions (ply)` | a list of the factions a player is in | soldiers |
 | `FactionEnemy (faction)` | the faction this one is hostile to on sight, or `nil` | soldiers |
 | `GazeUpdate (ent, facing, fighting, hint, team, urgent, enemy)` | nothing; turns a soldier's head. Client side | soldiers |
@@ -29,7 +29,7 @@ called as a method (`host:Movement ()`).
 ## Installing your own
 
 The simplest host changes a few answers and keeps the default for the rest. Install it from
-a shared gamemode file, as the gamemode loads and before any bot exists:
+a shared gamemode file, as the gamemode loads and before any actor exists:
 
 ```lua
 -- gamemodes/mymode/gamemode/sh_bots_host.lua, included from shared.lua
@@ -37,7 +37,7 @@ local Default = nextsoldier.host.DEFAULT
 
 local Host = setmetatable ({}, { __index = Default })
 
--- Bots on this mode are stopped by player clips, as players are.
+-- Actors on this mode are stopped by player clips, as players are.
 function Host:SolidMask () return MASK_PLAYERSOLID end
 
 -- Players fight for their team, and this mode's NPCs for the team it gave them
@@ -72,5 +72,5 @@ local factions = nextsoldier.host.Soldier ():PlayerFactions (ply)
 
 ## Reference
 
-- [nextbot2.host](../nextbot2/host.md): the port every bot needs.
+- [nextbot2.host](../nextbot2/host.md): the port every actor needs.
 - [nextsoldier.host](../nextsoldier/host.md): the soldier's port, and the default host.

@@ -165,7 +165,7 @@ pub(crate) struct NextBotFlight {
     maxs: [f32; 3],
 }
 
-/// The handle of `flight`, the locomotion adopted for the bot at `entity`, by the config table
+/// The handle of `flight`, the locomotion adopted for the NPC at `entity`, by the config table
 /// at `index` (absolute): `{ speed, hover, mins, maxs, draws, at, yaw, now, gravity, force?,
 /// turn? }` (`draws`: four numbers from 0 to 1, the draws its bob is made from:
 /// `flight::bob_rates`; `gravity`: its physics environment's, downward; `force`: what each axis
@@ -313,10 +313,10 @@ unsafe extern "C-unwind" fn flight_set_routes(l: L) -> c_int {
 ///
 /// Runs a tick of the flight. At its think it works out the velocity it wants: toward the engine's
 /// steering, else along its course to its order, facing the engine's face, else `look`, else its
-/// way. Then its push is added to the bot's physics object. It is refused with a Lua error where the
+/// way. Then its push is added to the NPC's physics object. It is refused with a Lua error where the
 /// engine's traces or its physics are not bound, or `phys` is no physics object.
 ///
-/// @param phys PhysObj The bot's physics object, valid.
+/// @param phys PhysObj The NPC's physics object, valid.
 /// @param now number The game's time.
 /// @param dt number The seconds since the last tick.
 /// @param look Vector Where it faces where the engine asked nothing.

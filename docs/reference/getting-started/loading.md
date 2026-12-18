@@ -18,7 +18,7 @@ nextsoldier.host.Install (nextsoldier.host.DEFAULT)
    `action_registry` and its own collections, one file at a time.
 3. **NextSoldier** loads. On a server with its binary module installed it first runs
    `require ("nextsoldier")`, which publishes `nextsoldier.engine`.
-4. A **default host** is installed, so a bot works on any gamemode. A gamemode with its own
+4. A **default host** is installed, so an actor works on any gamemode. A gamemode with its own
    answers installs its host later, as it loads. See
    [The host a gamemode installs](host.md).
 5. On the server, once the gamemode is up (the `Initialize` hook), NextBot2 loads the
@@ -35,7 +35,7 @@ Because all of this happens in autorun, your entity files and gamemode files can
 | Server | Everything |
 | Client | `nextbot2.host`, `nextbot2.body.gaze`, `nextbot2.body.noise`, `nextbot2.behavior` (the event and query names only), `nextbot2.debug.model` and the debug layer's wire and view, `nextsoldier.host`, and the client files of the entities |
 
-Clients never simulate a bot, so nothing else is sent to them. A reference page says
+Clients never simulate an actor, so nothing else is sent to them. A reference page says
 "Server" or "Shared" at its top; calling a server module on a client is a `nil` index.
 
 ## The binary modules
@@ -68,11 +68,11 @@ else
 end
 ```
 
-`base_nextbot2` does this check itself in `ENT:Initialize` and removes a bot it cannot run,
+`base_nextbot2` does this check itself in `ENT:Initialize` and removes an NPC it cannot run,
 printing the reason. For bot players, [`nextbot2.player.Refused
 ()`](../nextbot2/player.md#nextbot2playerrefused) gives the reason, or `nil` where they can be
 made; `nextbot2.player.Create` returns `nil` and the same reason. A bot player's class need
-not check: no bot is made of it where the engine cannot run one.
+not check: no bot player is made of it where the engine cannot run one.
 
 ## Load order inside your own addon
 
@@ -81,7 +81,7 @@ not check: no bot is made of it where the engine cannot run one.
   `<gamemode>/entities/nextbots/` (a gamemode). NextBot2 finds and loads it. See
   [A first bot player](first-bot-player.md).
 - **An action** registered with `action_registry`: register it from a server file that runs
-  at load (an entity's `init.lua`, a bot class's file, or your own autorun server file).
+  at load (an entity's `init.lua`, a bot player class's file, or your own autorun server file).
   Classes need not be registered in order: one whose base is not registered yet waits
   for it.
-- **A host**: install it as your gamemode loads, before any bot is made.
+- **A host**: install it as your gamemode loads, before any actor is made.

@@ -16,7 +16,7 @@ nextbot2.debug = nextbot2.debug or {}
 local NbDebug = nextbot2.debug.wire or {}
 nextbot2.debug.wire = NbDebug
 
--- Superadmins (the commands change what the server records of its bots).
+-- Superadmins (the commands change what the server records of its actors).
 function NbDebug.Allowed(ply)
 	return IsValid(ply) and ply:IsSuperAdmin()
 end

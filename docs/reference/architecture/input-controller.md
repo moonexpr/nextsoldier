@@ -17,9 +17,10 @@ So this page covers two things under that word: the Lua layer that makes a user 
 makes the keys itself (`native/src/nb_player/`).
 
 Sources read for this page: those files, the engine-side `native/src/nb_intention/main_nextbotplayer.rs`
-and `native/src/nb_player/override_bind.rs`, and the design notes `docs/gmod-player-bot.md` and
-`docs/ARCHITECTURE.md` §1.1. Those notes record the design on the day it was written. Where they
-and the code differ, this page follows the code and says so.
+and `native/src/nb_player/override_bind.rs`.
+
+!!! note "Design notes"
+    The design notes [`docs/gmod-player-bot.md`](https://github.com/moonexpr/nextsoldier/blob/indev/docs/gmod-player-bot.md) and [`docs/ARCHITECTURE.md`](https://github.com/moonexpr/nextsoldier/blob/indev/docs/ARCHITECTURE.md) (§1.1) record the design on the day each was written. Where they differ from the code, this page follows the code and says so.
 
 ## The problem
 
@@ -29,14 +30,14 @@ three things GMod's lacks: a `PlayerLocomotion` that turns "go there" into held 
 `PlayerBody` that turns "look there" into eye angles, and a behaviour tree on top. In GMod's
 binary the locomotion, body and vision components are `INextBot`'s plain ones, which answer
 nothing of their own (`native/src/nb_player/component_slots.rs` says so in its header;
-`docs/gmod-player-bot.md` marks the absence of a `PlayerLocomotion` as an inference from how the
+[`docs/gmod-player-bot.md`](https://github.com/moonexpr/nextsoldier/blob/indev/docs/gmod-player-bot.md) marks the absence of a `PlayerLocomotion` as an inference from how the
 binary's vtables are referenced, not something run).
 
 The engine's pieces (`PathFollower`, the action stack, a vision's known set) speak to those
 components. They say "approach this point" and "aim the head at that". Nothing in the game turns
 that into a `CUserCmd`. A bot player whose components are the plain ones follows no path. So
 somebody has to be the missing half of `CTFBot`, and has to answer three questions: who turns the
-engine's asks into keys, where the bot's intent lives between asks and the tick, and who has the
+engine's asks into keys, where the bot player's intent lives between asks and the tick, and who has the
 last word on the command.
 
 The input controller is that answer.
@@ -44,7 +45,7 @@ The input controller is that answer.
 ## What it is
 
 Each bot player has one **input controller**: an instance of a Lua class, registered by name,
-that coordinates the bot. It is the counterpart of the entity table of a `base_nextbot2` NPC, and
+that coordinates the bot player. It is the counterpart of the entity table of a `base_nextbot2` NPC, and
 `base_nextbot_player` is its `base_nextbot2`. Two decisions shape everything else.
 
 **Nothing of the controller is put in the player.** `lua/nextbot2/player.lua` keeps the
@@ -57,7 +58,7 @@ cannot shadow them, because it is never on the entity. (`docs/ARCHITECTURE.md` �
 design; the code on disk does not do it.)
 
 **The controller is the server's alone.** `nextbot2/player.lua` and its parts are loaded with
-`LoadServer`. Clients simulate no bot's controller and nothing of it is networked; a class that
+`LoadServer`. Clients simulate no bot player's controller and nothing of it is networked; a class that
 draws something sends its own client files as any addon does. This follows from where the work
 is: a user command is made on the server for a player nobody is typing for.
 
@@ -72,11 +73,11 @@ every chain is `base_nextbot_player`, named by `ROOT_CLASS`.
 Class files are found in `nextbots/` folders: every addon's `lua/nextbots/`, then each of the
 gamemode's chain under `<FolderName>/entities/nextbots/`, outermost base first. A later class of
 a name replaces an earlier one. `LoadClass` runs the file with the global `BOT` set to a fresh
-table, registers it, and calls `Refresh`, which points every live bot of that name at the new
-class. A reloaded class file therefore reaches live bots. What is the controller's own (its
+table, registers it, and calls `Refresh`, which points every live bot player of that name at the new
+class. A reloaded class file therefore reaches live bot players. What is the controller's own (its
 profile's values, its `state`) is kept, and `Initialize` does not run again.
 
-A bot's life, in the order the code runs it:
+A bot player's life, in the order the code runs it:
 
 1. **`Create (name, botName)`** checks the class resolves (`Get`), asks `Refused ()`, and asks the
    installed services' `CreateBot`, which NextBot2 sets to `nextbot2.engine.CreateBotPlayer`.
@@ -91,7 +92,7 @@ A bot's life, in the order the code runs it:
    responder the class equips, if any. The root is the registered action `BOT.Behavior` names.
 4. **Each tick**, on GMod's `Think` hook, for every controller: `UpdateMove`, `Think`,
    `BodyUpdate`. On `StartCommand`, the command is made (below). The tree itself is not run from
-   Lua: the engine runs it, and the root action's `Update` sets the bot's pace.
+   Lua: the engine runs it, and the root action's `Update` sets the bot player's pace.
 5. **Each life** begins with `PlayerSpawn` → `OnSpawn` → `Reset`: fresh `state.life`, `loco`,
    `body`, `vision` and `input`, the kept move let go, a full battery. Damage and death arrive
    through the game's own hooks (`OnInjured`, `OnKilled`, then, after the game has acted,
@@ -158,8 +159,8 @@ engine's `nb_command` reaches the same path through the root action.
 
 `+name` and `-name` are the reason this layer exists at all. Source's key commands are a
 *latched* interface: `+attack` holds a key until `-attack`, whoever types it and across many
-ticks. Making a bot hold a key by the same text a human uses means a mod written for players
-works on bots. `Hold (mask, name)` is a pure function from a mask of held keys to a new one, for
+ticks. Making a bot player hold a key by the same text a human uses means a mod written for players
+works on bot players. `Hold (mask, name)` is a pure function from a mask of held keys to a new one, for
 the buttons named in `BUTTONS`, and returns `nil` for anything else so the command falls
 through to the next handler. The mask lives in `state.input.held`, is OR-ed into every command
 (including one given by `SetUserCmd`), and is reset with each life.
@@ -181,12 +182,12 @@ This is the heart of it. Two kinds of thing happen in a tick, and they run at di
 cadences:
 
 - **The engine asks, at its own pace, in the middle of its own updates.** A `PathFollower` calls
-  `Approach` and `FaceTowards` on the bot's locomotion; an action calls `AimHeadTowards` on its
+  `Approach` and `FaceTowards` on the bot player's locomotion; an action calls `AimHeadTowards` on its
   body; a query asks `GetRunSpeed` or `IsOnGround`. These may arrive any number of times in a
   tick and from different callers.
 - **The game wants exactly one command per tick**, at `StartCommand`.
 
-The controller's components bridge them (`lua/nextbot2/player/components.lua`). A bot's
+The controller's components bridge them (`lua/nextbot2/player/components.lua`). A bot player's
 `ILocomotion`, `IBody` and `IVision` are each given a Lua table through
 `engine.OverrideComponent`. The binary keeps the engine's own component object in place, copies
 its vtable, and takes only the slots the table defines. Every other slot stays the component's.
@@ -211,7 +212,7 @@ What a method does is the design:
 
 Then `ComposeUserCmd` drains the mailbox once, at `StartCommand`. It aims the move at
 `loco.goal` (clearing it on arrival), takes the eyes from `GetLookTarget` (an unexpired aim wins,
-else a one-tick `face`, else the way it is going), steers with `Steer` at the bot's pace, presses
+else a one-tick `face`, else the way it is going), steers with `Steer` at the bot player's pace, presses
 jump if one was asked, and ducks while the posture is crouch. `StartCommand` then takes the
 command `SetUserCmd` gave (once) or the composed one, ORs in the held keys and impulse, gives
 `OnUserCmd` the last word, presses jump while a ladder is being let go of, and `Apply`s it.
@@ -226,23 +227,23 @@ There is a second path. See the next section.
 
 ## The native path: VInputs
 
-Composing a command in Lua every tick for every bot costs Lua time on a path that is mostly the
+Composing a command in Lua every tick for every bot player costs Lua time on a path that is mostly the
 same arithmetic. `BOT:UpdateMove` therefore does not compose when it can avoid it:
 
 1. A behaviour asks `FollowPath`, `ChasePath` or `PrecisePath` once. The move is kept.
 2. Each tick `UpdateMove` searches the path (`ComputePath`, under a shared budget) the first
    time, then calls `DispatchVInputs` with `{ now, interval, speed, pan, path }`.
-3. From then on the **engine makes the keys**. On each of the bot's `Upkeep` ticks, in
-   `native/src/nb_intention/main_nextbotplayer.rs`, a bot with dispatched VInputs runs
+3. From then on the **engine makes the keys**. On each of the bot player's `Upkeep` ticks, in
+   `native/src/nb_intention/main_nextbotplayer.rs`, a bot player with dispatched VInputs runs
    `vinputs_bind::upkeep`: it runs the engine's own `PathFollower` on the path (whose `Approach`
    and `FaceTowards` land in a *Rust* locomotion, `PlayerLocomotion`, not in Lua's table), reads
    the player's place, eyes, velocity and ground, reads the enemy from the vision, makes a
    command from them in `vinputs.rs` (eyes panned by a spring-and-damper hand, turn rate capped
    at 720 degrees a second, stuck detection, ladders), sets the eyes, and presses keys through
-   the bot's `INextBotPlayerInput`: `SetButtonScale` for the moves and `Press…Button` or
+   the bot player's `INextBotPlayerInput`: `SetButtonScale` for the moves and `Press…Button` or
    `Release…Button` for the rest.
 4. `PathOutcome` tells Lua how the path ended (`arrived`, `failed`, `stuck`), and `UpdateMove`
-   settles the move and stops dispatching. A path the bot is stuck on for 3 seconds is given up.
+   settles the move and stops dispatching. A path the bot player is stuck on for 3 seconds is given up.
 
 While VInputs are dispatched, `BOT:StartCommand` **returns without writing anything**, so the
 native keys stand. Everything from the section above is dormant until the dispatch ends: a
@@ -253,13 +254,13 @@ it walks, it does not even call the base's composer, so no Lua runs in its tick.
 Why two paths:
 
 - The engine's `PathFollower` is the better walker: ledges, vaults, laid sprint jumps, and
-  ladders the follower itself never asks the bot to climb (the VInputs climb them). It speaks only
+  ladders the follower itself never asks the bot player to climb (the VInputs climb them). It speaks only
   to `ILocomotion`. Giving it a native locomotion is cheaper and more exact than reproducing it
   in Lua.
-- A class that wants a fully hand-built command (a test, a scripted bot, a class that
+- A class that wants a fully hand-built command (a test, a scripted bot player, a class that
   dispatches nothing) keeps the Lua path, with `SetUserCmd` or `OnUserCmd`.
 
-The seam between them is the ladder. A dispatch that ends with the bot held on a ladder it used
+The seam between them is the ladder. A dispatch that ends with the bot player held on a ladder it used
 none of leaves the game holding it there until the jump key clears it. The native side presses
 jump (`vinputs_bind::let_go`) while no dispatch runs; where a Lua command is written instead,
 `Engine.LettingGoOfLadder` says so and `StartCommand` presses jump over what `OnUserCmd` returned.
@@ -277,13 +278,13 @@ jump (`vinputs_bind::let_go`) while no dispatch runs; where a Lua command is wri
 - **Re-entry.** A Lua component method can run in the middle of the engine's update, including
   inside `PathFollower`'s call into locomotion. Lua can then call back into the binding
   (`DispatchVInputs`, `StopDispatchingVInputs`). The native `upkeep` is written for that: it
-  releases its borrows of the bot's state around the follower's run, "its events may run Lua,
+  releases its borrows of the bot player's state around the follower's run, "its events may run Lua,
   which may send commands".
-- **Order inside a tick.** The native keys are pressed in the bot's `Upkeep`; the Lua command is
+- **Order inside a tick.** The native keys are pressed in the bot player's `Upkeep`; the Lua command is
   written in GMod's `StartCommand` hook, which is later in the same tick because `Apply` clears
   the buttons first and the code relies on it to replace what the native input pressed. How the
-  two are placed against `PhysicsSimulate` is an inference in `docs/gmod-player-bot.md` (from
-  code shape) and is not shown by anything I ran. Between bots, the `Think` hook visits
+  two are placed against `PhysicsSimulate` is an inference in [`docs/gmod-player-bot.md`](https://github.com/moonexpr/nextsoldier/blob/indev/docs/gmod-player-bot.md) (from
+  code shape) and is not shown by anything I ran. Between bot players, the `Think` hook visits
   controllers in `pairs` order over a weak-keyed table, which is not defined.
 
 ## The native binding and its platform constraints
@@ -309,7 +310,7 @@ Constraints, each from the code:
   binary, the ILocomotion order. When something does not match, a `*Refused` field says why
   (`OverrideComponentRefused`, `DispatchVInputsPathRefused`, `HullClearanceRefused`), and
   `nextbot2.player.Refused` reports it rather than building on a guess. A game update that
-  moves an offset therefore costs bots, not a crash. That is the intent; see the limits below
+  moves an offset therefore costs bot players, not a crash. That is the intent; see the limits below
   for what has been checked.
 - **Reading, not owning, the engine's objects.** Offsets for eyes, velocity, ground, move type
   and the like are read through the layout. The code marks each `unsafe` with the invariant it
@@ -324,10 +325,10 @@ Constraints, each from the code:
   press keys mid-walk has to end the walk (`StopMoving`) first.
 - **Lua's locomotion and body tables do not survive a dispatch.** Read from the source, not run:
   `engine.DispatchVInputs` puts native `PlayerLocomotion` and `PlayerPosture` implementations on
-  the bot's locomotion and body, which releases the Lua tables `SetupComponents` installed, and
-  `engine.StopDispatchingVInputs` gives the bot its plain components back ("its locomotion is
+  the bot player's locomotion and body, which releases the Lua tables `SetupComponents` installed, and
+  `engine.StopDispatchingVInputs` gives the bot player its plain components back ("its locomotion is
   plain again"), not the tables. Nothing in `lua/` calls `OverrideComponent` again after
-  `Initialize`. So after a bot's first kept move has settled, the asks the engine makes of its
+  `Initialize`. So after a bot player's first kept move has settled, the asks the engine makes of its
   locomotion and body no longer reach `state.loco` and `state.body`, and only the vision table
   is still there. A class that composes commands from engine asks and also uses kept moves should
   not count on the first half after the second. [VERIFY: that this is so on a live server, and
@@ -337,12 +338,12 @@ Constraints, each from the code:
   command out of many asks, and it means no per-ask history.
 - **A failing component method is silent to the engine.** The error is printed, but the engine
   gets its component's plain answer (the plain `ILocomotion` moves nothing; `GetRunSpeed` is 0),
-  so a typo shows as a bot that stands still.
-- **Cost is not measured here.** `docs/gmod-player-bot.md` lists "Cost" as open: a native
+  so a typo shows as a bot player that stands still.
+- **Cost is not measured here.** [`docs/gmod-player-bot.md`](https://github.com/moonexpr/nextsoldier/blob/indev/docs/gmod-player-bot.md) lists "Cost" as open: a native
   `PlayerLocomotion` moves path following from Lua keys to Rust, and "should be measured
   against today's `player_body.lua` path before the Lua one is retired". That measurement is
   not in the tree. Per tick the Lua path calls a Lua function per engine ask and one Lua
-  `StartCommand` per bot; the native path runs no Lua in the walk. The claim that native is
+  `StartCommand` per bot player; the native path runs no Lua in the walk. The claim that native is
   cheaper is an inference.
 - **`player_body` is still loaded.** `nextbot2.body.player_body`, the older key path, is still read
   by `base_nextbot_player` (for `ARRIVE`) and by `base_nextsoldier`. The design notes list its

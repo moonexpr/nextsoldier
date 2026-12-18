@@ -1,7 +1,7 @@
 -- Body (IBody): its hull and posture, its animation, its head's attention. self.body is the
--- bot's CLuaNextBotBody, in Rust (engine.SetupBody: nextsoldier's native/src/nb_body/nextbot_body.rs):
+-- NPC's CLuaNextBotBody, in Rust (engine.SetupBody: nextsoldier's native/src/nb_body/nextbot_body.rs):
 -- it keeps its posture and hull, picks what its animation plays each tick and keeps what its
--- head is asked to look at; this file is what that body asks of a bot and its class
+-- head is asked to look at; this file is what that body asks of an NPC and its class
 -- (BodyHost), and the class's own hooks for it (OnBodyAim, GetHoldType: base_nextsoldier's sv_aim
 -- and sv_weapons).
 --
@@ -14,7 +14,7 @@
 --
 -- self.state.body is what a class keeps of its own on its body (base_nextsoldier's weapons
 -- and aim). self.body is whatever implements nextbot2.components' body interface: this
--- native one (Body.NATIVE), a stand-in, or a class's own; the rest of the bot reaches it only
+-- native one (Body.NATIVE), a stand-in, or a class's own; the rest of the NPC reaches it only
 -- through the ENT methods below.
 
 local JumpActs = include("sv_jump.lua")
@@ -36,8 +36,8 @@ local HOLD_DEFAULT = "normal"
 -- The hold type its acts are chosen for (the class's GetHoldType).
 local function HoldOf(bot) return bot:GetHoldType() end
 
--- What CLuaNextBotBody asks of its bot and class (engine.SetupBody's host): each method is
--- called with its table and the bot, then its own arguments.
+-- What CLuaNextBotBody asks of its NPC and class (engine.SetupBody's host): each method is
+-- called with its table and the NPC, then its own arguments.
 local BodyHost = {}
 
 function BodyHost.OnGround(_, bot) return bot.loco:IsOnGround() end
@@ -195,10 +195,10 @@ function ENT:GetEyePosition()
 	return self:GetPos() + Vector(0, 0, self:IsCrouching() and CROUCH_EYE_HEIGHT or EYE_HEIGHT)
 end
 
---- Where its eyes are for other bots' looks, computed cheaply: its eyes attachment's offset from its
+--- Where its eyes are for other NPCs' looks, computed cheaply: its eyes attachment's offset from its
 --- origin, found once, turned with it and lowered as it crouches.
 ---@return Vector eyes The point.
--- Every tick for every bot (nextbot2.vision's snapshot), so no bone setup, as GetEyePosition's
+-- Every tick for every NPC (nextbot2.vision's snapshot), so no bone setup, as GetEyePosition's
 -- attachment costs.
 function ENT:GetEyePoint()
 	local cache = self.state.cache

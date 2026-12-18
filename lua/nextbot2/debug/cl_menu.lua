@@ -1,15 +1,15 @@
--- The bot context menu (nextbot2.debug): hold the context menu key (C) and right-click any
--- bot (base_nextbot2 and every class derived from it, or a bot player, which a host may run
+-- The actor context menu (nextbot2.debug): hold the context menu key (C) and right-click any
+-- actor (base_nextbot2 and every class derived from it, or a bot player, which a host may run
 -- as one: nextbot2.debug.subjects) for "Select NPC for Debug" and "Debug NPC", for
--- superadmins (wire.lua's Allowed). Every entry runs an nb2_* command naming the bot by its
+-- superadmins (wire.lua's Allowed). Every entry runs an nb2_* command naming the actor by its
 -- entity index:
--- - select it (COST, NAV, NOTES and MARKS draw the selected bot; a check marks it);
+-- - select it (COST, NAV, NOTES and MARKS draw the selected actor; a check marks it);
 -- - in Debug NPC: print its behavior to the console (its action stack in both
 --   notations and its recent changes), and the layers (the custom slots a library claimed by
 --   their labels), which the server turns
 --   on and off (their state comes back as NextBot2DebugState, from cl.lua).
 -- A host adds its own entries to Debug NPC through NextBot2DebugMenu(menu, index), and builds
--- these menus elsewhere (a list of its bots) with nextbot2.debug.menu's SelectOption(menu,
+-- these menus elsewhere (a list of its actors) with nextbot2.debug.menu's SelectOption(menu,
 -- index) and DebugMenu(menu, index).
 local Debug = nextbot2.debug.model
 -- Sandbox's properties, which this may load before
@@ -26,8 +26,8 @@ local LAYER_LABELS = {
 	[Debug.MARKS] = "Marks: when something stepped in on this bot",
 }
 local EVERY_BOT_LAYERS = { Debug.PATH, Debug.BEHAVIOR, Debug.LOOK_AT, Debug.VISION }
--- The layers drawn for the selected bot alone: turning one on from a bot's
--- menu selects that bot.
+-- The layers drawn for the selected actor alone: turning one on from an actor's
+-- menu selects that actor.
 local SELECTED_LAYERS = { Debug.COST, Debug.NAV, Debug.NOTES, Debug.MARKS }
 
 -- What the server last said this player's view shows.
@@ -48,8 +48,8 @@ local function LayerOption(menu, layer)
 	end)
 end
 
--- Checked while the layer is on and this bot selected; turning it on selects
--- this bot first.
+-- Checked while the layer is on and this actor selected; turning it on selects
+-- this actor first.
 local function SelectedLayerOption(menu, layer, index)
 	local on = layers[layer] == true
 	Check(menu, LAYER_LABELS[layer], on and selected == index, function()
@@ -94,7 +94,7 @@ end
 
 nextbot2.debug.menu = { SelectOption = SelectOption, DebugMenu = DebugMenu }
 
--- A bot: base_nextbot2 or a class derived from it, or a bot player.
+-- An actor: base_nextbot2 or a class derived from it, or a bot player.
 local function Filter(_, ent, ply)
 	if not IsValid(ent) then return false end
 	local bot = scripted_ents.IsBasedOn(ent:GetClass(), "base_nextbot2") or ent:IsPlayer() and ent:IsBot()

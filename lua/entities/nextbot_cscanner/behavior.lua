@@ -6,7 +6,7 @@
 --
 -- The scanner's actions are a family (Scanner), whose responders (action_registry.Responders)
 -- are three questions, which Scanner answers none of, so each of its actions answers all three
--- for itself. Its monitor asks them of what it runs (the bot's intention, from the innermost
+-- for itself. Its monitor asks them of what it runs (the NPC's intention, from the innermost
 -- action out: its patrol answers) in CNPC_CScanner::SelectSchedule's order and suspends for the
 -- first answered yes. That action keeps on while its own answers call for it, changes to a more
 -- urgent one they call for, and is done once they call for none: the patrol resumes.

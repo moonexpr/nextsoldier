@@ -1,6 +1,6 @@
 -- base_nextbot2's path searches as the server ran them, recorded (nb2_routes) so they replay
 -- offline under plain LuaJIT (.workbench/bin/route_replay in Club Random). The engine's search
--- is NavAreaBuildPath, priced by the bot's generator (sv_model.PricedInLua); graph.pathfinder
+-- is NavAreaBuildPath, priced by the actor's generator (sv_model.PricedInLua); graph.pathfinder
 -- is that search rule for rule. A record keeps every price the generator answered, in the
 -- order the engine asked, and what the search read of each area it met, so a replay plays
 -- those prices back through graph.pathfinder: it matches when it asks the same questions in
@@ -45,7 +45,7 @@ function New (map) return { map = map, searches = {} } end
 function Add (record, search) record.searches [#record.searches + 1] = search end
 
 --- Makes a search to record into, with no area and no price in it yet.
----@param fields table `{ t, bot, strategy, start, goal, goalPos }`: the time, the bot as
+---@param fields table `{ t, bot, strategy, start, goal, goalPos }`: the time, the actor as
 --- `{ index, class }`, its strategy's name, its start and goal area ids, and its goal's point.
 ---@return table search The fields, with `areas` and `prices` empty.
 function NewSearch (fields)
@@ -80,7 +80,7 @@ function Area (search, id, centre, blocked, neighbors)
 	if neighbors and not area.neighbors then area.neighbors = neighbors end
 end
 
---- Records a price the bot's cost function answered, after those recorded, in the order the engine
+--- Records a price the actor's cost function answered, after those recorded, in the order the engine
 --- asked.
 ---@param search table The search.
 ---@param to number The area moved into.

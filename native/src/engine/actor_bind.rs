@@ -240,15 +240,15 @@ pub(crate) unsafe fn push_known(l: L, known: usize) -> c_int {
 
 /// engine.ProbeQuery(bot, name, subject)
 ///
-/// Present only in a binary built with its `probe` feature. Asks the bot's own intention the
+/// Present only in a binary built with its `probe` feature. Asks the actor's own intention the
 /// query `name` about `subject` through its IContextualQuery slot, as the engine's code would,
 /// so the intention walks its Behaviors and each its actions from the innermost out:
-/// `"ShouldPickUp"` with the entity, `"ShouldAttack"` with what the bot's vision knows of it. For
+/// `"ShouldPickUp"` with the entity, `"ShouldAttack"` with what the actor's vision knows of it. For
 /// checking live that each query reaches its slot. Never in a shipped build.
 ///
 /// @param bot NextBot A CLuaNextBot or a NextSoldier bot player.
 /// @param name string `"ShouldPickUp"` or `"ShouldAttack"`; any other is refused.
-/// @param subject Entity The item, or the entity the bot's vision must already know (`vision:AddKnownEntity`); one it does not know is refused.
+/// @param subject Entity The item, or the entity the actor's vision must already know (`vision:AddKnownEntity`); one it does not know is refused.
 /// @return number answer The intention's answer: 0 no, 1 yes, 2 no opinion.
 #[cfg(feature = "probe")]
 pub(crate) unsafe extern "C-unwind" fn probe_query(l: L) -> c_int {
@@ -280,7 +280,7 @@ pub(crate) unsafe extern "C-unwind" fn probe_query(l: L) -> c_int {
 
 /// vision:GetPrimaryKnownThreat([onlyVisible])
 ///
-/// Gives the entity the bot's engine vision most fears. Its enemies are the engine's, by team.
+/// Gives the entity the actor's engine vision most fears. Its enemies are the engine's, by team.
 ///
 /// @param onlyVisible boolean True to ask only of those in sight; false where none is given.
 /// @return Entity|nil threat The entity, or nil for none.
@@ -296,7 +296,7 @@ unsafe extern "C-unwind" fn vision_primary_threat(l: L) -> c_int {
 
 /// vision:GetClosestKnown([team])
 ///
-/// Gives the nearest entity the bot's engine vision knows of a team.
+/// Gives the nearest entity the actor's engine vision knows of a team.
 ///
 /// @param team number The team; any team where none is given.
 /// @return Entity|nil known The entity, or nil for none.
@@ -312,7 +312,7 @@ unsafe extern "C-unwind" fn vision_closest_known(l: L) -> c_int {
 
 /// vision:GetKnownCount([team[, onlyVisible[, rangeLimit]]])
 ///
-/// Counts the entities the bot's engine vision knows of.
+/// Counts the entities the actor's engine vision knows of.
 ///
 /// @param team number The team counted; any team where none is given.
 /// @param onlyVisible boolean True to count only those in sight; false where none is given.
@@ -337,7 +337,7 @@ unsafe extern "C-unwind" fn vision_known_count(l: L) -> c_int {
 
 /// vision:GetKnown(entity)
 ///
-/// Gives what the bot's engine vision knows of an entity.
+/// Gives what the actor's engine vision knows of an entity.
 ///
 /// @param entity Entity The entity asked about.
 /// @return table|nil known `entity`; `pos`, where it was last known; the booleans `posSeen`, `visible` (in view now), `visibleRecently` and `everVisible`; and the seconds `sinceSeen`, `sinceKnown`, `sinceBecameKnown` and `sinceBecameVisible`. Nil for an entity it does not know.
@@ -410,7 +410,7 @@ static COLLECT_VTABLE: [unsafe extern "C" fn(*mut Collect, usize) -> bool; 1] = 
 
 /// vision:GetKnownEntities()
 ///
-/// Lists the entities the bot's engine vision has recognized.
+/// Lists the entities the actor's engine vision has recognized.
 ///
 /// @return table entities The entities, as a list.
 unsafe extern "C-unwind" fn vision_known_entities(l: L) -> c_int {
@@ -435,7 +435,7 @@ unsafe extern "C-unwind" fn vision_known_entities(l: L) -> c_int {
 
 /// vision:AddKnownEntity(entity)
 ///
-/// Has the bot's engine vision know of an entity now, unseen. It changes the engine's known set.
+/// Has the actor's engine vision know of an entity now, unseen. It changes the engine's known set.
 ///
 /// @param entity Entity The entity.
 /// @return nil
@@ -448,7 +448,7 @@ unsafe extern "C-unwind" fn vision_add_known(l: L) -> c_int {
 
 /// vision:ForgetEntity(entity)
 ///
-/// Takes an entity out of what the bot's engine vision knows. It changes the engine's known set.
+/// Takes an entity out of what the actor's engine vision knows. It changes the engine's known set.
 ///
 /// @param entity Entity The entity.
 /// @return nil
@@ -461,7 +461,7 @@ unsafe extern "C-unwind" fn vision_forget(l: L) -> c_int {
 
 /// vision:ForgetAllKnownEntities()
 ///
-/// Empties what the bot's engine vision knows.
+/// Empties what the actor's engine vision knows.
 ///
 /// @return nil
 unsafe extern "C-unwind" fn vision_forget_all(l: L) -> c_int {
@@ -472,7 +472,7 @@ unsafe extern "C-unwind" fn vision_forget_all(l: L) -> c_int {
 
 /// vision:IsAbleToSee(subject[, checkFOV])
 ///
-/// Says whether the bot's engine vision can see an entity or a point: within its range, in its
+/// Says whether the actor's engine vision can see an entity or a point: within its range, in its
 /// field of view, not hidden by fog and in clear sight.
 ///
 /// @param subject Entity|Vector What is asked about.
@@ -504,7 +504,7 @@ unsafe extern "C-unwind" fn vision_able_to_see(l: L) -> c_int {
 
 /// vision:IsInFieldOfView(subject)
 ///
-/// Says whether an entity or a point is within the bot's engine vision's field of view. Its sight is
+/// Says whether an entity or a point is within the actor's engine vision's field of view. Its sight is
 /// not checked.
 ///
 /// @param subject Entity|Vector What is asked about.
@@ -521,7 +521,7 @@ unsafe extern "C-unwind" fn vision_in_fov(l: L) -> c_int {
 
 /// vision:IsLineOfSightClear(point)
 ///
-/// Says whether nothing blocks the bot's sight of a point.
+/// Says whether nothing blocks the actor's sight of a point.
 ///
 /// @param point Vector The point.
 /// @return boolean clear True where nothing blocks it.
@@ -535,7 +535,7 @@ unsafe extern "C-unwind" fn vision_clear_to_point(l: L) -> c_int {
 
 /// vision:IsLineOfSightClearToEntity(entity)
 ///
-/// Says whether nothing blocks the bot's sight of an entity.
+/// Says whether nothing blocks the actor's sight of an entity.
 ///
 /// @param entity Entity The entity.
 /// @return boolean clear True where nothing blocks it.
@@ -555,7 +555,7 @@ unsafe extern "C-unwind" fn vision_clear_to(l: L) -> c_int {
 
 /// vision:IsLookingAt(subject[, cosTolerance])
 ///
-/// Says whether the bot's view points at an entity or a point, within a tolerance.
+/// Says whether the actor's view points at an entity or a point, within a tolerance.
 ///
 /// @param subject Entity|Vector What is asked about.
 /// @param cosTolerance number The cosine of the widest angle that counts; 0.95 where none is given.
@@ -619,7 +619,7 @@ vision_number!(
 
 /// vision:SetFieldOfView(degrees)
 ///
-/// Sets the bot's engine vision's field of view.
+/// Sets the actor's engine vision's field of view.
 ///
 /// @param degrees number The field of view, in degrees across.
 /// @return nil
@@ -652,7 +652,7 @@ unsafe extern "C-unwind" fn vision_set_max_range(l: L) -> c_int {
 
 /// vision:GetTimeSinceVisible([team])
 ///
-/// Gives the time since the bot's engine vision last saw one of a team.
+/// Gives the time since the actor's engine vision last saw one of a team.
 ///
 /// @param team number The team; any team where none is given.
 /// @return number seconds The seconds since.
@@ -764,9 +764,9 @@ unsafe extern "C-unwind" fn body_aim_head(l: L) -> c_int {
 
 /// body:IsHeadSteady()
 ///
-/// Says whether the bot's head turns slower than its steady rate. For a bot whose head is not the
+/// Says whether the actor's head turns slower than its steady rate. For an actor whose head is not the
 /// binary's, it is what its body's own `IsHeadSteady` answers: the engine's `IBody`, which turns no
-/// head and so is always true, or the Lua table's method where `engine.OverrideComponent` took a bot
+/// head and so is always true, or the Lua table's method where `engine.OverrideComponent` took an actor
 /// player's body over.
 ///
 /// @return boolean steady True while its head is steady.
@@ -782,7 +782,7 @@ unsafe extern "C-unwind" fn body_head_steady(l: L) -> c_int {
 
 /// body:IsHeadAimingOnTarget()
 ///
-/// Says whether the bot's head has a target and has come to rest on it.
+/// Says whether the actor's head has a target and has come to rest on it.
 ///
 /// @return boolean resting True while it rests on its target.
 unsafe extern "C-unwind" fn body_head_on_target(l: L) -> c_int {
@@ -799,7 +799,7 @@ unsafe extern "C-unwind" fn body_head_on_target(l: L) -> c_int {
 
 /// body:StartActivity(act[, flags])
 ///
-/// Starts an activity on the bot's engine body.
+/// Starts an activity on the actor's engine body.
 ///
 /// @param act number The activity, an `ACT_*` value.
 /// @param flags number The body's activity flags; 0 where none is given.
@@ -821,7 +821,7 @@ unsafe extern "C-unwind" fn body_start_activity(l: L) -> c_int {
 
 /// body:IsActivity(act)
 ///
-/// Says whether the bot's engine body plays an activity.
+/// Says whether the actor's engine body plays an activity.
 ///
 /// @param act number The activity, an `ACT_*` value.
 /// @return boolean plays True while it plays it.
@@ -986,10 +986,10 @@ macro_rules! forward {
 forward!(
     /// intention:Insert(action[, me])
     ///
-    /// Calls `engine.Insert` on the bot this intention belongs to.
+    /// Calls `engine.Insert` on the actor this intention belongs to.
     ///
     /// @param action table The action, a table of hooks, or a native kind's config.
-    /// @param me any What its hooks are given first; the bot where none is given.
+    /// @param me any What its hooks are given first; the actor where none is given.
     /// @return nil
     intention_insert,
     engine::insert
@@ -997,7 +997,7 @@ forward!(
 forward!(
     /// intention:Event(name, ...)
     ///
-    /// Calls `engine.Event` on the bot this intention belongs to.
+    /// Calls `engine.Event` on the actor this intention belongs to.
     ///
     /// @param name string The event's name, which is the hook's.
     /// @param ... any The arguments the hook is called with after `me`.
@@ -1008,7 +1008,7 @@ forward!(
 forward!(
     /// intention:Query(name, ...)
     ///
-    /// Calls `engine.Query` on the bot this intention belongs to.
+    /// Calls `engine.Query` on the actor this intention belongs to.
     ///
     /// @param name string The query's name, which is the hook's.
     /// @param ... any The arguments the hook is called with after `me`.
@@ -1019,7 +1019,7 @@ forward!(
 forward!(
     /// intention:End()
     ///
-    /// Calls `engine.End` on the bot this intention belongs to.
+    /// Calls `engine.End` on the actor this intention belongs to.
     ///
     /// @return nil
     intention_end,
@@ -1028,7 +1028,7 @@ forward!(
 forward!(
     /// intention:Stack()
     ///
-    /// Calls `engine.Stack` on the bot this intention belongs to.
+    /// Calls `engine.Stack` on the actor this intention belongs to.
     ///
     /// @return table frames The frames, outermost first.
     intention_stack,
@@ -1037,7 +1037,7 @@ forward!(
 forward!(
     /// intention:Command(text)
     ///
-    /// Calls `engine.Command` on the bot this intention belongs to.
+    /// Calls `engine.Command` on the actor this intention belongs to.
     ///
     /// @param text string The command.
     /// @return nil
@@ -1047,7 +1047,7 @@ forward!(
 forward!(
     /// intention:ShouldHurry()
     ///
-    /// Calls `engine.ShouldHurry` on the bot this intention belongs to.
+    /// Calls `engine.ShouldHurry` on the actor this intention belongs to.
     ///
     /// @return number answer The answer: 0 no, 1 yes, 2 no opinion.
     intention_should_hurry,
@@ -1056,7 +1056,7 @@ forward!(
 forward!(
     /// intention:SetManualUpdate()
     ///
-    /// Calls `engine.SetManualUpdate` on the bot this intention belongs to.
+    /// Calls `engine.SetManualUpdate` on the actor this intention belongs to.
     ///
     /// @return nil
     intention_pace,
@@ -1065,7 +1065,7 @@ forward!(
 forward!(
     /// intention:Update(interval)
     ///
-    /// Calls `engine.Update` on the bot this intention belongs to.
+    /// Calls `engine.Update` on the actor this intention belongs to.
     ///
     /// @param interval number The seconds since its tree last ran.
     /// @return nil
@@ -1075,10 +1075,10 @@ forward!(
 forward!(
     /// intention:InsertGroup(action[, me])
     ///
-    /// Calls `engine.InsertGroup` on the bot this intention belongs to.
+    /// Calls `engine.InsertGroup` on the actor this intention belongs to.
     ///
     /// @param action table The legs' root action, a table of hooks, or a native kind's config.
-    /// @param me any What its hooks are given first; the bot where none is given.
+    /// @param me any What its hooks are given first; the actor where none is given.
     /// @return nil
     intention_insert_group,
     engine::insert_group
@@ -1086,7 +1086,7 @@ forward!(
 forward!(
     /// intention:EndGroup()
     ///
-    /// Calls `engine.EndGroup` on the bot this intention belongs to.
+    /// Calls `engine.EndGroup` on the actor this intention belongs to.
     ///
     /// @return nil
     intention_end_group,
@@ -1095,7 +1095,7 @@ forward!(
 forward!(
     /// intention:GroupStack()
     ///
-    /// Calls `engine.GroupStack` on the bot this intention belongs to.
+    /// Calls `engine.GroupStack` on the actor this intention belongs to.
     ///
     /// @return table frames The frames of its legs, outermost first.
     intention_group_stack,
@@ -1104,7 +1104,7 @@ forward!(
 forward!(
     /// intention:GroupPush()
     ///
-    /// Calls `engine.GroupPush` on the bot this intention belongs to.
+    /// Calls `engine.GroupPush` on the actor this intention belongs to.
     ///
     /// @return number x The push along x.
     /// @return number y The push along y.
@@ -1162,14 +1162,14 @@ pub(crate) unsafe fn attach(l: L, index: c_int, sees: bool) {
 
 /// engine.Components(bot[, sees])
 ///
-/// Sets a bot's `body`, `vision` and `intention`, the handles of its engine components, on its
+/// Sets an actor's `body`, `vision` and `intention`, the handles of its engine components, on its
 /// table: a CLuaNextBot's, or a bot player's, though `player.CreateNextBot2` sets a bot player's
 /// itself.
 ///
 /// @param bot Entity A NextBot or a bot player made by `player.CreateNextBot2`.
 /// @param sees boolean False to leave its vision unmade, as `base_nextbot2` passes it: its own vision
 /// (CLuaNextBotVision) takes the place of the engine's IVision. Where none is given, or nil, it is made.
-/// @return Entity bot The bot.
+/// @return Entity bot The actor.
 unsafe extern "C-unwind" fn components(l: L) -> c_int {
     let given = l.gettop() >= 2;
     let kind = given.then(|| l.type_of(2));

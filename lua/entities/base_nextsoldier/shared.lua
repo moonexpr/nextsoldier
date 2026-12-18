@@ -1,9 +1,9 @@
 -- base_nextsoldier: the soldier (issue #8 L1, docs/base-nextsoldier-plan.md) on
 -- base_nextbot2, implementing what our code kept of DrGBase's interface
--- from scratch. base_nextbot2 is the bot: its life, locomotion, body, vision and its root in
+-- from scratch. base_nextbot2 is the NPC: its life, locomotion, body, vision and its root in
 -- the engine's Behavior; this adds what a soldier is: its relations and factions, whom it
 -- fights and how (its intention), what it holds and where it aims. No coroutine runs: TF2
--- runs none per bot.
+-- runs none per NPC.
 --
 -- A soldier class sets ENT.Base = "base_nextsoldier", the profile values it
 -- changes (the *Defaults tables below) and defines the hooks it wants
@@ -31,7 +31,7 @@ ENT.IsNextSoldier = true
 -- The profile's defaults (the base's fields), by component. A class
 -- sets only the values it changes, in a table of the same name
 -- (ENT.LocomotionDefaults = { WalkSpeed = 75 }); the rest are its base
--- class's. Each bot reads its own copy under the same name
+-- class's. Each NPC reads its own copy under the same name
 -- (self.LocomotionDefaults: base_nextbot2's SetupProfile), which only it changes.
 --- Its profile's NextBot values: 100 health, a ragdoll on death, no factions and no feeling toward
 --- anyone by default. `Factions` lists the factions it joins as it is made, and it hates each one's

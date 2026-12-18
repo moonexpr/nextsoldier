@@ -60,12 +60,12 @@ print (Ground.StepCost (step, limits, {})) -- 600: a jump, its distance raised b
 
 ## nextsoldier.locomotion.path_scatter
 
-A cost that spreads bots over different routes: each bot favours different areas, and keeps
+A cost that spreads actors over different routes: each actor favours different areas, and keeps
 its choice for ten seconds so that repaths follow the same route.
 
 <!-- reference: module nextsoldier.locomotion.path_scatter lua/nextsoldier/locomotion/path_scatter.lua -->
 
-Two bots weigh the same area differently:
+Two actors weigh the same area differently:
 
 ```lua
 local Scatter = nextsoldier.locomotion.path_scatter
@@ -77,14 +77,14 @@ print (Scatter.AreaPreference (1, 40, 0) ~= Scatter.AreaPreference (2, 40, 0)) -
 
 ## nextsoldier.locomotion.path_tfbot
 
-The path cost of TF2's bots, with its spawn-room rule. Besides a step's usual fields it
+The path cost of `CTFBot`, with its spawn-room rule. Besides a step's usual fields it
 reads `step.spawnRoomTeam`, and `bot` is
 `{ entIndex, now, team, route, miniBoss, roundWon, winningTeam }`. A safest or retreat
 route costs as a fastest one here.
 
 <!-- reference: module nextsoldier.locomotion.path_tfbot lua/nextsoldier/locomotion/path_tfbot.lua -->
 
-A bot is kept out of the enemy's spawn room until its team has won the round:
+An actor is kept out of the enemy's spawn room until its team has won the round:
 
 ```lua
 local TFBot = nextsoldier.locomotion.path_tfbot
@@ -100,7 +100,7 @@ print (TFBot.StepCost (step, limits, bot) == nextsoldier.locomotion.path_walker.
 
 ## nextsoldier.locomotion.path_hl2
 
-The cost of an HL2 engine NPC's body on a nav mesh generated for players: TF2's bot cost,
+The cost of an HL2 engine NPC's body on a nav mesh generated for players: the `CTFBot` cost,
 minus every move such a body cannot make, since it neither crouches nor jumps. Also the limits
 of a soldier on `base_nextsoldier`, which does both. It reads `step.attributes`, the area's
 `NAV_MESH_*` flags.

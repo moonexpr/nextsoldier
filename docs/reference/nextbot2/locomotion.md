@@ -2,7 +2,7 @@
 
 **Realm:** server · **Source:** `lua/nextbot2/locomotion/`
 
-How a bot gets from one place to another.
+How an actor gets from one place to another.
 
 - A **`base_nextbot2` entity** moves by three intents, `ENT:FollowPath`, `ENT:ChasePath` and
   `ENT:PrecisePath`, documented under [base_nextbot2](base-nextbot2.md#movement): a behaviour
@@ -68,7 +68,7 @@ Notes on those calls:
   where that body fits. The raw calls, `nextbot2.engine.SetBodyMeasures` and a spec's `fit` passed
   to `nextbot2.engine.ComputePath`, are for a bot player with no class, such as one
   `nextbot2.engine.CreateBotPlayer` makes alone.
-- `BOT:ComputePath` searches under the per-tick budget every bot's searches share
+- `BOT:ComputePath` searches under the per-tick budget every actor's searches share
   ([`Path.ComputeBudgeted`](extensions.md#pathcomputebudgeted-follower-bot-goal-spec)), so it
   answers `nil` where this tick's budget is spent: ask again the next tick.
 - The engine's calls are on [`nextbot2.engine`](engine.md) and exist only where the binary is
@@ -76,13 +76,13 @@ Notes on those calls:
   maps, `ctf_2fort` and `gm_construct`.
 - `engine.DispatchVInputsPathRefused` is set when the binary could not read GMod's own
   `Path:Update` in the running server, or when that server's path cost reads a nav ladder's length
-  at another offset than a bot's climb reads it. It says why, and `engine.DispatchVInputs` then
+  at another offset than an actor's climb reads it. It says why, and `engine.DispatchVInputs` then
   takes no `path`; it refuses only the path, and commands with a `target` are still dispatched. No
   bot player is made on such a server ([`nextbot2.player.Refused`](player.md#nextbot2playerrefused)),
-  so a bot's class need not check it.
+  so an actor's class need not check it.
 - `engine.ComputePath` returns a second value where `fit` was given: how many points were
   moved to fit the body, or a string saying why the path was left as the engine laid it.
-- While a bot's VInputs are dispatched, its class must not write its own user command: `nextbot_walker`
+- While an actor's VInputs are dispatched, its class must not write its own user command: `nextbot_walker`
   returns early from `BOT:StartCommand` while it follows.
 - `path:IsValid ()` turns false when the follower lets the path go, whether it arrived, failed
   or was given up stuck; `engine.PathOutcome` says which.
@@ -92,7 +92,7 @@ Notes on those calls:
 - A search for a bot player in water, or off the mesh, starts from the area nearest it in place
   of the last area it stood in. Where the binary could not find that last area in the running
   server, `engine.PathStartRefused` says why, and every search starts from the last area however
-  far behind. Where the bot's `GetPos` or `navmesh.GetNearestNavArea` raises, `engine.ComputePath`
+  far behind. Where the actor's `GetPos` or `navmesh.GetNearestNavArea` raises, `engine.ComputePath`
   raises an error naming it.
 - `interval` is the server's tick interval, from GMod's own `engine.TickInterval ()`.
 
@@ -135,7 +135,7 @@ Clearance.ForgetVerdicts ()
 ## nextbot2.locomotion.flight
 
 A physics flyer's locomotion, as HL2's physics flying NPCs move: the binary flies a physics
-box toward where the bot is asked to go, over the map's air nodes, keeping a hover height.
+box toward where the actor is asked to go, over the map's air nodes, keeping a hover height.
 It plans no nav path and climbs nothing. The entity
 [`nextbot_cscanner`](nextbot-cscanner.md) is built on it.
 
@@ -177,7 +177,7 @@ ENT.NextBotOverrideComponents =
 <!-- reference: class nextbot2.locomotion.flight.Locomotor lua/nextbot2/locomotion/flight.lua -->
 
 Its methods answer the locomotion interface of
-[`nextbot2.components`](components.md), so the bot asks them as it asks a walker's. Its orders
+[`nextbot2.components`](components.md), so the actor asks them as it asks a walker's. Its orders
 are its own: `Cmd_FlyTo` and `Cmd_Hover`.
 
 <!-- reference: rest nextbot2.locomotion.flight.Locomotor -->
@@ -193,7 +193,7 @@ path, steps it each tick and tells the behaviours one of two events:
   Both bodies give the reason their engine gives: `FAIL_NO_PATH_EXISTS` where the search finds
   no way, and `FAIL_STUCK` where an entity's locomotion is stuck (GMod's `IsStuck`), where the
   engine's follower lets a bot player's path go short of its end, or where the dispatched VInputs give
-  the path up after the bot was stuck for 3 s.
+  the path up after the actor was stuck for 3 s.
 
 `move` is the value the intent returned, so an action tells its own move from one asked before
 it. A move replaced by another, or stopped, ends quietly. Where `move` is `nil`, the event came

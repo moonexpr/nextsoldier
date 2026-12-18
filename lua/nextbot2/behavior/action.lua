@@ -55,7 +55,7 @@ local Classes = {}
 
 --- Makes a class of action and registers it in `action_registry` by its name, so a name is one class
 --- wherever it is asked for. The class belongs to the file that called `Extend`, and that file loaded
---- again refills the same class in place, so live bots take the new hooks. A name already registered
+--- again refills the same class in place, so live actors take the new hooks. A name already registered
 --- from another file, or with another base, is refused with an error.
 ---@param name string The class's name, which the engine's stack and the debug layer show. One name
 --- is one class, server-wide.
@@ -140,7 +140,7 @@ function Passthrough (name, contains)
 	return class
 end
 
---- The registered actions as one value, for code that is handed the set of behaviours a bot may run.
+--- The registered actions as one value, for code that is handed the set of behaviours an actor may run.
 ---@class nextbot2.behavior.action.Registered
 -- What a mode's compiled behaviours were, now action_registry's own; wartactics.scenarios' Compile
 -- asks Has of it.
@@ -166,7 +166,7 @@ end
 ---@return nextbot2.behavior.action.Registered registered The registered actions.
 function Registered () return REGISTERED end
 
---- The events a main tree's action sends its bot's legs, in this order: to hold them still, and to
+--- The events a main tree's action sends its actor's legs, in this order: to hold them still, and to
 --- let them go. Every action of the legs' family answers both.
 -- L4D2's SurvivorLegsWait: a main tree's action that moves or holds the body itself (a taunt,
 -- tending a building, the flag) holds the legs beside it for its duration, so they do not walk
@@ -174,23 +174,23 @@ function Registered () return REGISTERED end
 -- HoldLegs, OnEnd ReleaseLegs; both are the responders of the legs' family, Legs
 -- (action_registry.Responders), so every legs action answers them: LEGS_HOLD by suspending for a
 -- LegsWait, which counts its holders and is done once the last lets go
--- (nextsoldier.behavior.gib_behaviors). me is the soldier (its `ent`) or the bot itself.
+-- (nextsoldier.behavior.gib_behaviors). me is the soldier (its `ent`) or the actor itself.
 LEGS_HOLD, LEGS_RELEASE = "OnLegsHold", "OnLegsRelease"
 
 local function BotOf (me) return type (me) == "table" and me.ent or me end
 
---- Sends the bot's legs `LEGS_HOLD`, so they hold the body still. With no engine bound it does
+--- Sends the actor's legs `LEGS_HOLD`, so they hold the body still. With no engine bound it does
 --- nothing.
----@param me any The bot, or a soldier whose `ent` is the bot.
+---@param me any The actor, or a soldier whose `ent` is the actor.
 ---@return nil
 function Base:HoldLegs (me)
 	local engine = Engine ()
 	if engine and engine.Event then engine.Event (BotOf (me), LEGS_HOLD, self) end
 end
 
---- Sends the bot's legs `LEGS_RELEASE`, so they let the body go. With no engine bound it does
+--- Sends the actor's legs `LEGS_RELEASE`, so they let the body go. With no engine bound it does
 --- nothing.
----@param me any The bot, or a soldier whose `ent` is the bot.
+---@param me any The actor, or a soldier whose `ent` is the actor.
 ---@return nil
 function Base:ReleaseLegs (me)
 	local engine = Engine ()
@@ -204,7 +204,7 @@ end
 -- have them.
 if Registry then Registry.Register (Registry.ROOT, Base) end
 
---- Makes a class hold the bot's legs still while it runs, so the legs do not walk the body away from
+--- Makes a class hold the actor's legs still while it runs, so the legs do not walk the body away from
 --- a main-tree action that moves or poses it itself, such as a taunt. It holds them from its start to
 --- its end, lets them go while something suspends it, since what covers it may move the body, and
 --- holds them again as it resumes. The class's own `OnStart`, `OnEnd`, `OnSuspend` and `OnResume` run
@@ -243,14 +243,14 @@ local function Shape (frames)
 	return concat (parts, " > ")
 end
 
---- Makes the object the debug layer reads a bot's running actions through. It has two methods:
---- `Stack ()`, which returns the bot's class name and its frames, and `Watch (log)`, after which
+--- Makes the object the debug layer reads an actor's running actions through. It has two methods:
+--- `Stack ()`, which returns the actor's class name and its frames, and `Watch (log)`, after which
 --- `log:Event (text)` is told each time the stack's shape changes. The engine announces nothing as
 --- it changes the stack, so a change is noticed when `Stack` is next called.
----@param ent Entity The bot.
+---@param ent Entity The actor.
 ---@param stack function `stack (ent)`, which returns its actions' frames (`nextbot2.engine.Stack`).
 ---@param groupStack function? `groupStack (ent)`, which returns the frames of its legs' tree
---- (`nextbot2.engine.GroupStack`), or nil for a bot with none.
+--- (`nextbot2.engine.GroupStack`), or nil for an actor with none.
 ---@return table npc The object.
 function DebugNpc (ent, stack, groupStack)
 	local log, shape
@@ -274,11 +274,11 @@ end
 -- What a path cannot be: a path is a table or the engine's PathFollower, a userdata.
 local NOT_PATHS = { ["nil"] = true, boolean = true, number = true, string = true, ["function"] = true, thread = true }
 
---- The paths a bot follows, by convention: its locomotion's first, then each action's kept as
+--- The paths an actor follows, by convention: its locomotion's first, then each action's kept as
 --- `self.path`, outermost first. A path is a table or the engine's `PathFollower`, which GMod's
 --- `type` names `"PathFollower"`. Any other value, a path that is not valid, or one listed already
 --- is left out.
----@param frames table The frames of the bot's actions, as `nextbot2.engine.Stack` gives them. Each
+---@param frames table The frames of the actor's actions, as `nextbot2.engine.Stack` gives them. Each
 --- carries its action's Lua table.
 ---@param own (table|PathFollower)? The locomotion's path, listed first with the owner `"locomotion"`.
 ---@return table paths The paths, each `{ path, owner }`, its owner the name of its action's frame.
@@ -296,9 +296,9 @@ function Paths (frames, own)
 	return paths
 end
 
---- The paths a bot follows, as `Paths` finds them over its main stack and its legs' stack. With no
+--- The paths an actor follows, as `Paths` finds them over its main stack and its legs' stack. With no
 --- engine bound it lists `own` alone. It is what `ENT:GetPaths` and `BOT:GetPaths` return.
----@param bot Entity The bot.
+---@param bot Entity The actor.
 ---@param own (table|PathFollower)? The locomotion's path, listed first.
 ---@return table paths The paths, each `{ path, owner }`.
 -- engine.Stack and engine.GroupStack give the frames.
@@ -313,16 +313,16 @@ function PathsOf (bot, own)
 	return Paths (frames, own)
 end
 
---- A behaviour the engine runs for a bot, answering the methods foundation's `generator.state_chart`
+--- A behaviour the engine runs for an actor, answering the methods foundation's `generator.state_chart`
 --- root answers, so code written for that chart runs on the engine unchanged.
 ---@class nextbot2.behavior.action.EngineBehavior
--- me is told to its actions, and the bot's start (Start) is the first moment a link under its
+-- me is told to its actions, and the actor's start (Start) is the first moment a link under its
 -- CLuaBehaviour holds.
 local EngineRoot = {}
 EngineRoot.__index = EngineRoot
 
---- Makes a behaviour that runs an action on the engine for a bot.
----@param ent Entity The bot.
+--- Makes a behaviour that runs an action on the engine for an actor.
+---@param ent Entity The actor.
 ---@param initial nextbot2.behavior.action.Action Its first action.
 ---@param me any What its actions are handed as `me`.
 ---@param kind string A name for it.
@@ -343,7 +343,7 @@ function EngineBehavior (ent, initial, me, kind, engine, paced)
 		}, EngineRoot)
 end
 
---- Puts its first action into the engine. A bot enlisted before its root has started has it put in
+--- Puts its first action into the engine. An actor enlisted before its root has started has it put in
 --- on a later update instead.
 ---@return nil
 -- The engine refuses an insert until its BehaveStart.
@@ -358,7 +358,7 @@ function EngineRoot:Start ()
 	if self.paced then self.engine.SetManualUpdate (self.ent) end
 end
 
---- Puts its first action in, where that waited for the bot's root to start, and runs its main tree
+--- Puts its first action in, where that waited for the actor's root to start, and runs its main tree
 --- now where it is paced. Where it is not paced, the engine updates it on its own turn.
 ---@param _ any Unused: the chart's actor.
 ---@param interval number The seconds since the last update.
@@ -382,7 +382,7 @@ function EngineRoot:Event (_, name, ...) self.engine.Event (self.ent, name, ...)
 --- number such as `ANSWER_YES` for a yes-or-no query and an entity for `ThreatToKeep`. It is nil
 --- where no action answers, as a hook returning nil or `ANSWER_UNDEFINED` gives no answer.
 function EngineRoot:Query (_, name, ...) return self.engine.Query (self.ent, name, ...) end
---- Ends every action the engine runs for the bot.
+--- Ends every action the engine runs for the actor.
 ---@return nil
 function EngineRoot:Destroy () self.engine.End (self.ent) end
 --- Has a log told each time its stack's shape changes, as `DebugNpc`'s `Watch` does.
@@ -397,9 +397,9 @@ function EngineRoot:Stack ()
 	return frames
 end
 
---- Whether the engine runs no action of its own for the bot.
----@return boolean empty True where the stack holds only the bot's own root.
--- A bot's stack holds its own CLuaBehaviour under what it runs.
+--- Whether the engine runs no action of its own for the actor.
+---@return boolean empty True where the stack holds only the actor's own root.
+-- An actor's stack holds its own CLuaBehaviour under what it runs.
 function EngineRoot:IsEmpty () return #self.engine.Stack (self.ent) <= 1 end
 
 --- Its stack as one line of text, each action's name, outermost first.
@@ -409,8 +409,8 @@ function EngineRoot:Describe ()
 	return Shape (frames)
 end
 
---- A maker of `EngineBehavior`s for a bot, which a body hands what runs its behaviour.
----@param ent Entity The bot.
+--- A maker of `EngineBehavior`s for an actor, which a body hands what runs its behaviour.
+---@param ent Entity The actor.
 ---@param me any What its actions are handed as `me`.
 ---@param engine table? `nextbot2.engine`.
 ---@param paced boolean? True where its main tree runs only when `Update` is called, and false or

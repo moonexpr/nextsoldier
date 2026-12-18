@@ -14,7 +14,7 @@ ENT.Spawnable = true
 -------------------------------------------------------------------------------
 -- Tunables
 
--- What a step into an area a bot has to crouch through adds to its cost, in units: a courier
+-- What a step into an area an NPC has to crouch through adds to its cost, in units: a courier
 -- goes round by anything shorter.
 ENT.CROUCH_COST = 200
 

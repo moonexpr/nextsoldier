@@ -1,6 +1,6 @@
 -- NextSoldier's layer of nb2_debug, the server's half: it claims the first vacant addon slot of
 -- nextbot2.debug.model, and while some player shows it, sends those players the squads its
--- soldiers make up (nextsoldier.squad.overlay's Squads) every SEND_INTERVAL. A soldier is a bot
+-- soldiers make up (nextsoldier.squad.overlay's Squads) every SEND_INTERVAL. A soldier is an actor
 -- NextBot2 runs whose legs take orders: a bot player whose input controller answers Enlistment (as
 -- nextsoldier_bot's does), its entry's soldier its legs' port; or an NPC, its port its enlistment's
 -- soldier where it answers Enlistment, else itself where it answers LegsOrder.

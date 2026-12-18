@@ -211,8 +211,8 @@ whether it did. `FlagToFetch ()` answers where the flag lies, or nil where there
 A soldier built to tend its team's buildings is also asked three more. `BuildingToTend ()` answers
 where the building of its team that needs it most stands, or nil. `WithinWrenchReach (spot)`
 answers whether `spot` is within its wrench's reach. `SwingAt (spot)` swings its wrench at `spot`.
-One built without it (MvM's bomb carrier, `npc_ctfbot`) is never asked them, as TF2's bots run an
-engineer's actions only as engineers.
+One built without it (MvM's bomb carrier, `npc_ctfbot`) is never asked them, as in TF2, where an
+engineer's actions run only for engineers.
 
 Wetsands' `npc_ctfbot` builds its tree from it, and a bot player with a wrench asks for tending:
 

@@ -291,7 +291,7 @@ unsafe fn bot_at(l: L) -> (usize, usize) {
     (entity, entindex)
 }
 
-/// The component the INextBot of the bot at `entity` hands out at `accessor`.
+/// The component the INextBot of the actor at `entity` hands out at `accessor`.
 unsafe fn component_of(entity: usize, accessor: usize) -> usize {
     let nextbot = entity + INEXTBOT_OFFSET;
     let get: unsafe extern "C" fn(usize) -> usize =
@@ -299,7 +299,7 @@ unsafe fn component_of(entity: usize, accessor: usize) -> usize {
     get(nextbot)
 }
 
-/// The table at `index` of `host`'s field `name`, kept with the bot at 1; a Lua error naming
+/// The table at `index` of `host`'s field `name`, kept with the actor at 1; a Lua error naming
 /// what is missing.
 unsafe fn kept_field(l: L, host: c_int, name: &CStr) -> Kept {
     l.getfield(host, name);
@@ -391,9 +391,9 @@ impl HostTable for LuaHost {
 
 /// engine.SetCullByPVS(cull)
 ///
-/// Says whether every bot's looks may skip tracing what their PVS leaves out, from now on. It is a
+/// Says whether every actor's looks may skip tracing what their PVS leaves out, from now on. It is a
 /// server-wide setting, which the convar `nextbot2_vision_pvs` sets, and true until it is set; a
-/// class's own `cullByPVS` may still say no for its bots.
+/// class's own `cullByPVS` may still say no for its actors.
 ///
 /// @param cull boolean True to let the looks skip it.
 /// @return nil
@@ -405,7 +405,7 @@ pub(crate) unsafe extern "C-unwind" fn set_cull_by_pvs(l: L) -> c_int {
 
 /// engine.SetupVision(bot, host)
 ///
-/// Makes a bot's vision and gives its handle. A CLuaNextBot's `IVision` becomes the binary's
+/// Makes an actor's vision and gives its handle. A CLuaNextBot's `IVision` becomes the binary's
 /// `CLuaNextBotVision`. A bot player made by `player.CreateNextBot2` is given the same sight, which
 /// its mode reads and drives, and its `IVision` is left as it is. The bodies it looks at are the
 /// engine's roster (`engine.AddVisibleBody`). The class says the rest through the handle (its
@@ -473,7 +473,7 @@ pub(crate) unsafe extern "C-unwind" fn vision(l: L) -> c_int {
 
 /// engine.AddVisibleBody(entity, eyes, center, team)
 ///
-/// Keeps an entity as a body every bot's vision may look at, or brings it up to date.
+/// Keeps an entity as a body every actor's vision may look at, or brings it up to date.
 ///
 /// @param entity Entity The body; one that is gone is refused with a Lua error.
 /// @param eyes Vector Its true eyes, from its engine eye position.
@@ -512,7 +512,7 @@ pub(crate) unsafe extern "C-unwind" fn sight_keep(l: L) -> c_int {
 
 /// engine.RemoveVisibleBody(entity)
 ///
-/// Takes an entity out of the bodies every bot's vision may look at.
+/// Takes an entity out of the bodies every actor's vision may look at.
 ///
 /// @param entity Entity The body.
 /// @return nil
@@ -526,11 +526,11 @@ pub(crate) unsafe extern "C-unwind" fn sight_leave(l: L) -> c_int {
 
 /// engine.SetupBody(bot, host)
 ///
-/// Makes a NextBot's body and gives its handle: the bot's `IBody` becomes the binary's
+/// Makes a NextBot's body and gives its handle: the NPC's `IBody` becomes the binary's
 /// `CLuaNextBotBody`.
 ///
 /// @param bot NextBot A CLuaNextBot.
-/// @param host table What the body is made of: `mins` and `maxs` (Vectors), its hull; `solidMask`, a contents mask; `crouchHeight`, as high as a crouching player's where none is given; and `body`, a table whose methods the body calls with the table and the bot, then the call's own arguments (`OnGround`, `Moving`, `Activity`, `StartActivity`, `SetPlaybackRate`, `FrameAdvance`, `BodyMoveXY`, `SetCollisionBounds`, `Climb`, `Dying`, `Refresh`, `Aim`, `PlaysJump`, `JumpAct`, `ClassAnimation` and `DefaultAnimation`). A hull without `mins`, `maxs` or `solidMask` is refused with a Lua error.
+/// @param host table What the body is made of: `mins` and `maxs` (Vectors), its hull; `solidMask`, a contents mask; `crouchHeight`, as high as a crouching player's where none is given; and `body`, a table whose methods the body calls with the table and the NPC, then the call's own arguments (`OnGround`, `Moving`, `Activity`, `StartActivity`, `SetPlaybackRate`, `FrameAdvance`, `BodyMoveXY`, `SetCollisionBounds`, `Climb`, `Dying`, `Refresh`, `Aim`, `PlaysJump`, `JumpAct`, `ClassAnimation` and `DefaultAnimation`). A hull without `mins`, `maxs` or `solidMask` is refused with a Lua error.
 /// @return userdata body The body's handle, a `CLuaNextBotBody`.
 pub(crate) unsafe extern "C-unwind" fn body(l: L) -> c_int {
     l.settop(2);
@@ -577,7 +577,7 @@ pub(crate) unsafe extern "C-unwind" fn body(l: L) -> c_int {
 /// engine.SetupFlight(bot, config)
 ///
 /// Replaces a NextBot's ground locomotion with a physics flyer's, `CLuaNextBotFlight`, and gives its
-/// handle. The flyer leaves the bot's body to its physics object, as `nextbot_cscanner`'s is, and
+/// handle. The flyer leaves the NPC's body to its physics object, as `nextbot_cscanner`'s is, and
 /// keeps what the engine asks to steer it; the handle flies the body by it.
 /// `nextbot2.locomotion.flight` calls it.
 ///
@@ -628,7 +628,7 @@ unsafe fn world_engine(l: L) -> crate::engine::world::Engine {
 
 /// engine.TraceLine(from, to[, ignore[, mask]])
 ///
-/// Traces a line with the engine's own trace, for what stops a bullet, as a bot's sight traces it.
+/// Traces a line with the engine's own trace, for what stops a bullet, as an actor's sight traces it.
 /// The smoke run holds `util.TraceLine` to it.
 ///
 /// @param from Vector Where the line starts.
@@ -681,7 +681,7 @@ pub(crate) unsafe extern "C-unwind" fn in_pvs(l: L) -> c_int {
 
 // The handles --------------------------------------------------------------------------
 
-/// A bot's vision, as Lua holds it.
+/// An actor's vision, as Lua holds it.
 pub(crate) struct NextBotVision(Rc<CLuaNextBotVision>);
 
 /// The vision at 1, cloned out so a method re-entered by Lua's own callbacks is not refused.
@@ -699,7 +699,7 @@ unsafe fn entity_arg(l: L, index: c_int) -> Entity {
 
 /// vision:Look()
 ///
-/// Takes one look at the bot's own pace: nothing before its time, else it finds the hostiles in
+/// Takes one look at the actor's own pace: nothing before its time, else it finds the hostiles in
 /// sight, brings what it knows up to date and tells its class how urgent things are. The base calls
 /// it each think.
 ///
@@ -783,7 +783,7 @@ unsafe extern "C-unwind" fn vision_events(l: L) -> c_int {
 
 /// vision:Attend(key, point, priority, seconds)
 ///
-/// Asks the bot's head to look at a point, kept under a key, until a request of a higher priority
+/// Asks the actor's head to look at a point, kept under a key, until a request of a higher priority
 /// takes the head or the time runs out.
 ///
 /// @param key number An entity's index, or 0 for a place.
@@ -828,7 +828,7 @@ unsafe extern "C-unwind" fn vision_unattend(l: L) -> c_int {
 
 /// vision:Focus()
 ///
-/// Gives what the bot's head looks at, or nil where it looks at nothing.
+/// Gives what the actor's head looks at, or nil where it looks at nothing.
 ///
 /// @return number|nil key The key it is kept under.
 /// @return Vector point The point.
@@ -958,7 +958,7 @@ unsafe extern "C-unwind" fn vision_enemy_last_known_pos(l: L) -> c_int {
 
 /// vision:Hurt(attacker)
 ///
-/// Tells the vision the bot was hurt by an attacker, which it notices at its next look, wherever the
+/// Tells the vision the actor was hurt by an attacker, which it notices at its next look, wherever the
 /// attacker stands.
 ///
 /// @param attacker Entity The attacker; one that is not valid is refused with a Lua error.
@@ -1034,7 +1034,7 @@ unsafe fn relation_args(l: L, index: c_int) -> Option<Relation> {
 
 /// vision:SetRelation(ent, disposition[, priority])
 ///
-/// Sets the bot's relation toward an entity, or clears it.
+/// Sets the actor's relation toward an entity, or clears it.
 ///
 /// @param ent Entity The entity.
 /// @param disposition number `D_HT`, `D_FR`, `D_LI` or `D_NU`, or nil to clear it.
@@ -1049,7 +1049,7 @@ unsafe extern "C-unwind" fn vision_set_relation(l: L) -> c_int {
 
 /// vision:SetFactionRelation(faction, disposition[, priority])
 ///
-/// Sets the bot's relation toward everyone in a faction, or clears it.
+/// Sets the actor's relation toward everyone in a faction, or clears it.
 ///
 /// @param faction string The faction's name.
 /// @param disposition number `D_HT`, `D_FR`, `D_LI` or `D_NU`, or nil to clear it.
@@ -1064,7 +1064,7 @@ unsafe extern "C-unwind" fn vision_set_faction_relation(l: L) -> c_int {
 
 /// vision:Join(faction)
 ///
-/// Puts the bot in a faction too, as every vision reads it.
+/// Puts the actor in a faction too, as every vision reads it.
 ///
 /// @param faction string The faction's name.
 /// @return nil
@@ -1076,7 +1076,7 @@ unsafe extern "C-unwind" fn vision_join(l: L) -> c_int {
 
 /// vision:Leave(faction)
 ///
-/// Takes the bot out of a faction.
+/// Takes the actor out of a faction.
 ///
 /// @param faction string The faction's name.
 /// @return nil
@@ -1097,7 +1097,7 @@ unsafe fn push_factions(l: L, factions: &[Faction]) {
 
 /// vision:Factions()
 ///
-/// Lists the factions the bot is in.
+/// Lists the factions the actor is in.
 ///
 /// @return table factions Their names, as a list.
 unsafe extern "C-unwind" fn vision_factions(l: L) -> c_int {
@@ -1107,7 +1107,7 @@ unsafe extern "C-unwind" fn vision_factions(l: L) -> c_int {
 
 /// vision:Disposition(ent)
 ///
-/// Gives how the bot's relations regard an entity.
+/// Gives how the actor's relations regard an entity.
 ///
 /// @param ent Entity The entity.
 /// @return number disposition `D_HT`, `D_FR`, `D_LI` or `D_NU`.
@@ -1122,7 +1122,7 @@ unsafe extern "C-unwind" fn vision_disposition(l: L) -> c_int {
 
 /// vision:SetUrgency(urgency)
 ///
-/// Sets the bot's urgency from now on, under `pacing = "set"`.
+/// Sets the actor's urgency from now on, under `pacing = "set"`.
 ///
 /// @param urgency table `hurry`, `stress` and `adherence`, each a finite number, held from 0 to 1 where it is read, and `exhausted`, a boolean, false where none is given. A field given wrongly is refused with a Lua error naming it.
 /// @return nil
@@ -1154,7 +1154,7 @@ unsafe extern "C-unwind" fn vision_set_urgency(l: L) -> c_int {
 
 /// vision:Pin(ent)
 ///
-/// Pins the threat the bot's orders keep to, first of any when it ranks threats (host
+/// Pins the threat the actor's orders keep to, first of any when it ranks threats (host
 /// `threats = "ranked"`). It is let go when the entity is removed.
 ///
 /// @param ent Entity The threat, or nil for none.
@@ -1171,7 +1171,7 @@ unsafe extern "C-unwind" fn vision_pin(l: L) -> c_int {
 /// engine.SetFactions(ent, factions)
 ///
 /// Sets the factions an entity is in, and no other, as every vision reads them. Its mode says so for
-/// anything that is not a bot with a vision, whose factions are its own `Join` and `Leave`. They
+/// anything that is not an actor with a vision, whose factions are its own `Join` and `Leave`. They
 /// are forgotten when the entity is removed.
 ///
 /// @param ent Entity The entity.
@@ -1198,7 +1198,7 @@ pub(crate) unsafe extern "C-unwind" fn set_factions(l: L) -> c_int {
 
 /// vision:Stress(now)
 ///
-/// Gives how stressed the bot is now: an enemy fought in sight, being hurt lately and a hostile
+/// Gives how stressed the actor is now: an enemy fought in sight, being hurt lately and a hostile
 /// heard lately each add to it.
 ///
 /// @param now number The game's time.
@@ -1237,7 +1237,7 @@ impl Native for NextBotVision {
     ];
 }
 
-/// A bot's body, as Lua holds it.
+/// An actor's body, as Lua holds it.
 pub(crate) struct NextBotBody(Rc<CLuaNextBotBody>);
 
 unsafe fn body_at(l: L) -> Rc<CLuaNextBotBody> {

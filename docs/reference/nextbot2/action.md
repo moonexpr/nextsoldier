@@ -2,10 +2,10 @@
 
 **Realm:** server · **Source:** `lua/nextbot2/behavior/action.lua`
 
-An **action** is one behaviour of a bot: a class of hooks the engine calls. Actions are
+An **action** is one behaviour of an actor: a class of hooks the engine calls. Actions are
 TF2's and Left 4 Dead 2's NextBot `Action<Actor>`: the engine starts an action, updates it,
 suspends it for another, resumes it, and ends it, and it walks events and queries through
-the actions a bot is running.
+the actions an actor is running.
 
 This module makes action classes, and holds the results and answers their hooks return.
 
@@ -40,7 +40,7 @@ end
 ```
 
 Each hook is called with the action as `self`, then `me`, then what the hook is told. `me`
-is whatever the action was inserted for: the entity on a `base_nextbot2` bot, the player on
+is whatever the action was inserted for: the entity on a `base_nextbot2` NPC, the player on
 a bot player.
 
 ### The life of an action
@@ -69,7 +69,7 @@ the action:
 | `self:Done (reason)` | This action is over; the one buried under it resumes |
 
 `reason` is a short string shown by the debug layer. Give one: it is what you read when
-working out why a bot changed its mind.
+working out why an actor changed its mind.
 
 ```lua
 function Patrol:Update (me, interval)
@@ -80,7 +80,7 @@ end
 
 ### Events
 
-An event is something that happened to the bot. An action hears one by defining a hook of
+An event is something that happened to the actor. An action hears one by defining a hook of
 its name, and returns a **Try result**: the same four outcomes, as a request with a
 priority, which the engine applies at the next update. The innermost running action hears
 an event first; actions buried under it hear it after.
@@ -109,8 +109,8 @@ Which events arrive:
 | `OnInjured` | none | the engine |
 | `OnStuck` | none | the engine |
 | `OnCommandString` | `command` (string) | the engine (`nb_command`, `nextbot2.engine.Command`) |
-| `OnMoveToSuccess` | `move` | the bot's locomotion, its move settled; the engine, `move` nil |
-| `OnMoveToFailure` | `move`, `reason` (number, `FAIL_*`) | the bot's locomotion, its move settled; the engine, `move` nil |
+| `OnMoveToSuccess` | `move` | the actor's locomotion, its move settled; the engine, `move` nil |
+| `OnMoveToFailure` | `move`, `reason` (number, `FAIL_*`) | the actor's locomotion, its move settled; the engine, `move` nil |
 | `OnPickUp` | `item`, `giver` | the engine |
 | `OnDrop` | `item` | the engine |
 | any name | whatever was sent | Lua: `nextbot2.engine.Event (bot, name, ...)` |
@@ -122,7 +122,7 @@ move from one asked before it. Where the engine's own follower sends it, the mov
 The names in [`nextbot2.behavior.EVENTS`](behavior.md#nextbot2behavior) (`OnSight`,
 `OnLostSight`, `OnContact`, `OnOtherKilled`, ...) are a vocabulary for the last row: the
 engine does not send them to actions, and `base_nextbot2` does not either. The gamemode or
-the bot's class sends them, with whatever arguments it chooses:
+the actor's class sends them, with whatever arguments it chooses:
 
 ```lua
 function ENT:OnSpotted (ent)
@@ -142,7 +142,7 @@ end
 
 ### Queries
 
-A query is a question asked of a bot's actions. It is walked from the innermost running
+A query is a question asked of an actor's actions. It is walked from the innermost running
 action outward, and the first action that answers decides. A query hook returns
 `Action.ANSWER_YES` or `Action.ANSWER_NO`; returning nothing leaves the question to the next
 action out.
@@ -154,7 +154,7 @@ function TakeCover:ShouldRetreat (me) return Action.ANSWER_YES end
 Ask one with `nextbot2.engine.Query (bot, name, ...)`, which returns the first answer or
 `nil`. The engine itself asks `ShouldPickUp (me, item)`, `ShouldHurry`, `ShouldRetreat`,
 `ShouldAttack (me, them, pos)` and `IsHindrance (me, blocker)` of Lua actions. `ShouldAttack`
-is given the entity the bot knows (`nil` once it is gone) and where it was last known. Only
+is given the entity the actor knows (`nil` once it is gone) and where it was last known. Only
 `ANSWER_YES` and `ANSWER_NO` count as answers to the engine: any other value is no opinion. The names NextBot2 uses are in
 [`nextbot2.behavior.QUERIES`](behavior.md#nextbot2behavior). Inside an action,
 `self:QueryBelow (me, name, ...)` asks the actions buried under this one.
@@ -236,7 +236,7 @@ function ENT:GetInitialAction () return Watch:New (self.GuardState) end
 
 <!-- reference: entry nextbot2.behavior.action.HoldsLegs -->
 
-It is for a bot that has a legs' tree beside its main one. It works by sending the events named
+It is for an actor that has a legs' tree beside its main one. It works by sending the events named
 in `LEGS_HOLD` and `LEGS_RELEASE` through `nextbot2.engine.Event`, and a class can send them itself
 with `self:HoldLegs (me)` and `self:ReleaseLegs (me)`.
 
@@ -250,14 +250,14 @@ local Taunt = Action.HoldsLegs (Action.Extend ("GuardTaunt"))
 
 ## For code that runs behaviours
 
-The bases use these, and so does gamemode code that drives a bot's behaviour. A class of bot
+The bases use these, and so does gamemode code that drives an actor's behaviour. A class of actor
 rarely needs them.
 
 ### `nextbot2.behavior.action.DebugNpc (ent, stack, groupStack)`
 
 <!-- reference: entry nextbot2.behavior.action.DebugNpc -->
 
-### The paths a bot follows
+### The paths an actor follows
 
 By convention, an action that follows a path of its own, apart from its locomotion's move, keeps
 it in `self.path`. Nothing enforces it. It is how the bodies' `GetPaths` and the debug layer find

@@ -2,12 +2,12 @@
 
 **Realm:** server · **Source:** `lua/includes/modules/nav_notes.lua`, `lua/entities/info_annotator.lua`
 
-Annotations dropped on the nav mesh at run time to guide bots. It is a global module, loaded
+Annotations dropped on the nav mesh at run time to guide actors. It is a global module, loaded
 with `require ("nav_notes")` by NextBot2 on the server, as
 [`action_registry`](action-registry.md) is.
 
-Each annotation covers the nav areas within its radius, binds the bots its filter names
-(every bot when it names none), and lasts for its life or until removed. The kinds:
+Each annotation covers the nav areas within its radius, binds the actors its filter names
+(every actor when it names none), and lasts for its life or until removed. The kinds:
 `no_pass` (its areas are closed), `avoid_pass` (a step into them costs `factor` times as
 much), `prefer_pass` (divided by `factor`), `must_pass` (a route goes through it).
 
@@ -56,7 +56,7 @@ nav_notes.Annotator ():Drop ({ kind = "no_pass", pos = Vector (0, 0, 0), radius 
 
 <!-- reference: entry nav_notes.FindAt -->
 
-Its found notes' `Filter` takes a bot (an entity, read as the annotator reads one) or an
+Its found notes' `Filter` takes an actor (an entity, read as the annotator reads one) or an
 audience as a filter reads it (`{ class, ent, player, team }`).
 
 ```lua
@@ -82,7 +82,7 @@ for _, note in nav_notes.Iterator () do print (note.kind, note.name) end
 
 !!! note "Not yet checked live"
     `Parted` and `set:SetParts` are held by the tests alone. Two live checks are owed: a
-    NextBot2 bot walking end to end under parts, and a ladder or drop pair under parts.
+    NextBot2 actor walking end to end under parts, and a ladder or drop pair under parts.
 
 <!-- reference: rest nav_notes.Set -->
 

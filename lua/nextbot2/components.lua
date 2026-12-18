@@ -1,11 +1,11 @@
--- A base_nextbot2 bot's components, and which implementation of each its base builds: its
+-- A base_nextbot2 NPC's components, and which implementation of each its base builds: its
 -- behaviour (the root in the engine's Behavior), its locomotion (the path followed, scrambles),
 -- its body (hull, posture, animation, its head) and its vision (what it sees and hears).
 --
--- Each component but behaviour is an object the bot holds and asks through its interface
--- (INTERFACES): the methods the bot calls, and the only ones. No component calls another: each
--- asks the bot, which asks the other, so any implementation that answers the interface can stand
--- in any bot. The native implementations are CLuaNextBotVision, CLuaNextBotBody and the Lua
+-- Each component but behaviour is an object the NPC holds and asks through its interface
+-- (INTERFACES): the methods the NPC calls, and the only ones. No component calls another: each
+-- asks the NPC, which asks the other, so any implementation that answers the interface can stand
+-- in any NPC. The native implementations are CLuaNextBotVision, CLuaNextBotBody and the Lua
 -- locomotion.
 --
 -- Parts is the one parse of what a class declares: a parts value comes back only when every
@@ -24,7 +24,7 @@ BEHAVIOR, LOCOMOTION, BODY, VISION = "behavior", "locomotion", "body", "vision"
 ---@type string[]
 NAMES = { BEHAVIOR, LOCOMOTION, BODY, VISION }
 
---- By component, the methods the bot asks of the object it holds (`self.state.loco`, `self.body`,
+--- By component, the methods the NPC asks of the object it holds (`self.state.loco`, `self.body`,
 --- `self.vision`), and the only ones. Behaviour has no object, so it has no entry.
 ---@type table<string, string[]>
 INTERFACES =
@@ -174,24 +174,24 @@ local function GivenFrom (given)
 	return made
 end
 
---- What a bot is built of, as `Parts` works it out: which components it keeps, and the
+--- What an NPC is built of, as `Parts` works it out: which components it keeps, and the
 --- implementation that makes each.
 ---@class nextbot2.components.BotParts
 local PartsMethods = {}
 
 --- Whether a component is kept, not turned off. A name that is no component is an error.
 ---@param name string The component, one of `NAMES`.
----@return boolean kept True where the bot has it.
+---@return boolean kept True where the NPC has it.
 function PartsMethods:Kept (name)
 	if not KNOWN [name] then error ("no component " .. tostring (name) .. " (" .. Listed () .. ")", 2) end
 	return self.kept [name]
 end
 
---- Makes a component's object for a bot by its implementation. An object that does not answer its
---- interface is an error, the implementation's fault, found as the bot spawns rather than at the
+--- Makes a component's object for an NPC by its implementation. An object that does not answer its
+--- interface is an error, the implementation's fault, found as the NPC spawns rather than at the
 --- first call.
 ---@param name string The component, one of `LOCOMOTION`, `BODY` and `VISION`.
----@param bot NextBot The bot.
+---@param bot NextBot The NPC.
 ---@return table object The component's object.
 function PartsMethods:Make (name, bot)
 	local implementation = self.chosen [name]
@@ -202,7 +202,7 @@ function PartsMethods:Make (name, bot)
 	return object
 end
 
---- Works out what a bot is built of from what its class declares. The parts come back only where every
+--- Works out what an NPC is built of from what its class declares. The parts come back only where every
 --- kept component's implementation has the components it needs and the class has the ones it needs;
 --- else they are refused, with why. A malformed native or stand-in implementation is the base's bug
 --- and an error.

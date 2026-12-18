@@ -1,5 +1,5 @@
 -- What a component turned off is built as (base_nextbot2's ENT.NextBotFeatures): each answers its component's
--- whole interface (nextbot2.components.INTERFACES) and does nothing, so the bot asks it as it
+-- whole interface (nextbot2.components.INTERFACES) and does nothing, so the NPC asks it as it
 -- asks any other and never checks whether it is there.
 local components = nextbot2.components
 local error, setmetatable, D_NU = error, setmetatable, D_NU
@@ -13,8 +13,8 @@ local NO_EVENTS = setmetatable ({},
 	}
 )
 
---- The vision stand-in. It sees and hears no one, so its bot has no enemy and its class is told of
---- none, and hurt or heard, it notes nothing. It is never stressed, so every climb its bot makes is
+--- The vision stand-in. It sees and hears no one, so its NPC has no enemy and its class is told of
+--- none, and hurt or heard, it notes nothing. It is never stressed, so every climb its NPC makes is
 --- rewarded as one made unseen. It has no head to turn, so its focus never changes. It holds no
 --- relations, joins no faction and regards everyone as neutral, and it takes no notice of urgency
 --- or of a threat it is pinned to.
@@ -53,13 +53,13 @@ function HEADLESS:SetCrouching (crouching)
 end
 
 --- The locomotion stand-in. It follows no path and makes no climb; asked to (`Chase`, `Follow`,
---- `Precise`, `PlanFollow`, `Begin`), it raises an error, its class's mistake. Its bot's own GMod
---- locomotion (`bot.loco`) is still paced, so a class that moves the bot itself moves it at its pace.
+--- `Precise`, `PlanFollow`, `Begin`), it raises an error, its class's mistake. Its NPC's own GMod
+--- locomotion (`bot.loco`) is still paced, so a class that moves the NPC itself moves it at its pace.
 ---@type table
 Still = {}
 Still.__index = Still
 
--- Level 3: the bot's method that asked, past the stand-in's own.
+-- Level 3: the NPC's method that asked, past the stand-in's own.
 local function Refused (what)
 	error ("its locomotion is off (ENT.NextBotFeatures.locomotion): it cannot " .. what, 3)
 end

@@ -4,7 +4,7 @@ local StateChart = generator.state_chart
 local error, ipairs, setmetatable = error, ipairs, setmetatable
 module ("nextbot2.behavior")
 
---- The names of the events a bot and its gamemode tell its actions: what the bot suffers and senses
+--- The names of the events an actor and its gamemode tell its actions: what the actor suffers and senses
 --- (`OnInjured`, `OnSight`, `OnLostSight`, `OnContact`, `OnContactLost`, `OnNavAreaChanged`), a shot
 --- heard (`OnHeard`) and a death seen (`OnOtherKilled`). One is sent with `nextbot2.engine.Event`.
 ---@type table
@@ -13,9 +13,9 @@ module ("nextbot2.behavior")
 EVENTS = { "OnInjured", "OnSight", "OnLostSight", "OnContact", "OnContactLost", "OnNavAreaChanged", "OnHeard",
 	"OnOtherKilled" }
 
---- The names of the queries a bot asks its actions, after TF2's bots' contextual queries:
+--- The names of the queries an actor asks its actions, after TF2's actors' contextual queries:
 --- `ShouldAttack`, `ShouldHurry`, `ShouldRetreat`, `ShouldPickUp`, `IsHindrance` and `ThreatToKeep`.
---- `ThreatToKeep` answers the threat the bot's orders keep to, such as a chase's target, which its
+--- `ThreatToKeep` answers the threat the actor's orders keep to, such as a chase's target, which its
 --- vision is pinned to once a think and ranks first.
 ---@type table
 -- ThreatToKeep's ranking is TF2's SelectMoreDangerousThreat, decided in Rust.

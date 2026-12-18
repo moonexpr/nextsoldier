@@ -1,7 +1,7 @@
 -- The user command a CLuaNextBotPlayer is given (nextbot2.player): a player's keys as a
 -- value, what the engine's CUserCmd carries from a client each tick. Parsed once from a table
 -- (New), refused whole when any field is not one, and written onto the engine's CUserCmd
--- (Apply) as the bot's StartCommand. A command is a value: With makes another.
+-- (Apply) as the bot player's StartCommand. A command is a value: With makes another.
 --
 -- Its fields: buttons (Source's IN_ bits: a mask, or a list of names of BUTTONS), forward,
 -- side and up (its moves, Source's units a second: side positive to the right), pitch, yaw and
