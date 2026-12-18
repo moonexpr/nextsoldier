@@ -18,8 +18,8 @@ NEAR_RANGE, VIEW_CONE, PRUNE_INTERVAL = 100, 0.8, 1
 --- `CLEAR_MAX` seconds.
 CLEAR_RATE, CLEAR_MAX = 0.005, 1
 
---- The nav areas a bot is exposed to and has not looked at yet, newest last. Its length (`#exposure`)
---- is how many it holds.
+--- The nav areas a bot is exposed to and has not looked at yet, newest last. `Size ()` says how many it
+--- holds: GMod's LuaJIT ignores `__len` on a table, so `#exposure` is always 0 there.
 ---@class nextbot2.body.area_exposure.AreaExposure
 local AreaExposure = {}
 AreaExposure.__index = AreaExposure
