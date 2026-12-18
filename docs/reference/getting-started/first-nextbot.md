@@ -108,15 +108,15 @@ locomotion keeps the move, walking it every tick:
 | `me:ChasePath (target[, how])` | a moving entity |
 | `me:PrecisePath (goal[, how])` | a spot to stand on exactly |
 
-Each returns the move. The action hears how it ended by `OnMoveToSuccess (me, move)` or
+Each returns the move. The action hears how it ended through `OnMoveToSuccess (me, move)` or
 `OnMoveToFailure (me, move, reason)`. Asked again for the same goal, an intent answers the move
-under way, so asking on every update is fine; `me:StopMoving ()` ends it. A bot player answers
+already under way, so asking on every update is fine. `me:StopMoving ()` ends the move. A bot player answers
 the same intents ([the core contract](../nextbot2/contract.md)).
 
 ## Reacting to something
 
-An action hears events by defining a hook of the event's name. The engine tells Lua actions
-`OnInjured` and `OnStuck` itself. This makes the wanderer flee for three seconds when hurt:
+An action hears events by defining a hook of the event's name. The engine sends Lua actions
+`OnInjured` and `OnStuck` itself. Here the wanderer flees for three seconds when hurt:
 
 ```lua
 local Flee = Action ("WandererFlee", "Action")
@@ -145,12 +145,12 @@ function Wander:OnInjured (me)
 end
 ```
 
-The NPC's own `ENT:OnInjured (dmg)` (a `NEXTBOT` hook) still fires as well, with the damage
-info, before the damage is taken.
+The NPC's own `ENT:OnInjured (dmg)` (a `NEXTBOT` hook) still fires too, with the damage info,
+before the damage is taken.
 
 ## Changing how fast it goes
 
-The root asks the class how fast it wants to go each update. The default is its walk:
+Each update, the root asks the class how fast it wants to go. The default is its walk:
 
 ```lua
 function ENT:GetDesiredSpeed ()

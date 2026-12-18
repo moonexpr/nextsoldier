@@ -5,8 +5,7 @@ the gamemode's) whose keys a Lua class presses. NextBot2 calls the class's insta
 bot player's **input controller**.
 
 Use a bot player when the actor should be a player to the rest of the game: scored, killed
-and respawned as players are. Use [an entity on base_nextbot2](first-nextbot.md) for
-an NPC.
+and respawned as players are. For an NPC, use [an entity on base_nextbot2](first-nextbot.md).
 
 ## The quickest bot player: nextbot_walker
 
@@ -30,8 +29,8 @@ else
 end
 ```
 
-`CreateNextBot2` returns `nil` and the reason when no bot player was made: the binary module is missing or
-did not bind, or the server has no free player slot.
+`CreateNextBot2` returns `nil` and the reason when no bot player was made: the binary module
+is missing or did not bind, or the server has no free player slot.
 
 ## Writing a class
 
@@ -111,8 +110,8 @@ To press exact keys for one tick instead, give it a user command with
 
 **The engine's questions reach the components.** When the engine asks a bot player's locomotion,
 body or vision something (a path follower's `Approach`, an action's `AimHeadTowards`), NextBot2's
-own tables answer and keep what it asks on that same state. A class with answers of its own returns its tables
-from `BOT:GetComponentClass (me, kind)`, extending `nextbot2.player.Locomotion`,
+own tables answer and keep what it asks on that same state. A class with answers of its own
+returns its tables from `BOT:GetComponentClass (me, kind)`, extending `nextbot2.player.Locomotion`,
 `nextbot2.player.Body` or `nextbot2.player.Vision`
 ([the components](../nextbot2/player.md#components)).
 
@@ -133,9 +132,9 @@ the engine runs its actions and walks it. Without it no bot player is made, so a
 check for it; report the reason `Create` returns, or ask
 [`nextbot2.player.Refused`](../nextbot2/player.md#nextbot2playerrefused) first.
 
-**Walking somewhere.** A path across the nav mesh is searched for and followed by the engine
-(the base's `BOT:ComputePath`, then `BOT:DispatchVInputs` with the path in its commands, which give the
-engine the body's measures once a life).
+**Walking somewhere.** The engine searches for and follows a path across the nav mesh (the
+base's `BOT:ComputePath`, then `BOT:DispatchVInputs` with the path in its commands; the base
+gives the engine the body's measures once a life).
 [nextbot2.locomotion](../nextbot2/locomotion.md#walking-a-bot-player-with-the-engines-follower)
 shows the calls.
 

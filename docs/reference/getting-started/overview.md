@@ -1,8 +1,8 @@
 # What NextBot2 and NextSoldier are
 
-Welcome. If you have ever written a NextBot for Garry's Mod and wished it behaved more like
-the actors of Team Fortress 2 or Left 4 Dead 2, this addon is for you. It gives you two Lua
-libraries, one built on the other, so you can take as much or as little as your actor needs.
+If you have written a NextBot for *Garry's Mod* and wished it behaved more like the actors of
+*Team Fortress 2* or *Left 4 Dead 2*, this addon is for you. It has two Lua libraries, one built
+on the other, so you can take only as much as your actor needs.
 
 - **NextBot2** (the global `nextbot2`) is the base every actor stands on: the entity
   `base_nextbot2`, bot players run by a Lua class, and what both read (actions, vision,
@@ -12,7 +12,7 @@ libraries, one built on the other, so you can take as much or as little as your 
   `base_nextsoldier`, its gestures, weapons and speech, and squad behaviours. Reach for it
   when your actor should fight alongside others.
 
-Two more pieces have to be in place before an actor runs.
+An actor also needs two more pieces in place before it runs.
 
 - **foundation** is a third addon both libraries stand on (data structures, a statechart,
   ports). It must be installed too, and the addon's autorun loads it first.
@@ -21,7 +21,7 @@ Two more pieces have to be in place before an actor runs.
 
 ## How NextBot2 differs from `base_nextbot`
 
-If you have written a stock GMod NextBot, these are the differences that matter first.
+If you have written a stock *GMod* NextBot, these differences matter first.
 
 | `base_nextbot` | `base_nextbot2` |
 |---|---|
@@ -43,8 +43,9 @@ If you have written a stock GMod NextBot, these are the differences that matter 
 :   An actor that does not mimic player behaviour: an entity on `base_nextbot2`.
 
 **Bot player**
-:   An actor that mimics player behaviour and takes up a player slot. It is a player the server made with the binary's `nextbot2.engine.CreateBotPlayer` and that a Lua class
-    runs. The source also calls it a `CLuaNextBotPlayer`.
+:   An actor that mimics player behaviour and takes up a player slot. It is a player the server
+    made with the binary's `nextbot2.engine.CreateBotPlayer`, run by a Lua class. The source also
+    calls it a `CLuaNextBotPlayer`.
 
 **Input controller**
 :   The instance of a bot player's class. It holds what the bot player means to do (`self.state`).
@@ -52,8 +53,8 @@ If you have written a stock GMod NextBot, these are the differences that matter 
 
 **Action**
 :   One behaviour: a table of hooks. Actions form a stack (one action can suspend for
-    another) and a tree (an action can contain a child action). This is TF2's and L4D2's
-    NextBot `Action<Actor>`.
+    another) and a tree (an action can contain a child action). This is the NextBot
+    `Action<Actor>` of *TF2* and *L4D2*.
 
 **`me`**
 :   What an action's hooks are handed after the action itself. For a `base_nextbot2` entity
@@ -66,7 +67,7 @@ If you have written a stock GMod NextBot, these are the differences that matter 
 
 **Legs**
 :   An optional second tree of actions that runs beside the main one, after it, each update
-    (as Left 4 Dead 2's survivors have). No actor has them by default. An entity equips them
+    (as the survivors of *Left 4 Dead 2* have). No actor has them by default. An entity equips them
     with [`engine.InsertGroup`](../nextbot2/engine.md); a bot player's class returns their first
     action from `BOT:GetResponder`.
 
