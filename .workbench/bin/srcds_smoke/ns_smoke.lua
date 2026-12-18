@@ -324,7 +324,7 @@ local function player_keys(engine)
 	end) end)
 end
 
-local function player_components(engine)
+local function playerComponents(engine)
 	say("stage", "player components")
 	local ply = player.CreateNextBot("ns_smoke_player")
 	if not IsValid(ply) then
@@ -707,7 +707,7 @@ local function run()
 		say("live", tostring(engine.GetActionCount()))
 		say("done")
 		-- last, since nothing has run a bot player on this engine before
-		try("player components", player_components, engine)
+		try("player components", playerComponents, engine)
 		try("player keys", player_keys, engine)
 	end)
 end
