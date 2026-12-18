@@ -25,6 +25,9 @@ pub(crate) const ENGINE: Name = Name(c"engine.dll");
 /// Physics objects.
 #[cfg(engine = "win64")]
 pub(crate) const VPHYSICS: Name = Name(c"vphysics.dll");
+/// The console: `ConColorMsg`.
+#[cfg(engine = "win64")]
+pub(crate) const TIER0: Name = Name(c"tier0.dll");
 
 /// The game: the entities, NextBot, GMod's Lua bindings.
 #[cfg(engine = "linux64")]
@@ -35,6 +38,9 @@ pub(crate) const ENGINE: Name = Name(c"engine.so");
 /// Physics objects.
 #[cfg(engine = "linux64")]
 pub(crate) const VPHYSICS: Name = Name(c"vphysics.so");
+/// The console: `ConColorMsg`.
+#[cfg(engine = "linux64")]
+pub(crate) const TIER0: Name = Name(c"libtier0.so");
 
 /// A library where it is mapped.
 #[derive(Clone, Copy, Debug)]

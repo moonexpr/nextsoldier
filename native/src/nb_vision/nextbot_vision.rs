@@ -691,9 +691,31 @@ impl CLuaNextBotVision {
             }
             state.known.prune(&|who| self.world.body_of(who).is_some())
         };
+        let told = self.state.borrow().events.len();
         self.settle(pruned);
         let updated = self.state.borrow_mut().known.update(now, &seen);
         self.settle(updated);
+        self.tell_sight(told, &seen);
+    }
+
+    /// Tells the world each change of sight among its events from `from` on, once nothing of
+    /// its state is borrowed: what the engine runs on being told may ask the vision again.
+    fn tell_sight(&self, from: usize, seen: &[(Entity, V3)]) {
+        let changes: Vec<(Entity, bool)> = self.state.borrow().events[from..]
+            .iter()
+            .filter_map(|event| match event {
+                Event::Sight(who) => Some((*who, true)),
+                Event::LostSight(who) => Some((*who, false)),
+                _ => None,
+            })
+            .collect();
+        for (who, sighted) in changes {
+            let at = seen
+                .iter()
+                .find(|(other, _)| sighted && *other == who)
+                .map(|(_, at)| Vector(at.map(|axis| axis as f32)));
+            self.world.tell_sight(self.me, who, at);
+        }
     }
 
     /// How it regards `other`, by its hostility: its relations, or the teams. No call into Lua.

@@ -59,6 +59,17 @@ GET_BODY = { win64 = 49, linux64 = 50 }
 GET_INTENTION = { win64 = 50, linux64 = 51 }
 GET_VISION = { win64 = 51, linux64 = 52 }
 
+# INextBot's debugging (`nb_debug`, `debug::nextbot_debug`): the SDK's order after the range
+# overloads, read from the stock IVision::UpdateKnownEntities in both binaries, which asks slot
+# NEXTBOT_IS_DEBUGGING with NEXTBOT_VISION (`call [rax+0x260]` in server.dll, `+0x268` in
+# server.so) and prints slot NEXTBOT_DEBUG_IDENTIFIER's answer.
+NEXTBOT_IS_DEBUGGING = { win64 = 76, linux64 = 77, doc = "`bool INextBot::IsDebugging(unsigned int type) const`." }
+NEXTBOT_DEBUG_IDENTIFIER = { win64 = 77, linux64 = 78, doc = "`const char *INextBot::GetDebugIdentifier() const`: \"classname(#index)\"." }
+# CBaseEntity::m_iClassname, a string_t (a `const char *` here, which may be null): what
+# GetClassname gives, inline in the same stock code (`mov rcx, [rax+0xA0]` in server.dll, `mov
+# rax, [rax+0xB0]` in server.so, an empty string for null).
+ENTITY_CLASSNAME = { win64 = 0xA0, linux64 = 0xB0 }
+
 # The components' classes: IVision and IBody are what a bot player has, the CLua ones a
 # CLuaNextBot's. CLuaNextBotVision adds one slot, SetMaxVisionRange.
 VISION_CLASS = { win64 = ".?AVIVision@@", linux64 = "7IVision" }
@@ -194,6 +205,11 @@ RAY_FLAGS = { win64 = 0, linux64 = 8, doc = "Where the flags stand in the ray's 
 [world]
 TRACE_CLASS = { win64 = ".?AVCEngineTraceServer@@", linux64 = "18CEngineTraceServer" }
 SERVER_CLASS = { win64 = ".?AVCVEngineServer@@", linux64 = "14CVEngineServer" }
+# The engine's debug overlay (`VDebugOverlay003`), which `nb_debug`'s lines and triangles are
+# drawn by (`engine::nextbot_debug_bind`): win64's engine.dll has it; linux64's engine.so does not
+# give the interface (the class's name there is GCC's for it), and nothing is drawn, as the stock
+# code draws nothing there.
+OVERLAY_CLASS = { win64 = ".?AVCIVDebugOverlay@@", linux64 = "15CIVDebugOverlay" }
 
 # IPhysicsObject's slots a physics flyer's push calls (`engine::physics`). win64's are the SDK's
 # vphysics_interface.h under MSVC (one destructor slot, then declaration order), held to what
