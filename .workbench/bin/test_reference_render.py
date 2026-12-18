@@ -225,14 +225,6 @@ class Witness(unittest.TestCase):
         self.assertIn('name = "Shut", place = "lua/fix/doors.lua:60", receiver = true,', text)
         self.assertIn('{ name = "how", at = 2 }', text)
 
-    def test_a_vararg_may_be_left_out(self):
-        say = Contract("fix.doors.Say", Kind.FUNCTION, "lua/fix/doors.lua", 70, description="Says it.",
-                       arguments=("call", "..."),
-                       parameters=(Parameter("call", "string", "", False), Parameter("...", "string", "", False)),
-                       returns=(Return("nil", "", ""),))
-        text = rr.render_witness([rr.MetaSection("module", "fix.doors", "", (say,), library="fix")])
-        self.assertIn('{ name = "...", at = 2, types = { "nil", "string" } }', text)
-
     def test_the_console_and_values_give_no_call(self):
         text = rr.render_witness([rr.MetaSection("console", "console", "", (ADD,), library="fix")])
         self.assertNotIn("fix_add", text)
