@@ -539,6 +539,7 @@ pub fn presses(cmd: &Command) -> Presses {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::f64::consts::FRAC_1_SQRT_2;
 
     fn moving(forward: f64, right: f64) -> Presses {
         Presses {
@@ -569,7 +570,7 @@ mod tests {
             }
         );
         // half left, half ahead: both
-        let both = ladder_keys(&moving(0.7071, -0.7071));
+        let both = ladder_keys(&moving(FRAC_1_SQRT_2, -FRAC_1_SQRT_2));
         assert!(both.forward && both.left && !both.right && !both.back);
         assert_eq!(ladder_keys(&moving(0.0, 0.0)), LadderKeys::default(), "no move");
     }
