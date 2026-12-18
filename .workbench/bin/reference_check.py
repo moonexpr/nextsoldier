@@ -55,17 +55,20 @@
 #       player's page), less GMod's registration fields and what only clients define; the check
 #       holds its source to exist and to define members of ENT
 #
-# D3, the examples (plan section 2.4, point 3), is held only under --examples until D-14 turns it on:
-# every fenced `lua` block of every page compiles under `luajit -b`, and every nextbot2.* and
-# nextsoldier.* name it uses (directly, or through a local bound to one) is an export some section
-# reads, called with as many arguments as its parameters admit (an optional one is `name?`, a
-# trailing call or `...` is not counted against the least). `ENT:Name` and `BOT:Name` calls and
-# definitions, and `BaseClass.Name (self, ...)` calls, are resolved on the methods sections of
-# ENT and BOT the same way; a definition naming no export is the class's own method, counted. A
-# method call on any other receiver is untyped: counted, not failed. A `text` block is skipped.
+# D3, the examples (plan section 2.4, point 3), is held on every run: every fenced `lua` block of
+# every page compiles under `luajit -b`, and every nextbot2.* and nextsoldier.* name it uses
+# (directly, or through a local bound to one) is an export some section reads, called with as many
+# arguments as its parameters admit (an optional one is `name?`, a trailing call or `...` is not
+# counted against the least). A methods section published under a qualified name
+# (`Player=nextbot2.player`) gives its members by that name, and a section's alias or late
+# assignment (`nextbot2.engine.CreateBotPlayer`) by the name it is assigned. `ENT:Name` and
+# `BOT:Name` calls and definitions, and `BaseClass.Name (self, ...)` calls, are resolved on the
+# methods sections of ENT and BOT the same way; a definition naming no export is the class's own
+# method, counted. A method call on any other receiver is untyped: counted, not failed. A `text`
+# block is skipped.
 #
-#   reference_check.py                         check, list every problem, exit 1 on any
-#   reference_check.py --examples              the same, and D3 over every `lua` block, with its counts
+#   reference_check.py                         check, D3 included, list every problem and the
+#                                              examples' counts, exit 1 on any problem
 #   reference_check.py --report                each page and section, and the counts of plan section 2.4
 # The source is read by reference_source.py alone: its readers and the names they give are handed on
 # here, so what stood on this module's own readers still finds them.
@@ -937,13 +940,19 @@ def read_example_index(layout):
             continue
         read = _read_section_source(layout, section)
         if section.kind == "methods":
-            owner = section.args[0].split("=")[0]
+            owner, _, shown = section.args[0].partition("=")
             if owner in classes:
                 for name, contract in read.required.items():
                     classes[owner].setdefault(name[len(owner) + 1:], contract)
                 for name in sorted(read.allowed):
                     if name.startswith(owner + "."):
                         classes[owner].setdefault(name[len(owner) + 1:], None)
+                continue
+            for name, contract in list(read.required.items()) + [(name, None) for name in sorted(read.allowed)]:
+                if shown and name.startswith(owner + "."):
+                    name = shown + name[len(owner):]
+                if name.startswith(tuple(n + "." for n in NAMESPACES)):
+                    names.setdefault(name, contract)
             continue
         module = section.args[0]
         if module.startswith(NAMESPACES):
@@ -1179,8 +1188,6 @@ def main(argv):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[2])
     parser.add_argument("--report", action="store_true", help="each section's state, and the counts")
-    parser.add_argument("--examples", action="store_true",
-                        help="also D3: every `lua` block compiles, and the names it uses are exports of their arity")
     options = parser.parse_args(argv)
     layout = Layout.for_repository(options.root)
     try:
@@ -1188,16 +1195,14 @@ def main(argv):
             sys.stdout.write(render_report(measure_reference(layout)))
             return 0
         problems = check_reference(layout)
-        verdict = check_examples(layout) if options.examples else None
+        verdict = check_examples(layout)
     except ReferenceFault as fault:
         print("reference_check: %s" % fault, file=sys.stderr)
         return 2
-    if verdict is not None:
-        problems = problems + list(verdict.problems)
+    problems = problems + list(verdict.problems)
     for problem in problems:
         print(problem.render())
-    if verdict is not None:
-        sys.stdout.write(render_examples(verdict))
+    sys.stdout.write(render_examples(verdict))
     if problems:
         print("reference_check: %d problem(s)" % len(problems), file=sys.stderr)
         return 1

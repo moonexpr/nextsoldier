@@ -885,15 +885,11 @@ class ExamplesTest(unittest.TestCase):
                          ["luajit-that-is-not-installed: LuaJIT is not on the path, and every `lua` block is "
                           "compiled by it (apt-get install luajit)"])
 
-    def test_the_switch_is_off_by_default_and_on_lists_the_problems_and_the_counts(self):
+    def test_a_plain_run_holds_the_examples_and_lists_the_problems_and_the_counts(self):
         layout = self.make_tree("# A guide\n\n```lua\nme:Hop ()\nnextbot2.doors.Shut ()\n```\n")
-        off = io.StringIO()
-        with contextlib.redirect_stdout(off):
-            rc.main(["--root", str(layout.root)])
-        self.assertNotIn("examples:", off.getvalue())
         output, errors = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(output), contextlib.redirect_stderr(errors):
-            status = rc.main(["--root", str(layout.root), "--examples"])
+            status = rc.main(["--root", str(layout.root)])
         self.assertEqual(status, 1)
         self.assertIn("docs/reference/guide.md:5: `nextbot2.doors.Shut` is no export of nextbot2.doors", output.getvalue())
         self.assertIn("examples: 1 `lua` block(s), 1 method call(s) on an untyped receiver, "
