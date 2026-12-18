@@ -2298,15 +2298,15 @@ pub(crate) unsafe extern "C-unwind" fn group_stack(l: L) -> c_int {
 
 /// engine.IsNextBotPlayer(ply)
 ///
-/// Whether the entity is a NextBot player: `true` for one GMod's `player.CreateNextBot` made
-/// and for one `player.CreateNextBot2` made, `false` for an engine bot (the `bot` command), a
-/// human, any other entity and `NULL`. It is read from the entity's class, the same check
+/// Says whether the entity is a NextBot player: one GMod's `player.CreateNextBot` made or one
+/// `player.CreateNextBot2` made, and no engine bot (the `bot` command), human, other entity or
+/// `NULL`. It is read from the entity's class, the same check
 /// `player.CreateNextBot2` makes of the player it is given. Nothing in GMod's Lua tells such a
 /// player from an engine bot (`.workbench/experiments/gmod-nextbot-players`). A value that is
 /// no entity is refused.
 ///
 /// @param ply Entity The entity to ask about.
-/// @return boolean Whether it is a NextBot player.
+/// @return boolean nextbot True where it is a NextBot player.
 unsafe extern "C-unwind" fn is_next_bot_player(l: L) -> c_int {
     let api = api();
     (api.settop)(l, 1);
