@@ -1,5 +1,9 @@
 # What the native side replaced: an audit of `lua/nextsoldier`
 
+**Carried out (noted 2026-12-24):** every "deprecate" and "move" verdict below has been carried out,
+and those files are gone; `docs/nextbot2-split-plan.md` §2 and §8 hold the layout as it is now. Kept
+as the record of the audit.
+
 As of `8f0ee6a` (nextsoldier) and `e406e88` (sandcastle). For each Lua module this
 records whether the binary already does its work, who still runs the Lua, and a
 verdict: **keep** (no native counterpart, or the Lua is the only realm that can

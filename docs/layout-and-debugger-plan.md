@@ -1,5 +1,10 @@
 # Plan: base_nextbot2 by component, library extensions, and a NextSoldier debugger
 
+**Carried out (noted 2026-12-24):** all seven phases are in the tree, and the reference site's pages on
+the debugger, the console, the extensions, `npc_pathfollower` and the developer tools describe what
+was built. The status below is as it stood on 2026-11-26; the live checks it owes are not recorded
+as made. Kept as the record of the design.
+
 Status: in progress, 2026-11-26. Phases 1 and 2 are done; Phases 3 to 6 are
 written, unit-tested and wired in, but not yet checked live. See "Progress and
 hand-off" at the end. Work happens in this repo (nextsoldier), and
