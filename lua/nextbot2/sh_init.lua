@@ -2,7 +2,7 @@
 -- foundation and reading nothing of NextSoldier, so a plain NextBot2 runs without it
 -- (docs/nextbot2-split-plan.md). It loads itself whole, and what it exports is its collections:
 --   world       the map as a walker meets it: doors, portals, clips
---   body        attention, gaze, noise, a player's body, voice, melee pacing
+--   body        attention, gaze, noise, a player's body, voice, melee pacing, its acts' names
 --   locomotion  where a hull fits the mesh, a straight walk, a retreat's search, the native path
 --               cost, HL2's physics flyer and its routes over air nodes (base_nextbot2 keeps its
 --               own walker's rules, and its jumps' acts, in its components)
@@ -91,6 +91,9 @@ LoadServer ("nextbot2/body/player_body.lua")
 LoadServer ("nextbot2/body/sentences.lua")
 LoadServer ("nextbot2/body/melee_interval.lua")
 LoadServer ("nextbot2/body/watching.lua")
+-- The names of the activities a body plays, by its model's scheme (HL2MP's, TF2's): the server's
+-- alone while only its bodies ask; a client's file that comes to read it makes this a Load
+LoadServer ("nextbot2/body/acts.lua")
 
 -- A straight walk across the mesh: where its floor is looked for, and the path that is only one
 LoadServer ("nextbot2/locomotion/straight_walk.lua")

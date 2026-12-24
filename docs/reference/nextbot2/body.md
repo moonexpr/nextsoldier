@@ -249,3 +249,36 @@ print (spot.x, spot.z, exposure:ExposedArea ()) -- 300 64 4096
 <!-- reference: class nextbot2.body.area_exposure.AreaExposure lua/nextbot2/body/area_exposure.lua -->
 
 <!-- reference: rest nextbot2.body.area_exposure.AreaExposure -->
+
+## nextbot2.body.acts
+
+The names of the activities a body plays, by the scheme its model is animated in. A GMod
+player model, on ValveBiped, plays HL2MP's, `ACT_HL2MP_<MOVE>_<HOLD>` by the weapon's hold type;
+a TF2 model, on TF2's skeleton, plays TF2's, `ACT_MP_<MOVE>_<SLOT>` by the weapon's slot. It
+holds names only, never an activity, so what asks looks a name up where it has the activities.
+
+A scheme, a move and a slot are closed vocabularies, and one not among them is refused with
+`UNKNOWN`, naming it. An HL2MP hold type is not: a weapon may name its own, so one no model has
+an activity for is named as the rest are.
+
+<!-- reference: module nextbot2.body.acts lua/nextbot2/body/acts.lua -->
+
+`base_nextbot2` plays the first of a move's names it finds an activity for:
+
+```lua
+local Acts = nextbot2.body.acts
+
+print (Acts.Name (Acts.HL2MP, "RUN", "smg")) -- ACT_HL2MP_RUN_SMG1
+print (Acts.Name (Acts.TF2, "RUN", Acts.SlotOf ("pistol"))) -- ACT_MP_RUN_SECONDARY
+for _, name in ipairs (Acts.Names (Acts.HL2MP, "IDLE_CROUCH", "ar2")) do
+	print (name) -- ACT_HL2MP_IDLE_CROUCH_AR2, then ACT_HL2MP_IDLE_CROUCH
+end
+```
+
+HL2MP's moves are `IDLE`, `WALK`, `RUN`, `IDLE_CROUCH`, `WALK_CROUCH`, `JUMP`,
+`GESTURE_RANGE_ATTACK` and `GESTURE_RELOAD`; TF2's are `STAND`, `RUN`, `JUMP_START`,
+`JUMP_FLOAT` and `JUMP_LAND`, in the slots `PRIMARY`, `SECONDARY` and `MELEE`. TF2's other
+slots and moves (an item's, a crouch, a swim, its attack and reload gestures, the loser's) are
+not named yet.
+
+<!-- reference: rest nextbot2.body.acts -->

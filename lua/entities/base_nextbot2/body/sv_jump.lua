@@ -9,33 +9,26 @@
 -- Pick(hold, phase, has) -> the first has(name) answers true of, or nil: this
 --   model has no jump.
 local ipairs = ipairs
-local upper = string.upper
+local Acts = nextbot2.body.acts
 local _M = {}
 setfenv (1, _M)
 
 START, FLOAT, LAND = "START", "FLOAT", "LAND"
 
-local PRIMARY, SECONDARY, MELEE = "PRIMARY", "SECONDARY", "MELEE"
-
--- A hold type's TF2 weapon slot; what is not here jumps as with a primary.
-local SLOTS =
-{
-	pistol = SECONDARY, revolver = SECONDARY, duel = SECONDARY,
-	melee = MELEE, melee2 = MELEE, knife = MELEE, fist = MELEE, grenade = MELEE, slam = MELEE
-}
-
--- A hold type's name in a GMod player model's acts, where it is not its own.
-local GMOD_HOLDS = { smg = "SMG1" }
+-- A phase's move in TF2's acts (nextbot2.body.acts names both families' player acts: a hold
+-- type's TF2 slot, what is not a secondary's or a melee's jumping as with a primary, and its
+-- name in a GMod player model's acts).
+local TF2_MOVES = { [START] = "JUMP_START", [FLOAT] = "JUMP_FLOAT", [LAND] = "JUMP_LAND" }
+local HL2MP_MOVE = "JUMP"
 
 local NPC_ACTS = { [START] = "ACT_JUMP", [FLOAT] = "ACT_GLIDE", [LAND] = "ACT_LAND" }
 
 function Candidates (hold, phase)
-	local slot = SLOTS [hold] or PRIMARY
-	local names = { "ACT_MP_JUMP_" .. phase .. "_" .. slot }
-	if slot ~= PRIMARY then names [#names + 1] = "ACT_MP_JUMP_" .. phase .. "_" .. PRIMARY end
+	local names = Acts.Names (Acts.TF2, TF2_MOVES [phase], Acts.SlotOf (hold))
 	if phase ~= LAND then
-		names [#names + 1] = "ACT_HL2MP_JUMP_" .. (GMOD_HOLDS [hold] or upper (hold))
-		names [#names + 1] = "ACT_HL2MP_JUMP_SLAM"
+		-- the hold's by name even with empty hands, then a SLAM holder's
+		names [#names + 1] = Acts.Name (Acts.HL2MP, HL2MP_MOVE, hold)
+		names [#names + 1] = Acts.PlainName (Acts.HL2MP, HL2MP_MOVE)
 	end
 	names [#names + 1] = NPC_ACTS [phase]
 	return names

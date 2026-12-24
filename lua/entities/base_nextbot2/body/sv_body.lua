@@ -17,6 +17,7 @@
 -- native one (Body.NATIVE), a stand-in, or a class's own; the rest of the NPC reaches it only
 -- through the ENT methods below.
 
+local Acts = nextbot2.body.acts
 local JumpActs = include("sv_jump.lua")
 local Stride = include("sv_stride.lua")
 
@@ -24,14 +25,10 @@ local Stride = include("sv_stride.lua")
 local EYE_HEIGHT, CROUCH_EYE_HEIGHT = 64, 28
 -- Faster than its walk by this, it runs (the run acts).
 local RUN_OVER_WALK = 10
--- A player model's acts for a hold type are named ACT_HL2MP_<MOVE>_<HOLD>,
--- the plain hold's (no weapon) ACT_HL2MP_<MOVE>; the hold types named
--- otherwise (false: the plain hold's name), and the hold with no weapon.
-local HOLD_ACT_NAMES = {
-	smg = "SMG1",
-	normal = false,
-}
-local HOLD_DEFAULT = "normal"
+-- The scheme its acts are named in: a player model's, ACT_HL2MP_<MOVE>_<HOLD>, the plain
+-- hold's (no weapon) ACT_HL2MP_<MOVE> (nextbot2.body.acts); and the hold with no weapon.
+local SCHEME = Acts.HL2MP
+local HOLD_DEFAULT = Acts.PLAIN_HOLD
 
 -- The hold type its acts are chosen for (the class's GetHoldType).
 local function HoldOf(bot) return bot:GetHoldType() end
@@ -248,36 +245,48 @@ end
 ---@return boolean jumps
 function ENT:ShouldPlayJump() return true end
 
--- The act named prefix .. HOLD (ACT_HL2MP_RUN_AR2), or, for the plain hold
--- or one with no such act, the plain hold's (prefix without its last _:
--- ACT_HL2MP_RUN).
-local function NamedHoldAct(prefix, hold)
-	local plain = prefix:sub(1, -2)
-	local suffix = HOLD_ACT_NAMES[hold]
-	if suffix == false then return _G[plain] end
-	return _G[prefix .. (suffix or hold:upper())] or _G[plain]
+-- The first act there is of the names a move has for a hold (Acts.Names): the hold's
+-- (ACT_HL2MP_RUN_AR2), or, for the plain hold or one with no such act, the plain hold's
+-- (ACT_HL2MP_RUN).
+local function NamedHoldAct(scheme, move, hold)
+	for _, name in ipairs(Acts.Names(scheme, move, hold)) do
+		local act = _G[name]
+		if act then return act end
+	end
+	return nil
 end
 
--- Each prefix's act for each hold, found once: the ACT_ constants never change.
+-- Each scheme's and move's act for each hold, found once: the ACT_ constants never change.
 local holdActs = {}
 
---- Its hold type's activity named with a prefix, `ACT_HL2MP_RUN_AR2` for `"ACT_HL2MP_RUN_"` and the
---- hold `"ar2"`; for the plain hold, or one with no such activity, the plain hold's (`ACT_HL2MP_RUN`).
----@param prefix string The activity's name up to its hold, ending in `_`.
----@return integer? act The activity, or nil where none is named so.
-function ENT:GetHoldAct(prefix)
-	local hold = HoldOf(self)
-	local acts = holdActs[prefix]
+-- The act of a move for the hold type a bot has.
+local function HoldAct(bot, scheme, move)
+	local hold = HoldOf(bot)
+	local moves = holdActs[scheme]
+	if not moves then
+		moves = {}
+		holdActs[scheme] = moves
+	end
+	local acts = moves[move]
 	if not acts then
 		acts = {}
-		holdActs[prefix] = acts
+		moves[move] = acts
 	end
 	local act = acts[hold]
 	if act == nil then
-		act = NamedHoldAct(prefix, hold)
+		act = NamedHoldAct(scheme, move, hold)
 		acts[hold] = act
 	end
 	return act
+end
+
+--- Its hold type's activity named with a prefix, `ACT_HL2MP_RUN_AR2` for `"ACT_HL2MP_RUN_"` and the
+--- hold `"ar2"`; for the plain hold, or one with no such activity, the plain hold's (`ACT_HL2MP_RUN`).
+--- The prefix is one of a move `nextbot2.body.acts` names; any other is refused.
+---@param prefix string The activity's name up to its hold, ending in `_`.
+---@return integer? act The activity, or nil where none is named so.
+function ENT:GetHoldAct(prefix)
+	return HoldAct(self, Acts.ParsePrefix(prefix))
 end
 
 --- Its animation now: its profile's `IdleAnimation`, `WalkAnimation` or `RunAnimation` where it sets
@@ -295,11 +304,11 @@ function ENT:GetDefaultAnimation()
 		return body.IdleAnimation, 1
 	end
 	if self:IsCrouching() then
-		return self:GetHoldAct(moving and "ACT_HL2MP_WALK_CROUCH_" or "ACT_HL2MP_IDLE_CROUCH_"), 1
+		return HoldAct(self, SCHEME, moving and "WALK_CROUCH" or "IDLE_CROUCH"), 1
 	end
-	if running then return self:GetHoldAct("ACT_HL2MP_RUN_"), 1 end
-	if moving then return self:GetHoldAct("ACT_HL2MP_WALK_"), 1 end
-	return self:GetHoldAct("ACT_HL2MP_IDLE_"), 1
+	if running then return HoldAct(self, SCHEME, "RUN"), 1 end
+	if moving then return HoldAct(self, SCHEME, "WALK"), 1 end
+	return HoldAct(self, SCHEME, "IDLE"), 1
 end
 
 return Body
