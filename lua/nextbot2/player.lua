@@ -444,9 +444,10 @@ local HOOKS =
 	EntityRemoved = function (ent)
 		local inputController = inputControllers [ent]
 		if not inputController then return end
+		-- told first, so whoever its OnRemove tells can still reach it
+		inputController:OnRemove (ent)
 		inputControllers [ent] = nil
 		driven = nil
-		inputController:OnRemove (ent)
 	end
 }
 
