@@ -124,7 +124,8 @@ LoadServer ("nextbot2/behavior/action.lua")
 -- The debug layer (nb2_*, and a context menu on every actor): its rules and wire on both realms,
 -- its controller on the server, its view and menu on clients
 Load ("nextbot2/debug/model.lua")
-Load ("nextbot2/debug/wire.lua")
+Load ("nextbot2/debug/sh_wire.lua")
+LoadServer ("nextbot2/debug/sv_wire.lua")
 LoadServer ("nextbot2/debug/subjects.lua")
 LoadServer ("nextbot2/debug/sv.lua")
 -- its operations on steps (nb2_select, nb2_track, nb2_watch, nb2_report, nb2_probe) and searches
@@ -132,6 +133,7 @@ LoadServer ("nextbot2/debug/sv.lua")
 LoadServer ("nextbot2/debug/trace.lua")
 LoadServer ("nextbot2/debug/route_record.lua")
 LoadServer ("nextbot2/debug/sv_trace.lua")
+LoadClient ("nextbot2/debug/cl_wire.lua")
 LoadClient ("nextbot2/debug/cl.lua")
 LoadClient ("nextbot2/debug/cl_menu.lua")
 

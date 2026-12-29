@@ -537,11 +537,12 @@ COMMANDS.nb2_behavior_print = function (self, ply, sub, args)
 	Tell (ply, "nb2_behavior_print: printed #" .. bot.index .. "'s behavior to your console")
 end
 
--- The commands, registered once: the engine keeps a command's help from its first registration,
--- so nb2_debug's names no claim and points to nb2_debug HELP, which prints them as they are now.
+-- The commands, registered once with their help and completions from the wire's catalog: the engine
+-- keeps a command's help from its first registration, so nb2_debug's names no claim and points to
+-- nb2_debug HELP, which prints them as they are now.
 for name, run in pairs (COMMANDS) do
-	concommand.Add (name, function (ply, _, args)
+	Wire.Command (name, function (ply, args)
 		if not Wire.Allowed (ply) then return end
 		run (Controller, ply, Controller:SubscriptionOf (ply), args)
-	end, nil, name == "nb2_debug" and Debug.CommandHelp () or nil)
+	end)
 end

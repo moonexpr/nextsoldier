@@ -8,6 +8,7 @@
 local Trace = nextbot2.debug.trace
 local Debug = nextbot2.debug.model
 local RouteRecord = nextbot2.debug.route_record
+local Wire = nextbot2.debug.wire
 
 -- The session rcon and the server console share.
 local CONSOLE = "console"
@@ -430,7 +431,7 @@ end)
 local function Allowed (ply) return not IsValid (ply) or ply:IsSuperAdmin () end
 
 for name, run in pairs (COMMANDS) do
-	concommand.Add (name, function (ply, _, args)
+	Wire.Command (name, function (ply, args)
 		if not Allowed (ply) then return end
 		local key = KeyOf (ply)
 		run (key, args)
