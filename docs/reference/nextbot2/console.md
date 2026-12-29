@@ -57,7 +57,7 @@ vacant ([nextbot2.debug](debug.md#the-custom-slots)). The engine keeps a command
 its first registration, so `help nb2_debug` names no claim; `nb2_debug HELP` lists them as they
 are now.
 
-### `nb2_debug_select [INDEX]`
+### `nb2_debug_select [INDEX | NAME]`
 
 <!-- reference: entry nb2_debug_select -->
 

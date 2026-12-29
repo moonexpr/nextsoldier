@@ -7,6 +7,7 @@
 --
 --   Commands.COMMANDS                 the commands, { name, help, words, every, after }s
 --   Commands.Complete(name, argString) the console's completions of a command line
+--   Commands.BotNames()               the bot players' names, as this realm knows them (a client's: cl_commands.lua)
 --   Commands.Add(name, run)           server: registers run(ply, args) as a command of COMMANDS
 
 local Debug = nextbot2.debug.model
@@ -22,15 +23,21 @@ Commands.MAX_ARGS = 64
 local LAYER_WORDS = { Debug.ALL_TOKEN, Debug.OFF_TOKEN, Debug.HELP_TOKEN }
 for _, layer in ipairs (Debug.LAYERS) do LAYER_WORDS [#LAYER_WORDS + 1] = layer end
 
+--- The bot players' names a command completes, which the realm that completes
+--- one answers (cl_commands.lua); none until it does.
+function Commands.BotNames () return {} end
+
 -- Each command, its help, and the words its console completes: `words` for its
 -- first argument, `every` for each of its arguments, and `after` for each
--- argument after a first argument it names.
+-- argument after a first argument it names; `names` where the whole of what is
+-- typed is the start of a bot player's name.
 Commands.COMMANDS =
 {
 	{ name = "nb2_debug", help = Debug.CommandHelp (), every = LAYER_WORDS },
 	{
 		name = "nb2_debug_select",
-		help = "Selects the bot of that entity index for your overlays, else the one under your crosshair; 0 clears"
+		help = "Selects the bot of that entity index or name for your overlays, else the one under your crosshair; 0 clears",
+		names = true
 	},
 	{
 		name = "nb2_debug_filter",
@@ -80,11 +87,27 @@ local function Begins (word, token)
 	return string.upper (string.sub (word, 1, #token)) == string.upper (token)
 end
 
+-- The names beginning with what is typed, taken whole (a name may hold spaces,
+-- and the console may have quoted it), each quoted where it holds a space so
+-- the command reads it as one argument.
+local function CompleteNames (name, argString)
+	local typed = string.gsub (string.gsub (argString, "^%s+", ""), "\"", "")
+	local lines = {}
+	for _, bot in ipairs (Commands.BotNames ()) do
+		if Begins (bot, typed) then
+			lines [#lines + 1] = name .. " " .. (string.find (bot, "%s") and "\"" .. bot .. "\"" or bot)
+		end
+	end
+	return lines
+end
+
 --- The console's completions of a command line: the arguments typed, the last
---- completed by each word of the command's beginning with it, in any case.
+--- completed by each word of the command's beginning with it, in any case; a
+--- command of `names`, by each bot player's name beginning with all that is typed.
 function Commands.Complete (name, argString)
 	local command = BY_NAME [name]
 	if not command then return {} end
+	if command.names then return CompleteNames (name, argString) end
 	local tokens = {}
 	for token in string.gmatch (argString, "%S+") do tokens [#tokens + 1] = token end
 	-- a line ending in a space begins a new argument

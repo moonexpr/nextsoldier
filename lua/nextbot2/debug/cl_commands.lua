@@ -17,6 +17,14 @@ local function Forward (_, name, args)
 	net.SendToServer ()
 end
 
+-- The bot players this client knows, by name in order.
+function Commands.BotNames ()
+	local names = {}
+	for _, bot in ipairs (player.GetBots ()) do names [#names + 1] = bot:Nick () end
+	table.sort (names)
+	return names
+end
+
 for _, command in ipairs (Commands.COMMANDS) do
 	concommand.Add (command.name, Forward, Commands.Complete, command.help)
 end

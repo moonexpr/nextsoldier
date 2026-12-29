@@ -465,6 +465,18 @@ function BotAt (bots, index)
 	return nil
 end
 
+--- The actor with a name, in any case.
+---@param bots table The actors as the layer sees them, each `{ key, index, class, variant, name? }`.
+---@param name string A bot player's name.
+---@return table? bot Nil where none has it; of several with it, the one of the lowest entity index.
+function BotNamed (bots, name)
+	local wanted, found = string.lower (name), nil
+	for _, bot in pairs (bots) do
+		if bot.name and string.lower (bot.name) == wanted and (found == nil or bot.index < found.index) then found = bot end
+	end
+	return found
+end
+
 --- How near the crosshair an actor is picked: the cosine of the angle between the aim and the actor,
 --- as the engine's `nb_select` picks one.
 -- CC_SelectBot's Selector.

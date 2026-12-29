@@ -81,7 +81,15 @@ function Controller:Collect ()
 	for ent, subject in pairs (Subjects.Collect (own, offered, nextbot2.player.InputController)) do
 		if IsValid (ent) then
 			local class = ent:GetClass ()
-			bots [ent] = { key = ent, index = ent:EntIndex (), class = class, variant = class, subject = subject }
+			bots [ent] =
+			{
+				key = ent,
+				index = ent:EntIndex (),
+				class = class,
+				variant = class,
+				subject = subject,
+				name = ent:IsPlayer () and ent:Nick () or nil
+			}
 		end
 	end
 	self.bots = bots
@@ -445,15 +453,18 @@ function Controller:Aimed (ply)
 	return pick and pick.bot
 end
 
--- The actor a command's entity index names (the context menu's), else the
--- fallback's; ok is false, after telling the player why, when the index
--- names no actor. NO_SELECTION names none.
+-- The actor a command's entity index names (the context menu's) or, where
+-- its arguments are no index, the bot player they name (the console's
+-- completion), else the fallback's; ok is false, after telling the player
+-- why, when they name no actor. NO_SELECTION names none.
 function Controller:Target (ply, command, args, Fallback)
 	self:Collect ()
 	local index, invalid = Debug.ParseIndex (args)
 	if invalid then
-		Tell (ply, string.format ("%s: '%s' is no entity index", command, invalid))
-		return nil, false
+		local name = table.concat (args, " ")
+		local named = Debug.BotNamed (self.bots, name)
+		if named == nil then Tell (ply, string.format ("%s: '%s' is no entity index and no bot's name", command, name)) end
+		return named, named ~= nil
 	end
 	if index == nil then return Fallback (), true end
 	if index == NO_SELECTION then return nil, true end
@@ -464,8 +475,9 @@ end
 
 local COMMANDS = {}
 
---- Selects the actor of that entity index for the caller's overlays, else the actor under the caller's
---- crosshair; `0`, or no actor there, clears the selection.
+--- Selects the actor of that entity index, or the bot player of that name (which a client's console
+--- completes), for the caller's overlays, else the actor under the caller's crosshair; `0`, or no actor
+--- there, clears the selection.
 COMMANDS.nb2_debug_select = function (self, ply, sub, args)
 	local bot, ok = self:Target (ply, "nb2_debug_select", args, function () return self:Aimed (ply) end)
 	if not ok then return end
